@@ -232,6 +232,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Authorize independent hosted cleanup
+        id: authorization
         run: |
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
           echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
@@ -243,7 +244,7 @@ jobs:
       - name: Remove and verify exact run-tagged VM, NIC and disk independently of GitHub App access
         run: python scripts/runner.py cleanup-azure
       - name: Obtain separate cleanup App token even if Azure cleanup failed
-        if: always()
+        if: always() && steps.authorization.outcome == 'success'
         id: cleanup-app
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
         with:
