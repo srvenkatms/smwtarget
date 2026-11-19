@@ -25,6 +25,9 @@ def docker(*args):
 @pytest.fixture(scope="module")
 def runtime(tmp_path_factory):
     directory = tmp_path_factory.mktemp("actual-plc")
+    # Match the deployed sensor directory: root without DAC_OVERRIDE cannot
+    # traverse pytest's owner-only temporary directory.
+    directory.chmod(0o755)
     inputs(directory / "inputs.bin", (65, 1.08, 3.6))
     profile = directory / "profile.json"
     profile.write_text(json.dumps({"plant": {"pumpLowSetpoint": 40, "pumpHighSetpoint": 90, "clDoseSetpoint": 1.2}}))
