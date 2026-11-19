@@ -2,7 +2,9 @@
 
 **Status: implementation baseline; not deployed or live-accepted.** The current
 deployment example is deliberately blocked. West US 3 is the preferred candidate;
-$1,500 has no confirmed budget period. The current CLI context could not access
+the user confirmed **$1,500 per month** on 2026-11-19. Period confirmation is not
+authorization to spend, exceed the budget or downgrade security. Full cost
+approval remains unapproved. The current CLI context could not access
 the requested subscription during coordinator preflight. No Azure resource or
 paid/security service was enabled by this implementation.
 
@@ -40,7 +42,8 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
 
 1. Correct tenant/subscription access, provider registration and scoped resource/
    role deployment permission; never change/fall back to a shared default subscription.
-2. User-confirmed budget period, full cost estimate within that period and approval.
+2. Full cost estimate within the confirmed **$1,500 monthly** budget and explicit
+   deployment approval; period confirmation alone does not satisfy this gate.
    Firewall/VPN/DNS/ACR/Search keep billing with VMs deallocated. Budget alerts do
    **not** enforce a hard spend cap.
 3. West US 3 service/SKU/private-link support, subscription quotas/capacity, VM
@@ -80,7 +83,7 @@ B2ms, ONE Standard firewall, TWO VpnGw1AZ and Search Basic total **$1,450.51** f
 Cosmos/Blob, logs/Sentinel, licensing, traffic, backups and tax.
 The implementation defaults to Windows **D2s_v5**, not the candidate B2ms used
 in that partial comparison; its actual rate must replace that line.
-Thus even a monthly interpretation of $1,500 is a material budget risk, not an
+Thus the confirmed $1,500 monthly limit presents a material budget risk, not an
 approved affordable deployment. Do not silently downgrade security/topology.
 Retail source: <https://prices.azure.com/api/retail/prices>.
 

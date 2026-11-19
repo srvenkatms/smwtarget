@@ -2,8 +2,8 @@
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Not deployed or
-live-accepted.** Deployment is intentionally gated on confirmed budget period,
-cost/region/quota review, tenant access and actual identity/security prerequisites.
+live-accepted.** Deployment is intentionally gated on full cost approval,
+region/quota review, tenant access and actual identity/security prerequisites.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
@@ -21,9 +21,10 @@ are **not** implemented/enabled in Phase 1.
 `infra\` contains Bicep; `site\` contains the pinned PLC and Python runtime;
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
-Preferred candidate region is West US 3. The $1,500 budget period is unresolved,
-and the partial always-on retail baseline already leaves little room for required
-services. No architecture/security downgrade is assumed.
+Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
+this is not authorization to deploy, exceed the budget or downgrade security.
+The partial always-on retail baseline already leaves little room for required
+services. Full cost approval remains outstanding.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)

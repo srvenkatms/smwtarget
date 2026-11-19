@@ -5,7 +5,7 @@
   "preferredLocation": "westus3",
   "budgetAmount": 1500,
   "budgetCurrency": "USD",
-  "budgetPeriod": null,
+  "budgetPeriod": "Monthly",
   "resourceGroups": [
     "rg-swutgt-u001-site",
     "rg-swutgt-u001-data",

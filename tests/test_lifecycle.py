@@ -20,8 +20,36 @@ def manifest():
 def test_unknown_budget_period_blocks_before_any_azure_call(monkeypatch):
     calls = []
     monkeypatch.setattr(lifecycle, "az", lambda *args: calls.append(args))
+    data = manifest()
+    data["budgetPeriod"] = None
     with pytest.raises(ValueError, match="budget period"):
-        lifecycle.preflight(manifest())
+        lifecycle.preflight(data)
+    assert calls == []
+
+
+def test_confirmed_monthly_period_does_not_authorize_deployment(monkeypatch):
+    calls = []
+    monkeypatch.setattr(lifecycle, "az", lambda *args: calls.append(args))
+    data = manifest()
+    assert data["budgetPeriod"] == lifecycle.CONFIG["budgetPeriod"] == "Monthly"
+    assert data["budgetAmount"] == lifecycle.CONFIG["budgetAmount"] == 1500
+    assert data["budgetPeriodConfirmation"]
+    assert data["estimate"]["period"] == "Monthly"
+    assert data["estimate"]["allRequiredCostsIncluded"] is False
+    assert data["prerequisites"]["costEstimateReviewed"] is False
+    with pytest.raises(ValueError, match="deployment approval"):
+        lifecycle.preflight(data)
+    assert calls == []
+
+
+def test_period_confirmation_cannot_bypass_incomplete_cost_review(monkeypatch):
+    calls = []
+    monkeypatch.setattr(lifecycle, "az", lambda *args: calls.append(args))
+    data = manifest()
+    data["approvalReference"] = "test-reference-not-real-approval"
+    data["budgetContactEmails"] = ["test@example.invalid"]
+    with pytest.raises(ValueError, match="all required"):
+        lifecycle.preflight(data)
     assert calls == []
 
 
