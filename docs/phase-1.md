@@ -62,8 +62,12 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    must also check its requested zones. An unrestricted SKU is not proof of
    sufficient quota, capacity or completed prerequisite review.
 4. Existing Entra VPN enterprise application with assignment required, approved
-   groups and Conditional Access requiring MFA, applicable Entra licenses, admin
-   consent and supported Azure VPN Client profiles/routes/DNS. Bicep configures
+   groups and Conditional Access requiring MFA, applicable assigned Entra licenses
+   and supported Azure VPN Client profiles/routes/DNS. The default Microsoft-
+   registered audience `c632b3df-fb67-4d84-bdcf-b95ad541b5c8` does **not** require
+   the old manual Azure VPN Client registration/admin-consent step. This does
+   not prove effective group assignment, MFA policy or user entitlement.
+   Bicep configures
    gateway authentication, **not** tenant Conditional Access or enterprise-app
    assignments. These tenant-admin prerequisites are not simulated as complete.
 5. Windows Server Entra VM sign-in requirements and supported RDP client. The
@@ -93,7 +97,8 @@ use it, tear it down completely, and rebuild from IaC on demand**. Scheduled
 VM/firewall stop/start is not the selected lifecycle. Both utility-site and
 collection/storage resources remain in the one configured subscription.
 
-Teardown deletes the four VMs and disks, firewall, both VPN gateways/public IPs,
+Teardown deletes the four utility VMs/disks and any temporary management runner
+still inside the managed groups, firewall, both VPN gateways/public IPs,
 DNS resolver, private endpoints/zones, ACR, Search, Cosmos, Blob, monitoring,
 identities and other resources inside the three managed resource groups. It
 also removes the lab budget and its deterministic external-secret role
@@ -101,8 +106,8 @@ assignments. The script checks that these groups, budget and assignments are
 absent before reporting success. It does not merely shut down the VMs.
 
 Git source, approved inputs, external Key Vault secret versions, tenant identity/
-licensing prerequisites, independent image/evidence archives and any externally
-owned runner are **outside** this disposable scope. They must survive to support
+licensing prerequisites and independent image/evidence archives are **outside**
+this disposable scope. They must survive to support
 recreation. This is not permission to delete shared tenant resources. Their
 costs, previously incurred usage and any applicable retention/minimum charges
 do not disappear with teardown; there is no promise of a zero total Azure bill.
@@ -224,23 +229,27 @@ Before enabling lifecycle runs, an authorized owner must:
    permissions are granted by the workflow. Verify effective publisher-group
    membership/data-plane permissions for this identity as well. OIDC is not a
    substitute for the human VPN's Entra/MFA prerequisites.
-3. Supply a dedicated, externally owned Linux x64 runner labeled `target-private`
-   with Azure CLI, standalone Bicep, Docker, Python support and approved private
-   routing/DNS. It must not be one of the four disposable VMs. It must regain
-   access to the recreated foundation's private endpoints; public hosted runners
-   alone cannot publish to the private ACR/stores. No unattended bypass of human
-   MFA, public-endpoint exception or extra network link is implemented here.
-   Provisioning/validating an approved unattended runner connectivity mechanism
-   is an outstanding prerequisite; its independent cost must also be priced.
-   The job isolates Azure CLI state under runner temp and must run on a trusted
-   clean runner, not a shared interactive user's CLI profile.
+3. Configure a dedicated GitHub App installed **only on this repository** with
+   repository **Administration: write** (and mandatory Metadata: read).
+   Supply repository variable `TARGET_RUNNER_APP_ID` and secret
+   `TARGET_RUNNER_APP_KEY`. This is a privileged permission, not merely a runner
+   label; protect/rotate the private key externally. GitHub App registration,
+   owner installation and private-key creation remain explicit one-time
+   owner-controlled prerequisites, not completed by this code. No Enterprise
+   plan or organization transfer is required for repository self-hosted runners.
+   The workflow validates installation-token access before paid foundation
+   creation, then uses a fresh installation token after the long bootstrap.
+   The selected temporary runner is described below; an always-on externally
+   hosted runner is no longer required.
 4. Set repository secrets `TARGET_MANIFEST_JSON` (the fully reviewed deployment
    manifest), `TARGET_CONTEXT_JSON` (approved seed document),
    `TARGET_WINDOWS_PASSWORD` and `TARGET_TUNNEL_KEY`. Set repository variable
-   `TARGET_SSH_PUBLIC_KEY`; optionally `TARGET_IMAGE_ARCHIVE` names a reviewed,
-   independently restored archive on that runner. Runtime certificate/auth
-   values remain versioned in external Key Vault, not in git. The job materializes
-   only its authorized inputs locally and removes those input files on completion.
+   `TARGET_SSH_PUBLIC_KEY`. Runtime certificate/auth values remain versioned in
+   external Key Vault, not in git. Hosted jobs use disposable hosted workspaces;
+   the private VM/OS disk is deleted by independent hosted cleanup. Inputs are
+   not uploaded as artifacts. The manual workflow creates its own per-run image
+   archive; `TARGET_IMAGE_ARCHIVE` is no longer a workflow input. The Python
+   lifecycle's explicit `--image-archive` remains available for reviewed restores.
 5. Dispatch the operation. Teardown additionally requires the exact evidence-loss
    confirmation shown above, but deliberately does not require new spending
    approval to remove an existing lab. Provision still enforces the full
@@ -254,6 +263,111 @@ complete expected cost for the intended provisioned hours/rebuild cycles,
 including failed-cleanup exposure and external retained dependencies, before
 approving deployment. The always-on estimates below are not an approved
 on-demand usage estimate, and budget alerts are not an automatic teardown/cap.
+
+### Temporary management runner
+
+The user explicitly selected **implement and validate the temporary private
+runner**. `infra/runner.bicep`, `infra/runner-command.bicep`,
+`scripts/runner.py` and `scripts/runner_guest.py` implement that path. This is
+an additional **temporary management VM**, not a fifth utility function.
+No live deployment or acceptance is claimed.
+
+The owner-authorized workflow uses a hosted bootstrap job to check all existing
+manifest/seed/password/key gates, provider/image/SKU/deleted-workspace checks,
+ten-vCPU regional/family headroom, stale runners and legacy DNS links. It builds
+and exercises the actual runtime/OpenPLC images **before paid foundation
+creation**, exports at most 8 GiB and uploads a private per-run artifact with a
+SHA-256 handoff and one-day retention. Artifact upload/quota failure also
+precedes paid foundation creation. GitHub's shared allowance/payment/usage
+settings must permit this archive; Free's artifact allowance is not 8 GiB.
+
+The hosted job creates foundations through Azure's public control plane, then
+creates a regional D2s_v4 Ubuntu 24.04 management VM, NIC and 128-GiB E10
+Standard SSD in the existing **platform group**. Its NIC is in Site subnet
+`10.50.3.0/24`, fixed IP `10.50.3.4`, with no public IP, inbound access, NIC
+forwarding or managed identity. The separate deployment leaves the main
+foundation's management subnet/NSG/UDR stable on redeployment. The existing
+ONE Standard firewall and TWO VPN gateways are reused: **no extra VNet,
+firewall, gateway, public IP, private endpoint or peering is added**.
+The transient host is included in the existing three-group budget scope.
+
+Management NSG egress permits only private-service TCP 443, approved DNS,
+Azure guest-agent fabric and firewall-routed public HTTP(S). Other private
+egress, including OT and human-VPN clients, is denied. A runner-source-only
+firewall dependency list includes GitHub/artifacts, signed OS repositories,
+PyPI and Azure identity/control plane; it does not broaden the four utility
+VMs' application allowlist. Management and gateway return UDRs force private
+flows through the existing firewall. Live verification checks effective NSG
+attachment/firewall routes, positive private HTTPS/DNS and negative OT TCP
+probes, repeated after site creation. Negative probes alone are not proof that
+a live service was reachable by another authorized client.
+
+**Split DNS:** private zones link only to Cloud. The four utility VMs keep
+their existing DHCP DNS path to Cloud resolver `10.60.3.4`. The management NIC
+uses Azure fabric DNS for public bootstrap; local dnsmasq then forwards only
+the exact owned service names (including ACR data/Cosmos regional endpoints)
+to Cloud and other names to Azure fabric DNS. This preserves unrelated GitHub
+artifact Blob/CNAME resolution without forwarding the whole Blob namespace,
+opening public Target access or using a third-party public resolver. A private
+upstream NXDOMAIN must not fall through to public DNS. Existing Site private-
+zone links from an older foundation **block before paid deployment**: removing
+a Bicep declaration cannot delete them in incremental mode. Perform a separate
+loss-confirmed full teardown/review before changing that legacy topology;
+no link is deleted implicitly. The Log Analytics recovery-window restriction
+still applies after that teardown.
+
+The guest checksummed pins are Actions runner **2.338.2**, Bicep **0.49.2**,
+Azure CLI **2.88.0** and Docker **29.1.3** for Noble. Supporting Ubuntu packages
+come from signed apt metadata; this is not a byte-for-byte lock of all
+transitive OS dependencies. Package disappearance/hash mismatch is an explicit
+failure, not an unpinned fallback. Real Ubuntu CI exercises package installation
+and binaries; real dnsmasq integration checks owned/private, unrelated public
+and private-NXDOMAIN behavior. Guest-agent delivery, boot/systemd, actual Azure
+firewall dependencies and live private routing still require Azure acceptance.
+
+After guest readiness, a fresh App installation token requests a repository
+registration token, valid for up to one hour. This uses conventional
+`--ephemeral --disableupdate --no-default-labels` registration, **not JIT
+registration**. The registration secret is delivered as an ARM secure
+parameter/managed Run Command **named protected environment parameter** and
+consumed through the pinned runner's `ACTIONS_RUNNER_INPUT_TOKEN`, not CLI
+arguments, cloud-init, ordinary artifacts or stdout. The App private key never
+goes to the VM. Azure's guest agent and the runner's own credential files are
+trusted secret-bearing components; do not claim no secrets ever reside on
+the ephemeral disk or that root/Docker-capable code is isolated from them.
+VM/disk deletion is not a retroactive token revocation: an already leaked
+registration token can remain valid until expiry. Keep this dedicated repo
+free of untrusted workflows; runner labels are routing, not authorization.
+Pinned runners must be reviewed/updated within GitHub's update window;
+automatic unreviewed runner updates are deliberately disabled.
+
+One job uses the unique `target-private-<run-id>-<attempt>` label/name, verifies
+the image hash, reloads/retests the archive and completes private publication,
+four-VM deployment and seed/index/inventory checks. An always-run **hosted**
+cleanup job verifies exact group/type/name/run tags before deleting that
+attempt's VM/NIC/disk and separately unregisters only its idle GitHub runner.
+Azure deletion does not depend on obtaining the cleanup App token. Stale or
+busy runners are never automatically reused or removed. Rerun **all** jobs or
+dispatch anew, not just failed private jobs; stale handoffs fail explicitly
+instead of queueing on a deleted host.
+
+Cleanup is not guaranteed after forced cancellation, runner/control-plane
+outages or credential failure. An interrupted VM creation can leave a disk
+before its tag-extension deployment completes; untagged/foreign resources
+cause an actionable failure, not guessed ownership or deletion. Inspect the
+original run and recover under explicit review; a full separately confirmed
+three-group teardown can remove the managed environment. Partial foundations
+are **not automatically rolled back or deleted** and continue billing.
+Hosted full teardown does not need the temporary runner, new GitHub runner
+registration, private data access or a new spending approval, but retains the
+exact evidence-loss confirmation and ownership guards.
+
+Official implementation evidence:
+[ephemeral/update runner controls](https://docs.github.com/en/actions/reference/runners/self-hosted-runners),
+[repository runner token APIs](https://docs.github.com/en/rest/actions/self-hosted-runners),
+[managed Linux Run Command protected environment parameters](https://learn.microsoft.com/en-us/azure/virtual-machines/linux/run-command-managed),
+[pinned runner secret-environment parsing](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Listener/CommandSettings.cs),
+[current Microsoft-registered VPN audience](https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-entra-gateway).
 
 ## Costs
 
@@ -527,7 +641,7 @@ No free trial, entitlement discount or P1/P2 simultaneous charge is assumed.
 
 | Required remaining input | Why it is **not zero** or prorated automatically |
 |---|---|
-| Independent private runner, network and GitHub plan (`R`) | Runner VM/host, disk, private routing/DNS, authentication mechanism, build/test/retry time and any Actions/plan charges are outside this lab-only table; the conservative retained options below price them separately. Bootstrap must work when the four utility VMs are absent. Retaining a runner/network all month is a proposal, not inherent to that requirement: fully on-demand runner bootstrap/cleanup would need its own implementation and validation. The owner-triggered approval model does not itself provide private connectivity. Do not invent a free hosted-runner replacement or use human-MFA bypass. |
+| Temporary private runner and GitHub usage (`R`) | Outside this lab-only table; see the selected temporary-runner incremental reference below. Its VM/disk are deleted after the private job, with hosted bootstrap/cleanup and no additional firewall/gateway/peering. This replaces the earlier unselected 730-hour retained-runner proposals, not the existing lab firewall/VPN charges. Actual build/queue/retry/cleanup time still bills. The owner-triggered model does not waive native human-VPN MFA or other gates. |
 | Entra/user/endpoint entitlements (`L`) | Need user counts, eligible CA/MFA and Windows/endpoint rights, existing-versus-new entitlement and purchase/cancellation term. Monthly/annual user licenses do not become an 8/730 fraction just because the lab runs eight hours. Defender billing scope can include other protected nodes, including a runner, and subscription-plan enablement is not implicitly reverted by deleting the lab. |
 | Durable secrets/certificates (`K`) | External Key Vault tier, read/rotation operations, CA issuance/renewal, independently retained access/network and RBAC/rotation controls need pricing. No secret/certificate is supplied for free by teardown/rebuild. |
 | Independent image/evidence archives and restore (`A`) | Need actual image/evidence GB, retention, redundancy, access tier, write/read/list/restore, encryption and network/export volume. Storage persists for the full selected retention, not just H. Cool/Cold/Archive early-deletion/retrieval charges may apply. Exact-image archives are necessary if identical bits are required after ACR deletion; evidence export/restore is not implemented. |
@@ -563,13 +677,76 @@ deliberate limits of this estimate, not claims of verified zero/minimum charges.
 Only the selected VM defaults have changed. The region, topology, security
 controls and every cost/security approval flag remain unchanged.
 
+### Temporary-runner incremental cost reference
+
+This is the selected **implementation direction**, not an approved all-in
+estimate or an availability/cleanup promise. Let `C` be complete provision/
+teardown cycles/month and `R` actual management-VM hours. Budget **R = 5*C**
+as an explicit, unmeasured planning reserve, not a shutdown timer or SLA.
+The lab's earlier `H` already includes foundation/bootstrap/deletion overlap;
+these incremental management-host charges do not buy extra free lab hours.
+
+| Incremental assumption per cycle | USD reserve |
+|---|---:|
+| Linux D2s_v4, 5h x $0.096 | $0.4800 |
+| E10 128-GiB disk, $9.60/month x 5/730; 2 million transactions x $0.002/10k | $0.065754 + $0.4000 |
+| Runner-only public traffic: 100 GB firewall processing; additional 10 GB private processing, all x $0.016/GB | $1.7600 |
+| 20 GB public egress x $0.087/GB, no shared free allowance credited | $1.7400 |
+| 10 GB additional existing-PE processing x $0.01/GB; 10k additional DNS queries | $0.1000 + $0.0040 |
+| One-node P2 reference, 5h x $0.02; **not enabled or verified licensing** | $0.1000 |
+| Up to 425 rounded hosted Linux minutes per complete provision/teardown cycle x $0.006; no shared allowance credited | $2.5500 |
+| Up to 8-GiB, one-day GitHub image artifact: explicit planning allowance, **not a verified storage unit quote or cap** | $1.0000 |
+| **Incremental runner/GitHub planning subtotal, using unrounded disk cost** | **$8.199753 per cycle** |
+
+425 minutes reserves two 10-minute authorization jobs, 180-minute bootstrap,
+45-minute cleanup and 180-minute hosted teardown. Job-timeout settings do not
+cap Azure queue/orphan/failed-deletion exposure. Hosted minutes round **each
+job** up; artifact storage accrues GB-hours, independently of VM teardown.
+GitHub self-hosted execution itself is free, not its Azure VM/disk/network.
+The normal validation workflow adds up to 90 hosted minutes, **$0.54 per
+validation run**, outside the operation subtotal. Count review commits/retries
+and any other account usage explicitly. No credit is assumed from Free's
+shared $12 included compute/500-MB artifact allowance.
+
+The following illustrative monthly reference adds the earlier **combined-rate
+Sentinel/four-node P2 lab reference**, the `$8.199753*C` runner subtotal, and
+**$11.424/month** for the earlier independent 100-GB private Hot Blob archive
+reference (bytes/operations, one PE/zone and processing). That archive is
+**priced but UNSELECTED and not provisioned** by the temporary-runner code;
+it is not a free, implemented backup/restore service. Do not double count it
+if another reviewed external archive replaces it.
+
+| Total lab H/month, one cycle | Lab/security + temporary-runner + archive reference | Headroom to $1,500 **before remaining inputs** |
+|---:|---:|---:|
+| 8 | $53.90 | $1,446.10 |
+| 40 | $146.99 | $1,353.01 |
+| 160 | $498.35 | $1,001.65 |
+| 730 | $2,170.20 | -$670.20 |
+
+Use unrounded inputs; each additional rebuild adds runner cost and the lab's
+earlier per-cycle rounding/bootstrap/usage reserves, not just another fraction
+of a single-cycle row. Still unresolved, **never $0 by omission**: actual
+Entra/server/security license assignments, purchase minimums and connector
+coverage; Key Vault/certificates/App-key storage and rotation; archive
+retention/restore requirements; actual GitHub artifact unit charges/payment
+settings, account usage and validation count; runner bootstrap/queue/cleanup
+duration, service/capacity availability, excess traffic/logs, tax and account
+discounts. These must be priced/approved in the real manifest before its
+unchanged cost/security flags can pass. Neither these rows nor Azure budget
+alerts enforce $1,500. Full-month 730h operation still exceeds the limit.
+
+Billing sources:
+[GitHub runner minute rates/rounding](https://docs.github.com/en/billing/reference/actions-runner-pricing),
+[GitHub artifact GB-hour billing/shared allowances](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+and the Azure component/granularity sources above.
+
 ### Independent runner preparation and pricing (2026-11-19)
 
-The user selected **prepare and price a new independent runner**, not an
-existing private host. This is a design/price proposal, **not selection of a
-network option, resource provisioning or approval to spend**. No runner
-bootstrap IaC/workflow or new network is implemented by this document.
-The existing lifecycle still requires `[self-hosted, linux, x64, target-private]`.
+**Historical, UNSELECTED retained alternatives.** The user subsequently selected
+the temporary management runner above instead. All network/retention assumptions
+and outstanding implementation statements in this section concern the earlier
+retained proposals, not requirements of the implemented temporary-runner path.
+Neither retained option was provisioned or approved for spending.
 
 The proposed runner is an Ubuntu 24.04 x64 D2s_v4 host (2 vCPU/8 GiB), Docker,
 Python 3.12, Azure CLI, Bicep and a reviewed/pinned GitHub runner release.

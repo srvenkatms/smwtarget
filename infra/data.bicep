@@ -1,7 +1,6 @@
 param location string
 param tags object
 param endpointSubnetId string
-param siteVnetId string
 param cloudVnetId string
 param enableSentinel bool
 param publisherObjectId string
@@ -240,12 +239,6 @@ resource links 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2020-06-01
   location: 'global'
   properties: { virtualNetwork: { id: cloudVnetId }, registrationEnabled: false }
 }]
-resource siteLinks 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2020-06-01' = [for (name, i) in zoneNames: {
-  parent: dnsZones[i]
-  name: 'site'
-  location: 'global'
-  properties: { virtualNetwork: { id: siteVnetId }, registrationEnabled: false }
-}]
 resource endpoints 'Microsoft.Network/privateEndpoints@2023-11-01' = [for target in targets: {
   name: 'pe-${target.name}'
   location: location
@@ -403,4 +396,6 @@ output foundation object = {
   cosmosUrl: cosmos.properties.documentEndpoint
   searchUrl: 'https://${search.name}.search.windows.net'
   registry: registry.properties.loginServer
+  registryDataEndpoints: registry.properties.dataEndpointHostNames
+  cosmosRegionalEndpoints: map(cosmos.properties.readLocations, region => region.documentEndpoint)
 }

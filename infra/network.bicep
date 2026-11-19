@@ -74,7 +74,7 @@ resource routes 'Microsoft.Network/routeTables@2023-11-01' = [for zone in zones:
   tags: tags
   properties: {
     disableBgpRoutePropagation: false
-    routes: [for (destination, i) in ['0.0.0.0/0', '10.50.1.0/24', '10.50.2.0/24', '10.50.4.0/24', '10.60.0.0/16', '10.250.0.0/24']: {
+    routes: [for (destination, i) in ['0.0.0.0/0', '10.50.1.0/24', '10.50.2.0/24', '10.50.3.0/24', '10.50.4.0/24', '10.60.0.0/16', '10.250.0.0/24']: {
       name: 'inspect-${i}'
       properties: {
         addressPrefix: destination
@@ -90,7 +90,7 @@ resource gatewayRoutes 'Microsoft.Network/routeTables@2023-11-01' = if (site) {
   tags: tags
   properties: {
     disableBgpRoutePropagation: false
-    routes: [for (destination, i) in ['10.50.1.0/24', '10.50.2.0/24', '10.50.4.0/24']: {
+    routes: [for (destination, i) in ['10.50.1.0/24', '10.50.2.0/24', '10.50.3.0/24', '10.50.4.0/24']: {
       name: 'return-inspection-${i}'
       properties: { addressPrefix: destination, nextHopType: 'VirtualAppliance', nextHopIpAddress: firewallIp }
     }]
@@ -110,6 +110,14 @@ resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
       }
     ], site ? concat([
       { name: 'AzureFirewallSubnet', properties: { addressPrefix: '10.50.0.0/26' } }
+      {
+        name: 'snet-management'
+        properties: {
+          addressPrefix: '10.50.3.0/24'
+          networkSecurityGroup: { id: managementNsg!.id }
+          routeTable: { id: managementRoutes!.id }
+        }
+      }
     ], workloadSubnets) : [
       { name: 'snet-endpoints', properties: { addressPrefix: '10.60.2.0/24', privateEndpointNetworkPolicies: 'Disabled' } }
       {
@@ -120,6 +128,76 @@ resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
         }
       }
     ])
+  }
+}
+resource managementRoutes 'Microsoft.Network/routeTables@2023-11-01' = if (site) {
+  name: 'rt-management'
+  location: location
+  tags: tags
+  properties: {
+    disableBgpRoutePropagation: false
+    routes: [for (destination, i) in ['0.0.0.0/0', '10.50.0.0/16', '10.60.0.0/16', '10.250.0.0/24']: {
+      name: 'inspect-management-${i}'
+      properties: { addressPrefix: destination, nextHopType: 'VirtualAppliance', nextHopIpAddress: firewallIp }
+    }]
+  }
+}
+resource managementNsg 'Microsoft.Network/networkSecurityGroups@2023-11-01' = if (site) {
+  name: 'nsg-management'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: [
+      {
+        name: 'deny-inbound'
+        properties: {
+          priority: 100, direction: 'Inbound', access: 'Deny', protocol: '*'
+          sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefix: '*', destinationPortRange: '*'
+        }
+      }
+      {
+        name: 'private-services'
+        properties: {
+          priority: 100, direction: 'Outbound', access: 'Allow', protocol: 'Tcp'
+          sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefix: '10.60.2.0/24', destinationPortRange: '443'
+        }
+      }
+      {
+        name: 'reviewed-dns-udp'
+        properties: {
+          priority: 110, direction: 'Outbound', access: 'Allow', protocol: 'Udp'
+          sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefixes: ['10.60.3.4', '168.63.129.16'], destinationPortRange: '53'
+        }
+      }
+      {
+        name: 'reviewed-dns-tcp'
+        properties: {
+          priority: 111, direction: 'Outbound', access: 'Allow', protocol: 'Tcp'
+          sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefixes: ['10.60.3.4', '168.63.129.16'], destinationPortRange: '53'
+        }
+      }
+      {
+        name: 'azure-guest-agent'
+        properties: {
+          priority: 120, direction: 'Outbound', access: 'Allow', protocol: 'Tcp'
+          sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefix: '168.63.129.16', destinationPortRanges: ['80', '32526']
+        }
+      }
+      {
+        name: 'firewall-filtered-public-dependencies'
+        properties: {
+          priority: 130, direction: 'Outbound', access: 'Allow', protocol: 'Tcp'
+          sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefix: 'Internet', destinationPortRanges: ['80', '443']
+        }
+      }
+      {
+        name: 'deny-other-outbound'
+        properties: {
+          priority: 4000, direction: 'Outbound', access: 'Deny', protocol: '*'
+          sourceAddressPrefix: '*', sourcePortRange: '*', destinationAddressPrefix: '*', destinationPortRange: '*'
+        }
+      }
+    ]
   }
 }
 resource gatewayPublic 'Microsoft.Network/publicIPAddresses@2023-11-01' = {
@@ -214,6 +292,31 @@ resource rules 'Microsoft.Network/firewallPolicies/ruleCollectionGroups@2023-11-
             'pas.windows.net'
             '*${environment().suffixes.keyvaultDns}'
             '*.blob.${environment().suffixes.storage}'
+          ]
+        }, {
+          name: 'temporary-runner-only'
+          ruleType: 'ApplicationRule'
+          sourceAddresses: ['10.50.3.4']
+          protocols: [{ protocolType: 'Https', port: 443 }, { protocolType: 'Http', port: 80 }]
+          targetFqdns: [
+            'azure.archive.ubuntu.com'
+            'security.ubuntu.com'
+            'packages.microsoft.com'
+            'github.com'
+            'api.github.com'
+            'raw.githubusercontent.com'
+            'codeload.github.com'
+            '*.actions.githubusercontent.com'
+            'objects.githubusercontent.com'
+            'objects-origin.githubusercontent.com'
+            'github-releases.githubusercontent.com'
+            'release-assets.githubusercontent.com'
+            'results-receiver.actions.githubusercontent.com'
+            '*.blob.${environment().suffixes.storage}'
+            'pypi.org'
+            'files.pythonhosted.org'
+            split(environment().resourceManager, '/')[2]
+            split(environment().authentication.loginEndpoint, '/')[2]
           ]
         }]
       }

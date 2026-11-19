@@ -22,6 +22,7 @@ jobs:
   owner-authorization:
     if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,9 +31,167 @@ jobs:
       - name: Require owner-triggered manual authorization
         run: |
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
-  lifecycle:
+  bootstrap:
     needs: owner-authorization
-    runs-on: [self-hosted, linux, x64, target-private]
+    if: inputs.operation == 'provision'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    outputs:
+      run-ref: ${{ steps.metadata.outputs.run-ref }}
+      runner-label: ${{ steps.metadata.outputs.runner-label }}
+      image-sha: ${{ steps.archive.outputs.sha256 }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
+      TARGET_CONTEXT_JSON: ${{ secrets.TARGET_CONTEXT_JSON }}
+      TARGET_SSH_PUBLIC_KEY: ${{ vars.TARGET_SSH_PUBLIC_KEY }}
+      TARGET_WINDOWS_PASSWORD: ${{ secrets.TARGET_WINDOWS_PASSWORD }}
+      TARGET_TUNNEL_KEY: ${{ secrets.TARGET_TUNNEL_KEY }}
+      TARGET_RUNNER_APP_ID: ${{ vars.TARGET_RUNNER_APP_ID }}
+      TARGET_RUNNER_APP_KEY: ${{ secrets.TARGET_RUNNER_APP_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Recheck owner authorization and bind the runner to this attempt
+        id: metadata
+        run: python scripts/runner.py metadata
+      - run: pip install -r requirements-dev.txt
+      - name: Install checksum-pinned Bicep on the hosted controller
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          import os
+          from pathlib import Path
+          import runner_guest
+          runner_guest.HOME = Path(os.environ["RUNNER_TEMP"]) / "target-tools"
+          runner_guest.HOME.mkdir()
+          runner_guest.download("bicep").chmod(0o755)
+          with open(os.environ["GITHUB_PATH"], "a") as output:
+              output.write(str(runner_guest.HOME) + "\n")
+          PY
+      - name: Materialize reviewed inputs and reject unverified gates before bootstrap
+        run: |
+          echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          PYTHONPATH=scripts python - <<'PY'
+          from pathlib import Path
+          import environment, lifecycle
+          from publish_context import validate
+          environment.github_inputs("provision", Path(".local/actions-deployment.json"), Path(".local/actions-context.json"))
+          manifest = lifecycle.gates(lifecycle.load_manifest(".local/actions-deployment.json"))
+          validate(__import__("json").loads(Path(".local/actions-context.json").read_text()), approved=True)
+          lifecycle.parameters(manifest)
+          PY
+      - name: Offline validation
+        run: |
+          python -m pytest
+          python scripts/lifecycle.py validate
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf
+          subscription-id: cdc3a3af-3639-47eb-89d6-31497f8b169f
+      - name: Validate dedicated repository App access before any paid foundation
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.TARGET_RUNNER_APP_ID }}
+          private-key: ${{ secrets.TARGET_RUNNER_APP_KEY }}
+          owner: srvenkatms
+          repositories: smwtarget
+          permission-administration: write
+      - name: Read-only bootstrap preflight including ten-vCPU quota and legacy DNS guard
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python scripts/runner.py prepare --manifest .local/actions-deployment.json --context-file .local/actions-context.json
+      - name: Build and exercise both real images BEFORE paid foundation creation
+        run: |
+          PYTHONPATH=scripts python -c "from environment import prepare_images; prepare_images()"
+          python scripts/images.py export --archive .local/target-images.tar
+      - name: Bind bounded image archive to this operation
+        id: archive
+        run: echo "sha256=$(python scripts/runner.py hash --archive .local/target-images.tar)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: target-images-${{ steps.metadata.outputs.run-ref }}
+          path: .local/target-images.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Create guarded foundation and secret-free temporary management VM
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python scripts/runner.py create --manifest .local/actions-deployment.json --context-file .local/actions-context.json
+      - name: Refresh short-lived App token after the potentially long Azure bootstrap
+        id: registration-app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.TARGET_RUNNER_APP_ID }}
+          private-key: ${{ secrets.TARGET_RUNNER_APP_KEY }}
+          owner: srvenkatms
+          repositories: smwtarget
+          permission-administration: write
+      - name: Register one-job runner with a protected short-lived registration token
+        env:
+          GH_TOKEN: ${{ steps.registration-app.outputs.token }}
+        run: python scripts/runner.py register --manifest .local/actions-deployment.json
+
+  provision:
+    needs: [owner-authorization, bootstrap]
+    if: inputs.operation == 'provision' && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
+    runs-on: ${{ needs.bootstrap.outputs.runner-label }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
+      TARGET_CONTEXT_JSON: ${{ secrets.TARGET_CONTEXT_JSON }}
+      TARGET_SSH_PUBLIC_KEY: ${{ vars.TARGET_SSH_PUBLIC_KEY }}
+      TARGET_WINDOWS_PASSWORD: ${{ secrets.TARGET_WINDOWS_PASSWORD }}
+      TARGET_TUNNEL_KEY: ${{ secrets.TARGET_TUNNEL_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Require this attempt's owner-authorized private runner before login
+        run: |
+          PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
+          test "$RUNNER_NAME" = "target-private-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf
+          subscription-id: cdc3a3af-3639-47eb-89d6-31497f8b169f
+      - run: python scripts/runner.py verify-host
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: target-images-${{ needs.bootstrap.outputs.run-ref }}
+          path: .local
+      - name: Verify the exact hosted archive then provision through private endpoints
+        env:
+          TARGET_IMAGE_SHA: ${{ needs.bootstrap.outputs.image-sha }}
+        run: |
+          python scripts/runner.py hash --archive .local/target-images.tar --sha256 "$TARGET_IMAGE_SHA"
+          python scripts/environment.py provision --manifest .local/actions-deployment.json --github-inputs \
+            --context-file .local/actions-context.json --image-archive .local/target-images.tar
+          python scripts/runner.py verify-host
+
+  teardown:
+    needs: owner-authorization
+    if: inputs.operation == 'teardown'
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
       contents: read
@@ -42,67 +201,68 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: '3.12'
-      - name: Recheck owner authorization before Azure login
+      - name: Recheck owner and isolate hosted teardown authentication
         run: |
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
-      - name: Isolate Azure authentication from shared runner profiles
-        shell: bash
-        run: |
           echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
-      - name: Check externally provided runner tools
-        shell: bash
-        run: |
-          command -v az
-          if [ "$TARGET_OPERATION" = provision ]; then
-            command -v bicep
-            docker info > /dev/null
-          fi
-        env:
-          TARGET_OPERATION: ${{ inputs.operation }}
-      - run: pip install -r requirements-dev.txt
-        if: inputs.operation == 'provision'
-      - name: Offline validation
-        if: inputs.operation == 'provision'
-        run: |
-          python -m pytest
-          python scripts/lifecycle.py validate
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf
           subscription-id: cdc3a3af-3639-47eb-89d6-31497f8b169f
-      - name: Run guarded complete lifecycle
-        shell: bash
+      - name: Exact-scope teardown does not need a private runner or new spending approval
         env:
-          TARGET_OPERATION: ${{ inputs.operation }}
-          TARGET_LOSS_CONFIRMATION: ${{ inputs.loss_confirmation }}
           TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
-          TARGET_CONTEXT_JSON: ${{ secrets.TARGET_CONTEXT_JSON }}
-          TARGET_SSH_PUBLIC_KEY: ${{ vars.TARGET_SSH_PUBLIC_KEY }}
-          TARGET_WINDOWS_PASSWORD: ${{ secrets.TARGET_WINDOWS_PASSWORD }}
-          TARGET_TUNNEL_KEY: ${{ secrets.TARGET_TUNNEL_KEY }}
-          TARGET_IMAGE_ARCHIVE: ${{ vars.TARGET_IMAGE_ARCHIVE }}
+          TARGET_LOSS_CONFIRMATION: ${{ inputs.loss_confirmation }}
         run: |
-          args=("$TARGET_OPERATION" --manifest .local/actions-deployment.json --github-inputs)
-          if [ "$TARGET_OPERATION" = provision ]; then
-            args+=(--context-file .local/actions-context.json)
-            if [ -n "$TARGET_IMAGE_ARCHIVE" ]; then
-              args+=(--image-archive "$TARGET_IMAGE_ARCHIVE")
-            fi
-          else
-            args+=(--confirm "$TARGET_LOSS_CONFIRMATION")
-          fi
-          python scripts/environment.py "${args[@]}"
-      - name: Remove materialized repository inputs
+          python scripts/environment.py teardown --manifest .local/actions-deployment.json \
+            --github-inputs --confirm "$TARGET_LOSS_CONFIRMATION"
+
+  cleanup:
+    needs: [owner-authorization, bootstrap, provision]
+    if: always() && inputs.operation == 'provision' && needs.owner-authorization.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Authorize independent hosted cleanup
+        run: |
+          PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
+          echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf
+          subscription-id: cdc3a3af-3639-47eb-89d6-31497f8b169f
+      - name: Remove and verify exact run-tagged VM, NIC and disk independently of GitHub App access
+        run: python scripts/runner.py cleanup-azure
+      - name: Obtain separate cleanup App token even if Azure cleanup failed
         if: always()
-        shell: bash
+        id: cleanup-app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.TARGET_RUNNER_APP_ID }}
+          private-key: ${{ secrets.TARGET_RUNNER_APP_KEY }}
+          owner: srvenkatms
+          repositories: smwtarget
+          permission-administration: write
+      - name: Remove only this attempt's idle registration
+        if: always() && steps.cleanup-app.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.cleanup-app.outputs.token }}
+        run: python scripts/runner.py cleanup-github
+      - name: Reject stale handoffs rather than queueing on a deleted runner
+        if: always() && needs.bootstrap.result == 'success'
+        env:
+          BOOTSTRAP_REFERENCE: ${{ needs.bootstrap.outputs.run-ref }}
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          for name in ("actions-deployment.json", "actions-deployment.provisioned.json",
-                       "actions-context.json", "actions-deployment.pub"):
-              (Path(".local") / name).unlink(missing_ok=True)
-          PY
+          if [ "$BOOTSTRAP_REFERENCE" != "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::This attempt reused an old bootstrap. Dispatch a fresh operation or rerun ALL jobs."
+            exit 1
+          fi

@@ -52,19 +52,22 @@ def github_inputs(action, manifest_path, context_path):
     write_json(manifest_path, data)
 
 
-def provision(manifest_path, context_path, image_archive=None):
+def check_provision(manifest_path, context_path):
     manifest = lifecycle.load_manifest(manifest_path)
     lifecycle.gates(manifest)
     validate(json.loads(context_path.read_text(encoding="utf-8")), approved=True)
     # Fail on missing bootstrap inputs before creating any paid foundations.
     lifecycle.parameters(manifest)
-    if image_archive is not None and not image_archive.is_file():
-        raise ValueError("Reviewed image archive does not exist")
     lifecycle.preflight(manifest)
     if lifecycle.az("group", "exists", "--name", lifecycle.GROUPS[0]):
         if lifecycle.az("vm", "list", "--resource-group", lifecycle.GROUPS[0]):
             raise ValueError("Provision does not replace running VMs; explicitly tear down the lab first")
+    return manifest
 
+
+def prepare_images(image_archive=None):
+    if image_archive is not None and not image_archive.is_file():
+        raise ValueError("Reviewed image archive does not exist")
     if image_archive is None:
         lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / "images.py"), "build"], capture=False)
     else:
@@ -75,6 +78,10 @@ def provision(manifest_path, context_path, image_archive=None):
                 "TARGET_OPENPLC_TEST_IMAGE": "target-openplc:test"}
     lifecycle.run([sys.executable, "-m", "pytest", "-m", "openplc"], capture=False, env=test_env)
 
+
+def provision(manifest_path, context_path, image_archive=None):
+    manifest = check_provision(manifest_path, context_path)
+    prepare_images(image_archive)
     lifecycle.deploy(manifest, "foundation")
     foundation = lifecycle.outputs()["foundation"]
     # The runner must regain its independently managed private connectivity after

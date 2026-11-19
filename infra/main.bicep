@@ -112,7 +112,6 @@ module stores 'data.bicep' = {
     location: location
     tags: tags
     endpointSubnetId: cloudNetwork.outputs.endpointSubnetId
-    siteVnetId: siteNetwork.outputs.vnetId
     cloudVnetId: cloudNetwork.outputs.vnetId
     enableSentinel: enableSentinel
     publisherObjectId: publisherObjectId

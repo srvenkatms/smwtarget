@@ -43,9 +43,14 @@ remains outstanding. The user selected four D2s_v4 VMs and subsequently requeste
 deployment with owner-triggered manual authorization instead of independent
 GitHub Environment review. This does not mark unverified cost/security prerequisites
 as complete; their manifest flags remain unchanged.
-[Independent runner proposals](docs/phase-1.md#independent-runner-preparation-and-pricing-2026-11-19)
-are priced separately, including retained network/security overhead; neither
-network option is selected or provisioned.
+The selected [temporary management runner](docs/phase-1.md#temporary-management-runner)
+has bootstrap/cleanup IaC and a per-attempt workflow, reusing the existing
+firewall/VPNs with no peering or standing runner identity. It is an extra
+short-lived management VM, **not a fifth utility VM**. Hosted control-plane jobs
+create/remove it; private publishing runs on that one-job host. Dedicated
+GitHub App/OIDC setup, reviewed inputs and tenant MFA evidence remain blockers.
+It is **not deployed or live-validated**. Earlier retained-runner proposals are
+historical, unselected alternatives, not required always-on charges.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)
