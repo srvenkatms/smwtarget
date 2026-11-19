@@ -1,5 +1,8 @@
 # Acceptance and evidence
 
+> **Legacy source-lab evidence only, not Target acceptance.** None of the live
+> results below certify smwtarget. Use the [Phase 1 acceptance matrix](phase-1.md#live-acceptance-matrix-not-executed-by-unit-tests).
+
 **Full Level 1 acceptance is not certified.** The limited Azure readiness proof below passed, but does not certify the scenario, duration, recovery or permission cases. Compilation and local tests exercise code, not the deployed Azure service. Complete the supplied Level 1 TC-01–12 and TC-14–19; TC-13 applies only when Teams is explicitly enabled. Use the original document for the authoritative numbering and wording.
 
 | Evidence surface | Automated support | Live work still required |

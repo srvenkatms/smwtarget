@@ -1,5 +1,9 @@
 # WaterSupplyInisghtIQ
 
+> **Archived source README, not this repository's deployment status.**
+> Original lab statements and relative links are preserved as reference;
+> use [smwtarget's README](../../README.md) for current scope/status.
+
 Small Water Utility Cyber Lab, **Level 1**: three isolated Azure Sentinel workspaces, synthetic IT/OT telemetry, eleven detection rules, ten scenarios, and an actual OpenPLC process path for Utility A.
 
 **Status: Azure deployed and private readiness verified; full acceptance remains pending.** Post-lockdown schema/content/history/health, private Modbus/HMI reads, bounded network denials and gateway protocol-write rejection passed on 2026-11-05. The preserved local OpenPLC run also passed five integration cases, including a one-hour comparison with 2,727 samples and a five-minute outage/restart. These observations do not certify every deployed scenario, permission or recovery case. Formal acceptance still requires seven real days from verified readiness and three consecutive applicable scenario passes; see the [actual evidence and remaining gates](docs/acceptance.md).

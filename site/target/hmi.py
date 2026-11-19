@@ -84,8 +84,9 @@ def login():
     if not isinstance(body, dict) or set(body) != {"user", "password"}:
         abort(400)
     user, password = body["user"], body["password"]
-    if not isinstance(user, str) or not isinstance(password, str) or len(password) > 256:
+    if not isinstance(user, str) or not isinstance(password, str) or len(password) > 256 or len(user) > 128:
         abort(400)
+    g.action = {"operation": "sign-in", "attemptedUser": user}
     if user not in USERS or not check_password_hash(USERS[user], password):
         abort(401)
     session.clear()

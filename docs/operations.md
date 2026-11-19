@@ -1,5 +1,9 @@
 # Operations runbook
 
+> **Legacy source-lab runbook only.** Commands and deployed-service statements
+> below describe the original Route A/B lab; do not run them for Target.
+> Use the [Target Phase 1 lifecycle](phase-1.md) instead.
+
 ## Azure console
 
 The Azure deployment uses a dedicated **Azure Container Apps Consumption** environment and a private state container in the existing lab storage account. App Service Basic and P0v3 creation were rejected by subscription quota; a generic regional quota listing did not predict the actual create result. The console is not co-hosted with the telemetry generator or the private operator.

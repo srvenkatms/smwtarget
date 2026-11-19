@@ -9,6 +9,7 @@ param notificationEmails array
 var suffix = uniqueString(subscription().id, resourceGroup().id)
 var evidenceColumns = [
   { name: 'TimeGenerated', type: 'datetime' }
+  { name: 'ObservedAt', type: 'datetime' }
   { name: 'EventId', type: 'string' }
   { name: 'UtilityId', type: 'string' }
   { name: 'Source', type: 'string' }
@@ -67,6 +68,7 @@ resource dcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
       outputStream: 'Custom-TargetEvidence_CL'
     }]
   }
+  dependsOn: [table]
 }
 resource hostDcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
   name: 'dcr-target-hosts'
@@ -344,8 +346,8 @@ resource health 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
       allOf: [{
         query: '''
 let expected = datatable(Source:string)["plant","hmi"];
-let seen = TargetEvidence_CL | where TimeGenerated > ago(10m)
-| where Kind in ("process","hmi-audit","hmi-health") | summarize Last=max(TimeGenerated) by Source;
+let seen = TargetEvidence_CL | where ObservedAt > ago(10m)
+| where Kind in ("process","hmi-audit","hmi-health") | summarize Last=max(ObservedAt) by Source;
 expected | join kind=leftouter seen on Source | where isnull(Last)
 '''
         timeAggregation: 'Count'
@@ -373,7 +375,7 @@ resource processAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     criteria: {
       allOf: [{
         query: '''
-TargetEvidence_CL | where Kind == "process" | summarize arg_max(TimeGenerated, *) by EventId
+TargetEvidence_CL | where Kind == "process" and ObservedAt > ago(5m) | summarize arg_max(ObservedAt, *) by EventId
 | extend p=parse_json(Payload)
 | where todouble(p.TankLevelPct) < 10 or todouble(p.TankLevelPct) > 95
 or todouble(p.ClResidual) < 0.2 or todouble(p.ClResidual) > 4

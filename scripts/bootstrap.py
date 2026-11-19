@@ -18,6 +18,9 @@ def render(manifest, foundation):
         match = re.fullmatch(r"https://([a-z0-9-]+)\.vault\.azure\.net/secrets/([a-zA-Z0-9-]+)/([a-f0-9]{32})", uri)
         if not match or not resource_id.endswith(f"/vaults/{match[1]}/secrets/{match[2]}"):
             raise ValueError("Versioned external Key Vault URI must match its exact RBAC secret resource")
+        allowed_prefix = re.escape(f"/subscriptions/{manifest['subscriptionId']}/resourceGroups/")
+        if not re.fullmatch(allowed_prefix + r"[^/]+/providers/Microsoft.KeyVault/vaults/[^/]+/secrets/[^/]+", resource_id):
+            raise ValueError("Runtime secret role assignments must remain in the explicitly allowed subscription")
     source = (BASE / "vm_bootstrap.py").read_text()
     results = {}
     for role in ("plant", "hmi", "gateway"):

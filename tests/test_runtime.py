@@ -15,6 +15,7 @@ from target.modbus_proxy import ModbusProxy, permitted, read_frame
 from target.outbox import Outbox
 from target.plant import step
 from target.relay import deliver
+from target.collector import event
 
 
 def frame(function, address=10, value=4000):
@@ -93,6 +94,14 @@ def test_local_physics_does_not_depend_on_cloud():
     assert running[0] > 65 > stopped[0]
 
 
+def test_observation_time_survives_queue_and_replay(tmp_path):
+    observed = event("plant", "process", {"TankLevelPct": 65})
+    box = Outbox(tmp_path / "outbox.db")
+    box.append("Custom-TargetEvidence", observed)
+    assert box.batch()[0][2]["ObservedAt"] == observed["TimeGenerated"]
+    box.db.close()
+
+
 @pytest.fixture
 def hmi(tmp_path, monkeypatch):
     monkeypatch.setenv("HMI_USERS", json.dumps({"operator-test": generate_password_hash("test-only-password")}))
@@ -124,3 +133,34 @@ def test_hmi_auth_csrf_audit_and_no_gateway_control_api(hmi):
     events = response.json["events"]
     assert any(json.loads(e["Payload"])["actor"] == "operator-test" for e in events)
     assert all("test-only-password" not in e["Payload"] for e in events)
+
+
+def test_named_hmi_write_has_durable_intent_before_command(hmi, monkeypatch):
+    import sqlite3
+    from unittest.mock import MagicMock
+
+    client = hmi.app.test_client()
+    csrf = client.get("/session", base_url="https://hmi.local").json["csrf"]
+    logged = client.post("/login", base_url="https://hmi.local",
+                         headers={"Origin": "https://hmi.local", "X-CSRF": csrf},
+                         json={"user": "operator-test", "password": "test-only-password"})
+    assert logged.status_code == 200
+    plc = MagicMock()
+    plc.__enter__.return_value = plc
+
+    def write(address, value):
+        with sqlite3.connect(os.environ["HMI_AUDIT_DB"]) as db:
+            records = [json.loads(row[0]) for row in db.execute("SELECT body FROM audit")]
+        assert any(json.loads(row["Payload"])["result"] == "intent" for row in records)
+        assert address == 13 and value == 100
+        response = Mock()
+        response.isError.return_value = False
+        return response
+
+    plc.write_register.side_effect = write
+    monkeypatch.setattr(hmi, "plc", lambda: plc)
+    result = client.post("/setpoint", base_url="https://hmi.local",
+                         headers={"Origin": "https://hmi.local", "X-CSRF": logged.json["csrf"]},
+                         json={"tag": "PumpOverride", "value": 1})
+    assert result.status_code == 200 and result.json["written"]
+    plc.write_register.assert_called_once()

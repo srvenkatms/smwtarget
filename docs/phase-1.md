@@ -127,10 +127,16 @@ Foundation deployment still creates paid resources and is not authorized by
 offline validation. Connect with the authorized VPN client after tenant policy
 is proven, configure DNS `10.60.3.4` and routes `10.50.0.0/16`, `10.60.0.0/16`
 in its supported profile, then publish reviewed runtime images from that private
-client into the foundation ACR. Use `az acr login --name <output-registry-name>
---subscription <configured-id>`, build `site\Dockerfile` with repo-root context,
-build `site\openplc` separately, tag/push both and record their **digests**, not
-mutable tags. ACR is never opened publicly to make publishing work.
+client into the foundation ACR:
+
+```powershell
+python scripts\images.py build
+python scripts\images.py publish --manifest .local\deployment.json
+```
+
+Copy the printed digest references from `.local\images.json` into the deployment
+manifest. Bootstrap accepts only **digests**, not mutable tags. ACR is never
+opened publicly to make publishing work.
 
 Each external Key Vault secret is one JSON object. The HMI secret contains
 `HMI_SESSION_KEY` (>=32 chars), `HMI_USERS` (JSON-string mapping unique local
@@ -172,6 +178,10 @@ seconds; a stalled simulator is not reported as fresh healthy sensor evidence.
 HMI audit/outbox stores are bounded at 100,000 rows and fail explicitly rather
 than silently dropping old evidence. Approved archive/rotation is required before
 local audit capacity is exhausted; local disk exhaustion remains an acceptance test.
+`ObservedAt` retains source observation time independently of Monitor's
+`TimeGenerated` handling. Health/bounds rules use that field, so replayed old
+backlog cannot make stale collection look fresh. Query repeated deliveries by
+stable `EventId`; delivery is at-least-once, not exactly-once.
 
 Cloud-init runs on first provisioning, not every customData update. To change
 bootstrap/images, use reviewed VM replacement or a full destroy/recreate, not a
@@ -203,6 +213,11 @@ is no automatic cross-environment evidence export/restore policy in this phase.
 If retention across teardown is required, destruction is blocked until approved
 independent exports and tested restore exist. Re-run foundation/image publishing/
 VM deployment/seed/verification to recreate an empty environment from source.
+ACR images are also destroyed. For identical pinned bits, export both reviewed
+images using `python scripts\images.py export --archive <independent-file-path>`
+and test `docker image load --input <archive>` outside the managed resource groups,
+then republish them after recreation. A fresh source rebuild may have different
+base-package/transitive-dependency bytes and must be retested with new digests.
 
 ## Live acceptance matrix (not executed by unit tests)
 

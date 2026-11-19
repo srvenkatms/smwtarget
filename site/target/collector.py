@@ -18,7 +18,8 @@ LOG = logging.getLogger(__name__)
 
 
 def event(source, kind, payload, event_id=None):
-    return {"TimeGenerated": datetime.now(timezone.utc).isoformat(),
+    observed = datetime.now(timezone.utc).isoformat()
+    return {"TimeGenerated": observed, "ObservedAt": observed,
             "EventId": event_id or str(uuid.uuid4()), "UtilityId": "utility-demo-001",
             "Source": source, "Kind": kind, "Payload": json.dumps(payload, allow_nan=False),
             "Simulation": True, "SchemaVersion": "1"}

@@ -1,5 +1,10 @@
 # Target physical architecture: Azure-hosted utility and multi-agent platform
 
+> **Full future architecture, not the Phase 1 deployment inventory.**
+> The narrower [Phase 1 implementation/lifecycle](phase-1.md) and
+> [scope image](reference/phase-1-scope.png) define the current implementation.
+> Future platform/agent sections below remain proposals, not deployed services.
+
 ## Index
 
 | Section | Contents |
