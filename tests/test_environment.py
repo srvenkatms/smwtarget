@@ -11,6 +11,51 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIRMATION = "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE"
 
 
+@pytest.fixture
+def owner_dispatch(monkeypatch):
+    values = {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REPOSITORY": "srvenkatms/smwtarget",
+        "GITHUB_REPOSITORY_ID": "1464531534",
+        "GITHUB_REPOSITORY_OWNER": "srvenkatms",
+        "GITHUB_REPOSITORY_OWNER_ID": "66653353",
+        "GITHUB_ACTOR_ID": "66653353",
+        "GITHUB_TRIGGERING_ACTOR": "srvenkatms",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_WORKFLOW_REF": "srvenkatms/smwtarget/.github/workflows/environment.yml@refs/heads/main",
+        "GITHUB_SHA": "a" * 40,
+        "GITHUB_WORKFLOW_SHA": "a" * 40,
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_owner_can_authorize_manual_dispatch_without_environment(owner_dispatch, monkeypatch):
+    monkeypatch.delenv("GITHUB_ENVIRONMENT", raising=False)
+    environment.authorize_github()
+
+
+@pytest.mark.parametrize("key,value", [
+    ("GITHUB_EVENT_NAME", "push"),
+    ("GITHUB_ACTOR_ID", "1234"),
+    ("GITHUB_TRIGGERING_ACTOR", "another-collaborator"),
+    ("GITHUB_REPOSITORY_ID", "1234"),
+    ("GITHUB_REPOSITORY_OWNER_ID", "1234"),
+    ("GITHUB_REF", "refs/heads/feature"),
+    ("GITHUB_WORKFLOW_REF", "srvenkatms/smwtarget/.github/workflows/other.yml@refs/heads/main"),
+    ("GITHUB_SHA", "b" * 40),
+    ("GITHUB_WORKFLOW_SHA", ""),
+])
+def test_unapproved_dispatch_cannot_materialize_repository_secrets(
+        owner_dispatch, tmp_path, monkeypatch, key, value):
+    monkeypatch.setenv(key, value)
+    monkeypatch.delenv("TARGET_MANIFEST_JSON", raising=False)
+    path = tmp_path / "deployment.json"
+    with pytest.raises(ValueError, match="authorization|immutable"):
+        environment.github_inputs("teardown", path, None)
+    assert not path.exists()
+
+
 def test_complete_provision_preserves_unapproved_budget_gate(tmp_path, monkeypatch):
     data = json.loads((ROOT / "config" / "deployment.example.json").read_text())
     path = tmp_path / "deployment.json"
@@ -21,7 +66,7 @@ def test_complete_provision_preserves_unapproved_budget_gate(tmp_path, monkeypat
         environment.provision(path, tmp_path / "unneeded-context.json")
 
 
-def test_actions_teardown_needs_no_runtime_secret_values(tmp_path, monkeypatch):
+def test_actions_teardown_needs_no_runtime_secret_values(tmp_path, monkeypatch, owner_dispatch):
     data = json.loads((ROOT / "config" / "deployment.example.json").read_text())
     monkeypatch.setenv("TARGET_MANIFEST_JSON", json.dumps(data))
     for key in ("TARGET_SSH_PUBLIC_KEY", "TARGET_CONTEXT_JSON", "TARGET_WINDOWS_PASSWORD", "TARGET_TUNNEL_KEY"):

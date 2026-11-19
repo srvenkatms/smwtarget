@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -11,6 +12,26 @@ from publish_context import validate
 from verify import private_endpoint
 
 
+def authorize_github():
+    expected = {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REPOSITORY": "srvenkatms/smwtarget",
+        "GITHUB_REPOSITORY_ID": "1464531534",
+        "GITHUB_REPOSITORY_OWNER": "srvenkatms",
+        "GITHUB_REPOSITORY_OWNER_ID": "66653353",
+        "GITHUB_ACTOR_ID": "66653353",
+        "GITHUB_TRIGGERING_ACTOR": "srvenkatms",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_WORKFLOW_REF": "srvenkatms/smwtarget/.github/workflows/environment.yml@refs/heads/main",
+    }
+    for key, value in expected.items():
+        if os.environ.get(key) != value:
+            raise ValueError(f"Owner-triggered deployment authorization failed: {key}")
+    sha = os.environ.get("GITHUB_SHA", "")
+    if not re.fullmatch(r"[a-f0-9]{40}", sha) or os.environ.get("GITHUB_WORKFLOW_SHA") != sha:
+        raise ValueError("Deployment checkout must match the immutable dispatched workflow commit")
+
+
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2), encoding="utf-8")
@@ -18,7 +39,8 @@ def write_json(path, value):
 
 
 def github_inputs(action, manifest_path, context_path):
-    """Materialize protected Environment inputs, never secret values in command arguments."""
+    """Materialize owner-authorized repository inputs without logging secrets."""
+    authorize_github()
     data = json.loads(os.environ["TARGET_MANIFEST_JSON"])
     if action == "provision":
         ssh_path = manifest_path.with_suffix(".pub")
@@ -89,12 +111,13 @@ def main():
     parser.add_argument("--context-file", type=Path)
     parser.add_argument("--image-archive", type=Path, help="Independent docker-save archive with both :build tags")
     parser.add_argument("--confirm")
-    parser.add_argument("--github-environment", action="store_true")
+    parser.add_argument("--github-inputs", "--github-environment", dest="github_inputs",
+                        action="store_true", help="Read owner-authorized GitHub repository inputs")
     args = parser.parse_args()
     try:
         if args.action == "provision" and args.context_file is None:
             raise ValueError("Provision requires a reviewed --context-file")
-        if args.github_environment:
+        if args.github_inputs:
             github_inputs(args.action, args.manifest, args.context_file)
         if args.action == "teardown":
             lifecycle.destroy(lifecycle.load_manifest(args.manifest), args.confirm)

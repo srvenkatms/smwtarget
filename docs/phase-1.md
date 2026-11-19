@@ -178,23 +178,48 @@ partial deployments: paid foundations can keep billing after a failed run.
 
 `.github/workflows/environment.yml` supplies manual `provision` and `teardown`
 operations, serialized so teardown cannot overlap another lifecycle run.
-It is **not configured or live-proven**. It runs only from the repository default
+It is **not configured or live-proven**. It runs only from the private repository's default
 branch; publishing this feature branch does not merge or activate it there.
 The existing validation workflow still performs no Azure deployment.
-Read-only inspection on 2026-11-19 found no configured Environments, no
-repository self-hosted runners and an unprotected `main`; activation is blocked.
+The user explicitly selected **owner-triggered manual authorization** on
+2026-11-19 rather than independent reviewer approval. Both initial dispatch and
+reruns must be initiated by the owner; other actors, non-manual events,
+other repository/owner IDs, non-`main` refs and mismatched workflow/checkout
+commits fail before the private lifecycle job can proceed. Input materialization
+rechecks authorization. Actions and checkout commits are pinned.
+This is **not independent review or proof of a fresh interactive MFA ceremony**:
+an owner-authorized API token can dispatch as the owner. There is no GitHub
+Environment, required-reviewer or protected-branch feature dependency. Private
+Free-plan repository secrets lack the former Environment's reviewer boundary;
+limit repository/Actions/workflow write access and treat those credentials as
+privileged. Native human-VPN MFA and all manifest cost/security gates remain.
+Read-only inspection found zero repository runners, no live manifest and no
+lifecycle workflow on `main`; publishing this branch alone cannot activate it.
 
 Before enabling lifecycle runs, an authorized owner must:
 
-1. Configure a pre-existing GitHub Environment named `target-phase1` with required
-   reviewers and protected-branch-only deployments, and protect the default
-   branch. The workflow reads and checks these settings before its Azure job.
-   Required-reviewer availability for this **private** repository depends on the
-   GitHub plan; if unsupported, this is a real blocker, not a bypassed approval.
-2. Provide an Entra OIDC federated deployment principal for subject
-   `repo:srvenkatms/smwtarget:environment:target-phase1`, audience
-   `api://AzureADTokenExchange`, and issuer `https://token.actions.githubusercontent.com`.
-   Set Environment variable `AZURE_CLIENT_ID`. Review its exact subscription,
+1. Review/integrate the lifecycle code on `main` and restrict repository and
+   workflow administration to approved identities. Do not equate manual dispatch
+   by the owner with a second person's approval.
+2. Provide an Entra OIDC federated deployment principal with audience
+   `api://AzureADTokenExchange` and issuer `https://token.actions.githubusercontent.com`.
+   Set repository variable `AZURE_CLIENT_ID`. Configure the repository's OIDC
+   subject customization with ordered claim keys `repo`, `repository_visibility`,
+   `actor_id`, `event_name`, `workflow_ref`, `workflow_sha`; retain immutable
+   owner/repository IDs. The current read-only subject prefix is
+   `repo:srvenkatms@66653353/smwtarget@1464531534`. The exact trusted subject must
+   append `:repository_visibility:private:actor_id:66653353:event_name:workflow_dispatch:workflow_ref:srvenkatms/smwtarget/.github/workflows/environment.yml@refs/heads/main:workflow_sha:<APPROVED_40_CHARACTER_COMMIT>`.
+   Confirm the actual issued subject before accepting this trust as live-proven.
+   Never substitute a broad branch-only trust or keep an old Environment trust.
+   Each new workflow commit needs separately reviewed trust rotation; the
+   deployment identity must not be able to edit its own federated credentials.
+   Federated credentials have no native expiry field and removing them does not
+   revoke already-issued access tokens. This is owner authorization of a reviewed
+   workflow, not a one-use, per-operation, independently reviewed approval lease.
+   See the official [OIDC claims](https://docs.github.com/en/actions/reference/security/oidc),
+   [repository subject customization API](https://docs.github.com/en/rest/actions/oidc)
+   and [Entra exact-subject trust requirements](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-create-trust).
+   Review its exact subscription,
    resource-group, budget and secret-role deployment permissions; no tenant-wide
    permissions are granted by the workflow. Verify effective publisher-group
    membership/data-plane permissions for this identity as well. OIDC is not a
@@ -209,21 +234,21 @@ Before enabling lifecycle runs, an authorized owner must:
    is an outstanding prerequisite; its independent cost must also be priced.
    The job isolates Azure CLI state under runner temp and must run on a trusted
    clean runner, not a shared interactive user's CLI profile.
-4. Set Environment secrets `TARGET_MANIFEST_JSON` (the fully reviewed deployment
+4. Set repository secrets `TARGET_MANIFEST_JSON` (the fully reviewed deployment
    manifest), `TARGET_CONTEXT_JSON` (approved seed document),
-   `TARGET_WINDOWS_PASSWORD` and `TARGET_TUNNEL_KEY`. Set Environment variable
+   `TARGET_WINDOWS_PASSWORD` and `TARGET_TUNNEL_KEY`. Set repository variable
    `TARGET_SSH_PUBLIC_KEY`; optionally `TARGET_IMAGE_ARCHIVE` names a reviewed,
    independently restored archive on that runner. Runtime certificate/auth
    values remain versioned in external Key Vault, not in git. The job materializes
-   only its protected inputs locally and removes those input files on completion.
+   only its authorized inputs locally and removes those input files on completion.
 5. Dispatch the operation. Teardown additionally requires the exact evidence-loss
    confirmation shown above, but deliberately does not require new spending
    approval to remove an existing lab. Provision still enforces the full
    manifest approvals, actual costs, region/access and security prerequisites.
 
-Neither the Environment, its required-reviewer plan entitlement, federation,
-runner connectivity nor Azure access has been established by adding this
-workflow. No workflow was dispatched to provision/delete resources.
+Neither custom OIDC federation nor runner connectivity has been established by
+adding this workflow. Azure sign-in/provider registration were separately
+verified; no workflow was dispatched to provision/delete resources.
 The $1,500/month budget and all approval flags remain unchanged. Review the
 complete expected cost for the intended provisioned hours/rebuild cycles,
 including failed-cleanup exposure and external retained dependencies, before
@@ -502,7 +527,7 @@ No free trial, entitlement discount or P1/P2 simultaneous charge is assumed.
 
 | Required remaining input | Why it is **not zero** or prorated automatically |
 |---|---|
-| Independent private runner, network and GitHub plan (`R`) | Runner VM/host, disk, private routing/DNS, authentication mechanism, build/test/retry time and any Actions/plan charges are unpriced. It must survive teardown outside the four VMs. Environment-reviewer entitlement for this private repo and an approved unattended private path are not established. Do not invent a free hosted-runner replacement or use human-MFA bypass. |
+| Independent private runner, network and GitHub plan (`R`) | Runner VM/host, disk, private routing/DNS, authentication mechanism, build/test/retry time and any Actions/plan charges are outside this lab-only table; the conservative retained options below price them separately. Bootstrap must work when the four utility VMs are absent. Retaining a runner/network all month is a proposal, not inherent to that requirement: fully on-demand runner bootstrap/cleanup would need its own implementation and validation. The owner-triggered approval model does not itself provide private connectivity. Do not invent a free hosted-runner replacement or use human-MFA bypass. |
 | Entra/user/endpoint entitlements (`L`) | Need user counts, eligible CA/MFA and Windows/endpoint rights, existing-versus-new entitlement and purchase/cancellation term. Monthly/annual user licenses do not become an 8/730 fraction just because the lab runs eight hours. Defender billing scope can include other protected nodes, including a runner, and subscription-plan enablement is not implicitly reverted by deleting the lab. |
 | Durable secrets/certificates (`K`) | External Key Vault tier, read/rotation operations, CA issuance/renewal, independently retained access/network and RBAC/rotation controls need pricing. No secret/certificate is supplied for free by teardown/rebuild. |
 | Independent image/evidence archives and restore (`A`) | Need actual image/evidence GB, retention, redundancy, access tier, write/read/list/restore, encryption and network/export volume. Storage persists for the full selected retention, not just H. Cool/Cold/Archive early-deletion/retrieval charges may apply. Exact-image archives are necessary if identical bits are required after ACR deletion; evidence export/restore is not implemented. |
@@ -687,16 +712,16 @@ under GitHub's checked billing documentation, **not the Azure host/network or
 private-repository GitHub-hosted jobs**. Do not credit shared included usage
 already consumed by other work.
 
-**Private-repository approval entitlement is a concrete remaining gate.**
+**Private-repository approval model was explicitly changed by the user.**
 GitHub's required-reviewer documentation restricts that feature to **public**
 repositories on Free/Pro/Team. This repo is private and personally owned, as
-verified read-only. The current workflow requires those reviewers, so creating
-an Environment alone does not establish support. Confirm an eligible
-organization/Enterprise arrangement and any separately authorized ownership
-decision, or review an equivalent approval design before implementation.
-Do not make the repo public, remove the approval gate, buy a plan or transfer
-ownership automatically. Protected-default-branch integration, scoped OIDC/RBAC
-and all existing manifest/security gates also remain prerequisites.
+verified read-only. The user elected to keep this ownership and explicitly
+accepted owner-triggered manual authorization instead of independent review.
+The updated workflow therefore does not depend on paid private Environment
+features; this is a weaker approval model, **not an equivalent independent
+reviewer control**. Do not make the repo public, buy a plan or transfer ownership.
+Default-branch integration, exact custom OIDC/RBAC setup, private runner and all
+existing manifest/security gates still remain prerequisites.
 
 Official evidence checked **2026-11-19**: the prior regional Retail API filters
 cover VM/E10/firewall/VPN/IP/Blob/security rates.

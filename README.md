@@ -24,14 +24,14 @@ publishing; `.github\workflows\validate.yml` checks offline code and real OpenPL
 The intended operating model is **provision the complete lab, tear it down,
 then rebuild from IaC when needed**, not leave services paused. The manual
 `.github\workflows\environment.yml` entry point orchestrates provision/teardown,
-but requires protected-Environment/OIDC/private-runner setup and all deployment
+but requires owner-authorized OIDC/private-runner setup and all deployment
 gates; it has not deployed or torn down Azure resources.
 See [disposable lab operation](docs/phase-1.md#disposable-lab-operation).
 Fresh rebuild preflight blocks soft-deleted Log Analytics workspaces instead
 of silently recovering old logs. Same-name recreation can require the 14-day
 recovery window to expire; no permanent purge is performed.
 Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
-this is not authorization to deploy, exceed the budget or downgrade security.
+this does not authorize exceeding the budget or dropping other security requirements.
 The [actual-default cost estimate](docs/phase-1.md#actual-default-indicative-monthly-estimate-2026-11-19)
 for the selected D2s_v4 planning defaults is **$1,942.25/month before usage/security licensing**, above that limit;
 the same-region modest-usage scenario is **$2,024.71/month** before
@@ -39,8 +39,10 @@ security add-ons and other unresolved costs.
 [On-demand scenarios for the selected VM plan](docs/phase-1.md#selected-vm-plan-disposable-lab-cost-scenarios-2026-11-19)
 price full teardown/rebuild with D2s_v4 VMs, billing-granularity
 reserves and explicit outstanding external/license costs. Full cost approval
-remains outstanding. The user selected four D2s_v4 VMs for planning only;
-this is not deployment approval and no cost/security approval flags were changed.
+remains outstanding. The user selected four D2s_v4 VMs and subsequently requested
+deployment with owner-triggered manual authorization instead of independent
+GitHub Environment review. This does not mark unverified cost/security prerequisites
+as complete; their manifest flags remain unchanged.
 [Independent runner proposals](docs/phase-1.md#independent-runner-preparation-and-pricing-2026-11-19)
 are priced separately, including retained network/security overhead; neither
 network option is selected or provisioned.
