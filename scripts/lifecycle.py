@@ -126,6 +126,41 @@ def sku_supports_deployment(sku, location, zones=()):
     return True
 
 
+def assert_no_recoverable_workspaces():
+    # Subscription listing includes workspaces whose resource group was deleted.
+    url = (f"https://management.azure.com/subscriptions/{SUBSCRIPTION}"
+           "/providers/Microsoft.OperationalInsights/deletedWorkspaces?api-version=2023-09-01")
+    try:
+        inventory = az("rest", "--method", "get", "--url", url)
+    except (RuntimeError, json.JSONDecodeError) as error:
+        raise RuntimeError(
+            "Cannot verify deleted Log Analytics workspace inventory; check subscription-level "
+            "Microsoft.OperationalInsights/deletedWorkspaces/read access and API connectivity "
+            "before retrying preflight. No workspace was purged or recovered.") from error
+    if (not isinstance(inventory, dict) or not isinstance(inventory.get("value"), list)
+            or inventory.get("nextLink")):
+        raise RuntimeError("Deleted workspace inventory is incomplete or malformed; fresh rebuild is blocked")
+    prefix = (f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{GROUPS[1]}"
+              "/providers/Microsoft.OperationalInsights/workspaces/").casefold()
+    conflicts = []
+    for workspace in inventory["value"]:
+        resource_id = workspace.get("id") if isinstance(workspace, dict) else None
+        if not isinstance(resource_id, str) or not re.fullmatch(
+                r"/subscriptions/[^/]+/resourceGroups/[^/]+/providers/"
+                r"Microsoft\.OperationalInsights/workspaces/[^/]+", resource_id, re.IGNORECASE):
+            raise RuntimeError("Deleted workspace inventory has an invalid resource ID; fresh rebuild is blocked")
+        # The data group is exclusively Target-owned; conservatively block any
+        # recoverable workspace there rather than reimplement ARM uniqueString().
+        if resource_id.casefold().startswith(prefix):
+            conflicts.append(resource_id)
+    if conflicts:
+        raise RuntimeError(
+            "Fresh rebuild blocked by soft-deleted Log Analytics workspace(s): " + ", ".join(conflicts)
+            + ". Same-name ARM creation can recover old evidence. Wait for the 14-day recovery "
+            "window to expire and rerun preflight. Earlier purge/recovery or a naming change needs "
+            "separate explicit review and approval; no workspace was purged or recovered.")
+
+
 def preflight(manifest):
     gates(manifest)
     context()
@@ -137,6 +172,7 @@ def preflight(manifest):
     missing = {name for name in required if name.casefold() not in registered}
     if missing:
         raise RuntimeError(f"Providers require authorized registration: {sorted(missing)}")
+    assert_no_recoverable_workspaces()
     skus = az("vm", "list-skus", "--location", manifest["location"], "--resource-type", "virtualMachines",
               "--all")
     for name in (manifest["linuxVmSize"], manifest["windowsVmSize"]):
@@ -253,7 +289,7 @@ def destroy(manifest, confirmation):
     if confirmation != expected:
         raise ValueError("Destroy requires exact --confirm: " + expected)
     print("Deleting only:", ", ".join(GROUPS))
-    print("PERMANENT LOSS: VMs/disks, evidence, indexes, logs, context and cases. Soft delete is NOT an RG backup.")
+    print("DATA LOSS: VMs/disks, evidence, indexes, logs, context and cases. Soft delete is NOT an RG backup.")
     existing = []
     site_vms = []
     for name in GROUPS:
@@ -289,6 +325,8 @@ def destroy(manifest, confirmation):
         if any(role["id"].lower() == role_id.lower() for role in az("role", "assignment", "list", "--scope", scope)):
             raise RuntimeError("Teardown incomplete: managed external secret assignment still exists")
     print("Managed groups, budget and scoped secret assignments verified absent.")
+    print("Log Analytics can remain soft-deleted for 14 days; no workspace purge/recovery was performed.")
+    print("Fresh rebuild preflight blocks recoverable workspaces in the managed data group.")
     print("External secret values/tenant prerequisites retained by their owners; deployment history is not a running lab.")
 
 

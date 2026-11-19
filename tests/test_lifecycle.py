@@ -79,7 +79,8 @@ def test_zone_only_allowance_does_not_override_location_eligibility():
     assert lifecycle.sku_supports_deployment({"restrictions": [{"type": "Unknown"}]}, "westus3") is False
 
 
-def test_regional_preflight_accepts_zone_only_sku_restrictions(monkeypatch):
+@pytest.fixture
+def preflight_inputs(monkeypatch):
     data = manifest()
     data.update(linuxImageVersion="1.2.3", windowsImageVersion="1.2.3")
     calls = []
@@ -90,13 +91,21 @@ def test_regional_preflight_accepts_zone_only_sku_restrictions(monkeypatch):
     )]
     zone_only = {"type": "Zone", "restrictionInfo": {"locations": ["westus3"], "zones": ["1", "2", "3"]}}
     skus = [{"name": name, "restrictions": [zone_only]} for name in (data["linuxVmSize"], data["windowsVmSize"])]
+    responses = {"providers": providers, "skus": skus, "deleted": {"value": []}}
 
     def az(*args):
         calls.append(args)
         if args[:2] == ("provider", "list"):
-            return providers
+            return responses["providers"]
+        if args[:1] == ("rest",):
+            assert args == ("rest", "--method", "get", "--url",
+                            f"https://management.azure.com/subscriptions/{lifecycle.SUBSCRIPTION}"
+                            "/providers/Microsoft.OperationalInsights/deletedWorkspaces?api-version=2023-09-01")
+            if isinstance(responses["deleted"], Exception):
+                raise responses["deleted"]
+            return responses["deleted"]
         if args[:2] == ("vm", "list-skus"):
-            return skus
+            return responses["skus"]
         if args[:3] == ("vm", "image", "show"):
             return {}
         if args[:2] == ("group", "exists"):
@@ -106,17 +115,69 @@ def test_regional_preflight_accepts_zone_only_sku_restrictions(monkeypatch):
     monkeypatch.setattr(lifecycle, "gates", lambda data: None)
     monkeypatch.setattr(lifecycle, "context", lambda: None)
     monkeypatch.setattr(lifecycle, "az", az)
+    return data, responses, calls
+
+
+def test_regional_preflight_accepts_zone_only_sku_restrictions(preflight_inputs):
+    data, responses, calls = preflight_inputs
     lifecycle.preflight(data)
     assert len([call for call in calls if call[:3] == ("vm", "image", "show")]) == 2
+    skus = responses["skus"]
     skus[0]["restrictions"].append({"type": "Location", "values": ["westus3"]})
     with pytest.raises(RuntimeError, match="unavailable/restricted"):
         lifecycle.preflight(data)
     skus.clear()
     with pytest.raises(RuntimeError, match="unavailable/restricted"):
         lifecycle.preflight(data)
-    providers[0]["registrationState"] = "NotRegistered"
+    responses["providers"][0]["registrationState"] = "NotRegistered"
     with pytest.raises(RuntimeError, match="registration"):
         lifecycle.preflight(data)
+
+
+@pytest.mark.parametrize("subscription,group,blocked", [
+    (lifecycle.SUBSCRIPTION.upper(), lifecycle.GROUPS[1].upper(), True),
+    (lifecycle.SUBSCRIPTION, "unrelated-group", False),
+    (lifecycle.SUBSCRIPTION, lifecycle.GROUPS[1] + "-other", False),
+    ("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", lifecycle.GROUPS[1], False),
+])
+def test_recoverable_workspace_scope_blocks_before_foundation_writes(
+        preflight_inputs, monkeypatch, subscription, group, blocked):
+    data, responses, calls = preflight_inputs
+    responses["deleted"] = {"value": [{
+        "id": f"/subscriptions/{subscription}/resourcegroups/{group}"
+              "/providers/microsoft.operationalinsights/workspaces/law-target-old",
+    }]}
+    monkeypatch.setattr(lifecycle, "compile_bicep", lambda: pytest.fail("No foundation preparation allowed"))
+    if blocked:
+        with pytest.raises(RuntimeError, match="Same-name ARM creation can recover old evidence"):
+            lifecycle.deploy(data, "foundation")
+        assert len(calls) == 2
+    else:
+        lifecycle.preflight(data)
+        assert any(call[:2] == ("vm", "list-skus") for call in calls)
+    assert not any("create" in call or "delete" in call or "recover" in call for call in calls)
+
+
+@pytest.mark.parametrize("inventory", [
+    None, {}, {"value": [None]}, {"value": [{"id": ""}]},
+    {"value": [], "nextLink": "https://management.azure.com/more"},
+])
+def test_incomplete_deleted_workspace_inventory_fails_closed(preflight_inputs, inventory):
+    data, responses, calls = preflight_inputs
+    responses["deleted"] = inventory
+    with pytest.raises(RuntimeError, match="[Dd]eleted workspace inventory"):
+        lifecycle.preflight(data)
+    assert len(calls) == 2
+
+
+def test_deleted_workspace_read_failure_never_falls_back_to_empty_inventory(preflight_inputs, monkeypatch):
+    data, responses, calls = preflight_inputs
+    responses["deleted"] = RuntimeError("403 read denied")
+    monkeypatch.setattr(lifecycle, "compile_bicep", lambda: pytest.fail("No foundation preparation allowed"))
+    with pytest.raises(RuntimeError, match="deletedWorkspaces/read") as error:
+        lifecycle.deploy(data, "foundation")
+    assert str(error.value.__cause__) == "403 read denied"
+    assert len(calls) == 2
 
 
 def test_sku_availability_does_not_waive_the_quota_review_gate(monkeypatch):

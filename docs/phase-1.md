@@ -46,6 +46,10 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
 
 1. Correct tenant/subscription access, provider registration and scoped resource/
    role deployment permission; never change/fall back to a shared default subscription.
+   Preflight also requires subscription-level
+   `Microsoft.OperationalInsights/deletedWorkspaces/read` permission. A failed
+   or incomplete deleted-workspace inventory blocks deployment, not an assumed
+   empty recycle bin. Granting this permission is not automated or authorized here.
 2. Full cost estimate within the confirmed **$1,500 monthly** budget and explicit
    deployment approval; period confirmation alone does not satisfy this gate.
    Firewall/VPN/DNS/ACR/Search keep billing with VMs deallocated. Budget alerts do
@@ -118,6 +122,42 @@ inventory/private-DNS/TCP checks. Live acceptance is still separate. It refuses
 to replace existing VMs; explicitly tear down before a fresh rebuild.
 An owned foundation-only partial deployment can be retried.
 
+### Log Analytics soft deletion and fresh rebuilds
+
+The workspace name remains deterministic:
+`law-target-${uniqueString(subscription().id, resourceGroup().id)}` in the
+fixed managed data group. Deleting/recreating that group does not rotate the
+workspace name. Azure retains a soft-deleted workspace for **14 days**;
+the [official recovery procedure](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace)
+uses the same ARM **Create Or Update** operation and same subscription/group/
+name/location to restore retained data and agent connections. A normal Bicep
+redeployment is therefore **not** a safe way to demand empty logs.
+
+Before any lifecycle `plan`, `foundation` or `deploy`, including both provision
+phases, preflight makes a read-only subscription-wide
+[deleted-workspace inventory request](https://learn.microsoft.com/en-us/rest/api/loganalytics/deleted-workspaces/list?view=rest-loganalytics-2023-09-01).
+It works even after the data group is gone and avoids an inherited CLI default
+resource-group filter. Any recoverable workspace in the **exclusively managed
+data group** conservatively blocks deployment, irrespective of name/tags;
+unrelated groups/subscriptions are not treated as collisions. This deliberately
+does not duplicate ARM's `uniqueString()` algorithm in Python. Read errors,
+malformed responses and incomplete/paginated inventories fail closed before
+paid foundation creation. An existing active foundation can still be retried
+when no recoverable workspace is present.
+
+**Remaining limitation:** an immediate fresh same-name rebuild after teardown
+is blocked until Azure's recovery window expires and preflight succeeds.
+Earlier reuse requires a separately reviewed naming-generation design or
+explicitly authorized permanent deletion; neither is implemented or authorized.
+The lifecycle never purges or recovers a workspace automatically, including
+during teardown. Group-absence verification is not proof of purged log data or
+immediate name reuse. The check is point-in-time, not an atomic ARM
+create-only condition; do not mutate/delete workspaces concurrently outside
+the serialized lifecycle. Inventory propagation can also lag deletion; live
+teardown/rebuild acceptance is still outstanding.
+
+### Image pins and evidence loss
+
 The input manifest is never overwritten. Resolved image pins are saved in a
 sibling `<manifest-name>.provisioned.json`; deployment outputs remain separate.
 Existing nonempty image pins must match published bits. To preserve identical
@@ -126,8 +166,9 @@ teardown and use the archive on rebuild. Otherwise a source rebuild can produce
 new transitive-dependency bytes; the actual-image tests run again, and changed
 reviewed pins require a new explicit review rather than automatic replacement.
 
-Teardown is **data-destructive**. A rebuild creates empty stores and republishes
-reviewed seed/index foundations, not previous telemetry, audits, cases or logs.
+Teardown is **data-destructive**. A permitted fresh rebuild creates empty stores
+and republishes reviewed seed/index foundations, not previous telemetry, audits,
+cases or logs.
 Required evidence must be independently exported and restore-tested first;
 there is no automatic export/restore implementation. Provisioning failures do
 not trigger automatic destructive rollback. Inspect and explicitly tear down
@@ -470,11 +511,11 @@ calendar effects. The Azure budget currently filters managed groups only;
 that filter does not automatically include external prerequisites or licenses.
 
 Deletion also has operational tails: Log Analytics soft deletion retains its
-name for 14 days unless explicitly recovered/permanently deleted. A quick
-same-name rebuild must verify that behavior; an empty fresh workspace is not
-guaranteed by resource-group deletion alone. No purge/restore behavior is changed
-or authorized by this pricing document. Validate each service's residual
-billing and recreation behavior instead of promising instant zero billing.
+name for 14 days. The [fresh-rebuild guard](#log-analytics-soft-deletion-and-fresh-rebuilds)
+blocks recoverable workspaces before foundation deployment rather than
+implicitly restoring old evidence. No purge/recovery is authorized. Validate
+each service's residual billing and recreation behavior instead of promising
+instant zero billing or immediate empty same-name recreation.
 
 Granularity references checked **2026-11-19**, in addition to the API/rate
 filters above:

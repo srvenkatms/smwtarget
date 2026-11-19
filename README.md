@@ -27,6 +27,9 @@ then rebuild from IaC when needed**, not leave services paused. The manual
 but requires protected-Environment/OIDC/private-runner setup and all deployment
 gates; it has not deployed or torn down Azure resources.
 See [disposable lab operation](docs/phase-1.md#disposable-lab-operation).
+Fresh rebuild preflight blocks soft-deleted Log Analytics workspaces instead
+of silently recovering old logs. Same-name recreation can require the 14-day
+recovery window to expire; no permanent purge is performed.
 Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
 this is not authorization to deploy, exceed the budget or downgrade security.
 The [actual-default cost estimate](docs/phase-1.md#actual-default-indicative-monthly-estimate-2026-11-19)
