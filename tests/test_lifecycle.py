@@ -1,6 +1,7 @@
 import base64
 import copy
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -83,3 +84,18 @@ def test_bootstrap_digest_pins_and_excludes_secret_values():
     data["runtimeImage"] = registry + "/target:latest"
     with pytest.raises(ValueError, match="digest"):
         bootstrap.render(data, foundation)
+
+
+def test_partial_deployment_cleanup_matches_only_owned_external_roles(monkeypatch):
+    secret = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/external/providers/Microsoft.KeyVault/vaults/auth/secrets/hmi"
+    principal = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    assignment = str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+                               "-".join((secret, principal, "runtime-secret"))))
+    own = {"name": assignment, "principalId": principal,
+           "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/4633458b-17de-408a-b874-0445c86b69e6",
+           "id": secret + "/providers/Microsoft.Authorization/roleAssignments/" + assignment}
+    unrelated = {**own, "name": "unrelated", "id": "do-not-delete"}
+    monkeypatch.setattr(lifecycle, "az", lambda *args: [own, unrelated])
+    assert lifecycle.external_assignments({"hmiSecretResourceId": secret}, [
+        {"name": "vm-tgt-hmi", "identity": {"principalId": principal}}
+    ]) == [own["id"]]

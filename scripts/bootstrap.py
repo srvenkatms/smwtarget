@@ -31,6 +31,8 @@ def render(manifest, foundation):
             {"path": "/opt/target/bootstrap.py", "permissions": "0700",
              "encoding": "b64", "content": base64.b64encode(source.encode()).decode()},
             {"path": "/opt/target/config.json", "permissions": "0600", "content": json.dumps(config)},
+            {"path": "/etc/docker/daemon.json", "permissions": "0644",
+             "content": json.dumps({"ip-forward": False, "iptables": False, "ip6tables": False, "bridge": "none"})},
         ]
         unit = """[Unit]
 Description=Target immutable site bootstrap
@@ -50,7 +52,7 @@ WantedBy=multi-user.target
         document = "#cloud-config\n" + json.dumps({
             "package_update": True, "packages": ["docker.io", "python3", "rsyslog"],
             "write_files": files,
-            "runcmd": [["systemctl", "enable", "--now", "docker"],
+            "runcmd": [["systemctl", "enable", "docker"], ["systemctl", "restart", "docker"],
                        ["systemctl", "daemon-reload"],
                        ["systemctl", "enable", "--now", "target-bootstrap"]],
         })

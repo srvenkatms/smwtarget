@@ -27,10 +27,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements-dev.txt
+      - run: docker build -t target-runtime:test -f site/Dockerfile .
       - run: docker build -t target-openplc:test site/openplc
       - run: python -m pytest -m openplc --junitxml=actual-openplc.xml
-      - uses: actions/upload-artifact@v4
+      - name: Record actual runtime results
         if: always()
-        with:
-          name: actual-openplc-results
-          path: actual-openplc.xml
+        run: python scripts/summarize_tests.py actual-openplc.xml

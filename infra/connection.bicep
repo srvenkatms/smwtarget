@@ -10,7 +10,10 @@ resource connection 'Microsoft.Network/connections@2023-11-01' = {
   tags: tags
   properties: {
     connectionType: 'Vnet2Vnet'
+    // The connection REST API accepts gateway ID references, not inline gateway definitions.
+    #disable-next-line BCP035
     virtualNetworkGateway1: { id: gatewayId }
+    #disable-next-line BCP035
     virtualNetworkGateway2: { id: peerGatewayId }
     enableBgp: true
     sharedKey: key

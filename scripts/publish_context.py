@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from lifecycle import context, load_manifest, outputs
+from lifecycle import context, gates, load_manifest, outputs
 
 
 def validate(document, approved=False):
@@ -84,7 +84,7 @@ def main():
     if args.publish:
         if not args.manifest:
             parser.error("--publish requires --manifest")
-        load_manifest(args.manifest)
+        gates(load_manifest(args.manifest))
         context()
         publish(document, outputs()["foundation"])
     else:

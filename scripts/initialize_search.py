@@ -6,7 +6,7 @@ from azure.search.documents.indexes import SearchIndexClient
 from azure.search.documents.indexes.models import SearchIndex, SimpleField, SearchableField, SearchFieldDataType
 from azure.core.exceptions import ResourceNotFoundError
 
-from lifecycle import TENANT, SUBSCRIPTION, context, load_manifest, outputs
+from lifecycle import TENANT, SUBSCRIPTION, context, gates, load_manifest, outputs
 
 FIELDS = [
     SimpleField(name="id", type=SearchFieldDataType.String, key=True),
@@ -21,7 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True)
     args = parser.parse_args()
-    load_manifest(args.manifest)
+    gates(load_manifest(args.manifest))
     context()
     credential = AzureCliCredential(tenant_id=TENANT, subscription=SUBSCRIPTION)
     client = SearchIndexClient(outputs()["foundation"]["searchUrl"], credential)

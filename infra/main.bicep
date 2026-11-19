@@ -21,12 +21,16 @@ param publisherObjectId string
 @description('Use Microsoft-registered Azure VPN Client audience valid for this cloud and tenant.')
 param vpnAudience string = 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
 @description('Existing secret resource IDs to scope Key Vault Secrets User assignments.')
+#disable-next-line secure-secrets-in-params
 param hmiSecretResourceId string = ''
+#disable-next-line secure-secrets-in-params
 param edgeSecretResourceId string = ''
 @description('Base64 cloud-init documents rendered from versioned bootstrap after outputs are available.')
 param linuxCustomData object = {}
 param linuxVmSize string = 'Standard_B2s'
 param windowsVmSize string = 'Standard_D2s_v5'
+param linuxImageVersion string
+param windowsImageVersion string
 param budgetAmount int
 @allowed(['Monthly', 'Quarterly', 'Annually'])
 param budgetPeriod string
@@ -112,6 +116,7 @@ module stores 'data.bicep' = {
     cloudVnetId: cloudNetwork.outputs.vnetId
     enableSentinel: enableSentinel
     publisherObjectId: publisherObjectId
+    notificationEmails: budgetContactEmails
   }
 }
 module machines 'compute.bicep' = if (deploySite) {
@@ -127,6 +132,8 @@ module machines 'compute.bicep' = if (deploySite) {
     linuxCustomData: linuxCustomData
     linuxVmSize: linuxVmSize
     windowsVmSize: windowsVmSize
+    linuxImageVersion: linuxImageVersion
+    windowsImageVersion: windowsImageVersion
     operatorGroupObjectId: operatorGroupObjectId
     administratorGroupObjectId: administratorGroupObjectId
     dcrId: stores.outputs.hostDcrId
@@ -225,3 +232,4 @@ output gatewayIds array = [siteNetwork.outputs.gatewayId, cloudNetwork.outputs.g
 output firewallId string = siteNetwork.outputs.firewallId
 output privateDnsResolver string = '10.60.3.4'
 output externalRoleIds array = deploySite ? [hmiSecretRole!.outputs.assignmentId, edgeSecretRole!.outputs.assignmentId] : []
+output siteDeployed bool = deploySite

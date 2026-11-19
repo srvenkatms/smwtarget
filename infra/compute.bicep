@@ -8,6 +8,8 @@ param windowsPassword string
 param linuxCustomData object
 param linuxVmSize string
 param windowsVmSize string
+param linuxImageVersion string
+param windowsImageVersion string
 param operatorGroupObjectId string
 param administratorGroupObjectId string
 param dcrId string
@@ -44,9 +46,9 @@ resource vms 'Microsoft.Compute/virtualMachines@2024-07-01' = [for (spec, i) in 
     securityProfile: { securityType: 'TrustedLaunch', uefiSettings: { secureBootEnabled: true, vTpmEnabled: true } }
     storageProfile: {
       imageReference: spec.windows ? {
-        publisher: 'MicrosoftWindowsServer', offer: 'WindowsServer', sku: '2022-datacenter-azure-edition', version: 'latest'
+        publisher: 'MicrosoftWindowsServer', offer: 'WindowsServer', sku: '2022-datacenter-azure-edition', version: windowsImageVersion
       } : {
-        publisher: 'Canonical', offer: 'ubuntu-24_04-lts', sku: 'server', version: 'latest'
+        publisher: 'Canonical', offer: 'ubuntu-24_04-lts', sku: 'server', version: linuxImageVersion
       }
       osDisk: { createOption: 'FromImage', managedDisk: { storageAccountType: 'StandardSSD_LRS' }, deleteOption: 'Delete' }
     }

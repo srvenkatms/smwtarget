@@ -8,9 +8,13 @@ from pathlib import Path
 class Outbox:
     def __init__(self, path, limit=100000):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(path, os.O_CREAT | os.O_WRONLY, 0o660)
-        os.close(descriptor)
-        os.chmod(path, 0o660)
+        try:
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o660)
+        except FileExistsError:
+            pass
+        else:
+            os.close(descriptor)
+            os.chmod(path, 0o660)
         self.db = sqlite3.connect(path, timeout=30)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, stream TEXT, body TEXT)")

@@ -5,6 +5,7 @@ param siteVnetId string
 param cloudVnetId string
 param enableSentinel bool
 param publisherObjectId string
+param notificationEmails array
 var suffix = uniqueString(subscription().id, resourceGroup().id)
 var evidenceColumns = [
   { name: 'TimeGenerated', type: 'datetime' }
@@ -188,7 +189,6 @@ resource search 'Microsoft.Search/searchServices@2023-11-01' = {
     hostingMode: 'default'
     publicNetworkAccess: 'disabled'
     disableLocalAuth: true
-    authOptions: { aadOrApiKey: { aadAuthFailureMode: 'http401WithBearerChallenge' } }
   }
 }
 resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
@@ -201,10 +201,11 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
     publicNetworkAccess: 'Disabled'
     networkRuleSet: { defaultAction: 'Deny' }
     networkRuleBypassOptions: 'None'
+    dataEndpointEnabled: true
   }
 }
 var targets = [
-  { name: 'blob', id: storage.id, group: 'blob', zones: ['privatelink.blob.core.windows.net'] }
+  { name: 'blob', id: storage.id, group: 'blob', zones: ['privatelink.blob.${environment().suffixes.storage}'] }
   { name: 'cosmos', id: cosmos.id, group: 'Sql', zones: ['privatelink.documents.azure.com'] }
   { name: 'search', id: search.id, group: 'searchService', zones: ['privatelink.search.windows.net'] }
   { name: 'registry', id: registry.id, group: 'registry', zones: ['privatelink.azurecr.io'] }
@@ -213,11 +214,11 @@ var targets = [
     'privatelink.oms.opinsights.azure.com'
     'privatelink.ods.opinsights.azure.com'
     'privatelink.agentsvc.azure-automation.net'
-    'privatelink.blob.core.windows.net'
+    'privatelink.blob.${environment().suffixes.storage}'
   ] }
 ]
 var zoneNames = [
-  'privatelink.blob.core.windows.net'
+  'privatelink.blob.${environment().suffixes.storage}'
   'privatelink.documents.azure.com'
   'privatelink.search.windows.net'
   'privatelink.azurecr.io'
@@ -251,7 +252,11 @@ resource endpoints 'Microsoft.Network/privateEndpoints@2023-11-01' = [for target
     subnet: { id: endpointSubnetId }
     privateLinkServiceConnections: [{
       name: target.name
-      properties: { privateLinkServiceId: target.id, groupIds: [target.group] }
+      properties: {
+        #disable-next-line use-resource-id-functions
+        privateLinkServiceId: target.id
+        groupIds: [target.group]
+      }
     }]
   }
   dependsOn: [scopedDce, scopedWorkspace]
@@ -272,15 +277,15 @@ resource sentinel 'Microsoft.SecurityInsights/onboardingStates@2024-03-01' = if 
   scope: workspace
   properties: { customerManagedKey: false }
 }
-resource blobPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storage.id, publisherObjectId, 'blob-publisher')
-  scope: storage
+resource blobPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for i in [1, 2]: {
+  name: guid(containers[i].id, publisherObjectId, 'blob-publisher')
+  scope: containers[i]
   properties: {
     principalId: publisherObjectId
     principalType: 'Group'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
   }
-}
+}]
 resource cosmosPublisher 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-05-15' = {
   parent: cosmos
   name: guid(cosmos.id, publisherObjectId, 'context-publisher')
@@ -308,6 +313,20 @@ resource acrPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '8311e382-0749-4cb8-b61a-304f252e45ec')
   }
 }
+resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
+  name: 'target-monitoring-notifications'
+  location: 'global'
+  tags: tags
+  properties: {
+    groupShortName: 'TargetOps'
+    enabled: true
+    emailReceivers: [for (email, i) in notificationEmails: {
+      name: 'approved-operator-${i}'
+      emailAddress: email
+      useCommonAlertSchema: true
+    }]
+  }
+}
 resource health 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   name: 'target-collection-freshness'
   location: location
@@ -320,6 +339,7 @@ resource health 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     windowSize: 'PT15M'
     scopes: [workspace.id]
     autoMitigate: true
+    actions: { actionGroups: [actionGroup.id] }
     criteria: {
       allOf: [{
         query: '''
@@ -335,6 +355,7 @@ expected | join kind=leftouter seen on Source | where isnull(Last)
       }]
     }
   }
+  dependsOn: [table]
 }
 resource processAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   name: 'target-process-bounds'
@@ -348,6 +369,7 @@ resource processAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     windowSize: 'PT5M'
     scopes: [workspace.id]
     autoMitigate: true
+    actions: { actionGroups: [actionGroup.id] }
     criteria: {
       allOf: [{
         query: '''
@@ -363,6 +385,7 @@ or todouble(p.ClResidual) < 0.2 or todouble(p.ClResidual) > 4
       }]
     }
   }
+  dependsOn: [table]
 }
 output dcrName string = dcr.name
 output hostDcrId string = hostDcr.id

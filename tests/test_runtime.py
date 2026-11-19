@@ -3,6 +3,8 @@ import importlib
 import json
 import struct
 import sys
+import os
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -44,6 +46,17 @@ def test_network_write_is_rejected_without_upstream_contact():
             server.close()
             await server.wait_closed()
     asyncio.run(check())
+
+
+def test_stale_sensor_frame_is_not_relabelled_as_fresh_collection(tmp_path, monkeypatch):
+    sensors = tmp_path / "inputs.bin"
+    sensors.write_bytes(b"\x00" * 6)
+    os.utime(sensors, (time.time() - 30, time.time() - 30))
+    monkeypatch.setenv("SWU_SENSOR_FILE", str(sensors))
+    proxy = ModbusProxy("127.0.0.1", 1, set())
+    with pytest.raises(ConnectionError, match="stale"):
+        asyncio.run(proxy.forward(frame(3, 0, 22)))
+    assert proxy.upstream_writer is None
 
 
 def test_outage_restart_replay_retains_event_ids(tmp_path):

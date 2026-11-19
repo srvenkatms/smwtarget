@@ -1,7 +1,7 @@
 Selected runtime source reused from srvenkatms/WaterSupplyInisghtIQ at
 c6d1135fc02e904c3a778df760a07d159d4fd6a1:
   site/openplc/{Dockerfile,hardware.cpp,start.py,tank_control.st,thread-isolation.patch}
-  site/target/{registers.py,modbus_proxy.py}
+  site/target/{registers.py,modbus_proxy.py} (proxy extended with sensor-staleness enforcement)
 
 Source deployment manifests, credentials and git history were not copied.
 Source legacy Route A/B environments are not deployment targets.

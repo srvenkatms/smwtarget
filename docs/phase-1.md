@@ -91,6 +91,7 @@ From the repository root in PowerShell:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+New-Item -ItemType Directory -Force .local | Out-Null
 .\.venv\Scripts\python.exe -m pytest --basetemp .local\pytest
 .\.venv\Scripts\python.exe scripts\lifecycle.py validate
 .\.venv\Scripts\python.exe scripts\publish_context.py seed\context.json
@@ -111,6 +112,9 @@ all explicit values and receipt references. Environment variables
 manager; use unique lab bootstrap values, rotate them, never commit them.
 Protect local temp storage: secure parameters briefly pass through a temporary
 file and ARM secure parameter transport, not command-line secret values.
+Pin `linuxImageVersion` and `windowsImageVersion` to Marketplace versions
+actually available in the approved region; `latest` is rejected. Pinned images
+and external secret versions must remain available for repeatable recreation.
 
 ```powershell
 python scripts\lifecycle.py preflight --manifest .local\deployment.json
@@ -163,6 +167,11 @@ UIDs and a group-write outbox. They share one host identity/security boundary;
 this is not isolation from root/host compromise. The plant raw OpenPLC runtime
 and IPC listeners are reachable only inside the protected host boundary; NSGs
 expose only the proxy's 502 conduit to HMI/edge.
+The boundary refuses reads/commands if the sensor input frame is older than five
+seconds; a stalled simulator is not reported as fresh healthy sensor evidence.
+HMI audit/outbox stores are bounded at 100,000 rows and fail explicitly rather
+than silently dropping old evidence. Approved archive/rotation is required before
+local audit capacity is exhausted; local disk exhaustion remains an acceptance test.
 
 Cloud-init runs on first provisioning, not every customData update. To change
 bootstrap/images, use reviewed VM replacement or a full destroy/recreate, not a
@@ -179,11 +188,14 @@ python scripts\lifecycle.py destroy --manifest .local\deployment.json --confirm 
 
 The command verifies tenant/subscription, exact group names and ownership tags,
 prints resource IDs/loss, and deletes only the three managed resource groups,
-their named subscription budget and recorded scoped external secret-role
+their named subscription budget and deterministic scoped external secret-role
 assignments. External Key Vault secret values and tenant identity policy are
 never deleted. No wildcard/subscription-wide resource deletion or purge is used.
-Preserve ARM deployment outputs until teardown completes, including external
-role-assignment IDs. Deployment history is not secret/evidence backup.
+The cleanup computes assignment names from the still-present VM identities and
+exact secret scopes, so a partially failed ARM deployment need not have successful
+outputs to be cleaned up. Preserve manifest/outputs for audit and recovery;
+deployment history is not secret/evidence backup. Manually deleting identities
+outside this lifecycle can leave orphaned assignments needing explicit cleanup.
 
 Workspace retention, Blob soft delete/versioning and Cosmos periodic backups
 are **not a promise of survival after account/resource-group deletion**. There

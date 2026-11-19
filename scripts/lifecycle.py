@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +73,10 @@ def gates(manifest):
         raise ValueError("Explicit user-confirmed $1500 budget period is required; no assumed monthly default")
     if not manifest.get("budgetPeriodConfirmation") or not manifest.get("approvalReference"):
         raise ValueError("Budget-period confirmation and deployment approval references are required")
+    if not manifest.get("budgetContactEmails") or any(
+            not isinstance(email, str) or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
+            for email in manifest["budgetContactEmails"]):
+        raise ValueError("Approved budget and monitoring notification recipients are required")
     if not manifest.get("estimate", {}).get("allRequiredCostsIncluded"):
         raise ValueError("Estimate must include all required service, licensing, retention and network costs")
     estimate = manifest["estimate"]
@@ -86,6 +91,11 @@ def gates(manifest):
     for key in ("operatorGroupObjectId", "administratorGroupObjectId", "publisherObjectId"):
         if not re.fullmatch(r"[a-fA-F0-9-]{36}", manifest.get(key, "")):
             raise ValueError(f"{key} must name an existing reviewed Entra group")
+    for key in ("linuxImageVersion", "windowsImageVersion"):
+        if not re.fullmatch(r"\d+\.\d+\.\d+", manifest.get(key, "")):
+            raise ValueError(f"{key} must pin an available Marketplace version, never latest")
+    if manifest.get("enableSentinel") and not manifest.get("sentinelApprovalReference"):
+        raise ValueError("Paid Sentinel onboarding requires an explicit approval reference")
     return manifest
 
 
@@ -112,6 +122,10 @@ def preflight(manifest):
         matching = [sku for sku in skus if sku["name"] == name and not sku.get("restrictions")]
         if not matching:
             raise RuntimeError(f"VM SKU unavailable/restricted in candidate region: {name}")
+    for prefix, version in (
+            ("Canonical:ubuntu-24_04-lts:server:", manifest["linuxImageVersion"]),
+            ("MicrosoftWindowsServer:WindowsServer:2022-datacenter-azure-edition:", manifest["windowsImageVersion"])):
+        az("vm", "image", "show", "--location", manifest["location"], "--urn", prefix + version)
     # Service/private-link availability, quota, route overlap, CA and licensing evidence is
     # reviewed explicitly in the manifest; provider and VM SKU checks alone cannot prove it.
     for group in GROUPS:
@@ -130,6 +144,7 @@ def parameters(manifest, deploy_site=False, foundation=None):
     names = (
         "location", "adminUsername", "operatorGroupObjectId", "administratorGroupObjectId",
         "publisherObjectId", "linuxVmSize", "windowsVmSize", "budgetAmount", "budgetPeriod",
+        "linuxImageVersion", "windowsImageVersion",
         "budgetStartDate", "budgetEndDate", "budgetContactEmails", "approvalReference",
     )
     values = {name: manifest[name] for name in names}
@@ -156,13 +171,41 @@ def parameters(manifest, deploy_site=False, foundation=None):
 
 def outputs():
     deployment = az("deployment", "sub", "show", "--name", "smwtarget-phase1")
-    return {key: value["value"] for key, value in deployment["properties"]["outputs"].items()}
+    values = deployment["properties"].get("outputs")
+    if not values:
+        raise RuntimeError("Deployment outputs unavailable; inspect the failed deployment before continuing")
+    return {key: value["value"] for key, value in values.items()}
+
+
+def external_assignments(manifest, vms):
+    roles = []
+    for role, name in (("hmi", "vm-tgt-hmi"), ("edge", "vm-tgt-gateway")):
+        matching = [vm for vm in vms if vm["name"] == name]
+        if not matching:
+            continue
+        principal = matching[0]["identity"]["principalId"]
+        secret_id = manifest.get(f"{role}SecretResourceId", "")
+        if not re.fullmatch(
+                rf"/subscriptions/{SUBSCRIPTION}/resourceGroups/[^/]+/providers/Microsoft.KeyVault/vaults/[^/]+/secrets/[^/]+",
+                secret_id, re.IGNORECASE):
+            raise ValueError("Exact managed runtime secret scopes required to remove external assignments")
+        # ARM guid() uses this documented RFC4122 v5 namespace and '-' argument separator.
+        assignment = str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+                                   "-".join((secret_id, principal, "runtime-secret"))))
+        for existing in az("role", "assignment", "list", "--scope", secret_id):
+            if (existing["name"] == assignment and existing["principalId"] == principal
+                    and existing["roleDefinitionId"].endswith("/4633458b-17de-408a-b874-0445c86b69e6")):
+                roles.append(existing["id"])
+    return roles
 
 
 def deploy(manifest, action):
     preflight(manifest)
     compile_bicep()
     site = action == "deploy"
+    if action == "foundation" and az("group", "exists", "--name", GROUPS[0]):
+        if az("vm", "list", "--resource-group", GROUPS[0]):
+            raise ValueError("Foundation cannot overwrite lifecycle outputs after site provisioning; use deploy")
     prior = outputs()["foundation"] if site else None
     values = parameters(manifest, site, prior)
     # A private temporary file is necessary for CLI secure parameters. Use the user's
@@ -189,24 +232,30 @@ def destroy(manifest, confirmation):
     print("Deleting only:", ", ".join(GROUPS))
     print("PERMANENT LOSS: VMs/disks, evidence, indexes, logs, context and cases. Soft delete is NOT an RG backup.")
     existing = []
+    site_vms = []
     for name in GROUPS:
         if az("group", "exists", "--name", name):
             group = az("group", "show", "--name", name)
             assert_owned(group)
             existing.append(name)
+            if name == GROUPS[0]:
+                site_vms = az("vm", "list", "--resource-group", name)
             for resource in az("resource", "list", "--resource-group", name):
                 print(resource["id"])
-    # External Key Vault secrets are never deleted; remove only IDs recorded by our template.
-    state = outputs()
-    for role_id in state.get("externalRoleIds", []):
-        if not re.fullmatch(
-                rf"/subscriptions/{SUBSCRIPTION}/resourceGroups/[^/]+/providers/Microsoft.KeyVault/vaults/[^/]+/secrets/[^/]+/providers/Microsoft.Authorization/roleAssignments/[a-f0-9-]+",
-                role_id, re.IGNORECASE):
-            raise ValueError("Unexpected external role assignment scope in deployment outputs")
+    # Compute only our deterministic assignments while the VM identities still exist.
+    # This also handles partial ARM failures without requiring successful deployment outputs.
+    role_ids = external_assignments(manifest, site_vms)
+    budgets = [budget for budget in az("consumption", "budget", "list") if budget["name"] == "swutgt-phase1"]
+    for budget in budgets:
+        dimensions = budget.get("filter", budget.get("properties", {}).get("filter", {})).get("dimensions", {})
+        if dimensions.get("name") != "ResourceGroupName" or sorted(dimensions.get("values", [])) != sorted(GROUPS):
+            raise ValueError("Refusing to delete an unexpected budget with the same name")
+    for role_id in role_ids:
         az("role", "assignment", "delete", "--ids", role_id)
     for name in existing:
         az("group", "delete", "--name", name, "--yes")
-    az("consumption", "budget", "delete", "--budget-name", "swutgt-phase1")
+    if budgets:
+        az("consumption", "budget", "delete", "--budget-name", "swutgt-phase1")
     print("Managed groups and budget deleted. External secret values/tenant prerequisites retained by their owners.")
 
 

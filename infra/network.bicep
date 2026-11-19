@@ -153,7 +153,7 @@ resource gateway 'Microsoft.Network/virtualNetworkGateways@2023-11-01' = {
       vpnClientAddressPool: { addressPrefixes: ['10.250.0.0/24'] }
       vpnClientProtocols: ['OpenVPN']
       vpnAuthenticationTypes: ['AAD']
-      aadTenant: 'https://login.microsoftonline.com/${tenantId}/'
+      aadTenant: uri(environment().authentication.loginEndpoint, '${tenantId}/')
       aadAudience: vpnAudience
       aadIssuer: 'https://sts.windows.net/${tenantId}/'
     }
@@ -208,12 +208,12 @@ resource rules 'Microsoft.Network/firewallPolicies/ruleCollectionGroups@2023-11-
             'azure.archive.ubuntu.com'
             'security.ubuntu.com'
             'packages.microsoft.com'
-            'login.microsoftonline.com'
-            'device.login.microsoftonline.com'
+            split(environment().authentication.loginEndpoint, '/')[2]
+            'device.${split(environment().authentication.loginEndpoint, '/')[2]}'
             'enterpriseregistration.windows.net'
             'pas.windows.net'
-            '*.vault.azure.net'
-            '*.blob.core.windows.net'
+            '*${environment().suffixes.keyvaultDns}'
+            '*.blob.${environment().suffixes.storage}'
           ]
         }]
       }

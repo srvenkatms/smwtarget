@@ -34,7 +34,9 @@ def runtime(tmp_path_factory):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     try:
-        docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:1502",
+        docker("run", "-d", "--name", name, "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid",
+               "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+               "-p", f"127.0.0.1:{port}:1502",
                "-v", f"{directory}:/sensors:ro", "-v", f"{profile}:/config/profile.json:ro", image)
         deadline = time.monotonic() + 120
         while docker("inspect", "-f", "{{.State.Health.Status}}", name) != "healthy":
@@ -102,3 +104,14 @@ def test_actual_plc_concurrent_clients_thread_isolation(runtime):
                 await writer.wait_closed()
         await asyncio.wait_for(asyncio.gather(*(client(i) for i in range(8))), timeout=60)
     asyncio.run(exercise())
+
+
+def test_collector_relay_different_uids_share_durable_outbox(tmp_path):
+    tmp_path.chmod(0o777)
+    image = os.environ.get("TARGET_RUNTIME_TEST_IMAGE", "target-runtime:test")
+    docker("run", "--rm", "--user", "10001:10001", "-v", f"{tmp_path}:/data",
+           "--entrypoint", "python", image, "-c",
+           "from target.outbox import Outbox; b=Outbox('/data/outbox.db'); b.append('s',{'EventId':'shared'}); b.db.close()")
+    docker("run", "--rm", "--user", "10002:10001", "-v", f"{tmp_path}:/data",
+           "--entrypoint", "python", image, "-c",
+           "from target.outbox import Outbox; b=Outbox('/data/outbox.db'); assert b.batch()[0][0]=='shared'; b.ack(['shared']); b.db.close()")

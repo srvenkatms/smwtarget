@@ -114,7 +114,8 @@ def main():
         container("target-openplc", config["openplcImage"], None,
                   "-v", f"{sensors}:/sensors:ro", "-v", f"{profile}:/config/profile.json:ro", user="0:0")
         container("target-boundary", config["runtimeImage"], "target.modbus_proxy",
-                  "-e", "SWU_MODBUS_WRITERS=10.50.2.4", "--cap-add", "NET_BIND_SERVICE", user="10001:10001")
+                  "-e", "SWU_MODBUS_WRITERS=10.50.2.4", "-e", "SWU_SENSOR_FILE=/sensors/inputs.bin",
+                  "-v", f"{sensors}:/sensors:ro", "--cap-add", "NET_BIND_SERVICE", user="10001:10001")
     elif role == "hmi":
         cert_mount = ("-v", f"{secrets}:/secrets:ro")
         container("target-hmi", config["runtimeImage"], "target.hmi_server", *mount, *cert_mount,

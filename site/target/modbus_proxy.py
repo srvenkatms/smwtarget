@@ -6,6 +6,8 @@ import ipaddress
 import logging
 import os
 import struct
+import time
+from pathlib import Path
 
 from .registers import MAP, READ_COUNT, SETPOINTS
 
@@ -55,6 +57,11 @@ class ModbusProxy:
                 LOG.warning("Upstream Modbus connection failed while closing", exc_info=True)
 
     async def forward(self, frame):
+        sensor_file = os.environ.get("SWU_SENSOR_FILE")
+        if sensor_file:
+            age = time.time() - Path(sensor_file).stat().st_mtime
+            if not -5 <= age <= 5:
+                raise ConnectionError("Sensor frame is stale; refusing success-shaped PLC data")
         # One serialized connection avoids per-request accept/thread churn in OpenPLC.
         async with self.lock:
             try:
