@@ -104,6 +104,28 @@ def compile_bicep():
         return json.loads(output.read_text(encoding="utf-8-sig"))
 
 
+def sku_supports_deployment(sku, location, zones=()):
+    requested_zones = {str(zone) for zone in zones}
+    for restriction in sku.get("restrictions", []):
+        kind = restriction.get("type")
+        info = restriction.get("restrictionInfo") or {}
+        locations = info.get("locations")
+        if kind == "Location" and not locations:
+            locations = restriction.get("values")
+        if locations and location.casefold() not in {value.casefold() for value in locations}:
+            continue
+        if kind == "Zone":
+            if not requested_zones:
+                continue
+            restricted_zones = info.get("zones")
+            if restricted_zones and requested_zones.isdisjoint(str(zone) for zone in restricted_zones):
+                continue
+        # Applicable Location restrictions and unknown/incomplete restrictions
+        # fail closed. Zone restrictions matter only for requested zones.
+        return False
+    return True
+
+
 def preflight(manifest):
     gates(manifest)
     context()
@@ -111,13 +133,16 @@ def preflight(manifest):
     required = {"Microsoft.Network", "Microsoft.Compute", "Microsoft.Storage", "Microsoft.Insights",
                 "Microsoft.OperationalInsights", "Microsoft.DocumentDB", "Microsoft.Search",
                 "Microsoft.ContainerRegistry", "Microsoft.Consumption"}
-    registered = {p["namespace"] for p in providers if p["registrationState"] == "Registered"}
-    if required - registered:
-        raise RuntimeError(f"Providers require authorized registration: {sorted(required - registered)}")
+    registered = {p["namespace"].casefold() for p in providers if p["registrationState"] == "Registered"}
+    missing = {name for name in required if name.casefold() not in registered}
+    if missing:
+        raise RuntimeError(f"Providers require authorized registration: {sorted(missing)}")
     skus = az("vm", "list-skus", "--location", manifest["location"], "--resource-type", "virtualMachines",
               "--all")
     for name in (manifest["linuxVmSize"], manifest["windowsVmSize"]):
-        matching = [sku for sku in skus if sku["name"] == name and not sku.get("restrictions")]
+        # compute.bicep declares regional VMs without a zones property.
+        matching = [sku for sku in skus if sku["name"] == name
+                    and sku_supports_deployment(sku, manifest["location"])]
         if not matching:
             raise RuntimeError(f"VM SKU unavailable/restricted in candidate region: {name}")
     for prefix, version in (

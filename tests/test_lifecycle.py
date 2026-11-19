@@ -53,6 +53,83 @@ def test_period_confirmation_cannot_bypass_incomplete_cost_review(monkeypatch):
     assert calls == []
 
 
+@pytest.mark.parametrize("kind,locations,restricted_zones,requested_zones,reason,available", [
+    ("Location", ["WestUS3"], [], (), "NotAvailableForSubscription", False),
+    ("Location", ["eastus2"], [], (), "NotAvailableForSubscription", True),
+    ("Location", ["westus3"], [], (), "QuotaId", False),
+    ("Zone", ["westus3"], ["1", "2"], (), "NotAvailableForSubscription", True),
+    ("Zone", ["WESTUS3"], ["1", "2"], ("2",), "NotAvailableForSubscription", False),
+    ("Zone", ["westus3"], ["1", "2"], ("3",), "NotAvailableForSubscription", True),
+    ("Zone", ["eastus2"], ["1"], ("1",), "NotAvailableForSubscription", True),
+    ("Zone", ["westus3"], [], ("1",), "NotAvailableForSubscription", False),
+])
+def test_sku_restrictions_apply_to_actual_location_and_requested_zones(
+        kind, locations, restricted_zones, requested_zones, reason, available):
+    sku = {"restrictions": [{"type": kind, "reasonCode": reason, "values": locations,
+                             "restrictionInfo": {"locations": locations, "zones": restricted_zones}}]}
+    assert lifecycle.sku_supports_deployment(sku, "westus3", requested_zones) is available
+
+
+def test_zone_only_allowance_does_not_override_location_eligibility():
+    sku = {"restrictions": [
+        {"type": "Zone", "restrictionInfo": {"locations": ["westus3"], "zones": ["1"]}},
+        {"type": "Location", "values": ["WestUS3"], "reasonCode": "QuotaId"},
+    ]}
+    assert lifecycle.sku_supports_deployment(sku, "westus3") is False
+    assert lifecycle.sku_supports_deployment({"restrictions": [{"type": "Unknown"}]}, "westus3") is False
+
+
+def test_regional_preflight_accepts_zone_only_sku_restrictions(monkeypatch):
+    data = manifest()
+    data.update(linuxImageVersion="1.2.3", windowsImageVersion="1.2.3")
+    calls = []
+    providers = [{"namespace": name.lower(), "registrationState": "Registered"} for name in (
+        "Microsoft.Network", "Microsoft.Compute", "Microsoft.Storage", "Microsoft.Insights",
+        "Microsoft.OperationalInsights", "Microsoft.DocumentDB", "Microsoft.Search",
+        "Microsoft.ContainerRegistry", "Microsoft.Consumption",
+    )]
+    zone_only = {"type": "Zone", "restrictionInfo": {"locations": ["westus3"], "zones": ["1", "2", "3"]}}
+    skus = [{"name": name, "restrictions": [zone_only]} for name in (data["linuxVmSize"], data["windowsVmSize"])]
+
+    def az(*args):
+        calls.append(args)
+        if args[:2] == ("provider", "list"):
+            return providers
+        if args[:2] == ("vm", "list-skus"):
+            return skus
+        if args[:3] == ("vm", "image", "show"):
+            return {}
+        if args[:2] == ("group", "exists"):
+            return False
+        pytest.fail(f"Unexpected preflight call: {args}")
+
+    monkeypatch.setattr(lifecycle, "gates", lambda data: None)
+    monkeypatch.setattr(lifecycle, "context", lambda: None)
+    monkeypatch.setattr(lifecycle, "az", az)
+    lifecycle.preflight(data)
+    assert len([call for call in calls if call[:3] == ("vm", "image", "show")]) == 2
+    skus[0]["restrictions"].append({"type": "Location", "values": ["westus3"]})
+    with pytest.raises(RuntimeError, match="unavailable/restricted"):
+        lifecycle.preflight(data)
+    skus.clear()
+    with pytest.raises(RuntimeError, match="unavailable/restricted"):
+        lifecycle.preflight(data)
+    providers[0]["registrationState"] = "NotRegistered"
+    with pytest.raises(RuntimeError, match="registration"):
+        lifecycle.preflight(data)
+
+
+def test_sku_availability_does_not_waive_the_quota_review_gate(monkeypatch):
+    data = manifest()
+    data.update(approvalReference="test-only", budgetContactEmails=["test@example.invalid"])
+    data["estimate"].update(total=1000, allRequiredCostsIncluded=True)
+    data["prerequisites"] = {name: True for name in lifecycle.APPROVALS}
+    data["prerequisites"]["regionSkuQuotaValidated"] = False
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No Azure calls before quota review"))
+    with pytest.raises(ValueError, match="regionSkuQuotaValidated"):
+        lifecycle.preflight(data)
+
+
 def test_context_never_uses_an_inherited_subscription(monkeypatch):
     monkeypatch.setattr(lifecycle, "az", lambda *args: {"id": "different", "tenantId": lifecycle.TENANT})
     with pytest.raises(RuntimeError, match="Wrong Azure context"):

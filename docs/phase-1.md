@@ -4,9 +4,13 @@
 deployment example is deliberately blocked. West US 3 is the preferred candidate;
 the user confirmed **$1,500 per month** on 2026-11-19. Period confirmation is not
 authorization to spend, exceed the budget or downgrade security. Full cost
-approval remains unapproved. The current CLI context could not access
-the requested subscription during coordinator preflight. No Azure resource or
-paid/security service was enabled by this implementation.
+approval remains unapproved. User-owned login to the configured tenant and
+subscription was verified on 2026-11-19 using an isolated local Azure profile;
+this does not configure GitHub's separate OIDC identity. The user separately
+approved required-provider registration only; all nine required namespaces
+were confirmed Registered. This enables APIs, not the lab. Full prerequisite/
+cost approval flags remain false. No managed lab resources have been
+provisioned and no paid security service has been enabled.
 
 ## Authoritative scope
 
@@ -48,6 +52,11 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    **not** enforce a hard spend cap.
 3. West US 3 service/SKU/private-link support, subscription quotas/capacity, VM
    images, trusted launch support, policy and all address-range/client-network overlaps.
+   Preflight evaluates SKU restrictions for the actual region; the current VMs
+   are regional, so Zone-only restrictions do not reject them. Location-level
+   subscription/eligibility restrictions still block. A future zonal deployment
+   must also check its requested zones. An unrestricted SKU is not proof of
+   sufficient quota, capacity or completed prerequisite review.
 4. Existing Entra VPN enterprise application with assignment required, approved
    groups and Conditional Access requiring MFA, applicable Entra licenses, admin
    consent and supported Azure VPN Client profiles/routes/DNS. Bicep configures
