@@ -1,0 +1,115 @@
+name: Disposable Phase 1 environment
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Provision the complete lab or tear it down completely
+        type: choice
+        required: true
+        options:
+          - provision
+          - teardown
+      loss_confirmation:
+        description: For teardown, type DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: target-phase1-lifecycle
+  cancel-in-progress: false
+jobs:
+  approval-configuration:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require an existing protected Environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          gh api "repos/$GH_REPO/environments/target-phase1" > "$RUNNER_TEMP/target-environment.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          data = json.loads((Path(os.environ["RUNNER_TEMP"]) / "target-environment.json").read_text())
+          reviewers = [rule for rule in data.get("protection_rules", [])
+                       if rule["type"] == "required_reviewers" and rule.get("reviewers")]
+          policy = data.get("deployment_branch_policy") or {}
+          if not reviewers or policy.get("protected_branches") is not True:
+              raise SystemExit("BLOCKED: target-phase1 requires reviewers and protected-branch deployments.")
+          PY
+  lifecycle:
+    needs: approval-configuration
+    runs-on: [self-hosted, linux, x64, target-private]
+    environment: target-phase1
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Isolate Azure authentication from shared runner profiles
+        shell: bash
+        run: |
+          echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - name: Check externally provided runner tools
+        shell: bash
+        run: |
+          command -v az
+          if [ "$TARGET_OPERATION" = provision ]; then
+            command -v bicep
+            docker info > /dev/null
+          fi
+        env:
+          TARGET_OPERATION: ${{ inputs.operation }}
+      - run: pip install -r requirements-dev.txt
+        if: inputs.operation == 'provision'
+      - name: Offline validation
+        if: inputs.operation == 'provision'
+        run: |
+          python -m pytest
+          python scripts/lifecycle.py validate
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf
+          subscription-id: cdc3a3af-3639-47eb-89d6-31497f8b169f
+      - name: Run guarded complete lifecycle
+        shell: bash
+        env:
+          TARGET_OPERATION: ${{ inputs.operation }}
+          TARGET_LOSS_CONFIRMATION: ${{ inputs.loss_confirmation }}
+          TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
+          TARGET_CONTEXT_JSON: ${{ secrets.TARGET_CONTEXT_JSON }}
+          TARGET_SSH_PUBLIC_KEY: ${{ vars.TARGET_SSH_PUBLIC_KEY }}
+          TARGET_WINDOWS_PASSWORD: ${{ secrets.TARGET_WINDOWS_PASSWORD }}
+          TARGET_TUNNEL_KEY: ${{ secrets.TARGET_TUNNEL_KEY }}
+          TARGET_IMAGE_ARCHIVE: ${{ vars.TARGET_IMAGE_ARCHIVE }}
+        run: |
+          args=("$TARGET_OPERATION" --manifest .local/actions-deployment.json --github-environment)
+          if [ "$TARGET_OPERATION" = provision ]; then
+            args+=(--context-file .local/actions-context.json)
+            if [ -n "$TARGET_IMAGE_ARCHIVE" ]; then
+              args+=(--image-archive "$TARGET_IMAGE_ARCHIVE")
+            fi
+          else
+            args+=(--confirm "$TARGET_LOSS_CONFIRMATION")
+          fi
+          python scripts/environment.py "${args[@]}"
+      - name: Remove materialized protected inputs
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          for name in ("actions-deployment.json", "actions-deployment.provisioned.json",
+                       "actions-context.json", "actions-deployment.pub"):
+              (Path(".local") / name).unlink(missing_ok=True)
+          PY

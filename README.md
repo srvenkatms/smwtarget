@@ -21,6 +21,12 @@ are **not** implemented/enabled in Phase 1.
 `infra\` contains Bicep; `site\` contains the pinned PLC and Python runtime;
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
+The intended operating model is **provision the complete lab, tear it down,
+then rebuild from IaC when needed**, not leave services paused. The manual
+`.github\workflows\environment.yml` entry point orchestrates provision/teardown,
+but requires protected-Environment/OIDC/private-runner setup and all deployment
+gates; it has not deployed or torn down Azure resources.
+See [disposable lab operation](docs/phase-1.md#disposable-lab-operation).
 Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
 this is not authorization to deploy, exceed the budget or downgrade security.
 The [actual-default cost estimate](docs/phase-1.md#actual-default-indicative-monthly-estimate-2026-11-19)

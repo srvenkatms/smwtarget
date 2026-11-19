@@ -73,6 +73,113 @@ licensing, supported tenant permissions and separately approved configuration.
 are not invented. Full endpoint/native security acceptance is blocked until these
 are selected, approved and implemented against real prerequisites.
 
+## Disposable lab operation
+
+The requested operating mode is **provision everything in the managed lab,
+use it, tear it down completely, and rebuild from IaC on demand**. Scheduled
+VM/firewall stop/start is not the selected lifecycle. Both utility-site and
+collection/storage resources remain in the one configured subscription.
+
+Teardown deletes the four VMs and disks, firewall, both VPN gateways/public IPs,
+DNS resolver, private endpoints/zones, ACR, Search, Cosmos, Blob, monitoring,
+identities and other resources inside the three managed resource groups. It
+also removes the lab budget and its deterministic external-secret role
+assignments. The script checks that these groups, budget and assignments are
+absent before reporting success. It does not merely shut down the VMs.
+
+Git source, approved inputs, external Key Vault secret versions, tenant identity/
+licensing prerequisites, independent image/evidence archives and any externally
+owned runner are **outside** this disposable scope. They must survive to support
+recreation. This is not permission to delete shared tenant resources. Their
+costs, previously incurred usage and any applicable retention/minimum charges
+do not disappear with teardown; there is no promise of a zero total Azure bill.
+
+From an approved private client/runner, after satisfying the existing gates:
+
+```powershell
+python scripts\environment.py provision --manifest .local\deployment.json --context-file .local\reviewed-context.json
+python scripts\environment.py teardown --manifest .local\deployment.json --confirm "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE"
+```
+
+`provision` builds the two images (or loads an independently preserved reviewed
+archive using `--image-archive`), runs actual OpenPLC/container regressions,
+deploys foundations, requires private endpoint access, publishes digest-pinned
+images, deploys all four VMs, initializes Search/reviewed context and runs
+inventory/private-DNS/TCP checks. Live acceptance is still separate. It refuses
+to replace existing VMs; explicitly tear down before a fresh rebuild.
+An owned foundation-only partial deployment can be retried.
+
+The input manifest is never overwritten. Resolved image pins are saved in a
+sibling `<manifest-name>.provisioned.json`; deployment outputs remain separate.
+Existing nonempty image pins must match published bits. To preserve identical
+bits across deletion of ACR, export both `:build` images independently before
+teardown and use the archive on rebuild. Otherwise a source rebuild can produce
+new transitive-dependency bytes; the actual-image tests run again, and changed
+reviewed pins require a new explicit review rather than automatic replacement.
+
+Teardown is **data-destructive**. A rebuild creates empty stores and republishes
+reviewed seed/index foundations, not previous telemetry, audits, cases or logs.
+Required evidence must be independently exported and restore-tested first;
+there is no automatic export/restore implementation. Provisioning failures do
+not trigger automatic destructive rollback. Inspect and explicitly tear down
+partial deployments: paid foundations can keep billing after a failed run.
+
+### Manual GitHub Actions provision/teardown
+
+`.github/workflows/environment.yml` supplies manual `provision` and `teardown`
+operations, serialized so teardown cannot overlap another lifecycle run.
+It is **not configured or live-proven**. It runs only from the repository default
+branch; publishing this feature branch does not merge or activate it there.
+The existing validation workflow still performs no Azure deployment.
+Read-only inspection on 2026-11-19 found no configured Environments, no
+repository self-hosted runners and an unprotected `main`; activation is blocked.
+
+Before enabling lifecycle runs, an authorized owner must:
+
+1. Configure a pre-existing GitHub Environment named `target-phase1` with required
+   reviewers and protected-branch-only deployments, and protect the default
+   branch. The workflow reads and checks these settings before its Azure job.
+   Required-reviewer availability for this **private** repository depends on the
+   GitHub plan; if unsupported, this is a real blocker, not a bypassed approval.
+2. Provide an Entra OIDC federated deployment principal for subject
+   `repo:srvenkatms/smwtarget:environment:target-phase1`, audience
+   `api://AzureADTokenExchange`, and issuer `https://token.actions.githubusercontent.com`.
+   Set Environment variable `AZURE_CLIENT_ID`. Review its exact subscription,
+   resource-group, budget and secret-role deployment permissions; no tenant-wide
+   permissions are granted by the workflow. Verify effective publisher-group
+   membership/data-plane permissions for this identity as well. OIDC is not a
+   substitute for the human VPN's Entra/MFA prerequisites.
+3. Supply a dedicated, externally owned Linux x64 runner labeled `target-private`
+   with Azure CLI, standalone Bicep, Docker, Python support and approved private
+   routing/DNS. It must not be one of the four disposable VMs. It must regain
+   access to the recreated foundation's private endpoints; public hosted runners
+   alone cannot publish to the private ACR/stores. No unattended bypass of human
+   MFA, public-endpoint exception or extra network link is implemented here.
+   Provisioning/validating an approved unattended runner connectivity mechanism
+   is an outstanding prerequisite; its independent cost must also be priced.
+   The job isolates Azure CLI state under runner temp and must run on a trusted
+   clean runner, not a shared interactive user's CLI profile.
+4. Set Environment secrets `TARGET_MANIFEST_JSON` (the fully reviewed deployment
+   manifest), `TARGET_CONTEXT_JSON` (approved seed document),
+   `TARGET_WINDOWS_PASSWORD` and `TARGET_TUNNEL_KEY`. Set Environment variable
+   `TARGET_SSH_PUBLIC_KEY`; optionally `TARGET_IMAGE_ARCHIVE` names a reviewed,
+   independently restored archive on that runner. Runtime certificate/auth
+   values remain versioned in external Key Vault, not in git. The job materializes
+   only its protected inputs locally and removes those input files on completion.
+5. Dispatch the operation. Teardown additionally requires the exact evidence-loss
+   confirmation shown above, but deliberately does not require new spending
+   approval to remove an existing lab. Provision still enforces the full
+   manifest approvals, actual costs, region/access and security prerequisites.
+
+Neither the Environment, its required-reviewer plan entitlement, federation,
+runner connectivity nor Azure access has been established by adding this
+workflow. No workflow was dispatched to provision/delete resources.
+The $1,500/month budget and all approval flags remain unchanged. Review the
+complete expected cost for the intended provisioned hours/rebuild cycles,
+including failed-cleanup exposure and external retained dependencies, before
+approving deployment. The always-on estimates below are not an approved
+on-demand usage estimate, and budget alerts are not an automatic teardown/cap.
+
 ## Costs
 
 `python scripts\cost_estimate.py --hours 730` reproduces the candidate retail
@@ -259,9 +366,9 @@ docker build -t target-openplc:test site\openplc
 .\.venv\Scripts\python.exe -m pytest -m openplc
 ```
 
-GitHub Actions repeats unit/IaC validation and builds/runs **actual** OpenPLC on
+The validation workflow repeats unit/IaC checks and builds/runs **actual** OpenPLC on
 a Docker-enabled runner, including concurrent-client transaction isolation.
-No Azure credentials or provisioning are used in CI. A skipped Docker suite is
+No Azure credentials or provisioning are used by that workflow. A skipped Docker suite is
 not runtime proof. The pinned OpenPLC concurrency patch is retained verbatim.
 
 ## Deployment and recreation (only after approval)

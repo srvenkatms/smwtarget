@@ -25,12 +25,12 @@ APPROVALS = (
 )
 
 
-def run(args, capture=True):
+def run(args, capture=True, env=None):
     executable = shutil.which(args[0])
     if not executable:
         raise RuntimeError(f"Required tool missing: {args[0]}")
     result = subprocess.run([executable, *args[1:]], cwd=ROOT, check=False,
-                            capture_output=capture, text=True)
+                            capture_output=capture, text=True, env=env)
     if result.returncode:
         # Do not echo deployment arguments or secure parameter values on failure.
         if capture and result.stderr:
@@ -254,7 +254,17 @@ def destroy(manifest, confirmation):
         az("group", "delete", "--name", name, "--yes")
     if budgets:
         az("consumption", "budget", "delete", "--budget-name", "swutgt-phase1")
-    print("Managed groups and budget deleted. External secret values/tenant prerequisites retained by their owners.")
+    remaining = [name for name in GROUPS if az("group", "exists", "--name", name)]
+    if remaining:
+        raise RuntimeError(f"Teardown incomplete: managed groups still exist: {remaining}")
+    if any(budget["name"] == "swutgt-phase1" for budget in az("consumption", "budget", "list")):
+        raise RuntimeError("Teardown incomplete: managed budget still exists")
+    for role_id in role_ids:
+        scope = role_id.rsplit("/providers/Microsoft.Authorization/roleAssignments/", 1)[0]
+        if any(role["id"].lower() == role_id.lower() for role in az("role", "assignment", "list", "--scope", scope)):
+            raise RuntimeError("Teardown incomplete: managed external secret assignment still exists")
+    print("Managed groups, budget and scoped secret assignments verified absent.")
+    print("External secret values/tenant prerequisites retained by their owners; deployment history is not a running lab.")
 
 
 def main():
