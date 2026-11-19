@@ -238,8 +238,10 @@ on 2026-11-19 (USD, West US 3, Consumption). Three Linux B2s, one candidate Wind
 B2ms, ONE Standard firewall, TWO VpnGw1AZ and Search Basic total **$1,450.51** for
 730 hours, **before** disks, private endpoints, private DNS Resolver, ACR Premium,
 Cosmos/Blob, logs/Sentinel, licensing, traffic, backups and tax.
-The implementation defaults to Windows **D2s_v5**, not the candidate B2ms used
-in that partial comparison; its actual rate must replace that line.
+The user subsequently selected **four D2s_v4 VMs for planning**, three Linux
+and one Windows. Bicep and the example manifest now use those sizes instead
+of the former B2s/D2s_v5 defaults. This does not select the historical B2ms
+substitute or approve deployment; use the complete estimates below.
 Thus the confirmed $1,500 monthly limit presents a material budget risk, not an
 approved affordable deployment. Do not silently downgrade security/topology.
 That historical command reports only the original partial comparison; it is
@@ -248,9 +250,9 @@ That historical command reports only the original partial comparison; it is
 ### Actual-default indicative monthly estimate (2026-11-19)
 
 **The current defaults exceed $1,500/month before licensing or significant
-usage.** Public-retail provisioned-resource baseline is **$1,823.12/month**,
-**$323.12 (21.5%) above budget**. The explicit modest-usage scenario below is
-**$1,905.58/month before Sentinel, Defender, Entra licensing, external secret
+usage.** Public-retail provisioned-resource baseline is **$1,942.25/month**,
+**$442.25 (29.5%) above budget**. The explicit modest-usage scenario below is
+**$2,024.71/month before Sentinel, Defender, Entra licensing, external secret
 custody/export/restore and tax**. No subscription discount, credit, free trial,
 reserved-instance saving or negotiated license benefit is assumed.
 
@@ -264,8 +266,8 @@ have not been retrieved; public retail is not a subscription quote.
 
 | Actual template component / quantity | Public-retail unit rate | 730-hour/month amount |
 |---|---|---:|
-| Three Ubuntu `Standard_B2s` VMs | $0.0416/VM-hour | $91.10 |
-| One Windows `Standard_D2s_v5` VM, Windows license included | $0.188/VM-hour | $137.24 |
+| Three Ubuntu `Standard_D2s_v4` VMs | $0.096/VM-hour | $210.24 |
+| One Windows `Standard_D2s_v4` VM, Windows license included | $0.188/VM-hour | $137.24 |
 | ONE Azure Firewall Standard | $1.25/hour, processing additional | $912.50 |
 | TWO `VpnGw1AZ` gateways | $0.21/gateway-hour | $306.60 |
 | One Search Basic unit | $0.101/hour | $73.73 |
@@ -276,7 +278,7 @@ have not been retrieved; public retail is not a subscription quote.
 | Three Standard static IPv4 public IPs: two VPN, one firewall | $0.005/IP-hour | $10.95 |
 | Three 32-GiB E4 LRS Linux OS disks plus one 128-GiB E10 LRS Windows OS disk | $2.40/E4-month, $9.60/E10-month | $16.80 |
 | Two scheduled log-query alerts, each five-minute frequency | $1.50/rule-month | $3.00 |
-| **Provisioned-resource baseline** | Calculated before rounding rows | **$1,823.12** |
+| **Provisioned-resource baseline** | Calculated before rounding rows | **$1,942.25** |
 
 OS-disk sizing is an explicit **estimate assumption**, not a newly changed disk
 declaration: `compute.bicep` selects Standard SSD LRS but inherits capacity from
@@ -314,9 +316,11 @@ traffic and logs using them still incur their own charges.
 | Cosmos periodic backup: conservatively reserve 20 GB billed snapshot storage | $0.12/GB-month | $2.40 |
 | Log Analytics: 30 GB total billable ingestion, about 1 GB/day, all process/HMI/AMA/firewall/VPN feeds combined | $2.30/GB; no shared free allowance credited | $69.00 |
 | **Usage scenario addition** | Calculated before rounding rows | **$82.46** |
-| **Baseline + usage scenario; Sentinel/Defender not enabled** | $1,823.1164 + $82.462 | **$1,905.58** |
+| **Baseline + usage scenario; Sentinel/Defender not enabled** | $1,942.2524 + $82.462 | **$2,024.71** |
 
-The earlier $1,909.08 version included a $3.50 inter-VNet transfer reserve.
+The earlier B2s/D2s_v5 scenario of $1,909.08 included a $3.50 inter-VNet reserve
+and was corrected to $1,905.58 before the new VM selection. Four D2s_v4 add
+$119.136/730h in compute versus those former defaults.
 The [official VPN pricing FAQ](https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/)
 explicitly excludes same-region VNet-to-VNet transfer charges, except P2S.
 Both declared VNets are in West US 3, so that line is corrected, not a topology
@@ -342,9 +346,9 @@ Actual `_BilledSize`/billable ingestion and diagnostic volume are required.
 
 | Explicit security or usage alternative; **not selected/enabled by this estimate** | Public-retail reference / budget impact |
 |---|---|
-| Sentinel Pay-as-you-go | API `Sentinel / Pay-as-you-go Analysis` is **$4.30/GB**; 30 GB is **$129/month**. Validate the workspace's actual unified vs legacy billing to avoid double counting Log Analytics. If this is the unified combined ingestion/analysis rate, replace the $69 ingestion line: scenario becomes **$1,965.58**. If analysis is additive under the applicable legacy arrangement, add $129 instead: **$2,034.58**. Neither includes separately metered data-lake/automation/extended-retention use. |
+| Sentinel Pay-as-you-go | API `Sentinel / Pay-as-you-go Analysis` is **$4.30/GB**; 30 GB is **$129/month**. Validate the workspace's actual unified vs legacy billing to avoid double counting Log Analytics. If this is the unified combined ingestion/analysis rate, replace the $69 ingestion line: scenario becomes **$2,084.71**. If analysis is additive under the applicable legacy arrangement, add $129 instead: **$2,153.71**. Neither includes separately metered data-lake/automation/extended-retention use. |
 | Defender for Servers Plan 1 | West US 3 API `Standard P1 Node`: **$0.00672/node-hour**, approximately **$19.62/month for all four VMs**; actual entitlement and supported onboarding still required. |
-| Defender for Servers Plan 2 | API `Standard P2 Node`: **$0.02/node-hour**, **$58.40/month for all four VMs**. No MDATP-benefit discount credited. With the unified-Sentinel interpretation above: **$2,023.98/month**, **$523.98 above budget**, before unresolved items. This is an illustration, not selection or onboarding approval. |
+| Defender for Servers Plan 2 | API `Standard P2 Node`: **$0.02/node-hour**, **$58.40/month for all four VMs**. No MDATP-benefit discount credited. With the unified-Sentinel interpretation above: **$2,143.11/month**, **$643.11 above budget**, before unresolved items. This is an illustration, not selection or onboarding approval. |
 | Entra MFA/Conditional Access and human VPN/VM users | Exact eligible licenses and user count unknown; existing entitlement is **not assumed free** and no per-user quote is fabricated. |
 | External Key Vault, certificates, independent evidence/image exports and restore | Not provisioned by this template; account tier, operations, storage/retention, redundancy, certificate authority and export/restore destinations are not selected. Obtain their incremental cost and test restore; omission from a base Azure template does not make these prerequisites free. |
 | Higher usage/capacity | Extra Blob versions/soft-deleted copies, Cosmos RUs/storage/backups, ACR storage above allowance, Search replica/partition units, additional diagnostics/retention and traffic increase cost at their applicable meters. No universal evidence-volume forecast exists yet. |
@@ -364,11 +368,12 @@ silently added to this topology. Any approved prescaling change needs repricing.
 Action-group email volume is assumed within the published included allowance;
 SMS, voice, webhooks/Logic Apps and additional automation are not declared.
 
-### UNSELECTED candidate: disposable-lab cost scenarios (2026-11-19)
+### Selected VM plan: disposable-lab cost scenarios (2026-11-19)
 
-**Pricing evidence only; not a VM change, complete quote or deployment approval.**
-The candidate replaces the three Linux B2s and one Windows D2s_v5 with **four
-`Standard_D2s_v4` VMs: three Linux and one Windows**. All other component counts,
+**VM selection for planning only; not a complete quote or deployment approval.**
+On 2026-11-19 the user explicitly selected **four `Standard_D2s_v4` VMs:
+three Linux and one Windows**, replacing the former B2s/D2s_v5 defaults in
+Bicep and the example manifest. All other component counts,
 security controls and SKUs stay as declared. Authenticated checks found the
 original sizes Location-restricted in West US 3; D2s_v4 had no reported SKU
 restrictions, with regional and Dsv4-family usage both 0 of 100 vCPUs. Eight
@@ -464,9 +469,9 @@ does not prove account support, retained-copy cost after deletion or restore.
 
 **These are not all-in totals or a claim that the first three rows fit budget.**
 Unresolved items below consume the displayed headroom; 730 hours already
-exceeds the limit before them. The 730-hour footprint also differs from simply
-replacing compute in the earlier default estimate because it reserves 31
-whole ACR days rather than 730/24 days. The new usage envelope explicitly
+exceeds the limit before them. The 730-hour footprint differs from the normalized
+monthly baseline because it reserves 31 whole ACR days rather than 730/24 days.
+The on-demand usage envelope explicitly
 includes bootstrap and larger traffic reserves; it is not the earlier one.
 
 Rebuild count matters. As a conservative example, the same **40 total hours**
@@ -530,7 +535,8 @@ filters above:
 [workspace deletion/recreation](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace).
 ACR/alerts' unresolved short-duration billing and the external-input ledger are
 deliberate limits of this estimate, not claims of verified zero/minimum charges.
-Configuration, VM defaults and every cost/security approval flag remain unchanged.
+Only the selected VM defaults have changed. The region, topology, security
+controls and every cost/security approval flag remain unchanged.
 
 ### Evidence and remaining cost decisions
 
@@ -576,10 +582,11 @@ tax, image disk metadata, measured/approved traffic and log volumes, security
 plan/user entitlements and connector coverage, exact Sentinel billing, external
 secret/backup/export/restore costs and complete approval evidence. The known
 always-on baseline alone already exceeds the confirmed limit. The disposable
-candidate supplies an operating-hours comparison, not a completed all-in cost
+selected VM plan supplies an operating-hours comparison, not a completed all-in cost
 approval. A reviewed VM/usage decision and priced external/security inputs are
-still needed; this estimate does not change topology, SKUs, security controls
-or approval flags.
+still needed for actual deployment; selecting the planning VM sizes does not
+approve usage/spend. Topology, other SKUs, security controls and approval flags
+remain unchanged.
 
 ## Offline validation
 

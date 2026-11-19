@@ -22,8 +22,8 @@
     "nativeAgentEgressReviewed": false
   },
   "enableSentinel": false,
-  "linuxVmSize": "Standard_B2s",
-  "windowsVmSize": "Standard_D2s_v5",
+  "linuxVmSize": "Standard_D2s_v4",
+  "windowsVmSize": "Standard_D2s_v4",
   "linuxImageVersion": "",
   "windowsImageVersion": "",
   "adminUsername": "targetadmin",

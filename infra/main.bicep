@@ -27,8 +27,8 @@ param hmiSecretResourceId string = ''
 param edgeSecretResourceId string = ''
 @description('Base64 cloud-init documents rendered from versioned bootstrap after outputs are available.')
 param linuxCustomData object = {}
-param linuxVmSize string = 'Standard_B2s'
-param windowsVmSize string = 'Standard_D2s_v5'
+param linuxVmSize string = 'Standard_D2s_v4'
+param windowsVmSize string = 'Standard_D2s_v4'
 param linuxImageVersion string
 param windowsImageVersion string
 param budgetAmount int

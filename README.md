@@ -33,13 +33,14 @@ recovery window to expire; no permanent purge is performed.
 Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
 this is not authorization to deploy, exceed the budget or downgrade security.
 The [actual-default cost estimate](docs/phase-1.md#actual-default-indicative-monthly-estimate-2026-11-19)
-is **$1,823.12/month before usage/security licensing**, above that limit;
-the corrected same-region modest-usage scenario is **$1,905.58/month** before
+for the selected D2s_v4 planning defaults is **$1,942.25/month before usage/security licensing**, above that limit;
+the same-region modest-usage scenario is **$2,024.71/month** before
 security add-ons and other unresolved costs.
-[Unselected on-demand scenarios](docs/phase-1.md#unselected-candidate-disposable-lab-cost-scenarios-2026-11-19)
-price full teardown/rebuild with candidate D2s_v4 VMs, billing-granularity
+[On-demand scenarios for the selected VM plan](docs/phase-1.md#selected-vm-plan-disposable-lab-cost-scenarios-2026-11-19)
+price full teardown/rebuild with D2s_v4 VMs, billing-granularity
 reserves and explicit outstanding external/license costs. Full cost approval
-remains outstanding; no VM choices or approval flags were changed.
+remains outstanding. The user selected four D2s_v4 VMs for planning only;
+this is not deployment approval and no cost/security approval flags were changed.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)

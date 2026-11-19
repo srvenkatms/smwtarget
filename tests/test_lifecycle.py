@@ -90,7 +90,8 @@ def preflight_inputs(monkeypatch):
         "Microsoft.ContainerRegistry", "Microsoft.Consumption",
     )]
     zone_only = {"type": "Zone", "restrictionInfo": {"locations": ["westus3"], "zones": ["1", "2", "3"]}}
-    skus = [{"name": name, "restrictions": [zone_only]} for name in (data["linuxVmSize"], data["windowsVmSize"])]
+    skus = [{"name": name, "restrictions": [zone_only]}
+            for name in dict.fromkeys((data["linuxVmSize"], data["windowsVmSize"]))]
     responses = {"providers": providers, "skus": skus, "deleted": {"value": []}}
 
     def az(*args):
