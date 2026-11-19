@@ -538,6 +538,182 @@ deliberate limits of this estimate, not claims of verified zero/minimum charges.
 Only the selected VM defaults have changed. The region, topology, security
 controls and every cost/security approval flag remain unchanged.
 
+### Independent runner preparation and pricing (2026-11-19)
+
+The user selected **prepare and price a new independent runner**, not an
+existing private host. This is a design/price proposal, **not selection of a
+network option, resource provisioning or approval to spend**. No runner
+bootstrap IaC/workflow or new network is implemented by this document.
+The existing lifecycle still requires `[self-hosted, linux, x64, target-private]`.
+
+The proposed runner is an Ubuntu 24.04 x64 D2s_v4 host (2 vCPU/8 GiB), Docker,
+Python 3.12, Azure CLI, Bicep and a reviewed/pinned GitHub runner release.
+Reserve a **128-GiB E10 Standard SSD** for OS/build layers; actual image sizes,
+free space and OpenPLC build time must be measured before accepting that size.
+This host is **outside the four utility VMs**, in a separately managed runner
+group/VNet in the same allowed subscription. Neither it nor its independent
+archive/network may be deleted by the lab's three-group teardown.
+
+The runner must reach GitHub/Azure control-plane endpoints when the lab is
+absent, and regain private access to ACR/Blob/Cosmos/Search/DCE after foundation
+creation. Do not rely on the disposable firewall, gateway or DNS resolver for
+its own bootstrap. The following **unselected alternatives** retain an
+independent Standard firewall for FQDN-controlled egress, no public VM IP,
+no inbound internet SSH and no NAT-only substitution for firewall controls:
+
+| Private connectivity proposal | Required design review; neither is implemented |
+|---|---|
+| **A: additional VNet-to-VNet VPN** | Retain a runner-side VpnGw1AZ and connect to the disposable cloud gateway when it exists. This keeps the current no-peering approach but adds a third gateway outside lab scope. Runner firewall/UDRs/NSGs must restrict CI to approved private service ports/DNS, not plant/HMI access. Separate Entra/MFA P2S administration can use the retained gateway, subject to tenant prerequisites, distinct reviewed address pools and symmetric routing. |
+| **B: new local VNet peering** | Peer the runner VNet to the disposable cloud VNet; retain runner firewall inspection and restrict publisher access. This **changes the current no-peering topology** and needs explicit architecture approval. Gateway transit/remote OT routes are not part of this proposal. Private HTTPS application rules use firewall SNAT, but return paths, DNS and negative reachability tests still require proof. Independent human administration while the lab VPN is absent is unresolved; do not silently add public SSH or bypass human-MFA requirements. |
+
+Use reviewed nonoverlapping CIDRs, not invented production address assignments.
+The current firewall's source allowlists do not already authorize this runner.
+Any cross-boundary rules, return paths and lifecycle reconnect/disconnect must
+be declared in IaC and reviewed before implementing either option. The current
+ONE lab firewall/TWO lab gateways stay unchanged: the additional firewall and
+option A gateway are **independent overhead**, not secretly substituted for them.
+Including the lab, A proposes five VMs, two firewalls, three gateways and five
+public IPs; B proposes five VMs, two firewalls, two gateways and four public IPs.
+Both add the archive PE/zone priced below. Five 2-vCPU VMs need 10 regional/
+family vCPUs, not the lab-only eight; quotas/capacity must be revalidated.
+
+Budget **730 retained hours/month**, even when the lab only runs eight hours.
+This is conservative: no working autoscaler, scheduler or safe stop/start
+controller exists yet, so no compute/network savings are credited.
+GitHub recommends one-job ephemeral runners: propose short-lived registration
+and a fresh VM/OS per job, retaining only the independently owned network/archive.
+Cleaning a checkout alone does not isolate a host previously used by Docker/
+sudo-capable jobs. The full-month VM/disk reserve is conservative, not a claim
+that a reused persistent agent is the implemented isolation mechanism.
+A GitHub-hosted bootstrap job can call Azure's public control plane without private
+data access, establish the runner, and hand off to the protected private job.
+That bootstrap must have its **own protected approval/OIDC boundary before
+creating paid resources**, not an ungated first step. Its
+restricted OIDC principal, runner registration/JIT credential delivery, cleanup
+and failure recovery still need implementation; do not put PATs/registration
+tokens in git, command logs or persistent cloud-init.
+
+| Retained infrastructure, USD/730h | A: VPN | B: peering |
+|---|---:|---:|
+| One Linux D2s_v4, $0.096/hour | $70.08 | $70.08 |
+| One 128-GiB E10 OS disk | $9.60 | $9.60 |
+| One additional Standard firewall, $1.25/hour | $912.50 | $912.50 |
+| Firewall Standard static IPv4, $0.005/hour | $3.65 | $3.65 |
+| One additional VpnGw1AZ, $0.21/hour | $153.30 | Not declared |
+| Gateway Standard static IPv4, $0.005/hour | $3.65 | Not declared |
+| **Retained infrastructure subtotal** | **$1,152.78** | **$995.83** |
+
+The firewall, not the $70.08 VM, dominates this conservative independent design.
+An additional Standard firewall is an **unselected design assumption**, not a
+newly confirmed user requirement or proof that every suitable runner must cost
+this much. A lower-overhead egress/connectivity design needs a separate security
+review; none is silently treated as equivalent or implemented for savings.
+Private DNS/link/route/NSG objects have no additional base fee beyond the
+explicitly priced zones/traffic. No paid DDoS plan, firewall prescaling, NAT
+gateway, Bastion or second resolver endpoint is silently included or enabled.
+If required by final security/availability review, add and price them first.
+
+Explicit **runner-package usage/security/archive reserve**, in addition to
+that retained infrastructure:
+
+| Assumption, one planning month | Added cost |
+|---|---:|
+| 100 GB aggregate public firewall-processed traffic, including the 20 GB egress below, at $0.016/GB | $1.60 |
+| 20 GB public internet egress at $0.087/GB, no shared free allowance credited | $1.74 |
+| 2 million Standard SSD billable transactions at $0.002/10,000 | $0.40 |
+| One-node Defender P2 reference at $0.02/hour; **not enabled or licensed by this estimate** | $14.60 |
+| Independent private Hot LRS Blob: 100 GB average billed bytes including versions/soft-deleted copies ($1.84), 100k each write/read/other operations ($0.58), one PE ($7.30), one zone ($0.50), 120 GB aggregate PE processing ($1.20), 10k DNS queries ($0.004) | $11.42 |
+| B only: 10 GB aggregate private payload/cycle, both peering ends at $0.01/GB each | $0.20 |
+
+The 10-GB cross-lab allowance is for CI publishing/control traffic. The archive's
+120 GB is separately billed local-runner-VNet PE processing, not automatically
+120 GB across the lab connection. Actual evidence export/replay can exceed the
+cross-lab allowance and must add peering, firewall and endpoint processing at
+the applicable meters; export/restore automation is not implemented.
+
+The Blob allowance includes up to 5 GB of host/runner logs within its 100 GB,
+plus image/evidence archives; it is **not** five extra free GB or a verified
+retention/backup policy. Preserve credentials outside logs; do not archive
+Azure authentication caches. A private, scoped uploader and version/retention/
+restore controls must be implemented and tested. If an independent Log Analytics/
+Sentinel/AMPLS monitoring stack is required for the runner, its ingestion,
+endpoints/zones and retention are an **additional unresolved cost**, not free.
+The four lab VMs' selected security coverage is not waived by this proposal.
+
+Runner DNS must use independent public/control-plane resolution and its own
+archive's private DNS while the lab is absent. Only the disposable service
+names should forward to the lab resolver (`10.60.3.4`) after it is reachable.
+Do not forward all Blob DNS to an absent lab resolver: that would also break
+the runner's independent archive. Exact Target/private endpoint DNS names,
+CNAMEs, query paths and no-public-fallback behavior must be validated.
+That includes public GitHub artifact Blob names alongside the independent
+private Blob zone; overlapping DNS namespaces are not assumed solved.
+
+The modeled **runner package is $1,182.54/month for A or $1,025.79 for B**.
+These include the specific archive and runner P2 reference above, so do not
+double count those same bytes/node in the earlier A/L ledger. They exclude
+the explicitly unresolved items below. A has no same-region VNet-to-VNet
+transfer fee; processing/internet charges still apply.
+
+For comparison with the lab, the next table uses the earlier **one-cycle
+combined-rate Sentinel + four-node P2 reference**, plus the retained runner
+package. That billing/licensing interpretation remains unselected/unverified;
+it is not proof of actual connector coverage. All amounts use unrounded inputs.
+
+| Lab provisioned H/month | A: known lab + runner reference | Headroom to $1,500, **before unresolved inputs** | B: known lab + runner reference | Headroom, **before unresolved inputs** |
+|---:|---:|---:|---:|---:|
+| 8 | $1,216.82 | $283.18 | $1,060.07 | $439.93 |
+| 40 | $1,309.91 | $190.09 | $1,153.16 | $346.84 |
+| 160 | $1,661.27 | -$161.27 | $1,504.52 | -$4.52 |
+| 730 | $3,333.12 | -$1,833.12 | $3,176.37 | -$1,676.37 |
+
+Forty lab hours still leave only the stated headroom, **not an approved
+all-in plan**. At 160 hours both references already exceed budget. Multiple
+rebuilds add the earlier per-cycle bootstrap/rounding and, for B, peering
+traversals. If legacy Sentinel analysis is additive, add the difference
+`2.30 * (30*f + 0.1)` for one cycle instead of claiming the combined rate.
+If B needs a retained VPN for independent human administration, add the
+gateway/IP costs shown for A; its apparent savings are not established until
+that management/security decision is resolved.
+
+Still required, never $0 by omission: actual GitHub plan/seat/organization
+eligibility, public bootstrap/approval-job compute and artifact/cache usage;
+Entra/user entitlements; external Key Vault tier/operations/private access,
+certificates/issuance/rotation and GitHub App credentials; independent human
+management for B; archive retention beyond the 100-GB reserve/restore; any
+additional monitoring/security stack; failed-cleanup overlap; tax, actual
+account rates, capacity and availability. Self-hosted execution itself is free
+under GitHub's checked billing documentation, **not the Azure host/network or
+private-repository GitHub-hosted jobs**. Do not credit shared included usage
+already consumed by other work.
+
+**Private-repository approval entitlement is a concrete remaining gate.**
+GitHub's required-reviewer documentation restricts that feature to **public**
+repositories on Free/Pro/Team. This repo is private and personally owned, as
+verified read-only. The current workflow requires those reviewers, so creating
+an Environment alone does not establish support. Confirm an eligible
+organization/Enterprise arrangement and any separately authorized ownership
+decision, or review an equivalent approval design before implementation.
+Do not make the repo public, remove the approval gate, buy a plan or transfer
+ownership automatically. Protected-default-branch integration, scoped OIDC/RBAC
+and all existing manifest/security gates also remain prerequisites.
+
+Official evidence checked **2026-11-19**: the prior regional Retail API filters
+cover VM/E10/firewall/VPN/IP/Blob/security rates.
+Internet egress uses West US 3 product **`Rtn Preference: MGN`**, meter
+`Standard Data Transfer Out`, first paid tier 100 GB, **$0.087/GB**; this is
+not the different $0.08 Internet-routing-preference meter. Peering uses Global
+`Virtual Network Peering`, Intra-Region ingress/egress, **$0.01/GB each end**.
+Also see [GitHub runner requirements/egress](https://docs.github.com/en/actions/reference/runners/self-hosted-runners),
+[runner registration API](https://docs.github.com/en/rest/actions/self-hosted-runners#create-a-registration-token-for-a-repository),
+[GitHub billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions),
+[private-repo required-reviewer limits](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers),
+[VNet VPN connections](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-howto-vnet-vnet-resource-manager-portal),
+[private peering/service chaining](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview)
+and [firewall private-range/SNAT behavior](https://learn.microsoft.com/en-us/azure/firewall/snat-private-range).
+This proposal does not change current topology, approval flags or deployment
+state; runner/network IaC and live reconnect/teardown acceptance remain unimplemented.
+
 ### Evidence and remaining cost decisions
 
 Rate evidence can be reproduced with

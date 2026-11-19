@@ -41,6 +41,9 @@ price full teardown/rebuild with D2s_v4 VMs, billing-granularity
 reserves and explicit outstanding external/license costs. Full cost approval
 remains outstanding. The user selected four D2s_v4 VMs for planning only;
 this is not deployment approval and no cost/security approval flags were changed.
+[Independent runner proposals](docs/phase-1.md#independent-runner-preparation-and-pricing-2026-11-19)
+are priced separately, including retained network/security overhead; neither
+network option is selected or provisioned.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)
