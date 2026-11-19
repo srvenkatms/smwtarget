@@ -1,0 +1,28 @@
+{
+  "utilityId": "utility-demo-001",
+  "version": "1.0.0",
+  "status": "review-required",
+  "approvedBy": null,
+  "approvalReference": null,
+  "validFrom": "2026-11-19T00:00:00Z",
+  "provenance": "docs/reference/phase-1-scope.png",
+  "simulation": true,
+  "entities": [
+    {"id": "tank-01", "type": "Tank", "label": "Azure-emulated tank"},
+    {"id": "pump-01", "type": "Pump", "label": "Simulated pump and motor"},
+    {"id": "plc-01", "type": "Controller", "label": "Actual OpenPLC software controller"},
+    {"id": "hmi-01", "type": "HMI", "label": "Local operator HMI"},
+    {"id": "edge-01", "type": "Gateway", "label": "One collector and relay host"}
+  ],
+  "relationships": [
+    {"source": "plc-01", "type": "controls", "target": "pump-01"},
+    {"source": "pump-01", "type": "fills", "target": "tank-01"},
+    {"source": "hmi-01", "type": "operates", "target": "plc-01"},
+    {"source": "edge-01", "type": "observes", "target": "plc-01"}
+  ],
+  "tags": [
+    {"name": "TankLevelPct", "entity": "tank-01", "register": 0, "scale": 100, "unit": "percent"},
+    {"name": "ClResidual", "entity": "tank-01", "register": 1, "scale": 100, "unit": "mg/L"},
+    {"name": "PumpState", "entity": "pump-01", "register": 20, "scale": 100, "unit": "boolean"}
+  ]
+}

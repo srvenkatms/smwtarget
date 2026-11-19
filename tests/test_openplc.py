@@ -1,0 +1,104 @@
+"""Docker-enabled CI acceptance against actual pinned OpenPLC, not a PLC mock."""
+import asyncio
+import json
+import os
+import socket
+import struct
+import subprocess
+import time
+import uuid
+
+import pytest
+from pymodbus.client import ModbusTcpClient
+
+from target.modbus_proxy import ModbusProxy, read_frame
+from target.plant import inputs
+from target.registers import READ_COUNT, from_block
+
+pytestmark = pytest.mark.openplc
+
+
+def docker(*args):
+    return subprocess.check_output(["docker", *args], text=True, stderr=subprocess.STDOUT).strip()
+
+
+@pytest.fixture(scope="module")
+def runtime(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("actual-plc")
+    inputs(directory / "inputs.bin", (65, 1.08, 3.6))
+    profile = directory / "profile.json"
+    profile.write_text(json.dumps({"plant": {"pumpLowSetpoint": 40, "pumpHighSetpoint": 90, "clDoseSetpoint": 1.2}}))
+    image = os.environ.get("TARGET_OPENPLC_TEST_IMAGE", "target-openplc:test")
+    name = "target-test-" + uuid.uuid4().hex[:12]
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    try:
+        docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:1502",
+               "-v", f"{directory}:/sensors:ro", "-v", f"{profile}:/config/profile.json:ro", image)
+        deadline = time.monotonic() + 120
+        while docker("inspect", "-f", "{{.State.Health.Status}}", name) != "healthy":
+            if time.monotonic() > deadline:
+                pytest.fail(docker("logs", name))
+            time.sleep(1)
+        yield port, directory
+    finally:
+        docker("rm", "-f", name)
+
+
+def test_real_plc_control_and_readonly_boundary(runtime):
+    port, directory = runtime
+    with ModbusTcpClient("127.0.0.1", port=port, retries=0) as client:
+        values = from_block(client.read_holding_registers(0, count=READ_COUNT).registers)
+        assert values["TankLevelPct"] == 65 and values["ClResidual"] == 1.08
+        inputs(directory / "inputs.bin", (35, 1.08, 3.6))
+        deadline = time.monotonic() + 10
+        while True:
+            values = from_block(client.read_holding_registers(0, count=READ_COUNT).registers)
+            if values["TankLevelPct"] == 35 and values["PumpState"] == 1:
+                break
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+
+    async def exercise():
+        proxy = ModbusProxy("127.0.0.1", port, set())
+        server = await asyncio.start_server(proxy.handle, "127.0.0.1", 0)
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", server.sockets[0].getsockname()[1])
+            for function in (6, 16, 0x42):
+                writer.write(struct.pack(">HHHBBHH", 1, 0, 6, 1, function, 10, 4500))
+                await writer.drain()
+                assert (await read_frame(reader))[7] == function | 0x80
+            writer.write(struct.pack(">HHHBBHH", 1, 0, 6, 1, 3, 0, READ_COUNT))
+            await writer.drain()
+            response = await read_frame(reader)
+            assert response[7] == 3 and response[8] == 44
+            writer.close()
+            await writer.wait_closed()
+        finally:
+            server.close()
+            await server.wait_closed()
+            await proxy.close()
+    asyncio.run(exercise())
+
+
+def test_actual_plc_concurrent_clients_thread_isolation(runtime):
+    port, _ = runtime
+
+    async def exercise():
+        async def client(number):
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            try:
+                for sequence in range(50):
+                    tx = number * 100 + sequence
+                    writer.write(struct.pack(">HHHBBHH", tx, 0, 6, 1, 3, 0, READ_COUNT))
+                    await writer.drain()
+                    response = await read_frame(reader)
+                    assert struct.unpack(">H", response[:2])[0] == tx
+                    assert response[7:9] == b"\x03\x2c"
+                    assert len(response) == 53
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        await asyncio.wait_for(asyncio.gather(*(client(i) for i in range(8))), timeout=60)
+    asyncio.run(exercise())

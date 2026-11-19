@@ -1,0 +1,85 @@
+import base64
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+import bootstrap
+import lifecycle
+from publish_context import validate
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def manifest():
+    return json.loads((ROOT / "config" / "deployment.example.json").read_text())
+
+
+def test_unknown_budget_period_blocks_before_any_azure_call(monkeypatch):
+    calls = []
+    monkeypatch.setattr(lifecycle, "az", lambda *args: calls.append(args))
+    with pytest.raises(ValueError, match="budget period"):
+        lifecycle.preflight(manifest())
+    assert calls == []
+
+
+def test_context_never_uses_an_inherited_subscription(monkeypatch):
+    monkeypatch.setattr(lifecycle, "az", lambda *args: {"id": "different", "tenantId": lifecycle.TENANT})
+    with pytest.raises(RuntimeError, match="Wrong Azure context"):
+        lifecycle.context()
+
+
+def test_all_az_commands_have_explicit_subscription(monkeypatch):
+    calls = []
+    monkeypatch.setattr(lifecycle, "run", lambda args: calls.append(args) or "{}")
+    lifecycle.az("group", "list")
+    assert calls[0][calls[0].index("--subscription") + 1] == lifecycle.SUBSCRIPTION
+
+
+@pytest.mark.parametrize("name,tags", [
+    ("rg-existing-route-a", {"managedBy": "smwtarget", "environment": "swutgt-phase1"}),
+    (lifecycle.GROUPS[0], {}),
+    (lifecycle.GROUPS[1], {"managedBy": "other", "environment": "swutgt-phase1"}),
+])
+def test_destroy_rejects_nonowned_groups(name, tags):
+    with pytest.raises(ValueError):
+        lifecycle.assert_owned({"name": name, "tags": tags})
+
+
+def test_destroy_requires_explicit_evidence_loss_confirmation(monkeypatch):
+    monkeypatch.setattr(lifecycle, "context", lambda: None)
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No destructive call permitted"))
+    with pytest.raises(ValueError, match="INCLUDING ALL RETAINED EVIDENCE"):
+        lifecycle.destroy(manifest(), "yes")
+
+
+def test_context_rejects_unreviewed_publication_and_dangling_relationships():
+    seed = json.loads((ROOT / "seed" / "context.json").read_text())
+    validate(seed)
+    with pytest.raises(ValueError, match="approval"):
+        validate(seed, approved=True)
+    broken = copy.deepcopy(seed)
+    broken["relationships"][0]["target"] = "missing"
+    with pytest.raises(ValueError, match="Dangling"):
+        validate(broken)
+
+
+def test_bootstrap_digest_pins_and_excludes_secret_values():
+    data = manifest()
+    registry = "acrtarget.azurecr.io"
+    for field in ("runtimeImage", "openplcImage"):
+        data[field] = registry + "/target@sha256:" + "a" * 64
+    for name in ("hmi", "edge"):
+        data[name + "SecretUri"] = "https://external.vault.azure.net/secrets/" + name + "/" + "a" * 32
+        data[name + "SecretResourceId"] = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/external/providers/Microsoft.KeyVault/vaults/external/secrets/{name}"
+    foundation = {"registry": registry, "dceEndpoint": "https://dce.example", "dcrImmutableId": "dcr-test"}
+    rendered = bootstrap.render(data, foundation)
+    assert set(rendered) == {"plant", "hmi", "gateway"}
+    for value in rendered.values():
+        decoded = base64.b64decode(value).decode()
+        assert len(decoded.encode()) < 65536
+        assert "HMI_SESSION_KEY=" not in decoded
+    data["runtimeImage"] = registry + "/target:latest"
+    with pytest.raises(ValueError, match="digest"):
+        bootstrap.render(data, foundation)

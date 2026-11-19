@@ -1,0 +1,261 @@
+param location string
+param site bool
+param tenantId string
+param vpnAudience string
+param tags object
+var prefix = site ? 'site' : 'cloud'
+var cidr = site ? '10.50' : '10.60'
+var firewallIp = '10.50.0.4'
+var zones = site ? [
+  { name: 'control', cidr: '10.50.1.0/24' }
+  { name: 'supervisory', cidr: '10.50.2.0/24' }
+  { name: 'dmz', cidr: '10.50.4.0/24' }
+] : []
+var workloadSubnets = [for (zone, i) in zones: {
+  name: 'snet-${zone.name}'
+  properties: {
+    addressPrefix: zone.cidr
+    networkSecurityGroup: { id: nsgs[i].id }
+    routeTable: { id: routes[i].id }
+  }
+}]
+
+resource nsgs 'Microsoft.Network/networkSecurityGroups@2023-11-01' = [for (zone, i) in zones: {
+  name: 'nsg-${zone.name}'
+  location: location
+  tags: tags
+  properties: {
+    securityRules: concat([
+      {
+        name: 'private-administration'
+        properties: {
+          priority: 100
+          access: 'Allow'
+          direction: 'Inbound'
+          protocol: 'Tcp'
+          sourceAddressPrefix: '10.250.0.0/24'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRanges: ['22', '3389']
+        }
+      }
+      {
+        name: 'local-control-and-audit'
+        properties: {
+          priority: 110
+          access: 'Allow'
+          direction: 'Inbound'
+          protocol: 'Tcp'
+          sourceAddressPrefixes: i == 0 ? ['10.50.2.4', '10.50.4.4'] : i == 1 ? ['10.50.2.5', '10.50.4.4'] : ['10.250.0.0/24']
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRanges: i == 0 ? ['502'] : i == 1 ? ['443', '8443'] : ['22']
+        }
+      }
+      {
+        name: 'deny-other-inbound'
+        properties: {
+          priority: 4000
+          access: 'Deny'
+          direction: 'Inbound'
+          protocol: '*'
+          sourceAddressPrefix: '*'
+          sourcePortRange: '*'
+          destinationAddressPrefix: '*'
+          destinationPortRange: '*'
+        }
+      }
+    ], [])
+  }
+}]
+resource routes 'Microsoft.Network/routeTables@2023-11-01' = [for zone in zones: {
+  name: 'rt-${zone.name}'
+  location: location
+  tags: tags
+  properties: {
+    disableBgpRoutePropagation: false
+    routes: [for (destination, i) in ['0.0.0.0/0', '10.50.1.0/24', '10.50.2.0/24', '10.50.4.0/24', '10.60.0.0/16', '10.250.0.0/24']: {
+      name: 'inspect-${i}'
+      properties: {
+        addressPrefix: destination
+        nextHopType: 'VirtualAppliance'
+        nextHopIpAddress: firewallIp
+      }
+    }]
+  }
+}]
+resource gatewayRoutes 'Microsoft.Network/routeTables@2023-11-01' = if (site) {
+  name: 'rt-site-gateway'
+  location: location
+  tags: tags
+  properties: {
+    disableBgpRoutePropagation: false
+    routes: [for (destination, i) in ['10.50.1.0/24', '10.50.2.0/24', '10.50.4.0/24']: {
+      name: 'return-inspection-${i}'
+      properties: { addressPrefix: destination, nextHopType: 'VirtualAppliance', nextHopIpAddress: firewallIp }
+    }]
+  }
+}
+resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
+  name: 'vnet-${prefix}'
+  location: location
+  tags: tags
+  properties: {
+    addressSpace: { addressPrefixes: ['${cidr}.0.0/16'] }
+    dhcpOptions: { dnsServers: site ? ['10.60.3.4'] : [] }
+    subnets: concat([
+      {
+        name: 'GatewaySubnet'
+        properties: union({ addressPrefix: '${cidr}.254.0/27' }, site ? { routeTable: { id: gatewayRoutes!.id } } : {})
+      }
+    ], site ? concat([
+      { name: 'AzureFirewallSubnet', properties: { addressPrefix: '10.50.0.0/26' } }
+    ], workloadSubnets) : [
+      { name: 'snet-endpoints', properties: { addressPrefix: '10.60.2.0/24', privateEndpointNetworkPolicies: 'Disabled' } }
+      {
+        name: 'snet-dns-inbound'
+        properties: {
+          addressPrefix: '10.60.3.0/27'
+          delegations: [{ name: 'dns', properties: { serviceName: 'Microsoft.Network/dnsResolvers' } }]
+        }
+      }
+    ])
+  }
+}
+resource gatewayPublic 'Microsoft.Network/publicIPAddresses@2023-11-01' = {
+  name: 'pip-vpn-${prefix}'
+  location: location
+  tags: tags
+  sku: { name: 'Standard' }
+  properties: { publicIPAllocationMethod: 'Static' }
+}
+resource gateway 'Microsoft.Network/virtualNetworkGateways@2023-11-01' = {
+  name: 'vpn-${prefix}'
+  location: location
+  tags: tags
+  properties: union({
+    gatewayType: 'Vpn'
+    vpnType: 'RouteBased'
+    activeActive: false
+    enableBgp: true
+    bgpSettings: { asn: site ? 65520 : 65521 }
+    sku: { name: 'VpnGw1AZ', tier: 'VpnGw1AZ' }
+    ipConfigurations: [{
+      name: 'gateway'
+      properties: {
+        privateIPAllocationMethod: 'Dynamic'
+        publicIPAddress: { id: gatewayPublic.id }
+        subnet: { id: '${vnet.id}/subnets/GatewaySubnet' }
+      }
+    }]
+  }, site ? {} : {
+    vpnClientConfiguration: {
+      vpnClientAddressPool: { addressPrefixes: ['10.250.0.0/24'] }
+      vpnClientProtocols: ['OpenVPN']
+      vpnAuthenticationTypes: ['AAD']
+      aadTenant: 'https://login.microsoftonline.com/${tenantId}/'
+      aadAudience: vpnAudience
+      aadIssuer: 'https://sts.windows.net/${tenantId}/'
+    }
+    customRoutes: { addressPrefixes: ['10.50.0.0/16', '10.60.0.0/16'] }
+  })
+}
+resource firewallPublic 'Microsoft.Network/publicIPAddresses@2023-11-01' = if (site) {
+  name: 'pip-site-firewall'
+  location: location
+  tags: tags
+  sku: { name: 'Standard' }
+  properties: { publicIPAllocationMethod: 'Static' }
+}
+resource policy 'Microsoft.Network/firewallPolicies@2023-11-01' = if (site) {
+  name: 'policy-site'
+  location: location
+  tags: tags
+  properties: { sku: { tier: 'Standard' }, threatIntelMode: 'Deny' }
+}
+resource rules 'Microsoft.Network/firewallPolicies/ruleCollectionGroups@2023-11-01' = if (site) {
+  parent: policy
+  name: 'reviewed-conduits'
+  properties: {
+    priority: 100
+    ruleCollections: [
+      {
+        name: 'private-conduits'
+        ruleCollectionType: 'FirewallPolicyFilterRuleCollection'
+        priority: 100
+        action: { type: 'Allow' }
+        rules: [
+          { name: 'hmi-control', ruleType: 'NetworkRule', ipProtocols: ['TCP'], sourceAddresses: ['10.50.2.4'], destinationAddresses: ['10.50.1.4'], destinationPorts: ['502'] }
+          { name: 'edge-read', ruleType: 'NetworkRule', ipProtocols: ['TCP'], sourceAddresses: ['10.50.4.4'], destinationAddresses: ['10.50.1.4'], destinationPorts: ['502'] }
+          { name: 'operator-hmi', ruleType: 'NetworkRule', ipProtocols: ['TCP'], sourceAddresses: ['10.50.2.5'], destinationAddresses: ['10.50.2.4'], destinationPorts: ['443'] }
+          { name: 'edge-hmi-audit', ruleType: 'NetworkRule', ipProtocols: ['TCP'], sourceAddresses: ['10.50.4.4'], destinationAddresses: ['10.50.2.4'], destinationPorts: ['8443'] }
+          { name: 'human-admin', ruleType: 'NetworkRule', ipProtocols: ['TCP'], sourceAddresses: ['10.250.0.0/24'], destinationAddresses: ['10.50.1.4', '10.50.2.4', '10.50.2.5', '10.50.4.4'], destinationPorts: ['22', '3389'] }
+          { name: 'private-services', ruleType: 'NetworkRule', ipProtocols: ['TCP'], sourceAddresses: ['10.50.0.0/16'], destinationAddresses: ['10.60.2.0/24'], destinationPorts: ['443'] }
+          { name: 'private-dns', ruleType: 'NetworkRule', ipProtocols: ['UDP', 'TCP'], sourceAddresses: ['10.50.0.0/16'], destinationAddresses: ['10.60.3.4'], destinationPorts: ['53'] }
+        ]
+      }
+      {
+        name: 'bootstrap-and-native-identity'
+        ruleCollectionType: 'FirewallPolicyFilterRuleCollection'
+        priority: 200
+        action: { type: 'Allow' }
+        rules: [{
+          name: 'supported-dependencies'
+          ruleType: 'ApplicationRule'
+          sourceAddresses: ['10.50.1.4', '10.50.2.4', '10.50.2.5', '10.50.4.4']
+          protocols: [{ protocolType: 'Https', port: 443 }, { protocolType: 'Http', port: 80 }]
+          targetFqdns: [
+            'azure.archive.ubuntu.com'
+            'security.ubuntu.com'
+            'packages.microsoft.com'
+            'login.microsoftonline.com'
+            'device.login.microsoftonline.com'
+            'enterpriseregistration.windows.net'
+            'pas.windows.net'
+            '*.vault.azure.net'
+            '*.blob.core.windows.net'
+          ]
+        }]
+      }
+    ]
+  }
+}
+resource firewall 'Microsoft.Network/azureFirewalls@2023-11-01' = if (site) {
+  name: 'fw-site'
+  location: location
+  tags: tags
+  properties: {
+    sku: { name: 'AZFW_VNet', tier: 'Standard' }
+    firewallPolicy: { id: policy!.id }
+    ipConfigurations: [{
+      name: 'firewall'
+      properties: {
+        subnet: { id: '${vnet.id}/subnets/AzureFirewallSubnet' }
+        publicIPAddress: { id: firewallPublic!.id }
+      }
+    }]
+  }
+}
+resource resolver 'Microsoft.Network/dnsResolvers@2022-07-01' = if (!site) {
+  name: 'dns-cloud'
+  location: location
+  tags: tags
+  properties: { virtualNetwork: { id: vnet.id } }
+}
+resource inbound 'Microsoft.Network/dnsResolvers/inboundEndpoints@2022-07-01' = if (!site) {
+  parent: resolver
+  name: 'private-inbound'
+  location: location
+  properties: {
+    ipConfigurations: [{
+      privateIpAllocationMethod: 'Static'
+      privateIpAddress: '10.60.3.4'
+      subnet: { id: '${vnet.id}/subnets/snet-dns-inbound' }
+    }]
+  }
+}
+output vnetId string = vnet.id
+output gatewayId string = gateway.id
+output endpointSubnetId string = '${vnet.id}/subnets/snet-endpoints'
+output workloadSubnetIds array = [for zone in zones: '${vnet.id}/subnets/snet-${zone.name}']
+output firewallId string = site ? firewall!.id : ''

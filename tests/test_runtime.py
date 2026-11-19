@@ -1,0 +1,113 @@
+import asyncio
+import importlib
+import json
+import struct
+import sys
+from unittest.mock import Mock
+
+import pytest
+from azure.core.exceptions import ServiceRequestError
+from werkzeug.security import generate_password_hash
+
+from target.modbus_proxy import ModbusProxy, permitted, read_frame
+from target.outbox import Outbox
+from target.plant import step
+from target.relay import deliver
+
+
+def frame(function, address=10, value=4000):
+    return struct.pack(">HHHBBHH", 7, 0, 6, 1, function, address, value)
+
+
+def test_boundary_rejects_gateway_writes_and_debug_functions():
+    assert permitted(frame(3, 0, 22), False)
+    for function in (5, 6, 15, 16, 0x42):
+        assert not permitted(frame(function), False)
+    assert permitted(frame(6), True)
+    assert not permitted(frame(6, 20), True)
+    assert not permitted(frame(3, 0, 23), False)
+
+
+def test_network_write_is_rejected_without_upstream_contact():
+    async def check():
+        proxy = ModbusProxy("127.0.0.1", 1, set())
+        server = await asyncio.start_server(proxy.handle, "127.0.0.1", 0)
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", server.sockets[0].getsockname()[1])
+            writer.write(frame(6))
+            await writer.drain()
+            assert (await read_frame(reader))[7:] == b"\x86\x01"
+            assert proxy.upstream_writer is None
+            writer.close()
+            await writer.wait_closed()
+        finally:
+            server.close()
+            await server.wait_closed()
+    asyncio.run(check())
+
+
+def test_outage_restart_replay_retains_event_ids(tmp_path):
+    path = tmp_path / "outbox.db"
+    outbox = Outbox(path)
+    outbox.append("Custom-TargetEvidence", {"EventId": "stable-id"})
+    client = Mock()
+    client.upload.side_effect = ServiceRequestError("offline")
+    with pytest.raises(ServiceRequestError):
+        deliver(outbox, client, "rule")
+    outbox.db.close()
+    reopened = Outbox(path)
+    assert reopened.batch()[0][2]["EventId"] == "stable-id"
+    client.upload.side_effect = None
+    deliver(reopened, client, "rule")
+    assert reopened.batch() == []
+    assert client.upload.call_args.kwargs["logs"] == [{"EventId": "stable-id"}]
+    reopened.db.close()
+
+
+def test_full_outbox_never_advances_audit_checkpoint(tmp_path):
+    box = Outbox(tmp_path / "box.db", limit=1)
+    box.append("stream", {"EventId": "first"})
+    with pytest.raises(RuntimeError, match="checkpoint"):
+        box.append_audits([{"EventId": "second"}], 123)
+    assert box.cursor("hmi") == 0
+    assert len(box.batch()) == 1
+    box.db.close()
+
+
+def test_local_physics_does_not_depend_on_cloud():
+    running = step(65, 1, {"PumpState": 1, "DoseRate": 1.2})
+    stopped = step(65, 1, {"PumpState": 0, "DoseRate": 1.2})
+    assert running[0] > 65 > stopped[0]
+
+
+@pytest.fixture
+def hmi(tmp_path, monkeypatch):
+    monkeypatch.setenv("HMI_USERS", json.dumps({"operator-test": generate_password_hash("test-only-password")}))
+    monkeypatch.setenv("HMI_AUDIT_DB", str(tmp_path / "audit.db"))
+    monkeypatch.setenv("PLC_HOST", "127.0.0.1")
+    sys.modules.pop("target.hmi", None)
+    module = importlib.import_module("target.hmi")
+    module.app.config["TESTING"] = True
+    return module
+
+
+def test_hmi_auth_csrf_audit_and_no_gateway_control_api(hmi):
+    client = hmi.app.test_client()
+    assert client.get("/values", base_url="https://hmi.local").status_code == 401
+    assert client.get("/audit", base_url="https://hmi.local").status_code == 403
+    csrf = client.get("/session", base_url="https://hmi.local").json["csrf"]
+    headers = {"Origin": "https://hmi.local", "X-CSRF": csrf}
+    response = client.post("/login", base_url="https://hmi.local", headers=headers,
+                           json={"user": "operator-test", "password": "test-only-password"})
+    assert response.status_code == 200 and response.json["mfa"] is False
+    csrf = response.json["csrf"]
+    assert client.post("/setpoint", base_url="https://hmi.local",
+                       json={"tag": "PumpOverride", "value": 1}).status_code == 403
+    assert client.post("/setpoint", base_url="https://hmi.local",
+                       headers={"Origin": "https://hmi.local", "X-CSRF": csrf},
+                       json={"tag": "PumpOverride", "value": 0.5}).status_code == 400
+    response = client.get("/audit?after=0", base_url="https://hmi.local",
+                          environ_overrides={"SSL_CLIENT_VERIFY": "SUCCESS"})
+    events = response.json["events"]
+    assert any(json.loads(e["Payload"])["actor"] == "operator-test" for e in events)
+    assert all("test-only-password" not in e["Payload"] for e in events)

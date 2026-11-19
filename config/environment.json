@@ -1,0 +1,14 @@
+{
+  "tenantId": "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
+  "subscriptionId": "cdc3a3af-3639-47eb-89d6-31497f8b169f",
+  "environment": "swutgt-phase1",
+  "preferredLocation": "westus3",
+  "budgetAmount": 1500,
+  "budgetCurrency": "USD",
+  "budgetPeriod": null,
+  "resourceGroups": [
+    "rg-swutgt-u001-site",
+    "rg-swutgt-u001-data",
+    "rg-swutgt-platform"
+  ]
+}
