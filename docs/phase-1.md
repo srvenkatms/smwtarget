@@ -85,7 +85,164 @@ The implementation defaults to Windows **D2s_v5**, not the candidate B2ms used
 in that partial comparison; its actual rate must replace that line.
 Thus the confirmed $1,500 monthly limit presents a material budget risk, not an
 approved affordable deployment. Do not silently downgrade security/topology.
-Retail source: <https://prices.azure.com/api/retail/prices>.
+That historical command reports only the original partial comparison; it is
+**not** the complete estimate below and must not be used to approve deployment.
+
+### Actual-default indicative monthly estimate (2026-11-19)
+
+**The current defaults exceed $1,500/month before licensing or significant
+usage.** Public-retail provisioned-resource baseline is **$1,823.12/month**,
+**$323.12 (21.5%) above budget**. The explicit modest-usage scenario below is
+**$1,909.08/month before Sentinel, Defender, Entra licensing, external secret
+custody/export/restore and tax**. No subscription discount, credit, free trial,
+reserved-instance saving or negotiated license benefit is assumed.
+
+This is a 730-hour USD planning estimate, not a subscription quote, service/SKU
+availability claim or spending cap. West US 3 rates were retrieved directly from
+the [official Azure Retail Prices API](https://prices.azure.com/api/retail/prices)
+on **2026-11-19**, using Consumption prices. Private DNS and Private Link have
+global meters, explicitly distinguished below. The live subscription remains
+inaccessible in the current CLI context; account-specific rates cannot be proved.
+
+| Actual template component / quantity | Public-retail unit rate | 730-hour/month amount |
+|---|---|---:|
+| Three Ubuntu `Standard_B2s` VMs | $0.0416/VM-hour | $91.10 |
+| One Windows `Standard_D2s_v5` VM, Windows license included | $0.188/VM-hour | $137.24 |
+| ONE Azure Firewall Standard | $1.25/hour, processing additional | $912.50 |
+| TWO `VpnGw1AZ` gateways | $0.21/gateway-hour | $306.60 |
+| One Search Basic unit | $0.101/hour | $73.73 |
+| One ACR Premium registry, no replicas/tasks/connected registry | $1.6666/day x 730/24 | $50.69 |
+| One DNS Private Resolver **inbound endpoint** | $180/endpoint-month, hourly prorating | $180.00 |
+| Eight Private DNS zones | $0.50/zone-month, first-25 tier | $4.00 |
+| Five private endpoints: Blob, Cosmos, Search, ACR, AMPLS | $0.01/endpoint-hour | $36.50 |
+| Three Standard static IPv4 public IPs: two VPN, one firewall | $0.005/IP-hour | $10.95 |
+| Three 32-GiB E4 LRS Linux OS disks plus one 128-GiB E10 LRS Windows OS disk | $2.40/E4-month, $9.60/E10-month | $16.80 |
+| Two scheduled log-query alerts, each five-minute frequency | $1.50/rule-month | $3.00 |
+| **Provisioned-resource baseline** | Calculated before rounding rows | **$1,823.12** |
+
+OS-disk sizing is an explicit **estimate assumption**, not a newly changed disk
+declaration: `compute.bicep` selects Standard SSD LRS but inherits capacity from
+the Marketplace image. Confirm actual image/disk metadata when versions can be
+selected; a larger image costs more. There are no separate data/shared disks.
+ACR registry price assumes images fit its included 500-GiB Premium storage;
+excess is $0.10/GB-month. Search storage stays within its single Basic unit's
+supported capacity; another unit costs another $73.73/month. Private endpoint
+NICs/DNS links are not counted as extra endpoints/zones.
+
+Only an inbound resolver endpoint is declared: **zero outbound endpoints and
+zero forwarding rulesets**, so the separate $180/outbound-endpoint-month and
+$2.50/ruleset-month meters do not apply. Likewise no VNet peering, load balancer,
+NAT gateway, Bastion, public HMI IP, fifth/business VM, Foundry, advisory agent
+compute or model tokens are declared. Ordinary VNets/subnets/NSGs/UDRs, managed
+identities and RBAC assignments have no separate base hourly fee; services,
+traffic and logs using them still incur their own charges.
+
+### Explicit usage, retention and security assumptions
+
+| Usage assumption for one planning month | Rate / calculation | Added cost |
+|---|---|---:|
+| 100 GB aggregate firewall-processed traffic | $0.016/GB | $1.60 |
+| 200 GB aggregate Private Link processed ingress + egress, counting each billed traversal | $0.01/GB first tier | $2.00 |
+| 100 GB aggregate outbound inter-VNet VPN transfer | $0.035/GB Zone 1; incoming free | $3.50 |
+| 1 million billable private DNS queries | $0.40/million | $0.40 |
+| Four OS disks, 1 million billable 256-KiB-or-less transactions each | $0.002/10,000 operations | $0.80 |
+| Blob Hot LRS: 100 GB average billed bytes, **including** versions/soft-deleted copies | $0.0184/GB-month | $1.84 |
+| Blob: 100,000 writes/list-create + 100,000 reads + 100,000 other operations | $0.05, $0.004, $0.004 per 10,000 respectively | $0.58 |
+| Managed boot diagnostics: 5 GB average LRS storage reserve | $0.0184/GB-month planning rate | $0.09 |
+| Cosmos serverless: 10 million request units across both containers | $0.25/million RUs | $2.50 |
+| Cosmos: 5 GB total billed data/index storage | $0.25/GB-month | $1.25 |
+| Cosmos periodic backup: conservatively reserve 20 GB billed snapshot storage | $0.12/GB-month | $2.40 |
+| Log Analytics: 30 GB total billable ingestion, about 1 GB/day, all process/HMI/AMA/firewall/VPN feeds combined | $2.30/GB; no shared free allowance credited | $69.00 |
+| **Usage scenario addition** | Calculated before rounding rows | **$85.96** |
+| **Baseline + usage scenario; Sentinel/Defender not enabled** | $1,823.1164 + $85.962 | **$1,909.08** |
+
+The Cosmos backup reserve models the declared four-hour/24-hour periodic policy:
+six 5-GB snapshots, with two copies free and four potentially billed. Verify actual
+serverless periodic-backup eligibility, measured backup bytes and redundancy
+against the selected account's billing configuration; this reserve is not an
+export/restore guarantee. The 5-GB managed boot-diagnostics reserve is separate
+from the declared evidence Storage account; actual managed-storage usage must
+be measured. Disk operations are not shared-disk extra-mount charges.
+
+Log Analytics has 30-day configured retention, so no additional long-term
+retention is assumed; the API lists Analytics Logs retention at $0.10/GB-month
+where billable beyond included retention. The workspace's 1-GB/day ingestion
+cap is **not a hard monthly spending cap**, does not cap other services and can
+lag/drop evidence when reached. It does not prove that the combined sources
+will fit 30 GB/month. At the configured ten-second polling interval there are
+about **262,800 process records and 262,800 HMI health records** per 730-hour
+month, before action/error audits, host/network logs or replay duplicates.
+Actual `_BilledSize`/billable ingestion and diagnostic volume are required.
+
+| Explicit security or usage alternative; **not selected/enabled by this estimate** | Public-retail reference / budget impact |
+|---|---|
+| Sentinel Pay-as-you-go | API `Sentinel / Pay-as-you-go Analysis` is **$4.30/GB**; 30 GB is **$129/month**. Validate the workspace's actual unified vs legacy billing to avoid double counting Log Analytics. If this is the unified combined ingestion/analysis rate, replace the $69 ingestion line: scenario becomes **$1,969.08**. If analysis is additive under the applicable legacy arrangement, add $129 instead: **$2,038.08**. Neither includes separately metered data-lake/automation/extended-retention use. |
+| Defender for Servers Plan 1 | West US 3 API `Standard P1 Node`: **$0.00672/node-hour**, approximately **$19.62/month for all four VMs**; actual entitlement and supported onboarding still required. |
+| Defender for Servers Plan 2 | API `Standard P2 Node`: **$0.02/node-hour**, **$58.40/month for all four VMs**. No MDATP-benefit discount credited. With the unified-Sentinel interpretation above: **$2,027.48/month**, **$527.48 above budget**, before unresolved items. This is an illustration, not selection or onboarding approval. |
+| Entra MFA/Conditional Access and human VPN/VM users | Exact eligible licenses and user count unknown; existing entitlement is **not assumed free** and no per-user quote is fabricated. |
+| External Key Vault, certificates, independent evidence/image exports and restore | Not provisioned by this template; account tier, operations, storage/retention, redundancy, certificate authority and export/restore destinations are not selected. Obtain their incremental cost and test restore; omission from a base Azure template does not make these prerequisites free. |
+| Higher usage/capacity | Extra Blob versions/soft-deleted copies, Cosmos RUs/storage/backups, ACR storage above allowance, Search replica/partition units, additional diagnostics/retention and traffic increase cost at their applicable meters. No universal evidence-volume forecast exists yet. |
+
+The single site link and assumed fewer than 129 concurrent P2S clients remain
+inside the VPN pricing page's included tunnel/connection allowances; the API's
+$0.015/S2S-connection-hour and $0.01/P2S-connection-hour meters are not added for
+these included connections. More connections require recalculation. Traffic
+amounts are aggregate **billable traversals**, not assumed unique payload bytes.
+P2S internet egress, cross-region/zone charges if applicable, public internet
+egress above applicable shared allowance, support and tax are **not priced
+as zero**: actual paths/volume/account terms remain required inputs.
+No optional firewall capacity-unit scale setting is declared; if the chosen
+service/billing configuration bills the API's separate Standard Capacity Unit
+meter ($0.07/unit-hour), determine its quantity and add it before approval.
+Action-group email volume is assumed within the published included allowance;
+SMS, voice, webhooks/Logic Apps and additional automation are not declared.
+
+### Evidence and remaining cost decisions
+
+Rate evidence can be reproduced with
+`https://prices.azure.com/api/retail/prices?$filter=<URL-encoded-filter>`,
+following every `NextPageLink` and reading `retailPrice`, `unitOfMeasure`,
+`tierMinimumUnits`, `productName`, `skuName` and `meterName`:
+
+- Regional compute/network/storage: `armRegionName eq 'westus3' and
+  serviceName eq '<service>' and priceType eq 'Consumption'`, where service is
+  `Virtual Machines`, `Azure Firewall`, `VPN Gateway`, `Storage`,
+  `Azure Cosmos DB`, `Azure Monitor` or `Virtual Network`.
+- ACR: `armRegionName eq 'westus3' and contains(productName, 'Container Registry')
+  and priceType eq 'Consumption'`; service name is **Container Registry**, not
+  `Azure Container Registry`. Select Premium Registry Unit, not replicas/tasks.
+- Search: regional service **Azure Cognitive Search**, product **Azure AI Search**,
+  SKU Basic, meter Basic Unit (not Basic CC). DNS:
+  `contains(productName, 'Azure DNS') and priceType eq 'Consumption'`, selecting
+  global/blank-region Private/Private Resolver meters, not Defender for DNS.
+- Private Link: `contains(productName, 'Private Link') and priceType eq
+  'Consumption'`; select **Global**, Standard Private Endpoint and first-tier
+  Standard Data Processed ingress/egress, not Fixed Private Endpoint T1.
+- Regional log/security filters: `armRegionName eq 'westus3' and
+  contains(productName, '<product>') and priceType eq 'Consumption'`, with
+  `Log Analytics`, `Sentinel` and `Defender for Servers`. Select nontrial,
+  nonbenefit meters; free/tier/commitment meters do not apply automatically.
+
+Official billing/allowance references, checked with the API on 2026-11-19:
+[DNS/resolver](https://azure.microsoft.com/en-us/pricing/details/dns/),
+[VPN connections/transfer](https://azure.microsoft.com/en-us/pricing/details/vpn-gateway/),
+[Private Link](https://azure.microsoft.com/en-us/pricing/details/private-link/),
+[ACR](https://azure.microsoft.com/en-us/pricing/details/container-registry/),
+[managed disks](https://azure.microsoft.com/en-us/pricing/details/managed-disks/),
+[Cosmos periodic backup](https://learn.microsoft.com/en-us/azure/cosmos-db/periodic-backup-restore-introduction),
+[Monitor](https://azure.microsoft.com/en-us/pricing/details/monitor/),
+[Sentinel](https://www.microsoft.com/en-us/security/pricing/microsoft-sentinel/),
+[Defender](https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/).
+Dynamic pricing pages may display `$-` without a region/currency selection; the
+numeric values above come from the API, not guessed page placeholders.
+
+**Deployment decision remains blocked:** obtain actual account rates/credits and
+tax, image disk metadata, measured/approved traffic and log volumes, security
+plan/user entitlements and connector coverage, exact Sentinel billing, external
+secret/backup/export/restore costs and complete approval evidence. The known
+baseline alone already exceeds the confirmed limit. An explicit revised
+budget or separately reviewed architecture/operating-hours decision is needed;
+this estimate does not change topology, SKUs, security controls or approval flags.
 
 ## Offline validation
 

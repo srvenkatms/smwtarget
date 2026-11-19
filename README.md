@@ -23,8 +23,10 @@ are **not** implemented/enabled in Phase 1.
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
 Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
 this is not authorization to deploy, exceed the budget or downgrade security.
-The partial always-on retail baseline already leaves little room for required
-services. Full cost approval remains outstanding.
+The [actual-default cost estimate](docs/phase-1.md#actual-default-indicative-monthly-estimate-2026-11-19)
+is **$1,823.12/month before usage/security licensing**, above that limit;
+the stated modest-usage scenario is **$1,909.08/month** before security add-ons
+and other unresolved costs. Full cost approval remains outstanding.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)
