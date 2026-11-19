@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
-import hashlib
 import json
 import os
 import re
@@ -220,7 +218,7 @@ def deploy(manifest, action):
         state = outputs()
         local = ROOT / ".local"
         local.mkdir(exist_ok=True)
-        (local / "deployment.json").write_text(json.dumps(state, indent=2))
+        (local / "deployment-outputs.json").write_text(json.dumps(state, indent=2))
         print("ARM deployment completed. This is not live site acceptance; run verify and the acceptance matrix.")
 
 

@@ -99,3 +99,19 @@ def test_partial_deployment_cleanup_matches_only_owned_external_roles(monkeypatc
     assert lifecycle.external_assignments({"hmiSecretResourceId": secret}, [
         {"name": "vm-tgt-hmi", "identity": {"principalId": principal}}
     ]) == [own["id"]]
+
+
+def test_deployment_outputs_never_overwrite_the_recreation_manifest(tmp_path, monkeypatch):
+    local = tmp_path / ".local"
+    local.mkdir()
+    file = local / "deployment.json"
+    file.write_text('{"approvalReference":"preserve-me"}')
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    monkeypatch.setattr(lifecycle, "preflight", lambda manifest: None)
+    monkeypatch.setattr(lifecycle, "compile_bicep", lambda: None)
+    monkeypatch.setattr(lifecycle, "parameters", lambda *args: {})
+    monkeypatch.setattr(lifecycle, "az", lambda *args: False if args[:2] == ("group", "exists") else None)
+    monkeypatch.setattr(lifecycle, "outputs", lambda: {"foundation": {"registry": "test-registry"}})
+    lifecycle.deploy({"location": "westus3"}, "foundation")
+    assert json.loads(file.read_text()) == {"approvalReference": "preserve-me"}
+    assert json.loads((local / "deployment-outputs.json").read_text())["foundation"]["registry"] == "test-registry"
