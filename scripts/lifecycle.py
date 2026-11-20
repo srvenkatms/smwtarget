@@ -286,6 +286,8 @@ def parameters(manifest, deploy_site=False, foundation=None):
         "budgetStartDate", "budgetEndDate", "budgetContactEmails", "approvalReference",
     )
     values = {name: manifest[name] for name in names}
+    if "vpnAudience" in manifest:
+        values["vpnAudience"] = manifest["vpnAudience"]
     values.update(allowedTenantId=TENANT, allowedSubscriptionId=SUBSCRIPTION,
                   runtimeVaultResourceId=runtime_vault(manifest),
                   deploySite=deploy_site, enableSentinel=manifest.get("enableSentinel", False),

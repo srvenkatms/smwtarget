@@ -67,6 +67,9 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    registered audience `c632b3df-fb67-4d84-bdcf-b95ad541b5c8` does **not** require
    the old manual Azure VPN Client registration/admin-consent step. This does
    not prove effective group assignment, MFA policy or user entitlement.
+   An optional reviewed `vpnAudience` manifest field is forwarded unchanged to
+   Bicep for both foundation and site deployment. Omitting it preserves the
+   existing Bicep default; the lifecycle does not select or create a custom app.
    Bicep configures
    gateway authentication, **not** tenant Conditional Access or enterprise-app
    assignments. These tenant-admin prerequisites are not simulated as complete.

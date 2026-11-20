@@ -31,6 +31,31 @@ def test_runtime_vault_is_derived_from_both_exact_versioned_secret_references():
     assert lifecycle.runtime_vault(data) == vault
 
 
+@pytest.mark.parametrize("deploy_site", [False, True])
+@pytest.mark.parametrize("explicit_audience", [False, True])
+def test_parameters_forward_configured_vpn_audience_without_overriding_bicep_default(
+        tmp_path, monkeypatch, deploy_site, explicit_audience):
+    data, _ = retained_secret_manifest()
+    if explicit_audience:
+        data["vpnAudience"] = "11111111-2222-4333-8444-555555555555"
+    key = tmp_path / "test.pub"
+    key.write_text("test-only-public-key")
+    data["sshPublicKeyPath"] = str(key)
+    monkeypatch.setenv("TARGET_WINDOWS_PASSWORD", "test-only-windows-password")
+    monkeypatch.setenv("TARGET_TUNNEL_KEY", "test-only-tunnel-key-with-adequate-length")
+    monkeypatch.setattr(bootstrap, "render", lambda *args: {})
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No Azure calls required"))
+    before = copy.deepcopy(data)
+
+    values = lifecycle.parameters(data, deploy_site=deploy_site)["parameters"]
+
+    if explicit_audience:
+        assert values["vpnAudience"] == {"value": data["vpnAudience"]}
+    else:
+        assert "vpnAudience" not in values
+    assert data == before
+
+
 @pytest.mark.parametrize("case", ["disposable", "different-vault", "unversioned", "foreign-subscription"])
 def test_runtime_vault_rejects_unsafe_or_inconsistent_references(case):
     data, _ = retained_secret_manifest()
