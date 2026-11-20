@@ -160,13 +160,22 @@ data-plane operations. Public access and trusted-service bypass remain disabled;
 `enabledForTemplateDeployment` is not enabled. Runtime reads still require the
 private endpoint and each VM's narrowly scoped managed identity.
 
-**Current state:** the GitHub recovery input and encrypted local record exist,
-and the user-approved vault-scoped publication grant has been deployed.
-The vault is still empty: the restore workflow source must first be integrated
-into `main` with user approval and its exact workflow SHA trusted. Actual restore
-and subsequent private data-plane value comparison remain unproven.
-`externalSecretBackupVerified` stays false until recovery is demonstrated;
-vault existence, soft delete, purge protection or local DPAPI alone are not proof.
+**Verified 2026-11-20:** the recovery source was merged into `main` at
+`e8e0b2e689f0e6fbc108a65201d03ae81bff01bd`. With explicit user approval,
+the existing exact-SHA trust was updated and
+[run 44820589505](https://github.com/srvenkatms/smwtarget/actions/runs/44820589505)
+successfully validated the GitHub payload against its original fingerprint,
+built/published/verified the immutable Bicep artifact and created both enabled,
+versioned runtime secrets in the retained vault. Independent ARM metadata
+readback matched both receipt URIs and certificate expiry. No public data-plane
+access was enabled; foundation/provision/cleanup jobs were skipped.
+
+This proves GitHub-to-ARM publication, **not** private data-plane value equality,
+VM consumption or recovery after actual value loss. Those remain unproven.
+`externalSecretBackupVerified` stays false pending the remaining recovery
+acceptance; vault existence, soft delete, purge protection or local DPAPI alone
+are not proof. All cost/security approvals and paid lab deployment gates remain
+unchanged.
 
 The cost tables below now include the sixth endpoint and ninth DNS zone.
 Standard vault transaction pricing is explicit, but certificate lifecycle,
