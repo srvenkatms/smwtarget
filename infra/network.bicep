@@ -2,6 +2,7 @@ param location string
 param site bool
 param tenantId string
 param vpnAudience string
+param enableHumanVpn bool = true
 param tags object
 var prefix = site ? 'site' : 'cloud'
 var cidr = site ? '10.50' : '10.60'
@@ -226,7 +227,7 @@ resource gateway 'Microsoft.Network/virtualNetworkGateways@2023-11-01' = {
         subnet: { id: '${vnet.id}/subnets/GatewaySubnet' }
       }
     }]
-  }, site ? {} : {
+  }, site || !enableHumanVpn ? {} : {
     vpnClientConfiguration: {
       vpnClientAddressPool: { addressPrefixes: ['10.250.0.0/24'] }
       vpnClientProtocols: ['OpenVPN']

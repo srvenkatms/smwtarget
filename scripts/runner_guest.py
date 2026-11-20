@@ -1,14 +1,20 @@
 """Secret-free Ubuntu runner bootstrap, plus protected guest-agent registration."""
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import tarfile
 import urllib.request
+import urllib.error
+from urllib.parse import quote, urlsplit
+from email.utils import formatdate
 
 HOME = Path("/opt/target-runner")
 AGENT = HOME / "agent"
@@ -162,8 +168,51 @@ def register():
     command(["systemctl", "start", "target-runner"])
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def verify_foundation():
+    config = json.loads((HOME / "config.json").read_text())
+    network = ipaddress.ip_network("10.60.2.0/24")
+    context = ssl.create_default_context()
+    for host in config["privateHosts"]:
+        addresses = {entry[4][0] for entry in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+        if not addresses or any(ipaddress.ip_address(address) not in network for address in addresses):
+            raise RuntimeError("Foundation hostname did not resolve exclusively into the private endpoint subnet")
+        with socket.create_connection((host, 443), timeout=15) as connection:
+            with context.wrap_socket(connection, server_hostname=host):
+                pass
+    tokens = json.loads(os.environ.pop("TARGET_VERIFICATION_TOKENS"))
+    if set(tokens) != {"blob", "cosmos", "search"}:
+        raise ValueError("Exact short-lived publisher token set required")
+    if set(config["publisherUrls"]) != set(tokens):
+        raise ValueError("Exact private publisher endpoint set required")
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), NoRedirect())
+    for name, url in config["publisherUrls"].items():
+        if urlsplit(url).hostname not in config["privateHosts"]:
+            raise ValueError("Publisher request must target an owned private hostname")
+        headers = {"Authorization": "Bearer " + tokens[name]}
+        if name == "blob":
+            headers.update({"x-ms-version": "2023-11-03", "x-ms-date": formatdate(usegmt=True)})
+        elif name == "cosmos":
+            headers = {"Authorization": quote("type=aad&ver=1.0&sig=" + tokens[name], safe=""),
+                       "x-ms-date": formatdate(usegmt=True), "x-ms-version": "2018-12-31"}
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with opener.open(request, timeout=30) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"Publisher metadata request failed for {name}")
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"Publisher metadata request failed for {name}: HTTP {error.code}") from None
+    print("Owned private DNS/TLS and authenticated Blob/Cosmos/Search metadata reads passed.")
+
+
 if __name__ == "__main__":
-    operations = {"setup": setup, "ready": ready, "register": register}
+    operations = {"setup": setup, "ready": ready, "register": register,
+                  "verify-foundation": verify_foundation}
     if len(sys.argv) != 2 or sys.argv[1] not in operations:
-        raise SystemExit("Expected setup, ready or register")
+        raise SystemExit("Expected setup, ready, register or verify-foundation")
     operations[sys.argv[1]]()

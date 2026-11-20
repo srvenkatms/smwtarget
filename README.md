@@ -4,6 +4,8 @@ Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Not deployed or
 live-accepted.** Deployment is intentionally gated on full cost approval,
 region/quota review, tenant access and actual identity/security prerequisites.
+An approved, separately gated [foundation-only trial](docs/phase-1.md#approved-foundation-only-trial)
+does not authorize the four utility VMs or mark those full-lab gates complete.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
@@ -27,9 +29,9 @@ points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
 with mandatory artifact publication, then deploys the same commit/hash-verified
 compiled ARM templates on both runners. Build-only CI does not upload artifacts.
 Building requires no Azure credentials and creates no Azure resources.
-Actual artifact publication was blocked by a GitHub Actions storage-quota error;
-its underlying usage/accounting cause is unverified. Deployment cannot proceed
-until storage is available.
+Compiled-template artifact publication was subsequently verified by actual
+Actions runs. Publication of the much larger container-image archive remains
+unverified; the foundation-only trial does not build or publish that archive.
 The intended operating model is **provision the complete lab, tear it down,
 then rebuild from IaC when needed**, not leave services paused. The manual
 `.github\workflows\environment.yml` entry point orchestrates provision/teardown,
@@ -59,8 +61,8 @@ short-lived management VM, **not a fifth utility VM**. Hosted control-plane jobs
 create/remove it; private publishing runs on that one-job host. Dedicated
 GitHub App/OIDC configuration and generated bootstrap credentials are now
 established. User-authorized custom subscription deployment roles are also
-configured. Actual Actions token exchange, reviewed inputs, effective publisher
-access and tenant MFA evidence remain blockers.
+configured. Actual Actions token exchange is verified. Full reviewed inputs,
+effective private publisher access and tenant MFA acceptance remain outstanding.
 It is **not deployed or live-validated**. Earlier retained-runner proposals are
 historical, unselected alternatives, not required always-on charges.
 

@@ -20,6 +20,8 @@ param administratorGroupObjectId string
 param publisherObjectId string
 @description('Use Microsoft-registered Azure VPN Client audience valid for this cloud and tenant.')
 param vpnAudience string = 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
+param enableHumanVpn bool = true
+param foundationTrialReference string = ''
 @description('Existing secret resource IDs to scope Key Vault Secrets User assignments.')
 #disable-next-line secure-secrets-in-params
 param hmiSecretResourceId string = ''
@@ -42,12 +44,12 @@ param budgetContactEmails array
 @description('Approved estimate reference and prerequisite evidence, recorded as tags, not verification by themselves.')
 param approvalReference string
 
-var tags = {
+var tags = union({
   managedBy: 'smwtarget'
   environment: 'swutgt-phase1'
   scope: 'phase1'
   approval: approvalReference
-}
+}, empty(foundationTrialReference) ? {} : { foundationTrial: foundationTrialReference })
 resource site 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: 'rg-swutgt-u001-site'
   location: location
@@ -71,6 +73,7 @@ module cloudNetwork 'network.bicep' = {
     site: false
     tenantId: allowedTenantId
     vpnAudience: vpnAudience
+    enableHumanVpn: enableHumanVpn
     tags: tags
   }
 }
@@ -82,6 +85,7 @@ module siteNetwork 'network.bicep' = {
     site: true
     tenantId: allowedTenantId
     vpnAudience: vpnAudience
+    enableHumanVpn: enableHumanVpn
     tags: tags
   }
 }

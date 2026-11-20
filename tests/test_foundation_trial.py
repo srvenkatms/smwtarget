@@ -1,0 +1,252 @@
+import copy
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
+import urllib.error
+from urllib.parse import unquote
+
+import pytest
+
+import environment
+import foundation_trial as trial
+import lifecycle
+import runner
+import runner_guest
+
+
+@pytest.fixture
+def manifest():
+    data = json.loads((lifecycle.ROOT / "config" / "deployment.example.json").read_text())
+    now = datetime.now(timezone.utc)
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    data.update(
+        approvalReference="test-only-trial-approval", budgetContactEmails=["test@example.invalid"],
+        budgetStartDate=start.isoformat(), budgetEndDate=(start + timedelta(days=32)).isoformat(),
+        operatorGroupObjectId="11111111-2222-4333-8444-555555555555",
+        administratorGroupObjectId="22222222-2222-4333-8444-555555555555",
+        publisherObjectId="33333333-2222-4333-8444-555555555555",
+        foundationTrial=dict(scope="foundation-only", plannedHours=8, planningAllowanceUsd=75,
+                             hardCap=False, approvalReference="test-only-trial-approval",
+                             startBefore=(now + timedelta(hours=1)).isoformat(),
+                             lossConfirmation=trial.CONFIRMATION))
+    vault = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/rg-swutgt-retained-secrets"
+             "/providers/Microsoft.KeyVault/vaults/kv-test")
+    for role in ("hmi", "edge"):
+        data[f"{role}SecretResourceId"] = f"{vault}/secrets/{role}-runtime"
+        data[f"{role}SecretUri"] = f"https://kv-test.vault.azure.net/secrets/{role}-runtime/" + "a" * 32
+    return data
+
+
+@pytest.fixture
+def operation(monkeypatch, manifest):
+    monkeypatch.setattr(environment, "authorize_github", lambda: None)
+    monkeypatch.setattr(lifecycle, "context", lambda: None)
+    monkeypatch.setenv("GITHUB_RUN_ID", "12345")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("TARGET_TRIAL_REFERENCE", "12345-1")
+    monkeypatch.setenv("GITHUB_WORKFLOW_SHA", "a" * 40)
+    monkeypatch.setenv("TARGET_FOUNDATION_TRIAL_JSON", json.dumps(manifest))
+
+
+def test_trial_does_not_claim_full_lab_acceptance_or_relax_normal_gates(manifest, monkeypatch):
+    before = copy.deepcopy(manifest)
+    assert trial.gates(manifest) == before
+    assert manifest == before
+    assert all(value is False for value in manifest["prerequisites"].values())
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("Full path must block before Azure"))
+    with pytest.raises(ValueError):
+        lifecycle.preflight(manifest)
+
+
+@pytest.mark.parametrize("change", ["expired", "scope", "allowance", "hours", "loss", "cap",
+                                  "approval", "sentinel", "recipient", "context", "budget-dates"])
+def test_trial_rejects_missing_or_broader_approval(manifest, change):
+    fields = {
+        "expired": ("startBefore", "2020-01-01T00:00:00Z"),
+        "scope": ("scope", "full-site"), "allowance": ("planningAllowanceUsd", 1500),
+        "hours": ("plannedHours", 24), "loss": ("lossConfirmation", ""),
+        "cap": ("hardCap", True), "approval": ("approvalReference", ""),
+    }
+    if change in fields:
+        key, value = fields[change]
+        manifest["foundationTrial"][key] = value
+    elif change == "sentinel":
+        manifest["enableSentinel"] = True
+    elif change == "recipient":
+        manifest["budgetContactEmails"] = []
+    elif change == "context":
+        manifest["resourceGroups"] = ["rg-not-approved"]
+    else:
+        manifest["budgetEndDate"] = manifest["budgetStartDate"]
+    with pytest.raises(ValueError):
+        trial.gates(manifest)
+
+
+@pytest.mark.parametrize("action", ["deploy", "plan", "anything"])
+def test_trial_cannot_invoke_full_vm_or_other_actions(manifest, monkeypatch, action):
+    monkeypatch.setattr(lifecycle, "preflight", lambda *args, **kwargs: pytest.fail("Not a foundation action"))
+    with pytest.raises(ValueError, match="cannot deploy"):
+        lifecycle.deploy(manifest, action, foundation_trial=True)
+
+
+@pytest.mark.parametrize("trial_mode", [False, True])
+def test_trial_forces_human_vpn_off_without_changing_normal_defaults_or_inputs(
+        manifest, operation, monkeypatch, tmp_path, trial_mode):
+    calls = []
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    monkeypatch.setattr(lifecycle, "preflight", lambda *args, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(lifecycle, "compile_bicep", lambda: None)
+    monkeypatch.setattr(lifecycle, "bicep_template", lambda *args: Path("main.json"))
+    monkeypatch.setattr(lifecycle, "parameters", lambda *args: {"parameters": {"deploySite": {"value": False}}})
+    monkeypatch.setattr(lifecycle, "outputs", lambda *args: {})
+    payloads = []
+
+    def azure(*args):
+        if args[:3] == ("deployment", "sub", "create"):
+            payloads.append(json.loads(Path(args[args.index("--parameters") + 1][1:]).read_text()))
+        return False
+
+    monkeypatch.setattr(lifecycle, "az", azure)
+    before = copy.deepcopy(manifest)
+    lifecycle.deploy(manifest, "foundation", foundation_trial=trial_mode)
+    assert calls == [{"foundation_trial": True} if trial_mode else {}]
+    expected = {"deploySite": {"value": False}}
+    if trial_mode:
+        expected.update(enableHumanVpn={"value": False}, foundationTrialReference={"value": "12345-1"})
+    assert payloads[0]["parameters"] == expected
+    assert manifest == before
+
+
+@pytest.mark.parametrize("history,exists", [(True, False), (False, True)])
+def test_trial_rejects_repeat_approval_or_existing_environment(manifest, monkeypatch, history, exists):
+    def azure(*args):
+        return [{"name": trial.deployment_name(manifest)}] if args[:3] == ("deployment", "sub", "list") and history else (
+            [] if args[:3] == ("deployment", "sub", "list") else exists)
+    monkeypatch.setattr(lifecycle, "az", azure)
+    with pytest.raises(ValueError, match="single-use|absent"):
+        trial.assert_fresh(manifest)
+
+
+def test_admission_survives_first_deployment_failure_for_independent_cleanup(
+        manifest, operation, monkeypatch, tmp_path):
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(trial, "prepare", lambda path: manifest)
+    def failed(*args, **kwargs):
+        raise RuntimeError("Partial ARM deployment failure")
+    monkeypatch.setattr(lifecycle, "deploy", failed)
+    trial.admit(tmp_path / "manifest.json")
+    with pytest.raises(RuntimeError, match="Partial"):
+        trial.create(tmp_path / "manifest.json")
+    assert output.read_text() == "admitted=12345-1\n"
+
+
+@pytest.mark.parametrize("foreign", [False, True])
+def test_cleanup_after_expiry_requires_exact_run_owned_groups(
+        manifest, operation, monkeypatch, tmp_path, foreign):
+    manifest["foundationTrial"]["startBefore"] = "2020-01-01T00:00:00Z"
+    monkeypatch.setenv("TARGET_FOUNDATION_TRIAL_JSON", json.dumps(manifest))
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    def azure(*args):
+        if args[1] == "exists":
+            return True
+        return dict(name=args[-1], tags=dict(
+            managedBy="smwtarget", environment="swutgt-phase1",
+            foundationTrial="999-1" if foreign else "12345-1"))
+    monkeypatch.setattr(lifecycle, "az", azure)
+    calls = []
+    monkeypatch.setattr(lifecycle, "destroy", lambda *args: calls.append(args))
+    if foreign:
+        with pytest.raises(ValueError, match="another run"):
+            trial.cleanup()
+        assert not calls
+    else:
+        trial.cleanup()
+        assert calls == [(manifest, trial.CONFIRMATION)]
+        assert json.loads((tmp_path / ".local" / "foundation-trial-cleanup.json").read_text())[
+            "managedGroupsAndBudgetVerifiedAbsent"] is True
+
+
+def test_cleanup_retry_can_remove_original_attempt_without_authorizing_new_creation(
+        manifest, operation, monkeypatch, tmp_path):
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    def azure(*args):
+        if args[:2] == ("group", "exists"):
+            return True
+        return dict(name=args[-1], tags=dict(
+            managedBy="smwtarget", environment="swutgt-phase1", foundationTrial="12345-1"))
+    monkeypatch.setattr(lifecycle, "az", azure)
+    calls = []
+    monkeypatch.setattr(lifecycle, "destroy", lambda *args: calls.append(args))
+    trial.cleanup()
+    assert len(calls) == 1
+    receipt = json.loads((tmp_path / ".local" / "foundation-trial-cleanup.json").read_text())
+    assert receipt["runReference"] == "12345-1"
+    assert receipt["cleanupAttempt"] == "12345-2"
+
+
+@pytest.mark.parametrize("reference", ["", "98765-1", "12345-2"])
+def test_cleanup_cannot_guess_or_borrow_another_admission(operation, monkeypatch, reference):
+    monkeypatch.setenv("TARGET_TRIAL_REFERENCE", reference)
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No unadmitted cleanup reads or writes"))
+    with pytest.raises(ValueError, match="admitted attempt"):
+        trial.cleanup()
+
+
+@pytest.fixture
+def guest(tmp_path, monkeypatch):
+    config = dict(privateHosts=["owned.blob.core.windows.net", "owned.documents.azure.com",
+                                "owned.search.windows.net"],
+                  publisherUrls={
+                      "blob": "https://owned.blob.core.windows.net/context-versions?restype=container&comp=list",
+                      "cosmos": "https://owned.documents.azure.com/dbs/target/colls/context",
+                      "search": "https://owned.search.windows.net/indexes?api-version=2023-11-01"})
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    monkeypatch.setattr(runner_guest, "HOME", tmp_path)
+    monkeypatch.setattr(runner_guest.socket, "getaddrinfo", lambda *args, **kwargs: [(0, 0, 0, "", ("10.60.2.4", 443))])
+    monkeypatch.setattr(runner_guest.socket, "create_connection", lambda *args, **kwargs: MagicMock())
+    monkeypatch.setattr(runner_guest.ssl, "create_default_context", lambda: MagicMock())
+    monkeypatch.setenv("TARGET_VERIFICATION_TOKENS", json.dumps(
+        {name: "test-private-token-" + name for name in config["publisherUrls"]}))
+    opener = MagicMock()
+    opener.open.return_value.__enter__.return_value.status = 200
+    monkeypatch.setattr(runner_guest.urllib.request, "build_opener", lambda *args: opener)
+    return opener
+
+
+def test_private_checks_require_real_authenticated_scoped_reads_without_printing_tokens(guest, capsys):
+    runner_guest.verify_foundation()
+    requests = [call.args[0] for call in guest.open.call_args_list]
+    assert len(requests) == 3
+    assert requests[0].headers["Authorization"] == "Bearer test-private-token-blob"
+    assert unquote(requests[1].headers["Authorization"]) == "type=aad&ver=1.0&sig=test-private-token-cosmos"
+    assert requests[1].full_url.endswith("/dbs/target/colls/context")
+    assert "test-private-token" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("addresses", [[], [(0, 0, 0, "", ("20.1.2.3", 443))]])
+def test_guest_rejects_missing_or_public_dns_before_publisher_requests(guest, monkeypatch, addresses):
+    monkeypatch.setattr(runner_guest.socket, "getaddrinfo", lambda *args, **kwargs: addresses)
+    with pytest.raises(RuntimeError, match="private endpoint subnet"):
+        runner_guest.verify_foundation()
+    guest.open.assert_not_called()
+
+
+def test_guest_rejects_invalid_tls_before_publisher_requests(guest, monkeypatch):
+    context = MagicMock()
+    context.wrap_socket.side_effect = runner_guest.ssl.SSLCertVerificationError("untrusted endpoint")
+    monkeypatch.setattr(runner_guest.ssl, "create_default_context", lambda: context)
+    with pytest.raises(runner_guest.ssl.SSLCertVerificationError):
+        runner_guest.verify_foundation()
+    guest.open.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [302, 401, 403, 500])
+def test_publisher_errors_are_not_reported_as_acceptance_or_echoed_with_tokens(guest, status):
+    guest.open.side_effect = urllib.error.HTTPError(
+        "https://owned", status, "test-private-token-must-not-be-echoed", None, None)
+    with pytest.raises(RuntimeError, match=f"HTTP {status}") as error:
+        runner_guest.verify_foundation()
+    assert "test-private-token" not in str(error.value)
