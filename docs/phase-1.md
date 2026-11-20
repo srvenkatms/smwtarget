@@ -73,7 +73,7 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
 5. Windows Server Entra VM sign-in requirements and supported RDP client. The
    Windows Server extension does not prove Windows client join/Intune support or
    Windows Server per-desktop Conditional Access; MFA is enforced at the VPN.
-6. External RBAC-enabled Key Vault with durable, versioned certificate/auth
+6. Retained RBAC-enabled Key Vault with durable, versioned certificate/auth
    secrets reachable through an approved path, external backup and rotation policy.
    Its secret values are not copied into git or ARM custom data.
 7. Source-specific native-agent and bootstrapping egress. The baseline allowlist
@@ -89,6 +89,42 @@ licensing, supported tenant permissions and separately approved configuration.
 `enableSentinel` explicitly gates paid workspace onboarding; security connectors
 are not invented. Full endpoint/native security acceptance is blocked until these
 are selected, approved and implemented against real prerequisites.
+
+### Retained runtime secret store
+
+`infra/retained-secrets.bicep` defines a separate
+`rg-swutgt-retained-secrets` and deterministic Standard Key Vault. It enables
+RBAC, 90-day soft delete and purge protection, disables public access and trusted
+service bypass, and creates no secret values. The group and vault are excluded
+from normal lab teardown. Purge protection is intentionally irreversible while
+enabled; deletion can prevent same-name recreation for the retention window.
+
+The dedicated Actions identity receives only vault read and private-endpoint
+approval on this one vault, through an exact two-operation custom role. It
+does not receive vault configuration writes or secret data access. This is
+separate from its existing subscription deployment roles; administrator approval
+is required to bootstrap the store and this grant.
+
+The lab foundation defines the vault private endpoint and
+`privatelink.vaultcore.azure.net` zone/link in the disposable data group.
+Both versioned HMI/edge secret references must resolve to the same vault,
+outside all three disposable groups, before deployment can pass. The private
+runner DNS and private-endpoint verification include the owned vault host.
+Destroying the lab removes this access path, not the vault or values. Without
+the lab or another explicitly approved private path, data-plane access remains
+unavailable; public access is never temporarily opened for setup or recovery.
+
+Secret/certificate generation, controlled publication through a supported
+private path, independent encrypted export and demonstrated restore are still
+required. Vault soft delete, purge protection and local DPAPI files are not an
+independent backup. Do not mark `externalSecretBackupVerified` true just because
+the vault exists. No runtime secret is fabricated or approved by this template.
+
+Earlier cost tables modeled five private endpoints and omitted an actual
+retained vault. This addition creates a sixth endpoint while the lab exists;
+include its rounded lifetime, private-DNS charges, vault transactions,
+certificate lifecycle and independent recovery costs before approving an
+updated full estimate. The existing incomplete estimate remains a blocker.
 
 ## Disposable lab operation
 
@@ -199,7 +235,7 @@ Both validation and provisioning call `.github/workflows/bicep-build.yml`.
 Its isolated, read-only job installs the checksum-pinned Bicep compiler,
 explicitly builds `main.bicep`, `runner.bicep`, `runner-command.bicep` and
 the isolated one-time `authentication.bicep` and separately authorized
-`deployment-access.bicep` bootstraps, and
+`deployment-access.bicep` bootstraps, plus `retained-secrets.bicep`, and
 verifies their compiled ARM JSON against a commit-bound SHA-256 manifest.
 Build-only CI/default manual builds do not upload artifacts. Provisioning
 explicitly requires `publish-artifact: true`, publishing the templates/manifest

@@ -17,6 +17,39 @@ def manifest():
     return json.loads((ROOT / "config" / "deployment.example.json").read_text())
 
 
+def retained_secret_manifest():
+    data = manifest()
+    vault = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/rg-swutgt-retained-secrets/providers/Microsoft.KeyVault/vaults/kv-test"
+    for role in ("hmi", "edge"):
+        data[f"{role}SecretResourceId"] = f"{vault}/secrets/{role}-runtime"
+        data[f"{role}SecretUri"] = f"https://kv-test.vault.azure.net/secrets/{role}-runtime/" + "a" * 32
+    return data, vault
+
+
+def test_runtime_vault_is_derived_from_both_exact_versioned_secret_references():
+    data, vault = retained_secret_manifest()
+    assert lifecycle.runtime_vault(data) == vault
+
+
+@pytest.mark.parametrize("case", ["disposable", "different-vault", "unversioned", "foreign-subscription"])
+def test_runtime_vault_rejects_unsafe_or_inconsistent_references(case):
+    data, _ = retained_secret_manifest()
+    if case == "disposable":
+        for role in ("hmi", "edge"):
+            data[f"{role}SecretResourceId"] = data[f"{role}SecretResourceId"].replace(
+                "rg-swutgt-retained-secrets", lifecycle.GROUPS[1])
+    elif case == "different-vault":
+        data["edgeSecretResourceId"] = data["edgeSecretResourceId"].replace("kv-test", "kv-other")
+        data["edgeSecretUri"] = data["edgeSecretUri"].replace("kv-test", "kv-other")
+    elif case == "unversioned":
+        data["hmiSecretUri"] = data["hmiSecretUri"].rsplit("/", 1)[0]
+    else:
+        data["hmiSecretResourceId"] = data["hmiSecretResourceId"].replace(
+            lifecycle.SUBSCRIPTION, "00000000-0000-0000-0000-000000000000")
+    with pytest.raises(ValueError, match="retained|Versioned|same reviewed"):
+        lifecycle.runtime_vault(data)
+
+
 def test_unknown_budget_period_blocks_before_any_azure_call(monkeypatch):
     calls = []
     monkeypatch.setattr(lifecycle, "az", lambda *args: calls.append(args))

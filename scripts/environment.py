@@ -86,7 +86,7 @@ def provision(manifest_path, context_path, image_archive=None):
     foundation = lifecycle.outputs()["foundation"]
     # The runner must regain its independently managed private connectivity after
     # foundation creation. Never open a public endpoint to make CI pass.
-    for name in ("registry", "storageUrl", "cosmosUrl", "searchUrl", "dceEndpoint"):
+    for name in ("registry", "storageUrl", "cosmosUrl", "searchUrl", "dceEndpoint", "runtimeVaultUrl"):
         private_endpoint(foundation[name])
     lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / "images.py"), "publish",
                    "--manifest", str(manifest_path)], capture=False)

@@ -47,7 +47,7 @@ def main():
                 "Unexpected VPN-bypassing peering")
     foundation = outputs()["foundation"]
     if args.private_network:
-        for name in ("storageUrl", "cosmosUrl", "searchUrl", "dceEndpoint"):
+        for name in ("storageUrl", "cosmosUrl", "searchUrl", "dceEndpoint", "runtimeVaultUrl"):
             private_endpoint(foundation[name])
         private_endpoint(foundation["registry"])
     print(json.dumps({"inventory": "passed", "privateDnsTcp": "passed" if args.private_network else "NOT RUN",

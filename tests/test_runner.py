@@ -32,7 +32,8 @@ def foundation():
                 cosmosUrl="https://owned.documents.azure.com:443/",
                 cosmosRegionalEndpoints=["https://owned-westus3.documents.azure.com:443/"],
                 searchUrl="https://owned.search.windows.net",
-                dceEndpoint="https://owned.westus3-1.ingest.monitor.azure.com")
+                dceEndpoint="https://owned.westus3-1.ingest.monitor.azure.com",
+                runtimeVaultUrl="https://owned.vault.azure.net")
 
 
 def test_split_dns_only_forwards_owned_service_names_and_preserves_public_artifacts(foundation):
@@ -40,6 +41,7 @@ def test_split_dns_only_forwards_owned_service_names_and_preserves_public_artifa
     assert "server=/owned.blob.core.windows.net/10.60.3.4" in config
     assert "server=/owned.westus3.data.azurecr.io/10.60.3.4" in config
     assert "server=/owned-westus3.documents.azure.com/10.60.3.4" in config
+    assert "server=/owned.vault.azure.net/10.60.3.4" in config
     assert "server=/blob.core.windows.net/" not in config
     assert "server=/privatelink.blob.core.windows.net/" not in config
     assert "server=168.63.129.16" in config
@@ -47,6 +49,8 @@ def test_split_dns_only_forwards_owned_service_names_and_preserves_public_artifa
 
 @pytest.mark.parametrize("key,value", [
     ("registryDataEndpoints", []), ("cosmosRegionalEndpoints", None),
+    ("runtimeVaultUrl", None),
+    ("runtimeVaultUrl", "https://owned.vault.azure.net.attacker.example"),
     ("storageUrl", "https://owned.blob.core.windows.net.attacker.example"),
     ("registry", "owned.azurecr.io\nserver=/./attacker.example"),
 ])

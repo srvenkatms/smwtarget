@@ -135,7 +135,28 @@ def gates(manifest):
             raise ValueError(f"{key} must pin an available Marketplace version, never latest")
     if manifest.get("enableSentinel") and not manifest.get("sentinelApprovalReference"):
         raise ValueError("Paid Sentinel onboarding requires an explicit approval reference")
+    runtime_vault(manifest)
     return manifest
+
+
+def runtime_vault(manifest):
+    vaults = []
+    for role in ("hmi", "edge"):
+        resource = manifest.get(f"{role}SecretResourceId", "")
+        match = re.fullmatch(
+            rf"(/subscriptions/{SUBSCRIPTION}/resourceGroups/([^/]+)/providers/Microsoft.KeyVault/vaults/([a-z0-9-]+))/secrets/([a-zA-Z0-9-]+)",
+            resource)
+        if not match or match[2] in GROUPS:
+            raise ValueError("Runtime secrets require a retained vault outside disposable resource groups")
+        uri = manifest.get(f"{role}SecretUri", "")
+        if not re.fullmatch(
+                rf"https://{re.escape(match[3])}\.vault\.azure\.net/secrets/{re.escape(match[4])}/[a-f0-9]{{32}}",
+                uri):
+            raise ValueError("Versioned runtime secret URI must match its exact retained vault resource")
+        vaults.append(match[1])
+    if vaults[0] != vaults[1]:
+        raise ValueError("HMI and edge runtime secrets must use the same reviewed private vault")
+    return vaults[0]
 
 
 def bicep_template(name):
@@ -266,6 +287,7 @@ def parameters(manifest, deploy_site=False, foundation=None):
     )
     values = {name: manifest[name] for name in names}
     values.update(allowedTenantId=TENANT, allowedSubscriptionId=SUBSCRIPTION,
+                  runtimeVaultResourceId=runtime_vault(manifest),
                   deploySite=deploy_site, enableSentinel=manifest.get("enableSentinel", False),
                   sshPublicKey=Path(manifest["sshPublicKeyPath"]).read_text().strip(),
                   windowsPassword=os.environ["TARGET_WINDOWS_PASSWORD"],

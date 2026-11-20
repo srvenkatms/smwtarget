@@ -25,6 +25,8 @@ param vpnAudience string = 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
 param hmiSecretResourceId string = ''
 #disable-next-line secure-secrets-in-params
 param edgeSecretResourceId string = ''
+@description('Retained external vault; only its lab-side private endpoint is disposable.')
+param runtimeVaultResourceId string
 @description('Base64 cloud-init documents rendered from versioned bootstrap after outputs are available.')
 param linuxCustomData object = {}
 param linuxVmSize string = 'Standard_D2s_v4'
@@ -115,6 +117,7 @@ module stores 'data.bicep' = {
     cloudVnetId: cloudNetwork.outputs.vnetId
     enableSentinel: enableSentinel
     publisherObjectId: publisherObjectId
+    runtimeVaultResourceId: runtimeVaultResourceId
     notificationEmails: budgetContactEmails
   }
 }
