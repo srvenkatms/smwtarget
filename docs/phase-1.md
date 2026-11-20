@@ -298,8 +298,9 @@ Before enabling lifecycle runs, an authorized owner must:
    approval to remove an existing lab. Provision still enforces the full
    manifest approvals, actual costs, region/access and security prerequisites.
 
-Before the explicit authentication-setup request, neither custom OIDC federation nor runner connectivity had been established by
-adding this workflow. Azure sign-in/provider registration were separately
+Before the explicit authentication-setup request, neither custom OIDC federation
+nor runner connectivity had been established by adding this workflow.
+Azure sign-in/provider registration were separately
 verified; no workflow was dispatched to provision/delete resources.
 
 ### One-time authentication bootstrap
@@ -391,9 +392,45 @@ permissions, and install it only on `srvenkatms/smwtarget`. Neither an App
 registration nor an installation is implied by an Azure identity or repository
 secret creation. Never paste passwords/private keys into conversation history.
 
+`scripts/setup_runner_app.py` implements the supported owner-browser manifest
+flow without exposing the private key in browser snapshots, process arguments
+or terminal output. Its bounded listener binds only to `127.0.0.1`, requires an
+exact Host header and unguessable callback state, rejects redirects when calling
+the GitHub API, encrypts the newly issued App key with CurrentUser DPAPI before
+publication and stops after completion/timeout. It preserves recovery in
+`.local/authentication/runner-app.dpapi`. A read-only installation token first
+checks the **actual complete selected-repository inventory**, not just a
+narrowed token; a separate exact-repository Administration token checks runner
+API access. Both temporary tokens are revoked. Missing/foreign/all-repository
+installations block before key publication. Existing key secrets are not
+silently replaced. The helper is an owner setup tool, not a workflow service
+or retained runner, and must not be exposed publicly. After successful setup,
+clear the temporary loopback Setup URL from the App's General settings.
+
+**Actual setup receipt, 2026-11-19:**
+
+| Item | Observed state |
+|---|---|
+| Azure authentication bootstrap | ARM validation and Bicep deployment succeeded; only the separate authentication group/identity, exact FIC and Reader assignment were created |
+| Deployment identity | `id-swutgt-github-actions`; subscription inventory verified **Reader only**, no deployment/data-plane/tenant-wide grants |
+| Repository OIDC | Ordered custom claims and immutable owner/repository subject format configured and read back |
+| Runner App | `smwtarget-runner-srvenkatms`, App ID **5842547**, installation **183891209**; only `srvenkatms/smwtarget` selected; Administration write and Metadata read verified against the actual API |
+| Repository variables | `AZURE_CLIENT_ID`, `TARGET_RUNNER_APP_ID`, `TARGET_SSH_PUBLIC_KEY` configured |
+| Repository secrets | `TARGET_RUNNER_APP_KEY`, `TARGET_WINDOWS_PASSWORD`, `TARGET_TUNNEL_KEY` configured; metadata read back, plaintext values never read back or logged |
+| Recovery material | Local CurrentUser-DPAPI records created; decrypt/resume checked; **not** an independent backup/verified external-secret restore policy |
+| Still absent | Reviewed `TARGET_MANIFEST_JSON`, approved `TARGET_CONTEXT_JSON`, external versioned HMI/edge runtime secrets and their scoped permissions |
+| Still unproven | Actual Actions OIDC exchange from matching `main`, end-to-end secret consumption, private runner/VM bootstrap and lab acceptance |
+
+No lab VM, network, firewall, gateway, store or paid security service was
+created by this setup. No manifest approval flag was changed. The GitHub
+artifact-publication quota error is not resolved by credential setup, and the
+identity has not been granted infrastructure-write permissions. A later
+different workflow commit or merge still requires exact trust rotation.
+
 References: [UAMI federated credentials in Bicep](https://learn.microsoft.com/en-us/azure/templates/microsoft.managedidentity/userassignedidentities/federatedidentitycredentials),
 [GitHub OIDC customization API](https://docs.github.com/en/rest/actions/oidc),
-[supported App registration URL parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters).
+[supported App registration URL parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters),
+[supported App manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
 The $1,500/month budget and all approval flags remain unchanged. Review the
 complete expected cost for the intended provisioned hours/rebuild cycles,
 including failed-cleanup exposure and external retained dependencies, before

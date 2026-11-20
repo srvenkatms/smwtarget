@@ -57,7 +57,9 @@ has bootstrap/cleanup IaC and a per-attempt workflow, reusing the existing
 firewall/VPNs with no peering or standing runner identity. It is an extra
 short-lived management VM, **not a fifth utility VM**. Hosted control-plane jobs
 create/remove it; private publishing runs on that one-job host. Dedicated
-GitHub App/OIDC setup, reviewed inputs and tenant MFA evidence remain blockers.
+GitHub App/OIDC configuration and generated bootstrap credentials are now
+established. Actual Actions token exchange, deployment-write authorization,
+reviewed inputs and tenant MFA evidence remain blockers.
 It is **not deployed or live-validated**. Earlier retained-runner proposals are
 historical, unselected alternatives, not required always-on charges.
 
@@ -68,6 +70,9 @@ The user approved using the existing Azure login for this one-time bootstrap;
 normal lab deployments still run through Actions. Generated repository
 credentials have Windows CurrentUser-encrypted local recovery material, which
 is not an independent backup or a verified external-secret restore policy.
+The dedicated runner App is installed only on this private repository, with
+Administration write and Metadata read; its API access was verified without
+registering a runner or creating a lab VM.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)
