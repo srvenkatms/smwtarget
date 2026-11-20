@@ -186,6 +186,33 @@ operations, serialized so teardown cannot overlap another lifecycle run.
 It is **not configured or live-proven**. It runs only from the private repository's default
 branch; publishing this feature branch does not merge or activate it there.
 The existing validation workflow still performs no Azure deployment.
+
+**Bicep builds run in GitHub Actions**, not on the temporary deployment VM.
+Both validation and provisioning call `.github/workflows/bicep-build.yml`.
+Its isolated, read-only job installs the checksum-pinned Bicep compiler,
+explicitly builds `main.bicep`, `runner.bicep` and `runner-command.bicep`, and
+publishes their compiled ARM JSON plus a commit-bound SHA-256 manifest as a
+one-day private artifact. No Azure credentials, OIDC permission or paid Azure
+foundation are needed to build. Each template is bounded to 8 MiB.
+The hosted bootstrap and private provisioning jobs download that same artifact
+and verify the manifest against the build job's separate hash output and the
+authorized immutable workflow commit before Azure login; template resolution
+rechecks integrity before deployment. An Actions deployment with a missing,
+modified or cross-commit artifact fails closed, without recompilation fallback.
+Teardown/cleanup need no build artifact, so expired artifacts cannot prevent
+exact-scope deletion. A standalone **Bicep build** manual dispatch is available
+once this workflow is integrated on the default branch; push validation already
+exercises it on the implementation branch.
+
+Bicep remains the Azure infrastructure source of truth; Terraform is not used.
+The shared CLI wrapper rejects imperative Azure infrastructure/settings writes
+and permits deployment only from the repository entry points or their verified
+builds. This is a code-level invariant, not an Azure RBAC security boundary.
+Existing ownership-checked deletes, image publication, validated seed content
+and Search data-plane index initialization remain workflow-controlled lifecycle/
+application operations. Native tenant/license/secret prerequisites are still
+explicit external inputs, not newly automated by the build workflow.
+
 The user explicitly selected **owner-triggered manual authorization** on
 2026-11-19 rather than independent reviewer approval. Both initial dispatch and
 reruns must be initiated by the owner; other actors, non-manual events,
@@ -694,22 +721,22 @@ these incremental management-host charges do not buy extra free lab hours.
 | 20 GB public egress x $0.087/GB, no shared free allowance credited | $1.7400 |
 | 10 GB additional existing-PE processing x $0.01/GB; 10k additional DNS queries | $0.1000 + $0.0040 |
 | One-node P2 reference, 5h x $0.02; **not enabled or verified licensing** | $0.1000 |
-| Up to 425 rounded hosted Linux minutes per complete provision/teardown cycle x $0.006; no shared allowance credited | $2.5500 |
-| Up to 8-GiB, one-day GitHub image artifact: explicit planning allowance, **not a verified storage unit quote or cap** | $1.0000 |
-| **Incremental runner/GitHub planning subtotal, using unrounded disk cost** | **$8.199753 per cycle** |
+| Up to 435 rounded hosted Linux minutes per complete provision/teardown cycle x $0.006; no shared allowance credited | $2.6100 |
+| Up to 8-GiB image plus 24-MiB compiled-template one-day GitHub artifacts: explicit planning allowance, **not a verified storage unit quote or cap** | $1.0000 |
+| **Incremental runner/GitHub planning subtotal, using unrounded disk cost** | **$8.259753 per cycle** |
 
-425 minutes reserves two 10-minute authorization jobs, 180-minute bootstrap,
-45-minute cleanup and 180-minute hosted teardown. Job-timeout settings do not
+435 minutes reserves two 10-minute authorization jobs, a 10-minute Bicep build,
+180-minute bootstrap, 45-minute cleanup and 180-minute hosted teardown. Job-timeout settings do not
 cap Azure queue/orphan/failed-deletion exposure. Hosted minutes round **each
 job** up; artifact storage accrues GB-hours, independently of VM teardown.
 GitHub self-hosted execution itself is free, not its Azure VM/disk/network.
-The normal validation workflow adds up to 90 hosted minutes, **$0.54 per
+The normal validation workflow adds up to 100 hosted minutes, **$0.60 per
 validation run**, outside the operation subtotal. Count review commits/retries
 and any other account usage explicitly. No credit is assumed from Free's
 shared $12 included compute/500-MB artifact allowance.
 
 The following illustrative monthly reference adds the earlier **combined-rate
-Sentinel/four-node P2 lab reference**, the `$8.199753*C` runner subtotal, and
+Sentinel/four-node P2 lab reference**, the `$8.259753*C` runner subtotal, and
 **$11.424/month** for the earlier independent 100-GB private Hot Blob archive
 reference (bytes/operations, one PE/zone and processing). That archive is
 **priced but UNSELECTED and not provisioned** by the temporary-runner code;
@@ -718,10 +745,10 @@ if another reviewed external archive replaces it.
 
 | Total lab H/month, one cycle | Lab/security + temporary-runner + archive reference | Headroom to $1,500 **before remaining inputs** |
 |---:|---:|---:|
-| 8 | $53.90 | $1,446.10 |
-| 40 | $146.99 | $1,353.01 |
-| 160 | $498.35 | $1,001.65 |
-| 730 | $2,170.20 | -$670.20 |
+| 8 | $53.96 | $1,446.04 |
+| 40 | $147.05 | $1,352.95 |
+| 160 | $498.41 | $1,001.59 |
+| 730 | $2,170.26 | -$670.26 |
 
 Use unrounded inputs; each additional rebuild adds runner cost and the lab's
 earlier per-cycle rounding/bootstrap/usage reserves, not just another fraction

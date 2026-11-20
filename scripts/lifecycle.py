@@ -12,6 +12,8 @@ import tempfile
 import uuid
 from pathlib import Path
 
+import bicep_artifacts
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / "config" / "environment.json").read_text())
 SUBSCRIPTION = CONFIG["subscriptionId"]
@@ -25,7 +27,46 @@ APPROVALS = (
 )
 
 
+def guard_azure_command(args):
+    if Path(args[0]).stem.casefold() != "az":
+        return
+    command = []
+    for argument in args[1:]:
+        if argument.startswith("-"):
+            break
+        command.append(argument)
+    if tuple(command) in (("deployment", "sub", "create"), ("deployment", "sub", "what-if"),
+                           ("deployment", "group", "create")):
+        if [arg for arg in args if arg.startswith("--template-")] != ["--template-file"]:
+            raise ValueError("Infrastructure deployment requires a repository Bicep template or verified build artifact")
+        index = args.index("--template-file") + 1
+        if index >= len(args) or Path(args[index]).resolve() not in {
+                bicep_template(name).resolve() for name in bicep_artifacts.TEMPLATES}:
+            raise ValueError("Only repository Bicep entry points or their verified Actions build may deploy resources")
+        return
+    if command == ["rest"]:
+        flags = [arg for arg in args[2:] if arg.startswith("-")]
+        if args.count("--method") != 1 or any(flag not in {
+                "--method", "--url", "--subscription", "--only-show-errors", "-o", "--output", "--query"
+        } for flag in flags) or args.index("--method") + 1 >= len(args):
+            raise ValueError("Azure REST requires one explicit read-only --method; mutations belong in Bicep")
+        method = args[args.index("--method") + 1].casefold()
+        if method not in ("get", "head"):
+            raise ValueError("Azure REST mutations must be represented in Bicep, not imperative scripts")
+        return
+    if tuple(command) in (("acr", "login"), ("role", "assignment", "delete"),
+                           ("group", "delete"), ("consumption", "budget", "delete"),
+                           ("resource", "delete"), ("account", "get-access-token")):
+        return
+    if command and command[-1] in {
+            "show", "list", "exists", "list-skus", "list-usage", "list-effective-nsg",
+            "show-effective-route-table", "version"}:
+        return
+    raise ValueError("Azure infrastructure/settings mutations must use Bicep; no imperative create/update path")
+
+
 def run(args, capture=True, env=None):
+    guard_azure_command(args)
     executable = shutil.which(args[0])
     if not executable:
         raise RuntimeError(f"Required tool missing: {args[0]}")
@@ -97,10 +138,27 @@ def gates(manifest):
     return manifest
 
 
+def bicep_template(name):
+    if name not in bicep_artifacts.TEMPLATES:
+        raise ValueError("Unknown Bicep deployment entry point")
+    directory = os.environ.get("TARGET_BICEP_DIRECTORY")
+    if directory:
+        path = ROOT / directory
+        bicep_artifacts.verify(path, os.environ.get("GITHUB_WORKFLOW_SHA"),
+                               os.environ.get("TARGET_BICEP_MANIFEST_SHA256"))
+        return path / f"{name}.json"
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        raise ValueError("GitHub deployments require the verified Bicep build artifact; no local recompile fallback")
+    return ROOT / "infra" / f"{name}.bicep"
+
+
 def compile_bicep():
+    template = bicep_template("main")
+    if template.suffix == ".json":
+        return json.loads(template.read_text(encoding="utf-8-sig"))
     with tempfile.TemporaryDirectory(prefix="smwtarget-") as directory:
         output = Path(directory) / "main.json"
-        run(["bicep", "build", str(ROOT / "infra" / "main.bicep"), "--outfile", str(output)])
+        run(["bicep", "build", str(template), "--outfile", str(output)])
         return json.loads(output.read_text(encoding="utf-8-sig"))
 
 
@@ -274,7 +332,7 @@ def deploy(manifest, action):
         path.write_text(json.dumps(values), encoding="utf-8")
         command = "what-if" if action == "plan" else "create"
         az("deployment", "sub", command, "--name", "smwtarget-phase1", "--location", manifest["location"],
-           "--template-file", str(ROOT / "infra" / "main.bicep"), "--parameters", f"@{path}")
+           "--template-file", str(bicep_template("main")), "--parameters", f"@{path}")
     if action != "plan":
         state = outputs()
         local = ROOT / ".local"

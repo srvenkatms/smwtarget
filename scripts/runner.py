@@ -192,7 +192,7 @@ def deploy_template(template, name, values):
         path = Path(directory) / "parameters.json"
         environment.write_json(path, payload)
         lifecycle.az("deployment", "group", "create", "--resource-group", GROUP, "--name", name,
-                     "--template-file", str(lifecycle.ROOT / "infra" / template), "--parameters", f"@{path}")
+                     "--template-file", str(lifecycle.bicep_template(Path(template).stem)), "--parameters", f"@{path}")
 
 
 def command_deployment(manifest, operation, token=""):

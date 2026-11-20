@@ -31,8 +31,12 @@ jobs:
       - name: Require owner-triggered manual authorization
         run: |
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
-  bootstrap:
+  bicep-build:
     needs: owner-authorization
+    if: inputs.operation == 'provision'
+    uses: ./.github/workflows/bicep-build.yml
+  bootstrap:
+    needs: [owner-authorization, bicep-build]
     if: inputs.operation == 'provision'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -44,6 +48,8 @@ jobs:
       contents: read
       id-token: write
     env:
+      TARGET_BICEP_DIRECTORY: .local/bicep
+      TARGET_BICEP_MANIFEST_SHA256: ${{ needs.bicep-build.outputs.manifest-sha256 }}
       TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
       TARGET_CONTEXT_JSON: ${{ secrets.TARGET_CONTEXT_JSON }}
       TARGET_SSH_PUBLIC_KEY: ${{ vars.TARGET_SSH_PUBLIC_KEY }}
@@ -63,18 +69,15 @@ jobs:
         id: metadata
         run: python scripts/runner.py metadata
       - run: pip install -r requirements-dev.txt
-      - name: Install checksum-pinned Bicep on the hosted controller
+      - name: Download the immutable Actions Bicep build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.bicep-build.outputs.artifact-name }}
+          path: .local/bicep
+      - name: Verify the Bicep build before Azure login
         run: |
-          PYTHONPATH=scripts python - <<'PY'
-          import os
-          from pathlib import Path
-          import runner_guest
-          runner_guest.HOME = Path(os.environ["RUNNER_TEMP"]) / "target-tools"
-          runner_guest.HOME.mkdir()
-          runner_guest.download("bicep").chmod(0o755)
-          with open(os.environ["GITHUB_PATH"], "a") as output:
-              output.write(str(runner_guest.HOME) + "\n")
-          PY
+          python scripts/bicep_artifacts.py verify --directory "$TARGET_BICEP_DIRECTORY" \
+            --commit "$GITHUB_WORKFLOW_SHA" --manifest-sha256 "$TARGET_BICEP_MANIFEST_SHA256"
       - name: Materialize reviewed inputs and reject unverified gates before bootstrap
         run: |
           echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
@@ -142,7 +145,7 @@ jobs:
         run: python scripts/runner.py register --manifest .local/actions-deployment.json
 
   provision:
-    needs: [owner-authorization, bootstrap]
+    needs: [owner-authorization, bootstrap, bicep-build]
     if: inputs.operation == 'provision' && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
     runs-on: ${{ needs.bootstrap.outputs.runner-label }}
     timeout-minutes: 180
@@ -150,6 +153,8 @@ jobs:
       contents: read
       id-token: write
     env:
+      TARGET_BICEP_DIRECTORY: .local/bicep
+      TARGET_BICEP_MANIFEST_SHA256: ${{ needs.bicep-build.outputs.manifest-sha256 }}
       TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
       TARGET_CONTEXT_JSON: ${{ secrets.TARGET_CONTEXT_JSON }}
       TARGET_SSH_PUBLIC_KEY: ${{ vars.TARGET_SSH_PUBLIC_KEY }}
@@ -165,6 +170,15 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
           test "$RUNNER_NAME" = "target-private-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/target-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - name: Download the same compiled Bicep templates used by bootstrap
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.bicep-build.outputs.artifact-name }}
+          path: .local/bicep
+      - name: Verify the build commit and template hashes before Azure login
+        run: |
+          python scripts/bicep_artifacts.py verify --directory "$TARGET_BICEP_DIRECTORY" \
+            --commit "$GITHUB_WORKFLOW_SHA" --manifest-sha256 "$TARGET_BICEP_MANIFEST_SHA256"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'

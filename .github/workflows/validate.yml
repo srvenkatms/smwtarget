@@ -5,6 +5,8 @@ on:
 permissions:
   contents: read
 jobs:
+  bicep-build:
+    uses: ./.github/workflows/bicep-build.yml
   unit-and-iac:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -18,10 +20,6 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq dnsmasq-base
       - run: python -m pytest
-      - run: az bicep build --file infra/main.bicep --outfile /tmp/main.json
-      - run: |
-          az bicep build --file infra/runner.bicep --outfile /tmp/runner.json
-          az bicep build --file infra/runner-command.bicep --outfile /tmp/runner-command.json
       - run: python scripts/publish_context.py seed/context.json
   actual-openplc:
     runs-on: ubuntu-latest

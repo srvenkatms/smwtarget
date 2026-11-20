@@ -21,6 +21,11 @@ are **not** implemented/enabled in Phase 1.
 `infra\` contains Bicep; `site\` contains the pinned PLC and Python runtime;
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
+The reusable **Bicep build** workflow (`.github\workflows\bicep-build.yml`) runs
+the checksum-pinned compiler in GitHub Actions for all three deployment entry
+points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
+and deploys the same commit/hash-verified compiled ARM templates on both runners.
+Building requires no Azure credentials and creates no Azure resources.
 The intended operating model is **provision the complete lab, tear it down,
 then rebuild from IaC when needed**, not leave services paused. The manual
 `.github\workflows\environment.yml` entry point orchestrates provision/teardown,

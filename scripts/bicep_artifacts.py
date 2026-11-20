@@ -1,0 +1,79 @@
+"""Package and verify the immutable Bicep build produced by GitHub Actions."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+TEMPLATES = ("main", "runner", "runner-command")
+MANIFEST = "bicep-build.json"
+MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
+
+
+def template_bytes(directory, name):
+    if name not in TEMPLATES:
+        raise ValueError("Unknown Bicep deployment entry point")
+    path = directory / f"{name}.json"
+    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_TEMPLATE_BYTES:
+        raise ValueError(f"Missing, linked or oversized compiled Bicep template: {name}")
+    raw = path.read_bytes()
+    value = json.loads(raw)
+    if not isinstance(value, dict) or "$schema" not in value or "resources" not in value:
+        raise ValueError(f"Invalid compiled ARM template: {name}")
+    return raw
+
+
+def package(directory, commit):
+    if not re.fullmatch(r"[a-f0-9]{40}", commit):
+        raise ValueError("An immutable 40-character build commit is required")
+    manifest = {"commit": commit, "files": {
+        f"{name}.json": hashlib.sha256(template_bytes(directory, name)).hexdigest() for name in TEMPLATES}}
+    raw = (json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    (directory / MANIFEST).write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def verify(directory, commit, expected_manifest_sha):
+    if not re.fullmatch(r"[a-f0-9]{40}", commit or ""):
+        raise ValueError("Immutable GitHub workflow commit required for a compiled deployment")
+    if not re.fullmatch(r"[a-f0-9]{64}", expected_manifest_sha or ""):
+        raise ValueError("Bicep build job's manifest SHA-256 output is required")
+    path = directory / MANIFEST
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+        raise ValueError("Missing or invalid Bicep build manifest")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_manifest_sha:
+        raise ValueError("Bicep build manifest does not match the GitHub build job")
+    manifest = json.loads(raw)
+    if not isinstance(manifest, dict) or manifest.get("commit") != commit:
+        raise ValueError("Bicep artifact belongs to another immutable commit")
+    files = manifest.get("files")
+    if not isinstance(files, dict) or set(files) != {f"{name}.json" for name in TEMPLATES}:
+        raise ValueError("Bicep artifact does not contain exactly the required deployment entry points")
+    for name in TEMPLATES:
+        if hashlib.sha256(template_bytes(directory, name)).hexdigest() != files[f"{name}.json"]:
+            raise ValueError(f"Compiled Bicep template integrity check failed: {name}")
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["package", "verify"])
+    parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--manifest-sha256")
+    args = parser.parse_args()
+    try:
+        if args.action == "package":
+            print(package(args.directory, args.commit))
+        else:
+            verify(args.directory, args.commit, args.manifest_sha256)
+            print("Bicep templates match the immutable build commit and trusted build-job hash.")
+    except (ValueError, OSError) as error:
+        print(f"BLOCKED: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    main()

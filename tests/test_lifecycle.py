@@ -276,6 +276,7 @@ def test_deployment_outputs_never_overwrite_the_recreation_manifest(tmp_path, mo
     monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
     monkeypatch.setattr(lifecycle, "preflight", lambda manifest: None)
     monkeypatch.setattr(lifecycle, "compile_bicep", lambda: None)
+    monkeypatch.setattr(lifecycle, "bicep_template", lambda name: tmp_path / f"{name}.json")
     monkeypatch.setattr(lifecycle, "parameters", lambda *args: {})
     monkeypatch.setattr(lifecycle, "az", lambda *args: False if args[:2] == ("group", "exists") else None)
     monkeypatch.setattr(lifecycle, "outputs", lambda: {"foundation": {"registry": "test-registry"}})
