@@ -149,7 +149,16 @@ def check_quota(manifest):
     quotas = {item["name"]["value"].casefold(): item for item in usage}
     for name, cores in required.items():
         quota = quotas.get(name)
-        if not quota or quota["limit"] - quota["currentValue"] < cores:
+        if not quota:
+            raise RuntimeError(f"Insufficient regional/family quota including temporary runner: {name}, "
+                               f"{cores} additional vCPUs required")
+        values = (quota.get("limit"), quota.get("currentValue"))
+        if any(not (type(value) is int and value >= 0
+                    or isinstance(value, str) and re.fullmatch(r"[0-9]+", value))
+               for value in values):
+            raise RuntimeError(f"Malformed regional/family quota values: {name}")
+        limit, used = map(int, values)
+        if limit - used < cores:
             raise RuntimeError(f"Insufficient regional/family quota including temporary runner: {name}, "
                                f"{cores} additional vCPUs required")
 

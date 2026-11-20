@@ -95,6 +95,9 @@ def test_registration_uses_only_protected_environment_not_arguments_or_reusable_
 
 @pytest.mark.parametrize("limit,used,eligible,passes", [
     (10, 0, True, True), (9, 0, True, False), (10, 1, True, False), (100, 0, False, False),
+    ("100", "0", True, True), ("9", "0", True, False), ("10", "1", True, False),
+    (None, 0, True, False), (True, 0, True, False), (-1, 0, True, False),
+    ("100.0", "0", True, False), ("100", "-1", True, False),
 ])
 def test_runner_quota_includes_all_four_utility_vms_and_does_not_override_eligibility(
         monkeypatch, limit, used, eligible, passes):
