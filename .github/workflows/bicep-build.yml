@@ -1,0 +1,78 @@
+name: Bicep build
+on:
+  workflow_dispatch:
+    inputs:
+      publish-artifact:
+        description: Publish deployable templates; requires available GitHub Actions artifact storage
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      publish-artifact:
+        description: Publish compiled templates for downstream deployment jobs
+        type: boolean
+        default: false
+    outputs:
+      artifact-name:
+        description: Compiled Bicep artifact from this workflow run
+        value: ${{ jobs.build.outputs.artifact-name }}
+      manifest-sha256:
+        description: SHA-256 binding all compiled templates to the source commit
+        value: ${{ jobs.build.outputs.manifest-sha256 }}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact-name: ${{ steps.publish.outputs.artifact-id && steps.package.outputs.artifact-name || '' }}
+      manifest-sha256: ${{ steps.package.outputs.manifest-sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install checksum-pinned Bicep compiler
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          import os
+          from pathlib import Path
+          import runner_guest
+          runner_guest.HOME = Path(os.environ["RUNNER_TEMP"]) / "target-bicep-tools"
+          runner_guest.HOME.mkdir()
+          runner_guest.download("bicep").chmod(0o755)
+          with open(os.environ["GITHUB_PATH"], "a") as output:
+              output.write(str(runner_guest.HOME) + "\n")
+          PY
+      - name: Build every Bicep deployment entry point
+        run: |
+          mkdir -p "$RUNNER_TEMP/target-bicep-build"
+          bicep --version
+          bicep build infra/main.bicep --outfile "$RUNNER_TEMP/target-bicep-build/main.json"
+          bicep build infra/runner.bicep --outfile "$RUNNER_TEMP/target-bicep-build/runner.json"
+          bicep build infra/runner-command.bicep --outfile "$RUNNER_TEMP/target-bicep-build/runner-command.json"
+          bicep build infra/authentication.bicep --outfile "$RUNNER_TEMP/target-bicep-build/authentication.json"
+          bicep build infra/deployment-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/deployment-access.json"
+      - name: Bind compiled templates to this immutable commit
+        id: package
+        run: |
+          digest=$(python scripts/bicep_artifacts.py package --directory "$RUNNER_TEMP/target-bicep-build" --commit "$GITHUB_SHA")
+          echo "manifest-sha256=$digest" >> "$GITHUB_OUTPUT"
+          echo "artifact-name=bicep-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          python scripts/bicep_artifacts.py verify --directory "$RUNNER_TEMP/target-bicep-build" \
+            --commit "$GITHUB_SHA" --manifest-sha256 "$digest"
+      - name: Verify the deployment entry point consumes the Actions build without Azure login
+        env:
+          TARGET_BICEP_DIRECTORY: ${{ runner.temp }}/target-bicep-build
+          TARGET_BICEP_MANIFEST_SHA256: ${{ steps.package.outputs.manifest-sha256 }}
+        run: python scripts/lifecycle.py validate
+      - name: Publish deployable templates when explicitly requested
+        if: inputs.publish-artifact
+        id: publish
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bicep-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/target-bicep-build
+          retention-days: 1
+          if-no-files-found: error

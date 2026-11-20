@@ -1,0 +1,141 @@
+"""Provision or completely tear down the disposable lab; never bypass lifecycle gates."""
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import lifecycle
+from bootstrap import render
+from publish_context import validate
+from verify import private_endpoint
+
+
+def authorize_github():
+    expected = {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REPOSITORY": "srvenkatms/smwtarget",
+        "GITHUB_REPOSITORY_ID": "1464531534",
+        "GITHUB_REPOSITORY_OWNER": "srvenkatms",
+        "GITHUB_REPOSITORY_OWNER_ID": "66653353",
+        "GITHUB_ACTOR_ID": "66653353",
+        "GITHUB_TRIGGERING_ACTOR": "srvenkatms",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_WORKFLOW_REF": "srvenkatms/smwtarget/.github/workflows/environment.yml@refs/heads/main",
+    }
+    for key, value in expected.items():
+        if os.environ.get(key) != value:
+            raise ValueError(f"Owner-triggered deployment authorization failed: {key}")
+    sha = os.environ.get("GITHUB_SHA", "")
+    if not re.fullmatch(r"[a-f0-9]{40}", sha) or os.environ.get("GITHUB_WORKFLOW_SHA") != sha:
+        raise ValueError("Deployment checkout must match the immutable dispatched workflow commit")
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2), encoding="utf-8")
+    path.chmod(0o600)
+
+
+def github_inputs(action, manifest_path, context_path):
+    """Materialize owner-authorized repository inputs without logging secrets."""
+    authorize_github()
+    data = json.loads(os.environ["TARGET_MANIFEST_JSON"])
+    if action == "provision":
+        ssh_path = manifest_path.with_suffix(".pub")
+        ssh_path.parent.mkdir(parents=True, exist_ok=True)
+        ssh_path.write_text(os.environ["TARGET_SSH_PUBLIC_KEY"].strip(), encoding="utf-8")
+        data["sshPublicKeyPath"] = str(ssh_path.resolve())
+        document = validate(json.loads(os.environ["TARGET_CONTEXT_JSON"]), approved=True)
+        write_json(context_path, document)
+    write_json(manifest_path, data)
+
+
+def check_provision(manifest_path, context_path):
+    manifest = lifecycle.load_manifest(manifest_path)
+    lifecycle.gates(manifest)
+    validate(json.loads(context_path.read_text(encoding="utf-8")), approved=True)
+    # Fail on missing bootstrap inputs before creating any paid foundations.
+    lifecycle.parameters(manifest)
+    lifecycle.preflight(manifest)
+    if lifecycle.az("group", "exists", "--name", lifecycle.GROUPS[0]):
+        if lifecycle.az("vm", "list", "--resource-group", lifecycle.GROUPS[0]):
+            raise ValueError("Provision does not replace running VMs; explicitly tear down the lab first")
+    return manifest
+
+
+def prepare_images(image_archive=None):
+    if image_archive is not None and not image_archive.is_file():
+        raise ValueError("Reviewed image archive does not exist")
+    if image_archive is None:
+        lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / "images.py"), "build"], capture=False)
+    else:
+        lifecycle.run(["docker", "image", "load", "--input", str(image_archive)], capture=False)
+    for kind in ("runtime", "openplc"):
+        lifecycle.run(["docker", "tag", f"target-{kind}:build", f"target-{kind}:test"])
+    test_env = {**os.environ, "TARGET_RUNTIME_TEST_IMAGE": "target-runtime:test",
+                "TARGET_OPENPLC_TEST_IMAGE": "target-openplc:test"}
+    lifecycle.run([sys.executable, "-m", "pytest", "-m", "openplc"], capture=False, env=test_env)
+
+
+def provision(manifest_path, context_path, image_archive=None):
+    manifest = check_provision(manifest_path, context_path)
+    prepare_images(image_archive)
+    lifecycle.deploy(manifest, "foundation")
+    foundation = lifecycle.outputs()["foundation"]
+    # The runner must regain its independently managed private connectivity after
+    # foundation creation. Never open a public endpoint to make CI pass.
+    for name in ("registry", "storageUrl", "cosmosUrl", "searchUrl", "dceEndpoint"):
+        private_endpoint(foundation[name])
+    lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / "images.py"), "publish",
+                   "--manifest", str(manifest_path)], capture=False)
+    digests = json.loads((lifecycle.ROOT / ".local" / "images.json").read_text(encoding="utf-8"))
+    if set(digests) != {"runtimeImage", "openplcImage"}:
+        raise ValueError("Image publication did not return both runtime digests")
+    for name, digest in digests.items():
+        if manifest.get(name) and manifest[name] != digest:
+            raise ValueError(f"{name} differs from the reviewed digest; review new bits, do not overwrite the pin")
+    effective = {**manifest, **digests}
+    render(effective, foundation)
+    effective_path = manifest_path.with_name(manifest_path.stem + ".provisioned.json")
+    write_json(effective_path, effective)
+    lifecycle.deploy(effective, "deploy")
+    for script, args in (
+        ("initialize_search.py", ["--manifest", str(effective_path)]),
+        ("publish_context.py", [str(context_path), "--publish", "--manifest", str(effective_path)]),
+        ("verify.py", ["--manifest", str(effective_path), "--private-network"]),
+    ):
+        lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / script), *args], capture=False)
+    print("Provisioned from IaC, initialized reviewed seed/index and checked inventory/private endpoints.")
+    print("This is not full live acceptance; complete docs/phase-1.md. Preserve the manifest for teardown.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["provision", "teardown"])
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--context-file", type=Path)
+    parser.add_argument("--image-archive", type=Path, help="Independent docker-save archive with both :build tags")
+    parser.add_argument("--confirm")
+    parser.add_argument("--github-inputs", "--github-environment", dest="github_inputs",
+                        action="store_true", help="Read owner-authorized GitHub repository inputs")
+    args = parser.parse_args()
+    try:
+        if args.action == "provision" and args.context_file is None:
+            raise ValueError("Provision requires a reviewed --context-file")
+        if args.github_inputs:
+            github_inputs(args.action, args.manifest, args.context_file)
+        if args.action == "teardown":
+            lifecycle.destroy(lifecycle.load_manifest(args.manifest), args.confirm)
+        else:
+            provision(args.manifest, args.context_file, args.image_archive)
+    except (ValueError, KeyError, OSError, RuntimeError) as error:
+        print(f"BLOCKED: {error}", file=sys.stderr)
+        print("No automatic rollback was attempted. Partial foundations can still bill; inspect and explicitly tear down.",
+              file=sys.stderr)
+        raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    main()

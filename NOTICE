@@ -1,0 +1,12 @@
+Selected runtime source reused from srvenkatms/WaterSupplyInisghtIQ at
+c6d1135fc02e904c3a778df760a07d159d4fd6a1:
+  site/openplc/{Dockerfile,hardware.cpp,start.py,tank_control.st,thread-isolation.patch}
+  site/target/{registers.py,modbus_proxy.py} (proxy extended with sensor-staleness enforcement)
+
+Source deployment manifests, credentials and git history were not copied.
+Source legacy Route A/B environments are not deployment targets.
+
+The OpenPLC Dockerfile downloads thiagoralves/OpenPLC_v3 at the explicit revision
+b5d41356dab4aeadca0dd7ca64ba542f870b595d. Its upstream licensing and notices
+apply to that software and must accompany redistributed binaries/images.
+The thread-isolation patch is preserved and exercised by real-runtime CI.

@@ -1,0 +1,12 @@
+.source-reference/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.bicep.json
+.local/
+*.parameters.json
+!infra/example.parameters.json
+*.pem
+*.key
+.env

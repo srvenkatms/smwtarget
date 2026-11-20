@@ -1,0 +1,59 @@
+name: Phase 1 offline and real PLC validation
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bicep-build:
+    uses: ./.github/workflows/bicep-build.yml
+    with:
+      publish-artifact: false
+  unit-and-iac:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq dnsmasq-base
+      - run: python -m pytest
+      - run: python scripts/publish_context.py seed/context.json
+  actual-openplc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt
+      - run: docker build -t target-runtime:test -f site/Dockerfile .
+      - run: docker build -t target-openplc:test site/openplc
+      - run: python -m pytest -m openplc --junitxml=actual-openplc.xml
+      - name: Record actual runtime results
+        if: always()
+        run: python scripts/summarize_tests.py actual-openplc.xml
+  runner-prerequisites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exercise pinned runner packages on real Ubuntu 24.04 without Azure resources
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v /var/run/docker.sock:/var/run/docker.sock ubuntu:24.04 bash -c '
+            set -eu
+            apt-get update -qq
+            apt-get install -y -qq python3 ca-certificates
+            PYTHONPATH=/src/scripts python3 -c "import runner_guest; runner_guest.install_tools()"
+            /opt/target-runner/agent/bin/Runner.Listener --version
+            az version
+            bicep --version
+            docker info --format "{{.ServerVersion}}"
+          '

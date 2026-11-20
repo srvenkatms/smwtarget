@@ -1,0 +1,421 @@
+"""Explicit-context Phase 1 lifecycle. Never logs in or changes shared defaults."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+import bicep_artifacts
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = json.loads((ROOT / "config" / "environment.json").read_text())
+SUBSCRIPTION = CONFIG["subscriptionId"]
+TENANT = CONFIG["tenantId"]
+GROUPS = CONFIG["resourceGroups"]
+APPROVALS = (
+    "costEstimateReviewed", "regionSkuQuotaValidated", "networkRangesReviewed",
+    "vpnAppAssignmentAndMfaVerified", "windowsServerEntraPrerequisitesVerified",
+    "externalSecretBackupVerified", "providerRegistrationAndRbacVerified",
+    "nativeAgentEgressReviewed",
+)
+
+
+def guard_azure_command(args):
+    if Path(args[0]).stem.casefold() != "az":
+        return
+    command = []
+    for argument in args[1:]:
+        if argument.startswith("-"):
+            break
+        command.append(argument)
+    if tuple(command) in (("deployment", "sub", "create"), ("deployment", "sub", "what-if"),
+                           ("deployment", "group", "create")):
+        if [arg for arg in args if arg.startswith("--template-")] != ["--template-file"]:
+            raise ValueError("Infrastructure deployment requires a repository Bicep template or verified build artifact")
+        index = args.index("--template-file") + 1
+        if index >= len(args) or Path(args[index]).resolve() not in {
+                bicep_template(name).resolve() for name in bicep_artifacts.TEMPLATES}:
+            raise ValueError("Only repository Bicep entry points or their verified Actions build may deploy resources")
+        return
+    if command == ["rest"]:
+        flags = [arg for arg in args[2:] if arg.startswith("-")]
+        if args.count("--method") != 1 or any(flag not in {
+                "--method", "--url", "--subscription", "--only-show-errors", "-o", "--output", "--query"
+        } for flag in flags) or args.index("--method") + 1 >= len(args):
+            raise ValueError("Azure REST requires one explicit read-only --method; mutations belong in Bicep")
+        method = args[args.index("--method") + 1].casefold()
+        if method not in ("get", "head"):
+            raise ValueError("Azure REST mutations must be represented in Bicep, not imperative scripts")
+        return
+    if tuple(command) in (("acr", "login"), ("role", "assignment", "delete"),
+                           ("group", "delete"), ("consumption", "budget", "delete"),
+                           ("resource", "delete"), ("account", "get-access-token")):
+        return
+    if command and command[-1] in {
+            "show", "list", "exists", "list-skus", "list-usage", "list-effective-nsg",
+            "show-effective-route-table", "version"}:
+        return
+    raise ValueError("Azure infrastructure/settings mutations must use Bicep; no imperative create/update path")
+
+
+def run(args, capture=True, env=None):
+    guard_azure_command(args)
+    executable = shutil.which(args[0])
+    if not executable:
+        raise RuntimeError(f"Required tool missing: {args[0]}")
+    result = subprocess.run([executable, *args[1:]], cwd=ROOT, check=False,
+                            capture_output=capture, text=True, env=env)
+    if result.returncode:
+        # Do not echo deployment arguments or secure parameter values on failure.
+        if capture and result.stderr:
+            print(result.stderr, file=sys.stderr)
+        raise RuntimeError(f"{args[0]} {args[1] if len(args) > 1 else ''} failed ({result.returncode})")
+    return result.stdout if capture else ""
+
+
+def az(*args):
+    if "--subscription" in args:
+        raise ValueError("Subscription selection is owned by lifecycle, not its callers")
+    text = run(["az", *args, "--subscription", SUBSCRIPTION, "--only-show-errors", "-o", "json"])
+    return json.loads(text) if text.strip() else None
+
+
+def context():
+    account = az("account", "show")
+    if account["id"].lower() != SUBSCRIPTION or account["tenantId"].lower() != TENANT:
+        raise RuntimeError("Wrong Azure context: expected configured tenant AND subscription; no fallback allowed")
+    if account.get("state") != "Enabled":
+        raise RuntimeError("Configured subscription is not enabled")
+    return account
+
+
+def load_manifest(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("tenantId") != TENANT or data.get("subscriptionId") != SUBSCRIPTION:
+        raise ValueError("Manifest must exactly match the allowed tenant and subscription")
+    if data.get("resourceGroups") != GROUPS:
+        raise ValueError("Managed resource group list cannot be expanded or renamed by a manifest")
+    return data
+
+
+def gates(manifest):
+    if not manifest.get("location") or manifest["location"] != "westus3":
+        raise ValueError("Only preferred candidate westus3 is configured; another region requires reviewed code/config")
+    if manifest.get("budgetAmount") != 1500 or manifest.get("budgetPeriod") not in ("Monthly", "Quarterly", "Annually"):
+        raise ValueError("Explicit user-confirmed $1500 budget period is required; no assumed monthly default")
+    if not manifest.get("budgetPeriodConfirmation") or not manifest.get("approvalReference"):
+        raise ValueError("Budget-period confirmation and deployment approval references are required")
+    if not manifest.get("budgetContactEmails") or any(
+            not isinstance(email, str) or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
+            for email in manifest["budgetContactEmails"]):
+        raise ValueError("Approved budget and monitoring notification recipients are required")
+    if not manifest.get("estimate", {}).get("allRequiredCostsIncluded"):
+        raise ValueError("Estimate must include all required service, licensing, retention and network costs")
+    estimate = manifest["estimate"]
+    if estimate.get("period") != manifest["budgetPeriod"] or estimate.get("currency") != "USD":
+        raise ValueError("Estimate period/currency must match the budget")
+    total = estimate.get("total")
+    if isinstance(total, bool) or not isinstance(total, (int, float)) or not 0 < total <= 1500:
+        raise ValueError("Reviewed estimate exceeds budget or is incomplete; no automatic topology downgrade")
+    missing = [key for key in APPROVALS if manifest.get("prerequisites", {}).get(key) is not True]
+    if missing:
+        raise ValueError("Unverified prerequisites: " + ", ".join(missing))
+    for key in ("operatorGroupObjectId", "administratorGroupObjectId", "publisherObjectId"):
+        if not re.fullmatch(r"[a-fA-F0-9-]{36}", manifest.get(key, "")):
+            raise ValueError(f"{key} must name an existing reviewed Entra group")
+    for key in ("linuxImageVersion", "windowsImageVersion"):
+        if not re.fullmatch(r"\d+\.\d+\.\d+", manifest.get(key, "")):
+            raise ValueError(f"{key} must pin an available Marketplace version, never latest")
+    if manifest.get("enableSentinel") and not manifest.get("sentinelApprovalReference"):
+        raise ValueError("Paid Sentinel onboarding requires an explicit approval reference")
+    return manifest
+
+
+def bicep_template(name):
+    if name not in bicep_artifacts.TEMPLATES:
+        raise ValueError("Unknown Bicep deployment entry point")
+    directory = os.environ.get("TARGET_BICEP_DIRECTORY")
+    if directory:
+        path = ROOT / directory
+        bicep_artifacts.verify(path, os.environ.get("GITHUB_WORKFLOW_SHA"),
+                               os.environ.get("TARGET_BICEP_MANIFEST_SHA256"))
+        return path / f"{name}.json"
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        raise ValueError("GitHub deployments require the verified Bicep build artifact; no local recompile fallback")
+    return ROOT / "infra" / f"{name}.bicep"
+
+
+def compile_bicep():
+    template = bicep_template("main")
+    if template.suffix == ".json":
+        return json.loads(template.read_text(encoding="utf-8-sig"))
+    with tempfile.TemporaryDirectory(prefix="smwtarget-") as directory:
+        output = Path(directory) / "main.json"
+        run(["bicep", "build", str(template), "--outfile", str(output)])
+        return json.loads(output.read_text(encoding="utf-8-sig"))
+
+
+def sku_supports_deployment(sku, location, zones=()):
+    requested_zones = {str(zone) for zone in zones}
+    for restriction in sku.get("restrictions", []):
+        kind = restriction.get("type")
+        info = restriction.get("restrictionInfo") or {}
+        locations = info.get("locations")
+        if kind == "Location" and not locations:
+            locations = restriction.get("values")
+        if locations and location.casefold() not in {value.casefold() for value in locations}:
+            continue
+        if kind == "Zone":
+            if not requested_zones:
+                continue
+            restricted_zones = info.get("zones")
+            if restricted_zones and requested_zones.isdisjoint(str(zone) for zone in restricted_zones):
+                continue
+        # Applicable Location restrictions and unknown/incomplete restrictions
+        # fail closed. Zone restrictions matter only for requested zones.
+        return False
+    return True
+
+
+def assert_no_recoverable_workspaces():
+    # Subscription listing includes workspaces whose resource group was deleted.
+    url = (f"https://management.azure.com/subscriptions/{SUBSCRIPTION}"
+           "/providers/Microsoft.OperationalInsights/deletedWorkspaces?api-version=2023-09-01")
+    try:
+        inventory = az("rest", "--method", "get", "--url", url)
+    except (RuntimeError, json.JSONDecodeError) as error:
+        raise RuntimeError(
+            "Cannot verify deleted Log Analytics workspace inventory; check subscription-level "
+            "Microsoft.OperationalInsights/deletedWorkspaces/read access and API connectivity "
+            "before retrying preflight. No workspace was purged or recovered.") from error
+    if (not isinstance(inventory, dict) or not isinstance(inventory.get("value"), list)
+            or inventory.get("nextLink")):
+        raise RuntimeError("Deleted workspace inventory is incomplete or malformed; fresh rebuild is blocked")
+    prefix = (f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{GROUPS[1]}"
+              "/providers/Microsoft.OperationalInsights/workspaces/").casefold()
+    conflicts = []
+    for workspace in inventory["value"]:
+        resource_id = workspace.get("id") if isinstance(workspace, dict) else None
+        if not isinstance(resource_id, str) or not re.fullmatch(
+                r"/subscriptions/[^/]+/resourceGroups/[^/]+/providers/"
+                r"Microsoft\.OperationalInsights/workspaces/[^/]+", resource_id, re.IGNORECASE):
+            raise RuntimeError("Deleted workspace inventory has an invalid resource ID; fresh rebuild is blocked")
+        # The data group is exclusively Target-owned; conservatively block any
+        # recoverable workspace there rather than reimplement ARM uniqueString().
+        if resource_id.casefold().startswith(prefix):
+            conflicts.append(resource_id)
+    if conflicts:
+        raise RuntimeError(
+            "Fresh rebuild blocked by soft-deleted Log Analytics workspace(s): " + ", ".join(conflicts)
+            + ". Same-name ARM creation can recover old evidence. Wait for the 14-day recovery "
+            "window to expire and rerun preflight. Earlier purge/recovery or a naming change needs "
+            "separate explicit review and approval; no workspace was purged or recovered.")
+
+
+def preflight(manifest):
+    gates(manifest)
+    context()
+    providers = az("provider", "list")
+    required = {"Microsoft.Network", "Microsoft.Compute", "Microsoft.Storage", "Microsoft.Insights",
+                "Microsoft.OperationalInsights", "Microsoft.DocumentDB", "Microsoft.Search",
+                "Microsoft.ContainerRegistry", "Microsoft.Consumption"}
+    registered = {p["namespace"].casefold() for p in providers if p["registrationState"] == "Registered"}
+    missing = {name for name in required if name.casefold() not in registered}
+    if missing:
+        raise RuntimeError(f"Providers require authorized registration: {sorted(missing)}")
+    assert_no_recoverable_workspaces()
+    skus = az("vm", "list-skus", "--location", manifest["location"], "--resource-type", "virtualMachines",
+              "--all")
+    for name in (manifest["linuxVmSize"], manifest["windowsVmSize"]):
+        # compute.bicep declares regional VMs without a zones property.
+        matching = [sku for sku in skus if sku["name"] == name
+                    and sku_supports_deployment(sku, manifest["location"])]
+        if not matching:
+            raise RuntimeError(f"VM SKU unavailable/restricted in candidate region: {name}")
+    for prefix, version in (
+            ("Canonical:ubuntu-24_04-lts:server:", manifest["linuxImageVersion"]),
+            ("MicrosoftWindowsServer:WindowsServer:2022-datacenter-azure-edition:", manifest["windowsImageVersion"])):
+        az("vm", "image", "show", "--location", manifest["location"], "--urn", prefix + version)
+    # Service/private-link availability, quota, route overlap, CA and licensing evidence is
+    # reviewed explicitly in the manifest; provider and VM SKU checks alone cannot prove it.
+    for group in GROUPS:
+        exists = az("group", "exists", "--name", group)
+        if exists:
+            assert_owned(az("group", "show", "--name", group))
+
+
+def assert_owned(group):
+    if group["name"] not in GROUPS or group.get("tags", {}).get("managedBy") != "smwtarget" or (
+            group.get("tags", {}).get("environment") != CONFIG["environment"]):
+        raise ValueError("Refusing to modify/delete a resource group without exact Target ownership")
+
+
+def parameters(manifest, deploy_site=False, foundation=None):
+    names = (
+        "location", "adminUsername", "operatorGroupObjectId", "administratorGroupObjectId",
+        "publisherObjectId", "linuxVmSize", "windowsVmSize", "budgetAmount", "budgetPeriod",
+        "linuxImageVersion", "windowsImageVersion",
+        "budgetStartDate", "budgetEndDate", "budgetContactEmails", "approvalReference",
+    )
+    values = {name: manifest[name] for name in names}
+    values.update(allowedTenantId=TENANT, allowedSubscriptionId=SUBSCRIPTION,
+                  deploySite=deploy_site, enableSentinel=manifest.get("enableSentinel", False),
+                  sshPublicKey=Path(manifest["sshPublicKeyPath"]).read_text().strip(),
+                  windowsPassword=os.environ["TARGET_WINDOWS_PASSWORD"],
+                  tunnelKey=os.environ["TARGET_TUNNEL_KEY"])
+    if len(values["tunnelKey"]) < 32 or len(values["windowsPassword"]) < 16:
+        raise ValueError("External tunnel key >=32 and Windows bootstrap password >=16 characters required")
+    if deploy_site:
+        from bootstrap import render
+        values["linuxCustomData"] = render(manifest, foundation)
+        values["hmiSecretResourceId"] = manifest["hmiSecretResourceId"]
+        values["edgeSecretResourceId"] = manifest["edgeSecretResourceId"]
+    else:
+        # Bicep evaluates module scope expressions even for conditional secret modules.
+        dummy = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{GROUPS[2]}/providers/Microsoft.KeyVault/vaults/not-created/secrets/not-created"
+        values["hmiSecretResourceId"] = dummy
+        values["edgeSecretResourceId"] = dummy
+    return {"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+            "contentVersion": "1.0.0.0", "parameters": {k: {"value": v} for k, v in values.items()}}
+
+
+def outputs():
+    deployment = az("deployment", "sub", "show", "--name", "smwtarget-phase1")
+    values = deployment["properties"].get("outputs")
+    if not values:
+        raise RuntimeError("Deployment outputs unavailable; inspect the failed deployment before continuing")
+    return {key: value["value"] for key, value in values.items()}
+
+
+def external_assignments(manifest, vms):
+    roles = []
+    for role, name in (("hmi", "vm-tgt-hmi"), ("edge", "vm-tgt-gateway")):
+        matching = [vm for vm in vms if vm["name"] == name]
+        if not matching:
+            continue
+        principal = matching[0]["identity"]["principalId"]
+        secret_id = manifest.get(f"{role}SecretResourceId", "")
+        if not re.fullmatch(
+                rf"/subscriptions/{SUBSCRIPTION}/resourceGroups/[^/]+/providers/Microsoft.KeyVault/vaults/[^/]+/secrets/[^/]+",
+                secret_id, re.IGNORECASE):
+            raise ValueError("Exact managed runtime secret scopes required to remove external assignments")
+        # ARM guid() uses this documented RFC4122 v5 namespace and '-' argument separator.
+        assignment = str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+                                   "-".join((secret_id, principal, "runtime-secret"))))
+        for existing in az("role", "assignment", "list", "--scope", secret_id):
+            if (existing["name"] == assignment and existing["principalId"] == principal
+                    and existing["roleDefinitionId"].endswith("/4633458b-17de-408a-b874-0445c86b69e6")):
+                roles.append(existing["id"])
+    return roles
+
+
+def deploy(manifest, action):
+    preflight(manifest)
+    compile_bicep()
+    site = action == "deploy"
+    if action == "foundation" and az("group", "exists", "--name", GROUPS[0]):
+        if az("vm", "list", "--resource-group", GROUPS[0]):
+            raise ValueError("Foundation cannot overwrite lifecycle outputs after site provisioning; use deploy")
+    prior = outputs()["foundation"] if site else None
+    values = parameters(manifest, site, prior)
+    # A private temporary file is necessary for CLI secure parameters. Use the user's
+    # protected temp directory; never persist parameter files or secrets in the repository.
+    with tempfile.TemporaryDirectory(prefix="smwtarget-") as directory:
+        path = Path(directory) / "secure.parameters.json"
+        path.write_text(json.dumps(values), encoding="utf-8")
+        command = "what-if" if action == "plan" else "create"
+        az("deployment", "sub", command, "--name", "smwtarget-phase1", "--location", manifest["location"],
+           "--template-file", str(bicep_template("main")), "--parameters", f"@{path}")
+    if action != "plan":
+        state = outputs()
+        local = ROOT / ".local"
+        local.mkdir(exist_ok=True)
+        (local / "deployment-outputs.json").write_text(json.dumps(state, indent=2))
+        print("ARM deployment completed. This is not live site acceptance; run verify and the acceptance matrix.")
+
+
+def destroy(manifest, confirmation):
+    context()
+    expected = "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE"
+    if confirmation != expected:
+        raise ValueError("Destroy requires exact --confirm: " + expected)
+    print("Deleting only:", ", ".join(GROUPS))
+    print("DATA LOSS: VMs/disks, evidence, indexes, logs, context and cases. Soft delete is NOT an RG backup.")
+    existing = []
+    site_vms = []
+    for name in GROUPS:
+        if az("group", "exists", "--name", name):
+            group = az("group", "show", "--name", name)
+            assert_owned(group)
+            existing.append(name)
+            if name == GROUPS[0]:
+                site_vms = az("vm", "list", "--resource-group", name)
+            for resource in az("resource", "list", "--resource-group", name):
+                print(resource["id"])
+    # Compute only our deterministic assignments while the VM identities still exist.
+    # This also handles partial ARM failures without requiring successful deployment outputs.
+    role_ids = external_assignments(manifest, site_vms)
+    budgets = [budget for budget in az("consumption", "budget", "list") if budget["name"] == "swutgt-phase1"]
+    for budget in budgets:
+        dimensions = budget.get("filter", budget.get("properties", {}).get("filter", {})).get("dimensions", {})
+        if dimensions.get("name") != "ResourceGroupName" or sorted(dimensions.get("values", [])) != sorted(GROUPS):
+            raise ValueError("Refusing to delete an unexpected budget with the same name")
+    for role_id in role_ids:
+        az("role", "assignment", "delete", "--ids", role_id)
+    for name in existing:
+        az("group", "delete", "--name", name, "--yes")
+    if budgets:
+        az("consumption", "budget", "delete", "--budget-name", "swutgt-phase1")
+    remaining = [name for name in GROUPS if az("group", "exists", "--name", name)]
+    if remaining:
+        raise RuntimeError(f"Teardown incomplete: managed groups still exist: {remaining}")
+    if any(budget["name"] == "swutgt-phase1" for budget in az("consumption", "budget", "list")):
+        raise RuntimeError("Teardown incomplete: managed budget still exists")
+    for role_id in role_ids:
+        scope = role_id.rsplit("/providers/Microsoft.Authorization/roleAssignments/", 1)[0]
+        if any(role["id"].lower() == role_id.lower() for role in az("role", "assignment", "list", "--scope", scope)):
+            raise RuntimeError("Teardown incomplete: managed external secret assignment still exists")
+    print("Managed groups, budget and scoped secret assignments verified absent.")
+    print("Log Analytics can remain soft-deleted for 14 days; no workspace purge/recovery was performed.")
+    print("Fresh rebuild preflight blocks recoverable workspaces in the managed data group.")
+    print("External secret values/tenant prerequisites retained by their owners; deployment history is not a running lab.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["validate", "preflight", "plan", "foundation", "deploy", "destroy", "outputs"])
+    parser.add_argument("--manifest")
+    parser.add_argument("--confirm")
+    args = parser.parse_args()
+    try:
+        if args.action == "validate":
+            compile_bicep()
+            print("Bicep template validated offline; no Azure acceptance or deployment claimed.")
+            return
+        if args.action == "outputs":
+            context()
+            print(json.dumps(outputs(), indent=2))
+            return
+        if not args.manifest:
+            raise ValueError("--manifest is required")
+        manifest = load_manifest(args.manifest)
+        if args.action == "destroy":
+            destroy(manifest, args.confirm)
+        elif args.action == "preflight":
+            preflight(manifest)
+        else:
+            deploy(manifest, args.action)
+    except (ValueError, KeyError, OSError, RuntimeError) as error:
+        print(f"BLOCKED: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    main()
