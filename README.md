@@ -24,8 +24,11 @@ publishing; `.github\workflows\validate.yml` checks offline code and real OpenPL
 The reusable **Bicep build** workflow (`.github\workflows\bicep-build.yml`) runs
 the checksum-pinned compiler in GitHub Actions for all three deployment entry
 points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
-and deploys the same commit/hash-verified compiled ARM templates on both runners.
+with mandatory artifact publication, then deploys the same commit/hash-verified
+compiled ARM templates on both runners. Build-only CI does not upload artifacts.
 Building requires no Azure credentials and creates no Azure resources.
+Actual artifact publication was blocked by the account's GitHub Actions storage
+quota; deployment cannot proceed until storage is available.
 The intended operating model is **provision the complete lab, tear it down,
 then rebuild from IaC when needed**, not leave services paused. The manual
 `.github\workflows\environment.yml` entry point orchestrates provision/teardown,

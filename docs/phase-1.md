@@ -191,8 +191,11 @@ The existing validation workflow still performs no Azure deployment.
 Both validation and provisioning call `.github/workflows/bicep-build.yml`.
 Its isolated, read-only job installs the checksum-pinned Bicep compiler,
 explicitly builds `main.bicep`, `runner.bicep` and `runner-command.bicep`, and
-publishes their compiled ARM JSON plus a commit-bound SHA-256 manifest as a
-one-day private artifact. No Azure credentials, OIDC permission or paid Azure
+verifies their compiled ARM JSON against a commit-bound SHA-256 manifest.
+Build-only CI/default manual builds do not upload artifacts. Provisioning
+explicitly requires `publish-artifact: true`, publishing the templates/manifest
+as a one-day private artifact; failed publication blocks bootstrap, with no
+success-shaped fallback. No Azure credentials, OIDC permission or paid Azure
 foundation are needed to build. Each template is bounded to 8 MiB.
 The hosted bootstrap and private provisioning jobs download that same artifact
 and verify the manifest against the build job's separate hash output and the
@@ -203,6 +206,16 @@ Teardown/cleanup need no build artifact, so expired artifacts cannot prevent
 exact-scope deletion. A standalone **Bicep build** manual dispatch is available
 once this workflow is integrated on the default branch; push validation already
 exercises it on the implementation branch.
+
+The first actual Actions execution compiled all three entry points with Bicep
+0.49.2 and passed artifact integrity checks, but GitHub rejected publication:
+**"Artifact storage quota has been hit."** This is an observed account/platform
+blocker, not an Azure or compiler failure. GitHub says usage recalculation takes
+6-12 hours; neither immediate recovery nor available allowance is assumed.
+No existing artifacts were deleted and no billing/storage limits were changed.
+Both compiled templates and the larger image archive require available storage
+before the deployment handoff can be live-proven. Build-only success does **not**
+establish deployable artifact publication or Azure readiness.
 
 Bicep remains the Azure infrastructure source of truth; Terraform is not used.
 The shared CLI wrapper rejects imperative Azure infrastructure/settings writes

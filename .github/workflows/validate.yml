@@ -7,6 +7,8 @@ permissions:
 jobs:
   bicep-build:
     uses: ./.github/workflows/bicep-build.yml
+    with:
+      publish-artifact: false
   unit-and-iac:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

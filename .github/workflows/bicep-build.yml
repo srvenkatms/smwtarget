@@ -1,7 +1,17 @@
 name: Bicep build
 on:
   workflow_dispatch:
+    inputs:
+      publish-artifact:
+        description: Publish deployable templates; requires available GitHub Actions artifact storage
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      publish-artifact:
+        description: Publish compiled templates for downstream deployment jobs
+        type: boolean
+        default: false
     outputs:
       artifact-name:
         description: Compiled Bicep artifact from this workflow run
@@ -16,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      artifact-name: ${{ steps.package.outputs.artifact-name }}
+      artifact-name: ${{ steps.publish.outputs.artifact-id && steps.package.outputs.artifact-name || '' }}
       manifest-sha256: ${{ steps.package.outputs.manifest-sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -50,7 +60,10 @@ jobs:
           echo "artifact-name=bicep-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           python scripts/bicep_artifacts.py verify --directory "$RUNNER_TEMP/target-bicep-build" \
             --commit "$GITHUB_SHA" --manifest-sha256 "$digest"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Publish deployable templates when explicitly requested
+        if: inputs.publish-artifact
+        id: publish
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: bicep-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/target-bicep-build

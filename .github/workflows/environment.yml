@@ -35,6 +35,8 @@ jobs:
     needs: owner-authorization
     if: inputs.operation == 'provision'
     uses: ./.github/workflows/bicep-build.yml
+    with:
+      publish-artifact: true
   bootstrap:
     needs: [owner-authorization, bicep-build]
     if: inputs.operation == 'provision'
