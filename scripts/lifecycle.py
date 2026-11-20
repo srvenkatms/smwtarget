@@ -397,7 +397,7 @@ def main():
     try:
         if args.action == "validate":
             compile_bicep()
-            print("Bicep compiled offline; no Azure acceptance or deployment claimed.")
+            print("Bicep template validated offline; no Azure acceptance or deployment claimed.")
             return
         if args.action == "outputs":
             context()

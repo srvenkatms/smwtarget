@@ -209,8 +209,10 @@ exercises it on the implementation branch.
 
 The first actual Actions execution compiled all three entry points with Bicep
 0.49.2 and passed artifact integrity checks, but GitHub rejected publication:
-**"Artifact storage quota has been hit."** This is an observed account/platform
-blocker, not an Azure or compiler failure. GitHub says usage recalculation takes
+**"Artifact storage quota has been hit."** This is an observed platform
+blocker, not an Azure or compiler failure. The repository artifact inventory is
+empty; shared/account usage or accounting delay remain unconfirmed causes.
+GitHub says usage recalculation takes
 6-12 hours; neither immediate recovery nor available allowance is assumed.
 No existing artifacts were deleted and no billing/storage limits were changed.
 Both compiled templates and the larger image archive require available storage

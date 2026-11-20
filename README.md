@@ -27,8 +27,9 @@ points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
 with mandatory artifact publication, then deploys the same commit/hash-verified
 compiled ARM templates on both runners. Build-only CI does not upload artifacts.
 Building requires no Azure credentials and creates no Azure resources.
-Actual artifact publication was blocked by the account's GitHub Actions storage
-quota; deployment cannot proceed until storage is available.
+Actual artifact publication was blocked by a GitHub Actions storage-quota error;
+its underlying usage/accounting cause is unverified. Deployment cannot proceed
+until storage is available.
 The intended operating model is **provision the complete lab, tear it down,
 then rebuild from IaC when needed**, not leave services paused. The manual
 `.github\workflows\environment.yml` entry point orchestrates provision/teardown,

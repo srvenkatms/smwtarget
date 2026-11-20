@@ -60,6 +60,11 @@ jobs:
           echo "artifact-name=bicep-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           python scripts/bicep_artifacts.py verify --directory "$RUNNER_TEMP/target-bicep-build" \
             --commit "$GITHUB_SHA" --manifest-sha256 "$digest"
+      - name: Verify the deployment entry point consumes the Actions build without Azure login
+        env:
+          TARGET_BICEP_DIRECTORY: ${{ runner.temp }}/target-bicep-build
+          TARGET_BICEP_MANIFEST_SHA256: ${{ steps.package.outputs.manifest-sha256 }}
+        run: python scripts/lifecycle.py validate
       - name: Publish deployable templates when explicitly requested
         if: inputs.publish-artifact
         id: publish
