@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-TEMPLATES = ("main", "runner", "runner-command")
+TEMPLATES = ("main", "runner", "runner-command", "authentication")
 MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 

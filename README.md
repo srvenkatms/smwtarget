@@ -22,7 +22,7 @@ are **not** implemented/enabled in Phase 1.
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
 The reusable **Bicep build** workflow (`.github\workflows\bicep-build.yml`) runs
-the checksum-pinned compiler in GitHub Actions for all three deployment entry
+the checksum-pinned compiler in GitHub Actions for all four deployment entry
 points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
 with mandatory artifact publication, then deploys the same commit/hash-verified
 compiled ARM templates on both runners. Build-only CI does not upload artifacts.
@@ -60,6 +60,14 @@ create/remove it; private publishing runs on that one-job host. Dedicated
 GitHub App/OIDC setup, reviewed inputs and tenant MFA evidence remain blockers.
 It is **not deployed or live-validated**. Earlier retained-runner proposals are
 historical, unselected alternatives, not required always-on charges.
+
+The [authentication bootstrap](docs/phase-1.md#one-time-authentication-bootstrap)
+declares a separate, retained Actions identity and exact owner/commit-bound
+OIDC trust in Bicep. It grants **Reader only**, not permission to deploy the lab.
+The user approved using the existing Azure login for this one-time bootstrap;
+normal lab deployments still run through Actions. Generated repository
+credentials have Windows CurrentUser-encrypted local recovery material, which
+is not an independent backup or a verified external-secret restore policy.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)

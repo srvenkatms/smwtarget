@@ -190,7 +190,8 @@ The existing validation workflow still performs no Azure deployment.
 **Bicep builds run in GitHub Actions**, not on the temporary deployment VM.
 Both validation and provisioning call `.github/workflows/bicep-build.yml`.
 Its isolated, read-only job installs the checksum-pinned Bicep compiler,
-explicitly builds `main.bicep`, `runner.bicep` and `runner-command.bicep`, and
+explicitly builds `main.bicep`, `runner.bicep`, `runner-command.bicep` and
+the isolated one-time `authentication.bicep` bootstrap, and
 verifies their compiled ARM JSON against a commit-bound SHA-256 manifest.
 Build-only CI/default manual builds do not upload artifacts. Provisioning
 explicitly requires `publish-artifact: true`, publishing the templates/manifest
@@ -207,7 +208,7 @@ exact-scope deletion. A standalone **Bicep build** manual dispatch is available
 once this workflow is integrated on the default branch; push validation already
 exercises it on the implementation branch.
 
-The first actual Actions execution compiled all three entry points with Bicep
+The first actual Actions execution compiled the original three entry points with Bicep
 0.49.2 and passed artifact integrity checks, but GitHub rejected publication:
 **"Artifact storage quota has been hit."** This is an observed platform
 blocker, not an Azure or compiler failure. The repository artifact inventory is
@@ -297,9 +298,102 @@ Before enabling lifecycle runs, an authorized owner must:
    approval to remove an existing lab. Provision still enforces the full
    manifest approvals, actual costs, region/access and security prerequisites.
 
-Neither custom OIDC federation nor runner connectivity has been established by
+Before the explicit authentication-setup request, neither custom OIDC federation nor runner connectivity had been established by
 adding this workflow. Azure sign-in/provider registration were separately
 verified; no workflow was dispatched to provision/delete resources.
+
+### One-time authentication bootstrap
+
+The user authorized setup of Actions authentication/credentials, then explicitly
+approved using the existing Azure administrator login for a **one-time Bicep
+identity bootstrap**. This breaks the initial dependency: Actions cannot deploy
+its own first Azure identity before federation exists. It does not authorize
+the lab to skip its reviewed manifest, cost/licensing/MFA checks, default-branch
+authorization or mandatory artifact publication.
+
+`infra/authentication.bicep` declares only:
+
+- Retained `rg-swutgt-authentication` in West US 3, tagged separately from the lab.
+- User-assigned managed identity `id-swutgt-github-actions`, with no client secret.
+- One federated credential with the exact repository/owner IDs, private
+  visibility, owner actor, manual event, `environment.yml@refs/heads/main` and
+  reviewed workflow commit. No wildcard or branch-only alternative is created.
+- Subscription **Reader**, solely to establish read-only Azure authentication.
+  No Contributor/Owner/User Access Administrator, data-plane role or tenant-wide
+  Entra permission is granted; the identity cannot edit its own trust.
+
+Infrastructure-write and scoped RBAC-delegation permissions are **not granted
+by this bootstrap**. They require a separate reviewed authorization design
+covering subscription deployments, the exact managed groups/budget, permitted
+runtime role assignments and exact external secret scopes. Reader does not make
+the lab deployable. Do not silently substitute subscription Owner/Contributor
+to bypass this distinction.
+
+The authentication group is intentionally outside the three managed lab
+groups, so full lab teardown does not erase its rebuild identity. It contains
+no VM, disk, gateway, firewall, Key Vault or evidence store. Removing this
+identity requires a separate explicit operation, including cleanup of its
+subscription Reader assignment; lab destroy does not do so.
+
+After checking the exact tenant/subscription and ownership of any pre-existing
+authentication group/identity, the one-time administrator command is:
+
+```powershell
+$env:AZURE_CONFIG_DIR = Join-Path $PWD '.local\azure-auth'
+$approvedSha = git rev-parse HEAD
+az deployment sub create --subscription cdc3a3af-3639-47eb-89d6-31497f8b169f `
+  --location westus3 --name smwtarget-authentication `
+  --template-file infra\authentication.bicep `
+  --parameters allowedTenantId=bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf `
+    allowedSubscriptionId=cdc3a3af-3639-47eb-89d6-31497f8b169f `
+    location=westus3 approvedWorkflowSha=$approvedSha
+```
+
+The authenticated administrator must match the configured tenant, not just
+select a subscription argument. Use `--what-if`/ARM validation when reviewing
+changes. The SHA must actually be the approved lifecycle commit, not an arbitrary
+new checkout. A normal merge/squash to `main` can produce a different SHA:
+rotate the same named federated credential explicitly, rather than broadening
+trust. Until the matching reviewed code is on `main` and an actual Actions token
+exchange succeeds, the subject mapping is configured but **not live-proven**.
+
+Only the Target repository's OIDC customization is changed, using the ordered
+claims above and `use_immutable_subject: true`; its previous configuration is
+saved locally for reviewed recovery. `AZURE_CLIENT_ID` contains the resulting
+nonsecret identity client ID. Current settings can be read with:
+
+```powershell
+gh api repos/srvenkatms/smwtarget/actions/oidc/customization/sub
+gh secret list --repo srvenkatms/smwtarget
+gh variable list --repo srvenkatms/smwtarget
+```
+
+`scripts/setup_repository_credentials.ps1` generates the Windows bootstrap
+password, tunnel key and SSH key once, records encrypted recovery material
+before publication, then supplies only the necessary password/key values to
+GitHub secrets through stdin (not command arguments or logs). The public SSH
+key is a repository variable. Existing credentials without that recovery file
+cause a block rather than implicit rotation. A resumed partial setup preserves
+existing secrets without claiming their unreadable values were verified equal.
+The SSH private key is retained only inside
+`.local/authentication/repository-credentials.dpapi`, protected by Windows
+**CurrentUser DPAPI**. This depends on the current Windows user/profile and is
+not an off-machine backup, portable export or verified restore policy. Do not
+delete that file/profile without a separately protected recovery plan. These
+values do not configure HMI/edge runtime certificates/authentication in an
+external Key Vault, and no secret-backup prerequisite flag is marked complete.
+
+GitHub App registration/private-key generation and selected-repository
+installation require the owner's GitHub browser session; the CLI login does
+not authorize those website actions. Use the private owner-only App described
+above, Administration write plus mandatory Metadata read, no webhook/OAuth
+permissions, and install it only on `srvenkatms/smwtarget`. Neither an App
+registration nor an installation is implied by an Azure identity or repository
+secret creation. Never paste passwords/private keys into conversation history.
+
+References: [UAMI federated credentials in Bicep](https://learn.microsoft.com/en-us/azure/templates/microsoft.managedidentity/userassignedidentities/federatedidentitycredentials),
+[GitHub OIDC customization API](https://docs.github.com/en/rest/actions/oidc),
+[supported App registration URL parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters).
 The $1,500/month budget and all approval flags remain unchanged. Review the
 complete expected cost for the intended provisioned hours/rebuild cycles,
 including failed-cleanup exposure and external retained dependencies, before
@@ -737,7 +831,7 @@ these incremental management-host charges do not buy extra free lab hours.
 | 10 GB additional existing-PE processing x $0.01/GB; 10k additional DNS queries | $0.1000 + $0.0040 |
 | One-node P2 reference, 5h x $0.02; **not enabled or verified licensing** | $0.1000 |
 | Up to 435 rounded hosted Linux minutes per complete provision/teardown cycle x $0.006; no shared allowance credited | $2.6100 |
-| Up to 8-GiB image plus 24-MiB compiled-template one-day GitHub artifacts: explicit planning allowance, **not a verified storage unit quote or cap** | $1.0000 |
+| Up to 8-GiB image plus 32-MiB compiled-template one-day GitHub artifacts: explicit planning allowance, **not a verified storage unit quote or cap** | $1.0000 |
 | **Incremental runner/GitHub planning subtotal, using unrounded disk cost** | **$8.259753 per cycle** |
 
 435 minutes reserves two 10-minute authorization jobs, a 10-minute Bicep build,
