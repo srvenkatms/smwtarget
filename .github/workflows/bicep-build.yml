@@ -55,6 +55,8 @@ jobs:
           bicep build infra/authentication.bicep --outfile "$RUNNER_TEMP/target-bicep-build/authentication.json"
           bicep build infra/deployment-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/deployment-access.json"
           bicep build infra/retained-secrets.bicep --outfile "$RUNNER_TEMP/target-bicep-build/retained-secrets.json"
+          bicep build infra/runtime-secrets.bicep --outfile "$RUNNER_TEMP/target-bicep-build/runtime-secrets.json"
+          bicep build infra/runtime-secret-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/runtime-secret-access.json"
       - name: Bind compiled templates to this immutable commit
         id: package
         run: |

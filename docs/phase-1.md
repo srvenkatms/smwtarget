@@ -99,11 +99,13 @@ service bypass, and creates no secret values. The group and vault are excluded
 from normal lab teardown. Purge protection is intentionally irreversible while
 enabled; deletion can prevent same-name recreation for the retention window.
 
-The dedicated Actions identity receives only vault read and private-endpoint
-approval on this one vault, through an exact two-operation custom role. It
-does not receive vault configuration writes or secret data access. This is
-separate from its existing subscription deployment roles; administrator approval
-is required to bootstrap the store and this grant.
+The store bootstrap gives the dedicated Actions identity vault read and
+private-endpoint approval on this one vault, through an exact two-operation
+custom role. The separately approved `infra/runtime-secret-access.bicep` adds
+management-plane secret read/write on this vault only. It cannot delete/purge
+secrets, change vault configuration or read secret values through the data plane.
+These grants are separate from its existing subscription deployment roles and
+require an administrator bootstrap.
 
 The lab foundation defines the vault private endpoint and
 `privatelink.vaultcore.azure.net` zone/link in the disposable data group.
@@ -114,15 +116,61 @@ Destroying the lab removes this access path, not the vault or values. Without
 the lab or another explicitly approved private path, data-plane access remains
 unavailable; public access is never temporarily opened for setup or recovery.
 
-Secret/certificate generation, controlled publication through a supported
-private path, independent encrypted export and demonstrated restore are still
-required. Vault soft delete, purge protection and local DPAPI files are not an
-independent backup. Do not mark `externalSecretBackupVerified` true just because
-the vault exists. No runtime secret is fabricated or approved by this template.
+The user selected **GitHub Actions secrets as the Azure-independent recovery
+source**. `scripts/setup_runtime_recovery.ps1` generates a lab-only RSA CA,
+HMI server certificate with IP SAN `10.50.2.4`, edge client certificate,
+operator password/hash and HMI session key. Certificates expire after 365 days;
+renewal/rotation is a separate explicit operation, not an implicit setup retry.
+The operator name is the existing approved operator account; no Entra password
+is reused. The CA private key and operator password are recovery-only, never
+part of the VM runtime payloads.
+
+Run setup from this checkout with PowerShell 7 and the development environment:
+
+```powershell
+.\scripts\setup_runtime_recovery.ps1
+```
+
+Setup records `.local/authentication/runtime-recovery.dpapi` with Windows
+CurrentUser encryption **before** sending any value to GitHub. It stores one
+`TARGET_RUNTIME_RECOVERY_JSON` repository secret and a nonsecret
+`TARGET_RUNTIME_RECOVERY_SHA256` variable. Plaintext is passed through protected
+process stdin, not command arguments or files. Retries reuse the encrypted
+record, refuse a changed fingerprint and never silently rotate existing
+GitHub material. Secret metadata cannot prove its contents; an actual workflow
+restore is mandatory. GitHub secrets cannot be viewed/exported through the UI
+or API. Protect the local Windows profile and encrypted file separately;
+this choice protects against Azure teardown, **not** GitHub account/repository
+loss or compromise.
+
+The owner-only `restore-runtime-secrets` operation in `environment.yml`
+verifies the exact-main workflow authorization and immutable Bicep artifact,
+then compares the GitHub recovery fingerprint and validates certificate/key
+pairs, trust, IP SAN, validity and the operator password hash. It invokes only
+`infra/runtime-secrets.bicep` against the retained vault. Secure Bicep parameters
+are written to a mode-0600 temporary file and removed after the command;
+publication output/errors containing potential sensitive values are suppressed.
+Only nonsecret versioned URIs, hashes and certificate expiry enter the receipt.
+This operation does not create the lab foundation or execute lab cleanup.
+
+Publication uses the ARM management plane, not a public Key Vault data-plane
+exception. Microsoft's [network-security guidance](https://learn.microsoft.com/en-us/azure/key-vault/general/network-security#restrictions-and-limitations)
+explicitly distinguishes ARM secret deployment from firewall-restricted
+data-plane operations. Public access and trusted-service bypass remain disabled;
+`enabledForTemplateDeployment` is not enabled. Runtime reads still require the
+private endpoint and each VM's narrowly scoped managed identity.
+
+**Current state:** the GitHub recovery input and encrypted local record exist,
+and the user-approved vault-scoped publication grant has been deployed.
+The vault is still empty: the restore workflow source must first be integrated
+into `main` with user approval and its exact workflow SHA trusted. Actual restore
+and subsequent private data-plane value comparison remain unproven.
+`externalSecretBackupVerified` stays false until recovery is demonstrated;
+vault existence, soft delete, purge protection or local DPAPI alone are not proof.
 
 The cost tables below now include the sixth endpoint and ninth DNS zone.
 Standard vault transaction pricing is explicit, but certificate lifecycle,
-actual operation counts and independent recovery remain unresolved. The
+actual operation counts and demonstrated GitHub recovery remain unresolved. The
 existing incomplete estimate remains a blocker. The vault has been created;
 its lab-side endpoint/DNS code is published on the implementation branch and
 has not yet been integrated into `main` or deployed.
@@ -236,7 +284,8 @@ Both validation and provisioning call `.github/workflows/bicep-build.yml`.
 Its isolated, read-only job installs the checksum-pinned Bicep compiler,
 explicitly builds `main.bicep`, `runner.bicep`, `runner-command.bicep` and
 the isolated one-time `authentication.bicep` and separately authorized
-`deployment-access.bicep` bootstraps, plus `retained-secrets.bicep`, and
+`deployment-access.bicep` bootstraps, plus `retained-secrets.bicep`,
+`runtime-secrets.bicep` and `runtime-secret-access.bicep`, and
 verifies their compiled ARM JSON against a commit-bound SHA-256 manifest.
 Build-only CI/default manual builds do not upload artifacts. Provisioning
 explicitly requires `publish-artifact: true`, publishing the templates/manifest
@@ -939,7 +988,7 @@ No free trial, entitlement discount or P1/P2 simultaneous charge is assumed.
 |---|---|
 | Temporary private runner and GitHub usage (`R`) | Outside this lab-only table; see the selected temporary-runner incremental reference below. Its VM/disk are deleted after the private job, with hosted bootstrap/cleanup and no additional firewall/gateway/peering. This replaces the earlier unselected 730-hour retained-runner proposals, not the existing lab firewall/VPN charges. Actual build/queue/retry/cleanup time still bills. The owner-triggered model does not waive native human-VPN MFA or other gates. |
 | Entra/user/endpoint entitlements (`L`) | Need user counts, eligible CA/MFA and Windows/endpoint rights, existing-versus-new entitlement and purchase/cancellation term. Monthly/annual user licenses do not become an 8/730 fraction just because the lab runs eight hours. Defender billing scope can include other protected nodes, including a runner, and subscription-plan enablement is not implicitly reverted by deleting the lab. |
-| Durable secrets/certificates (`K`) | Retained Standard vault exists; its `0.000003 * N` secret-operation term is separate and still requires an approved N. K covers remaining CA issuance/renewal and independent recovery/access costs, not a second copy of those secret operations. No credential or recovery service is supplied by empty vault creation. |
+| Durable secrets/certificates (`K`) | Retained Standard vault exists; its `0.000003 * N` secret-operation term is separate and still requires an approved N. The selected self-signed lab CA/GitHub-secret recovery adds no Azure CA or backup resource reservation. K still covers renewal/rotation and recovery/access operations; Actions minutes and receipt storage belong in R, not a second copy of vault operations. GitHub recovery is not yet demonstrated and no zero overall recovery cost is assumed. |
 | Independent image/evidence archives and restore (`A`) | Need actual image/evidence GB, retention, redundancy, access tier, write/read/list/restore, encryption and network/export volume. Storage persists for the full selected retention, not just H. Cool/Cold/Archive early-deletion/retrieval charges may apply. Exact-image archives are necessary if identical bits are required after ACR deletion; evidence export/restore is not implemented. |
 | Billing tails, external traffic and account charges (`T`) | Retained/soft-deleted snapshots/versions, locks or incomplete cleanup, extra processing/capacity, P2S/internet/cross-region export, exhausted shared notification allowance, support, tax and actual account rates need confirmation. Do not credit Azure-wide free allowances already consumed elsewhere. |
 

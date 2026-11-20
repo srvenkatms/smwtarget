@@ -22,7 +22,7 @@ are **not** implemented/enabled in Phase 1.
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
 The reusable **Bicep build** workflow (`.github\workflows\bicep-build.yml`) runs
-the checksum-pinned compiler in GitHub Actions for all six deployment entry
+the checksum-pinned compiler in GitHub Actions for all eight deployment entry
 points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
 with mandatory artifact publication, then deploys the same commit/hash-verified
 compiled ARM templates on both runners. Build-only CI does not upload artifacts.
