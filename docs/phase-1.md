@@ -181,11 +181,18 @@ partial deployments: paid foundations can keep billing after a failed run.
 
 ### Manual GitHub Actions provision/teardown
 
-`.github/workflows/environment.yml` supplies manual `provision` and `teardown`
+`.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`
 operations, serialized so teardown cannot overlap another lifecycle run.
 It is **not configured or live-proven**. It runs only from the private repository's default
 branch; publishing this feature branch does not merge or activate it there.
 The existing validation workflow still performs no Azure deployment.
+
+Run `preflight` first after default-branch integration and exact commit-trust
+rotation. It independently tests the actual Actions OIDC exchange/target identity
+and mandatory compiled-template publication, without creating Azure resources or
+running deployment/cleanup. It does not waive manifest approvals or prove
+deployment-write access, native licensing, runtime configuration, or publication
+of the larger image archive. A failed upload remains a deployment blocker.
 
 **Bicep builds run in GitHub Actions**, not on the temporary deployment VM.
 Both validation and provisioning call `.github/workflows/bicep-build.yml`.
