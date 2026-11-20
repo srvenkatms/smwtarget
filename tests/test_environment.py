@@ -88,6 +88,7 @@ def provision_inputs(tmp_path, monkeypatch):
     environment.write_json(context_path, context)
     calls = []
     foundation = dict(registry="registry.azurecr.io", storageUrl="https://storage.example",
+                      runtimeVaultUrl="https://vault.vault.azure.net",
                       cosmosUrl="https://cosmos.example", searchUrl="https://search.example",
                       dceEndpoint="https://dce.example")
     digests = {name: "registry.azurecr.io/target@sha256:" + digit * 64
@@ -116,7 +117,7 @@ def test_provision_orders_full_rebuild_without_overwriting_approval_inputs(provi
     assert actual_tests[-2:] == ["-m", "openplc"]
     publish = next(call for call in commands if "publish" in call)
     assert calls.index(actual_tests) < calls.index("foundation") < calls.index(publish) < calls.index("deploy")
-    assert len([call for call in calls if isinstance(call, tuple) and call[0] == "private"]) == 5
+    assert len([call for call in calls if isinstance(call, tuple) and call[0] == "private"]) == 6
     after_deploy = calls[calls.index("deploy") + 1:]
     assert [Path(call[1]).name for call in after_deploy] == [
         "initialize_search.py", "publish_context.py", "verify.py"]

@@ -73,7 +73,7 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
 5. Windows Server Entra VM sign-in requirements and supported RDP client. The
    Windows Server extension does not prove Windows client join/Intune support or
    Windows Server per-desktop Conditional Access; MFA is enforced at the VPN.
-6. External RBAC-enabled Key Vault with durable, versioned certificate/auth
+6. Retained RBAC-enabled Key Vault with durable, versioned certificate/auth
    secrets reachable through an approved path, external backup and rotation policy.
    Its secret values are not copied into git or ARM custom data.
 7. Source-specific native-agent and bootstrapping egress. The baseline allowlist
@@ -89,6 +89,91 @@ licensing, supported tenant permissions and separately approved configuration.
 `enableSentinel` explicitly gates paid workspace onboarding; security connectors
 are not invented. Full endpoint/native security acceptance is blocked until these
 are selected, approved and implemented against real prerequisites.
+
+### Retained runtime secret store
+
+`infra/retained-secrets.bicep` defines a separate
+`rg-swutgt-retained-secrets` and deterministic Standard Key Vault. It enables
+RBAC, 90-day soft delete and purge protection, disables public access and trusted
+service bypass, and creates no secret values. The group and vault are excluded
+from normal lab teardown. Purge protection is intentionally irreversible while
+enabled; deletion can prevent same-name recreation for the retention window.
+
+The store bootstrap gives the dedicated Actions identity vault read and
+private-endpoint approval on this one vault, through an exact two-operation
+custom role. The separately approved `infra/runtime-secret-access.bicep` adds
+management-plane secret read/write on this vault only. It cannot delete/purge
+secrets, change vault configuration or read secret values through the data plane.
+These grants are separate from its existing subscription deployment roles and
+require an administrator bootstrap.
+
+The lab foundation defines the vault private endpoint and
+`privatelink.vaultcore.azure.net` zone/link in the disposable data group.
+Both versioned HMI/edge secret references must resolve to the same vault,
+outside all three disposable groups, before deployment can pass. The private
+runner DNS and private-endpoint verification include the owned vault host.
+Destroying the lab removes this access path, not the vault or values. Without
+the lab or another explicitly approved private path, data-plane access remains
+unavailable; public access is never temporarily opened for setup or recovery.
+
+The user selected **GitHub Actions secrets as the Azure-independent recovery
+source**. `scripts/setup_runtime_recovery.ps1` generates a lab-only RSA CA,
+HMI server certificate with IP SAN `10.50.2.4`, edge client certificate,
+operator password/hash and HMI session key. Certificates expire after 365 days;
+renewal/rotation is a separate explicit operation, not an implicit setup retry.
+The operator name is the existing approved operator account; no Entra password
+is reused. The CA private key and operator password are recovery-only, never
+part of the VM runtime payloads.
+
+Run setup from this checkout with PowerShell 7 and the development environment:
+
+```powershell
+.\scripts\setup_runtime_recovery.ps1
+```
+
+Setup records `.local/authentication/runtime-recovery.dpapi` with Windows
+CurrentUser encryption **before** sending any value to GitHub. It stores one
+`TARGET_RUNTIME_RECOVERY_JSON` repository secret and a nonsecret
+`TARGET_RUNTIME_RECOVERY_SHA256` variable. Plaintext is passed through protected
+process stdin, not command arguments or files. Retries reuse the encrypted
+record, refuse a changed fingerprint and never silently rotate existing
+GitHub material. Secret metadata cannot prove its contents; an actual workflow
+restore is mandatory. GitHub secrets cannot be viewed/exported through the UI
+or API. Protect the local Windows profile and encrypted file separately;
+this choice protects against Azure teardown, **not** GitHub account/repository
+loss or compromise.
+
+The owner-only `restore-runtime-secrets` operation in `environment.yml`
+verifies the exact-main workflow authorization and immutable Bicep artifact,
+then compares the GitHub recovery fingerprint and validates certificate/key
+pairs, trust, IP SAN, validity and the operator password hash. It invokes only
+`infra/runtime-secrets.bicep` against the retained vault. Secure Bicep parameters
+are written to a mode-0600 temporary file and removed after the command;
+publication output/errors containing potential sensitive values are suppressed.
+Only nonsecret versioned URIs, hashes and certificate expiry enter the receipt.
+This operation does not create the lab foundation or execute lab cleanup.
+
+Publication uses the ARM management plane, not a public Key Vault data-plane
+exception. Microsoft's [network-security guidance](https://learn.microsoft.com/en-us/azure/key-vault/general/network-security#restrictions-and-limitations)
+explicitly distinguishes ARM secret deployment from firewall-restricted
+data-plane operations. Public access and trusted-service bypass remain disabled;
+`enabledForTemplateDeployment` is not enabled. Runtime reads still require the
+private endpoint and each VM's narrowly scoped managed identity.
+
+**Current state:** the GitHub recovery input and encrypted local record exist,
+and the user-approved vault-scoped publication grant has been deployed.
+The vault is still empty: the restore workflow source must first be integrated
+into `main` with user approval and its exact workflow SHA trusted. Actual restore
+and subsequent private data-plane value comparison remain unproven.
+`externalSecretBackupVerified` stays false until recovery is demonstrated;
+vault existence, soft delete, purge protection or local DPAPI alone are not proof.
+
+The cost tables below now include the sixth endpoint and ninth DNS zone.
+Standard vault transaction pricing is explicit, but certificate lifecycle,
+actual operation counts and demonstrated GitHub recovery remain unresolved. The
+existing incomplete estimate remains a blocker. The vault has been created;
+its lab-side endpoint/DNS code is published on the implementation branch and
+has not yet been integrated into `main` or deployed.
 
 ## Disposable lab operation
 
@@ -199,7 +284,8 @@ Both validation and provisioning call `.github/workflows/bicep-build.yml`.
 Its isolated, read-only job installs the checksum-pinned Bicep compiler,
 explicitly builds `main.bicep`, `runner.bicep`, `runner-command.bicep` and
 the isolated one-time `authentication.bicep` and separately authorized
-`deployment-access.bicep` bootstraps, and
+`deployment-access.bicep` bootstraps, plus `retained-secrets.bicep`,
+`runtime-secrets.bicep` and `runtime-secret-access.bicep`, and
 verifies their compiled ARM JSON against a commit-bound SHA-256 manifest.
 Build-only CI/default manual builds do not upload artifacts. Provisioning
 explicitly requires `publish-artifact: true`, publishing the templates/manifest
@@ -631,12 +717,12 @@ approved affordable deployment. Do not silently downgrade security/topology.
 That historical command reports only the original partial comparison; it is
 **not** the complete estimate below and must not be used to approve deployment.
 
-### Actual-default indicative monthly estimate (2026-11-19)
+### Actual-default indicative monthly estimate (reconciled 2026-11-20)
 
 **The current defaults exceed $1,500/month before licensing or significant
-usage.** Public-retail provisioned-resource baseline is **$1,942.25/month**,
-**$442.25 (29.5%) above budget**. The explicit modest-usage scenario below is
-**$2,024.71/month before Sentinel, Defender, Entra licensing, external secret
+usage.** Public-retail provisioned-resource baseline is **$1,950.05/month**,
+**$450.05 (30.0%) above budget**. The explicit modest-usage scenario below is
+**$2,032.54/month before Sentinel, Defender, Entra licensing, external secret
 custody/export/restore and tax**. No subscription discount, credit, free trial,
 reserved-instance saving or negotiated license benefit is assumed.
 
@@ -647,6 +733,10 @@ on **2026-11-19**, using Consumption prices. Private DNS and Private Link have
 global meters, explicitly distinguished below. Target subscription access is
 now verified, but account-specific negotiated rates/credits and invoice terms
 have not been retrieved; public retail is not a subscription quote.
+The retained Standard vault transaction meter was checked on **2026-11-20**;
+its new lab-side private endpoint and DNS zone use the earlier verified
+Private Link/Private DNS rates. The vault exists, but the lab network and
+this sixth endpoint do not yet exist.
 
 | Actual template component / quantity | Public-retail unit rate | 730-hour/month amount |
 |---|---|---:|
@@ -657,12 +747,13 @@ have not been retrieved; public retail is not a subscription quote.
 | One Search Basic unit | $0.101/hour | $73.73 |
 | One ACR Premium registry, no replicas/tasks/connected registry | $1.6666/day x 730/24 | $50.69 |
 | One DNS Private Resolver **inbound endpoint** | $180/endpoint-month, hourly prorating | $180.00 |
-| Eight Private DNS zones | $0.50/zone-month, first-25 tier | $4.00 |
-| Five private endpoints: Blob, Cosmos, Search, ACR, AMPLS | $0.01/endpoint-hour | $36.50 |
+| Nine Private DNS zones, including vaultcore | $0.50/zone-month, first-25 tier | $4.50 |
+| Six private endpoints: Blob, Cosmos, Search, ACR, AMPLS, retained vault | $0.01/endpoint-hour | $43.80 |
+| One retained Standard Key Vault | Transaction-based; no Standard vault hourly instance charge | $0.00 fixed base; operations below |
 | Three Standard static IPv4 public IPs: two VPN, one firewall | $0.005/IP-hour | $10.95 |
 | Three 32-GiB E4 LRS Linux OS disks plus one 128-GiB E10 LRS Windows OS disk | $2.40/E4-month, $9.60/E10-month | $16.80 |
 | Two scheduled log-query alerts, each five-minute frequency | $1.50/rule-month | $3.00 |
-| **Provisioned-resource baseline** | Calculated before rounding rows | **$1,942.25** |
+| **Provisioned-resource baseline** | Calculated before rounding rows | **$1,950.05** |
 
 OS-disk sizing is an explicit **estimate assumption**, not a newly changed disk
 declaration: `compute.bicep` selects Standard SSD LRS but inherits capacity from
@@ -690,7 +781,8 @@ traffic and logs using them still incur their own charges.
 | 100 GB aggregate firewall-processed traffic | $0.016/GB | $1.60 |
 | 200 GB aggregate Private Link processed ingress + egress, counting each billed traversal | $0.01/GB first tier | $2.00 |
 | 100 GB aggregate site-to-cloud VNet-to-VNet VPN transfer, both in West US 3 | Same-region VNet-to-VNet transfer is uncharged per the VPN pricing FAQ; P2S/internet and cross-region traffic are separate | $0.00 |
-| 1 million billable private DNS queries | $0.40/million | $0.40 |
+| 1 million aggregate billable private DNS queries, including vault resolution | $0.40/million | $0.40 |
+| Retained Standard vault: 10,000 secret transactions, including reads/publication/retries in this example | $0.03/10,000 operations | $0.03 |
 | Four OS disks, 1 million billable 256-KiB-or-less transactions each | $0.002/10,000 operations | $0.80 |
 | Blob Hot LRS: 100 GB average billed bytes, **including** versions/soft-deleted copies | $0.0184/GB-month | $1.84 |
 | Blob: 100,000 writes/list-create + 100,000 reads + 100,000 other operations | $0.05, $0.004, $0.004 per 10,000 respectively | $0.58 |
@@ -699,8 +791,8 @@ traffic and logs using them still incur their own charges.
 | Cosmos: 5 GB total billed data/index storage | $0.25/GB-month | $1.25 |
 | Cosmos periodic backup: conservatively reserve 20 GB billed snapshot storage | $0.12/GB-month | $2.40 |
 | Log Analytics: 30 GB total billable ingestion, about 1 GB/day, all process/HMI/AMA/firewall/VPN feeds combined | $2.30/GB; no shared free allowance credited | $69.00 |
-| **Usage scenario addition** | Calculated before rounding rows | **$82.46** |
-| **Baseline + usage scenario; Sentinel/Defender not enabled** | $1,942.2524 + $82.462 | **$2,024.71** |
+| **Usage scenario addition** | Calculated before rounding rows | **$82.49** |
+| **Baseline + usage scenario; Sentinel/Defender not enabled** | $1,950.0524 + $82.492 | **$2,032.54** |
 
 The earlier B2s/D2s_v5 scenario of $1,909.08 included a $3.50 inter-VNet reserve
 and was corrected to $1,905.58 before the new VM selection. Four D2s_v4 add
@@ -730,11 +822,11 @@ Actual `_BilledSize`/billable ingestion and diagnostic volume are required.
 
 | Explicit security or usage alternative; **not selected/enabled by this estimate** | Public-retail reference / budget impact |
 |---|---|
-| Sentinel Pay-as-you-go | API `Sentinel / Pay-as-you-go Analysis` is **$4.30/GB**; 30 GB is **$129/month**. Validate the workspace's actual unified vs legacy billing to avoid double counting Log Analytics. If this is the unified combined ingestion/analysis rate, replace the $69 ingestion line: scenario becomes **$2,084.71**. If analysis is additive under the applicable legacy arrangement, add $129 instead: **$2,153.71**. Neither includes separately metered data-lake/automation/extended-retention use. |
+| Sentinel Pay-as-you-go | API `Sentinel / Pay-as-you-go Analysis` is **$4.30/GB**; 30 GB is **$129/month**. Validate the workspace's actual unified vs legacy billing to avoid double counting Log Analytics. If this is the unified combined ingestion/analysis rate, replace the $69 ingestion line: scenario becomes **$2,092.54**. If analysis is additive under the applicable legacy arrangement, add $129 instead: **$2,161.54**. Neither includes separately metered data-lake/automation/extended-retention use. |
 | Defender for Servers Plan 1 | West US 3 API `Standard P1 Node`: **$0.00672/node-hour**, approximately **$19.62/month for all four VMs**; actual entitlement and supported onboarding still required. |
-| Defender for Servers Plan 2 | API `Standard P2 Node`: **$0.02/node-hour**, **$58.40/month for all four VMs**. No MDATP-benefit discount credited. With the unified-Sentinel interpretation above: **$2,143.11/month**, **$643.11 above budget**, before unresolved items. This is an illustration, not selection or onboarding approval. |
+| Defender for Servers Plan 2 | API `Standard P2 Node`: **$0.02/node-hour**, **$58.40/month for all four VMs**. No MDATP-benefit discount credited. With the unified-Sentinel interpretation above: **$2,150.94/month**, **$650.94 above budget**, before unresolved items. This is an illustration, not selection or onboarding approval. |
 | Entra MFA/Conditional Access and human VPN/VM users | Exact eligible licenses and user count unknown; existing entitlement is **not assumed free** and no per-user quote is fabricated. |
-| External Key Vault, certificates, independent evidence/image exports and restore | Not provisioned by this template; account tier, operations, storage/retention, redundancy, certificate authority and export/restore destinations are not selected. Obtain their incremental cost and test restore; omission from a base Azure template does not make these prerequisites free. |
+| Retained Key Vault, certificates, independent evidence/image exports and restore | Standard vault is now provisioned separately. Its secret-operation meter is included for the explicit 10,000-operation example only. Actual reads/writes/retries, retention-time activity, CA issuance/renewal and independent export/restore destinations remain unresolved. The Standard B1 $3.20/hour API meter is a Managed HSM pool, not this Standard vault; do not add it. |
 | Higher usage/capacity | Extra Blob versions/soft-deleted copies, Cosmos RUs/storage/backups, ACR storage above allowance, Search replica/partition units, additional diagnostics/retention and traffic increase cost at their applicable meters. No universal evidence-volume forecast exists yet. |
 
 The single site link and assumed fewer than 129 concurrent P2S clients remain
@@ -776,13 +868,14 @@ Low Priority. No subscription discount or extra license benefit is credited.
 | Component | Verified rule and treatment in this estimate |
 |---|---|
 | VM compute | Pay-as-you-go duration, not a monthly reservation. The Linux/Windows pricing FAQs illustrate full-minute billing; exact candidate-meter sub-minute granularity/minimum was not established. The scenarios reserve whole VM-hours and do not rely on finer billing. Starting/stopping and stopped-but-allocated time is billable; disks/network can keep billing after VM deallocation. |
-| Standard firewall, both VPN gateways, five private endpoints | Official pricing FAQs bill a partial hour as a full hour. Round each resource's lifetime **per cycle**, not just the monthly sum. |
+| Standard firewall, both VPN gateways, six private endpoints | Official pricing FAQs bill a partial hour as a full hour. Round each resource's lifetime **per cycle**, not just the monthly sum. |
 | Three static public IPs | Hourly until the IP resource is deleted, even if its associated VM is stopped. Reserve all hours and do not credit the pricing FAQ's initial assignment-hour allowance. |
 | Search Basic | Dedicated minimum is one replica times one partition, billed at the prorated hourly rate. No serverless migration, pause, agentic retrieval, enrichment or model usage is assumed. |
 | DNS Resolver inbound endpoint | Published $180/month explicitly prorates to hours on early discontinuation. Use `180 * H / 730` as the planning normalization, not an asserted invoice-calendar formula. |
 | Four Standard SSD disks | Published monthly tier prices prorate hourly, while transactions are separately metered. Size is still the explicit 3xE4 + 1xE10 assumption, not validated Marketplace metadata. |
 | ACR Premium | Official price is per day, with storage included up to 500 GiB. The checked page does **not** establish a 24-hour minimum or precise sub-day rounding: reserve whole touched days rather than invent hourly proration. |
-| Eight Private DNS zones | Official per-zone charge is calculated daily; partial months prorate. Reserve the full $4/month **per cycle** below until calendar dates/rebuild count are agreed; this is a conservative reserve, not a claimed monthly minimum. |
+| Nine Private DNS zones | Official per-zone charge is calculated daily; partial months prorate. Reserve the full $4.50/month **per cycle** below until calendar dates/rebuild count are agreed; this is a conservative reserve, not a claimed monthly minimum. |
+| Retained Standard vault | Secret operations are $0.03/10,000, not an H-hour reservation. Count activity across the entire month, including publication, verification, restart/retry and recovery after lab deletion. No Managed HSM, HSM-protected key or automated certificate/secret-renewal service is selected. |
 | Two five-minute log-query alerts | Unit rate is $1.50/rule-month. Short-lifetime proration was not established by the checked billing references; reserve the full $3 **per cycle**, rather than assuming it shrinks with VM-hours. |
 | Cosmos serverless, Blob Hot, logs and processing | Actual RUs, byte-time, operations, ingestion and processed/transferred GB. Cosmos serverless has no minimum provisioned-throughput charge. Hot Blob has no Cool/Cold/Archive early-deletion minimum; a different archival tier can introduce 30/90/180-day minimums. |
 
@@ -811,11 +904,12 @@ actual calendar/billing periods can be 672-744 hours.
 | Three Linux + one Windows D2s_v4 | `H * (3 * 0.096 + 0.188)` |
 | ONE Standard firewall; TWO VpnGw1AZ | `H * (1.25 + 2 * 0.21)` |
 | ONE Search Basic unit | `H * 0.101` |
-| FIVE private endpoints; THREE static IPv4s | `H * (5 * 0.01 + 3 * 0.005)` |
+| SIX private endpoints; THREE static IPv4s | `H * (6 * 0.01 + 3 * 0.005)` |
 | ONE resolver inbound endpoint | `180 * f` |
 | THREE E4 + ONE E10 OS disks | `16.80 * f` |
 | ONE ACR Premium | `1.6666 * D`, reserving `D = 2, 3, 8, 31` whole touched days for the four H scenarios respectively; this includes a boundary-day buffer for short runs |
-| EIGHT Private DNS zones; TWO log-query alerts | Full-month reserve `4 + 3` per cycle; not a statement that these services require a month-long purchase |
+| NINE Private DNS zones; TWO log-query alerts | Full-month reserve `4.50 + 3` per cycle; not a statement that these services require a month-long purchase |
+| Retained Standard vault secret operations | `0.000003 * N`, where N is the actual reviewed total monthly operation count, not scaled automatically by H or reset by lab teardown |
 
 The usage envelope below is a **priced assumption, not measured load**.
 It includes a fixed per-cycle bootstrap allowance so a rebuild is not priced
@@ -828,9 +922,9 @@ restoration of previous evidence. A different working set must be repriced.
 | Usage / one cycle | Volume assumption | Charge before rounding |
 |---|---|---|
 | Firewall processing | `250*f + 10` GB, including initial pulls/updates | Volume times $0.016/GB |
-| Private Link processing | `500*f + 20` GB aggregate billed ingress/egress traversals | Volume times $0.01/GB |
+| Private Link processing | `500*f + 20` GB aggregate billed ingress/egress traversals, including vault traffic | Volume times $0.01/GB |
 | Same-region VNet-to-VNet VPN data | `250*f + 10` GB | No same-region transfer fee per official FAQ; P2S/internet/export paths remain separate unresolved inputs |
-| Private DNS queries | `1,000,000*f + 10,000` | Volume times $0.40/million |
+| Private DNS queries | `1,000,000*f + 10,000` aggregate, including owned vault resolution | Volume times $0.40/million |
 | Four disks' billable operations | `4,000,000*f + 200,000` | Volume times $0.002/10,000; no hourly transaction-cap discount credited |
 | Blob Hot byte-time and operations | Active byte-time as above; each of writes, reads and other operations `100,000*f + 1,000` | `$1.84*f*f + $0.58*f + $0.0058` |
 | Managed boot-diagnostics byte-time | Active byte-time as above | `$0.092*f*f` |
@@ -838,18 +932,23 @@ restoration of previous evidence. A different working set must be repriced.
 | Cosmos data/index and periodic-backup byte-time | Active byte-time as above, retaining the earlier four potentially billed backup-copy reserve | `($1.25 + $2.40)*f*f` |
 | Combined process/HMI/AMA/firewall/VPN logs | `30*f + 0.1` GB, including bootstrap; no free ingestion credited | Volume times $2.30/GB |
 
-Thus modeled usage is `82.28*f + 5.582*f*f + 0.8898` USD for one cycle.
+Thus modeled core usage is `82.28*f + 5.582*f*f + 0.8898` USD for one cycle.
+Vault secret operations are a separate `0.000003 * N` monthly term. N is not
+yet selected or measured; the monthly scenario's illustrative 10,000-operation
+assumption is not automatically assigned to every short run. Existing aggregate
+Private Link/DNS volume reserves include the vault, not extra duplicated
+traversals; reprice those reserves if measured traffic exceeds them.
 Sub-cent charges remain in the sum; rows are rounded only for display. Log
 volume must still be measured against the configured daily cap and actual
 `_BilledSize`; replay/errors can exceed this envelope. Cosmos backup reserve
 does not prove account support, retained-copy cost after deletion or restore.
 
-| Provisioned H/month, one cycle | Provisioned footprint + granularity reserves | Usage envelope | **Priced lab subtotal** | **Unallocated headroom to $1,500** |
+| Provisioned H/month, one cycle | Provisioned footprint + granularity reserves | Core usage envelope | **Core priced subtotal, before vault operations** | **Headroom before vault operations/other unresolved inputs** |
 |---:|---:|---:|---:|---:|
-| 8 | $30.99 | $1.79 | **$32.78** | **$1,467.22** |
-| 40 | $115.26 | $5.42 | **$120.68** | **$1,379.32** |
-| 160 | $433.39 | $19.19 | **$452.58** | **$1,047.42** |
-| 730 | $1,943.22 | $88.75 | **$2,031.98** | **-$531.98** |
+| 8 | $31.57 | $1.79 | **$33.36** | **$1,466.64** |
+| 40 | $116.16 | $5.42 | **$121.58** | **$1,378.42** |
+| 160 | $435.49 | $19.19 | **$454.68** | **$1,045.32** |
+| 730 | $1,951.02 | $88.75 | **$2,039.78** | **-$539.78** |
 
 **These are not all-in totals or a claim that the first three rows fit budget.**
 Unresolved items below consume the displayed headroom; 730 hours already
@@ -859,11 +958,12 @@ The on-demand usage envelope explicitly
 includes bootstrap and larger traffic reserves; it is not the earlier one.
 
 Rebuild count matters. As a conservative example, the same **40 total hours**
-split into **five 8-hour cycles** reserves 10 ACR days, five lots of the $7
+split into **five 8-hour cycles** reserves 10 ACR days, five lots of the $7.50
 DNS/alert reserve and five bootstrap allowances. Keeping the same monthly
-data-growth envelope gives **$163.90** priced lab subtotal, not $120.68, and
+data-growth envelope gives **$166.80** core priced subtotal, not $121.58, and
 at most **30 useful hours** if each cycle consumes two overhead hours. Runner
-build time, exports and license/retention tails still need adding. If H means
+build time, monthly vault operations, exports and license/retention tails still
+need adding. If H means
 useful hours instead, add the measured setup/cleanup hours **before** calculating
 these costs. Failed cleanup can erase any apparent saving; there is no timed
 automatic teardown or hard spending cap implied by these figures.
@@ -879,21 +979,22 @@ No free trial, entitlement discount or P1/P2 simultaneous charge is assumed.
 
 | H | Combined-rate Sentinel uplift only | Four-node Defender P2 uplift only | Lab + combined-rate Sentinel + P2, **still before unresolved inputs** |
 |---:|---:|---:|---:|
-| 8 | $0.86 | $0.64 | $34.28 |
-| 40 | $3.49 | $3.20 | $127.37 |
-| 160 | $13.35 | $12.80 | $478.73 |
-| 730 | $60.20 | $58.40 | $2,150.58 |
+| 8 | $0.86 | $0.64 | $34.86 |
+| 40 | $3.49 | $3.20 | $128.27 |
+| 160 | $13.35 | $12.80 | $480.83 |
+| 730 | $60.20 | $58.40 | $2,158.38 |
 
 | Required remaining input | Why it is **not zero** or prorated automatically |
 |---|---|
 | Temporary private runner and GitHub usage (`R`) | Outside this lab-only table; see the selected temporary-runner incremental reference below. Its VM/disk are deleted after the private job, with hosted bootstrap/cleanup and no additional firewall/gateway/peering. This replaces the earlier unselected 730-hour retained-runner proposals, not the existing lab firewall/VPN charges. Actual build/queue/retry/cleanup time still bills. The owner-triggered model does not waive native human-VPN MFA or other gates. |
 | Entra/user/endpoint entitlements (`L`) | Need user counts, eligible CA/MFA and Windows/endpoint rights, existing-versus-new entitlement and purchase/cancellation term. Monthly/annual user licenses do not become an 8/730 fraction just because the lab runs eight hours. Defender billing scope can include other protected nodes, including a runner, and subscription-plan enablement is not implicitly reverted by deleting the lab. |
-| Durable secrets/certificates (`K`) | External Key Vault tier, read/rotation operations, CA issuance/renewal, independently retained access/network and RBAC/rotation controls need pricing. No secret/certificate is supplied for free by teardown/rebuild. |
+| Durable secrets/certificates (`K`) | Retained Standard vault exists; its `0.000003 * N` secret-operation term is separate and still requires an approved N. The selected self-signed lab CA/GitHub-secret recovery adds no Azure CA or backup resource reservation. K still covers renewal/rotation and recovery/access operations; Actions minutes and receipt storage belong in R, not a second copy of vault operations. GitHub recovery is not yet demonstrated and no zero overall recovery cost is assumed. |
 | Independent image/evidence archives and restore (`A`) | Need actual image/evidence GB, retention, redundancy, access tier, write/read/list/restore, encryption and network/export volume. Storage persists for the full selected retention, not just H. Cool/Cold/Archive early-deletion/retrieval charges may apply. Exact-image archives are necessary if identical bits are required after ACR deletion; evidence export/restore is not implemented. |
 | Billing tails, external traffic and account charges (`T`) | Retained/soft-deleted snapshots/versions, locks or incomplete cleanup, extra processing/capacity, P2S/internet/cross-region export, exhausted shared notification allowance, support, tax and actual account rates need confirmation. Do not credit Azure-wide free allowances already consumed elsewhere. |
 
-The approval equation is **priced lab subtotal plus R, L, K, A and T**, not the
-subtotal alone. No numerical value has been assigned to these unknowns and
+The approval equation is **core priced subtotal plus `0.000003 * N`, R, L, K, A
+and T**, not the subtotal alone. No numerical value has been assigned to these
+unknowns and
 they must not be interpreted as $0. For a strict $1,500/month plan, their
 reviewed total must fit the unallocated headroom, including failures and
 calendar effects. The Azure budget currently filters managed groups only;

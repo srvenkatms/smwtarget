@@ -76,6 +76,7 @@ def private_hosts(foundation):
         "cosmosUrl": (".documents.azure.com", [foundation.get("cosmosUrl")]),
         "searchUrl": (".search.windows.net", [foundation.get("searchUrl")]),
         "dceEndpoint": (".ingest.monitor.azure.com", [foundation.get("dceEndpoint")]),
+        "runtimeVaultUrl": (".vault.azure.net", [foundation.get("runtimeVaultUrl")]),
         "registryDataEndpoints": (".data.azurecr.io", foundation.get("registryDataEndpoints")),
         "cosmosRegionalEndpoints": (".documents.azure.com", foundation.get("cosmosRegionalEndpoints")),
     }

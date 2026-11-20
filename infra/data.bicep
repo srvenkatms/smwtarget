@@ -4,6 +4,7 @@ param endpointSubnetId string
 param cloudVnetId string
 param enableSentinel bool
 param publisherObjectId string
+param runtimeVaultResourceId string
 param notificationEmails array
 var suffix = uniqueString(subscription().id, resourceGroup().id)
 var evidenceColumns = [
@@ -206,6 +207,7 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   }
 }
 var targets = [
+  { name: 'runtime-vault', id: runtimeVaultResourceId, group: 'vault', zones: ['privatelink.vaultcore.azure.net'] }
   { name: 'blob', id: storage.id, group: 'blob', zones: ['privatelink.blob.${environment().suffixes.storage}'] }
   { name: 'cosmos', id: cosmos.id, group: 'Sql', zones: ['privatelink.documents.azure.com'] }
   { name: 'search', id: search.id, group: 'searchService', zones: ['privatelink.search.windows.net'] }
@@ -219,6 +221,7 @@ var targets = [
   ] }
 ]
 var zoneNames = [
+  'privatelink.vaultcore.azure.net'
   'privatelink.blob.${environment().suffixes.storage}'
   'privatelink.documents.azure.com'
   'privatelink.search.windows.net'
@@ -387,6 +390,7 @@ output hostDcrId string = hostDcr.id
 output dceId string = dce.id
 output registryName string = registry.name
 output foundation object = {
+  runtimeVaultUrl: 'https://${last(split(runtimeVaultResourceId, '/'))}${environment().suffixes.keyvaultDns}'
   workspaceId: workspace.id
   workspaceCustomerId: workspace.properties.customerId
   dceId: dce.id
