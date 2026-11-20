@@ -191,7 +191,8 @@ The existing validation workflow still performs no Azure deployment.
 Both validation and provisioning call `.github/workflows/bicep-build.yml`.
 Its isolated, read-only job installs the checksum-pinned Bicep compiler,
 explicitly builds `main.bicep`, `runner.bicep`, `runner-command.bicep` and
-the isolated one-time `authentication.bicep` bootstrap, and
+the isolated one-time `authentication.bicep` and separately authorized
+`deployment-access.bicep` bootstraps, and
 verifies their compiled ARM JSON against a commit-bound SHA-256 manifest.
 Build-only CI/default manual builds do not upload artifacts. Provisioning
 explicitly requires `publish-artifact: true`, publishing the templates/manifest
@@ -323,12 +324,12 @@ authorization or mandatory artifact publication.
   No Contributor/Owner/User Access Administrator, data-plane role or tenant-wide
   Entra permission is granted; the identity cannot edit its own trust.
 
-Infrastructure-write and scoped RBAC-delegation permissions are **not granted
-by this bootstrap**. They require a separate reviewed authorization design
-covering subscription deployments, the exact managed groups/budget, permitted
-runtime role assignments and exact external secret scopes. Reader does not make
-the lab deployable. Do not silently substitute subscription Owner/Contributor
-to bypass this distinction.
+Infrastructure-write and RBAC-delegation permissions are **not granted by
+this authentication bootstrap**. The user subsequently explicitly authorized
+narrowly defined subscription-scoped deployment roles after disclosure of the
+broader access; those are declared separately in `deployment-access.bicep`
+below. Reader alone does not make the lab deployable. No subscription
+Owner/Contributor role was substituted.
 
 The authentication group is intentionally outside the three managed lab
 groups, so full lab teardown does not erase its rebuild identity. It contains
@@ -412,7 +413,7 @@ clear the temporary loopback Setup URL from the App's General settings.
 | Item | Observed state |
 |---|---|
 | Azure authentication bootstrap | ARM validation and Bicep deployment succeeded; only the separate authentication group/identity, exact FIC and Reader assignment were created |
-| Deployment identity | `id-swutgt-github-actions`; subscription inventory verified **Reader only**, no deployment/data-plane/tenant-wide grants |
+| Deployment identity | `id-swutgt-github-actions`; initially Reader, then two separately user-authorized custom subscription roles with constrained runtime delegation; no direct data-plane or tenant-wide grants |
 | Repository OIDC | Ordered custom claims and immutable owner/repository subject format configured and read back |
 | Runner App | `smwtarget-runner-srvenkatms`, App ID **5842547**, installation **183891209**; only `srvenkatms/smwtarget` selected; Administration write and Metadata read verified against the actual API |
 | Repository variables | `AZURE_CLIENT_ID`, `TARGET_RUNNER_APP_ID`, `TARGET_SSH_PUBLIC_KEY` configured |
@@ -423,14 +424,78 @@ clear the temporary loopback Setup URL from the App's General settings.
 
 No lab VM, network, firewall, gateway, store or paid security service was
 created by this setup. No manifest approval flag was changed. The GitHub
-artifact-publication quota error is not resolved by credential setup, and the
-identity has not been granted infrastructure-write permissions. A later
-different workflow commit or merge still requires exact trust rotation.
+artifact-publication quota error is not resolved by credential setup.
+A later different workflow commit or merge still requires exact trust rotation.
+
+#### Separately authorized subscription deployment access
+
+The user explicitly selected **"Yes, grant narrowly defined subscription-scoped
+deployment roles"**, after being told that full group recreation needs broader
+permissions that can affect other environments in the subscription.
+`infra/deployment-access.bicep` creates two custom roles and assigns them only
+to the existing Actions managed identity in the allowed subscription:
+
+- **smwtarget Phase 1 Resource Management:** explicit write/delete operations
+  for the declared lab resource types, ARM validate/what-if, required networking
+  joins/private-endpoint approvals and effective-route/NSG inspection. There
+  are no wildcard actions, direct data-plane actions, managed-identity/FIC
+  writes, role-definition management, Key Vault writes, provider registration,
+  workspace purge or deleted-workspace permanent-delete operations. Existing
+  Reader supplies management-plane reads.
+- **smwtarget Phase 1 Runtime Role Delegation:** role-assignment read/write/delete,
+  with mandatory Azure ABAC condition version 2.0 on the actual assignment.
+  Both writes (Request attributes) and deletes (Resource attributes) are
+  restricted to the eight role IDs used by the lab and to Group/ServicePrincipal
+  types. It cannot grant Owner, Contributor, User Access Administrator, Reader
+  or either custom automation role, or remove those assignments. The allowed
+  roles are VM User Login, VM Administrator Login, Storage Blob Data Contributor,
+  Search Service Contributor, AcrPush, Monitoring Metrics Publisher, AcrPull
+  and Key Vault Secrets User.
+
+ARM validation and actual deployment succeeded; the two role definitions and
+the condition-bearing assignment were read back. Every management operation was
+checked against Azure's provider operation metadata. This is configuration
+evidence, not a live Actions-token positive/negative authorization test.
+
+**These grants are subscription-wide, not Azure-enforced isolation to the three
+lab groups.** In particular resource-group deletion and allowed resource writes
+can affect other environments, and the delegation condition limits role IDs and
+principal types, not assignment resource-group names. The owner acknowledged
+this scope; the immutable owner/workflow trust and exact-scope lifecycle
+safeguards remain required. Do not present them as protection against a stolen
+subscription deployment token or unrestricted workflow writer. The role lacks
+direct trust-edit permissions, but can still delete a resource group containing
+the identity; it is a privileged deployment identity, not a harmless Reader.
+Implicit Log Analytics restoration still uses workspace write, so the existing
+fresh-rebuild preflight remains essential even though purge operations are not
+granted.
+
+These retained bootstrap roles/assignments are not removed by lab teardown.
+Changing/removing them requires the administrator's separate Bicep/revocation
+operation; the deployment identity cannot modify their definitions or grant
+itself an unconditioned replacement. No operator/publisher group was invented
+or joined, no external Key Vault secret was fabricated, and no deployment
+prerequisite flag was marked complete. The automation identity's effective
+membership in the reviewed publisher group and data-plane rights on the
+created stores must still be established/verified.
+
+The authorized administrator bootstrap, after verifying the exact existing
+identity and subscription, is:
+
+```powershell
+az deployment sub create --subscription cdc3a3af-3639-47eb-89d6-31497f8b169f `
+  --location westus3 --name smwtarget-deployment-access `
+  --template-file infra\deployment-access.bicep `
+  --parameters allowedTenantId=bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf `
+    allowedSubscriptionId=cdc3a3af-3639-47eb-89d6-31497f8b169f
+```
 
 References: [UAMI federated credentials in Bicep](https://learn.microsoft.com/en-us/azure/templates/microsoft.managedidentity/userassignedidentities/federatedidentitycredentials),
 [GitHub OIDC customization API](https://docs.github.com/en/rest/actions/oidc),
 [supported App registration URL parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters),
-[supported App manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
+[supported App manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest),
+[Azure constrained role delegation examples](https://learn.microsoft.com/en-us/azure/role-based-access-control/delegate-role-assignments-examples),
+[supported authorization-condition attributes](https://learn.microsoft.com/en-us/azure/role-based-access-control/conditions-authorization-actions-attributes).
 The $1,500/month budget and all approval flags remain unchanged. Review the
 complete expected cost for the intended provisioned hours/rebuild cycles,
 including failed-cleanup exposure and external retained dependencies, before
@@ -868,7 +933,7 @@ these incremental management-host charges do not buy extra free lab hours.
 | 10 GB additional existing-PE processing x $0.01/GB; 10k additional DNS queries | $0.1000 + $0.0040 |
 | One-node P2 reference, 5h x $0.02; **not enabled or verified licensing** | $0.1000 |
 | Up to 435 rounded hosted Linux minutes per complete provision/teardown cycle x $0.006; no shared allowance credited | $2.6100 |
-| Up to 8-GiB image plus 32-MiB compiled-template one-day GitHub artifacts: explicit planning allowance, **not a verified storage unit quote or cap** | $1.0000 |
+| Up to 8-GiB image plus 40-MiB compiled-template one-day GitHub artifacts: explicit planning allowance, **not a verified storage unit quote or cap** | $1.0000 |
 | **Incremental runner/GitHub planning subtotal, using unrounded disk cost** | **$8.259753 per cycle** |
 
 435 minutes reserves two 10-minute authorization jobs, a 10-minute Bicep build,

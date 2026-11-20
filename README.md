@@ -22,7 +22,7 @@ are **not** implemented/enabled in Phase 1.
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
 The reusable **Bicep build** workflow (`.github\workflows\bicep-build.yml`) runs
-the checksum-pinned compiler in GitHub Actions for all four deployment entry
+the checksum-pinned compiler in GitHub Actions for all five deployment entry
 points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
 with mandatory artifact publication, then deploys the same commit/hash-verified
 compiled ARM templates on both runners. Build-only CI does not upload artifacts.
@@ -58,8 +58,9 @@ firewall/VPNs with no peering or standing runner identity. It is an extra
 short-lived management VM, **not a fifth utility VM**. Hosted control-plane jobs
 create/remove it; private publishing runs on that one-job host. Dedicated
 GitHub App/OIDC configuration and generated bootstrap credentials are now
-established. Actual Actions token exchange, deployment-write authorization,
-reviewed inputs and tenant MFA evidence remain blockers.
+established. User-authorized custom subscription deployment roles are also
+configured. Actual Actions token exchange, reviewed inputs, effective publisher
+access and tenant MFA evidence remain blockers.
 It is **not deployed or live-validated**. Earlier retained-runner proposals are
 historical, unselected alternatives, not required always-on charges.
 
@@ -73,6 +74,11 @@ is not an independent backup or a verified external-secret restore policy.
 The dedicated runner App is installed only on this private repository, with
 Administration write and Metadata read; its API access was verified without
 registering a runner or creating a lab VM.
+After a separate explicit permission decision, `infra\deployment-access.bicep`
+granted exact resource-operation management and conditioned runtime-role
+delegation for the allowed subscription. These are **subscription-wide
+permissions**, not an Azure-enforced boundary around the three lab groups.
+No Owner/Contributor, tenant role or managed-identity trust-write grant was made.
 
 Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
 `docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)
