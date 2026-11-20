@@ -42,8 +42,8 @@ recovery window to expire; no permanent purge is performed.
 Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
 this does not authorize exceeding the budget or dropping other security requirements.
 The [actual-default cost estimate](docs/phase-1.md#actual-default-indicative-monthly-estimate-2026-11-19)
-for the selected D2s_v4 planning defaults is **$1,942.25/month before usage/security licensing**, above that limit;
-the same-region modest-usage scenario is **$2,024.71/month** before
+for the selected D2s_v4 planning defaults, including the vault endpoint/DNS, is **$1,950.05/month before usage/security licensing**, above that limit;
+the same-region modest-usage scenario is **$2,032.54/month** before
 security add-ons and other unresolved costs.
 [On-demand scenarios for the selected VM plan](docs/phase-1.md#selected-vm-plan-disposable-lab-cost-scenarios-2026-11-19)
 price full teardown/rebuild with D2s_v4 VMs, billing-granularity
