@@ -12,6 +12,33 @@ MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 
 
+def property_copy_names(value):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key == "copy" and isinstance(child, list):
+                yield from (item.get("name") for item in child if isinstance(item, dict))
+                yield from property_copy_names(child)
+            elif key not in ("template", "resources"):
+                yield from property_copy_names(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from property_copy_names(child)
+
+
+def validate_copy_names(value):
+    if isinstance(value, dict):
+        copy = value.get("copy")
+        if "type" in value and "apiVersion" in value and isinstance(copy, dict):
+            name = copy.get("name")
+            if name and name in property_copy_names(value.get("properties", {})):
+                raise ValueError(f"ARM resource/property copy loop name collision: {name}")
+        for child in value.values():
+            validate_copy_names(child)
+    elif isinstance(value, list):
+        for child in value:
+            validate_copy_names(child)
+
+
 def template_bytes(directory, name):
     if name not in TEMPLATES:
         raise ValueError("Unknown Bicep deployment entry point")
@@ -22,6 +49,7 @@ def template_bytes(directory, name):
     value = json.loads(raw)
     if not isinstance(value, dict) or "$schema" not in value or "resources" not in value:
         raise ValueError(f"Invalid compiled ARM template: {name}")
+    validate_copy_names(value)
     return raw
 
 

@@ -133,11 +133,35 @@ Rerunning only the failed cleanup job retains the original admitted reference;
 it can delete that original attempt's tagged groups without granting new creation.
 Do not rerun creation to repair cleanup.
 
-The trial implementation must be reviewed/integrated into main and the existing
-trust bound to that exact merged workflow commit before it can run. Trial
-approval alone does not authorize creating/merging an integration PR or rotating
-trust. Until that separate activation is authorized, source publication and
-non-deploying checks are the only completed actions.
+The user separately authorized integration/merge, exact-main trust activation
+and trial execution. [PR #3](https://github.com/srvenkatms/smwtarget/pull/3) merged
+at `7c27e9595ff82f67f8885cdd992fb9af2b03cf64`; the single existing trust was
+independently verified against that SHA. Source CI
+[44826000282](https://github.com/srvenkatms/smwtarget/actions/runs/44826000282)
+passed all four jobs, including actual OpenPLC and Linux prerequisites.
+
+The sole trial [44846629574](https://github.com/srvenkatms/smwtarget/actions/runs/44846629574)
+was dispatched at 2026-11-21 00:52:06 UTC. Its creation step began at 00:56:50,
+but Azure rejected the nested network template at 01:02:49: the resource copy
+name `routes` collided with its property-copy name `routes`. Bicep compilation
+alone had not caught this ARM validation error. **Private acceptance was not
+reached; no successful lab provisioning or zero-charge result is claimed.**
+Automatic exact-scope cleanup completed at 01:03:30. Independent scoped readback
+at 01:25:31 verified all three lab groups and their budget absent, retained
+authentication/vault present, and vault public access still disabled.
+
+The bounded source correction renames only the Bicep resource symbol to
+`workloadRouteTables`, preserving actual route-table names, routes and references.
+Compiled-artifact packaging/verification and local compilation now reject this
+resource/property loop-name collision, including inside nested deployments.
+This targeted check is not comprehensive Azure validation. The correction is
+published on the existing branch; main/trust remain at the tested trial SHA
+above until separately authorized integration. **No second trial is authorized
+or dispatched.** Full-lab acceptance flags remain unchanged.
+The separate trial manifest's spending-admission deadline is expired at the
+completed cleanup timestamp. This closes the consumed approval even if ARM
+validation did not retain a deployment record, while leaving exact-scope cleanup
+available. It is not credential rotation or a change to full-lab approval flags.
 
 ## Prerequisites that remain real gates
 

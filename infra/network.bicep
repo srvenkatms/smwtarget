@@ -17,7 +17,7 @@ var workloadSubnets = [for (zone, i) in zones: {
   properties: {
     addressPrefix: zone.cidr
     networkSecurityGroup: { id: nsgs[i].id }
-    routeTable: { id: routes[i].id }
+    routeTable: { id: workloadRouteTables[i].id }
   }
 }]
 
@@ -69,7 +69,7 @@ resource nsgs 'Microsoft.Network/networkSecurityGroups@2023-11-01' = [for (zone,
     ], [])
   }
 }]
-resource routes 'Microsoft.Network/routeTables@2023-11-01' = [for zone in zones: {
+resource workloadRouteTables 'Microsoft.Network/routeTables@2023-11-01' = [for zone in zones: {
   name: 'rt-${zone.name}'
   location: location
   tags: tags
