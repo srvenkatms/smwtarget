@@ -240,8 +240,12 @@ def assert_no_recoverable_workspaces():
             "separate explicit review and approval; no workspace was purged or recovered.")
 
 
-def preflight(manifest):
-    gates(manifest)
+def preflight(manifest, *, foundation_trial=False):
+    if foundation_trial:
+        from foundation_trial import gates as trial_gates
+        trial_gates(manifest)
+    else:
+        gates(manifest)
     context()
     providers = az("provider", "list")
     required = {"Microsoft.Network", "Microsoft.Compute", "Microsoft.Storage", "Microsoft.Insights",
@@ -270,6 +274,9 @@ def preflight(manifest):
         exists = az("group", "exists", "--name", group)
         if exists:
             assert_owned(az("group", "show", "--name", group))
+    if foundation_trial:
+        from foundation_trial import assert_fresh
+        assert_fresh(manifest)
 
 
 def assert_owned(group):
@@ -286,6 +293,8 @@ def parameters(manifest, deploy_site=False, foundation=None):
         "budgetStartDate", "budgetEndDate", "budgetContactEmails", "approvalReference",
     )
     values = {name: manifest[name] for name in names}
+    if "vpnAudience" in manifest:
+        values["vpnAudience"] = manifest["vpnAudience"]
     values.update(allowedTenantId=TENANT, allowedSubscriptionId=SUBSCRIPTION,
                   runtimeVaultResourceId=runtime_vault(manifest),
                   deploySite=deploy_site, enableSentinel=manifest.get("enableSentinel", False),
@@ -308,8 +317,8 @@ def parameters(manifest, deploy_site=False, foundation=None):
             "contentVersion": "1.0.0.0", "parameters": {k: {"value": v} for k, v in values.items()}}
 
 
-def outputs():
-    deployment = az("deployment", "sub", "show", "--name", "smwtarget-phase1")
+def outputs(deployment_name="smwtarget-phase1"):
+    deployment = az("deployment", "sub", "show", "--name", deployment_name)
     values = deployment["properties"].get("outputs")
     if not values:
         raise RuntimeError("Deployment outputs unavailable; inspect the failed deployment before continuing")
@@ -338,8 +347,13 @@ def external_assignments(manifest, vms):
     return roles
 
 
-def deploy(manifest, action):
-    preflight(manifest)
+def deploy(manifest, action, *, foundation_trial=False):
+    if foundation_trial:
+        if action != "foundation":
+            raise ValueError("Foundation trial cannot deploy utility VMs or another action")
+        preflight(manifest, foundation_trial=True)
+    else:
+        preflight(manifest)
     compile_bicep()
     site = action == "deploy"
     if action == "foundation" and az("group", "exists", "--name", GROUPS[0]):
@@ -347,16 +361,23 @@ def deploy(manifest, action):
             raise ValueError("Foundation cannot overwrite lifecycle outputs after site provisioning; use deploy")
     prior = outputs()["foundation"] if site else None
     values = parameters(manifest, site, prior)
+    deployment_name = "smwtarget-phase1"
+    if foundation_trial:
+        from foundation_trial import deployment_name as trial_deployment_name
+        from runner import reference
+        deployment_name = trial_deployment_name(manifest)
+        values["parameters"].update(enableHumanVpn={"value": False},
+                                    foundationTrialReference={"value": reference()})
     # A private temporary file is necessary for CLI secure parameters. Use the user's
     # protected temp directory; never persist parameter files or secrets in the repository.
     with tempfile.TemporaryDirectory(prefix="smwtarget-") as directory:
         path = Path(directory) / "secure.parameters.json"
         path.write_text(json.dumps(values), encoding="utf-8")
         command = "what-if" if action == "plan" else "create"
-        az("deployment", "sub", command, "--name", "smwtarget-phase1", "--location", manifest["location"],
+        az("deployment", "sub", command, "--name", deployment_name, "--location", manifest["location"],
            "--template-file", str(bicep_template("main")), "--parameters", f"@{path}")
     if action != "plan":
-        state = outputs()
+        state = outputs(deployment_name) if foundation_trial else outputs()
         local = ROOT / ".local"
         local.mkdir(exist_ok=True)
         (local / "deployment-outputs.json").write_text(json.dumps(state, indent=2))

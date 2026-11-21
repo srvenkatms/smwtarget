@@ -93,8 +93,14 @@ def private_hosts(foundation):
     return sorted(hosts)
 
 
-def cloud_init(foundation):
+def cloud_init(foundation, *, foundation_trial=False):
     config = {"privateHosts": private_hosts(foundation)}
+    if foundation_trial:
+        config["publisherUrls"] = {
+            "blob": foundation["storageUrl"].rstrip("/") + "/context-versions?restype=container&comp=list&maxresults=1",
+            "cosmos": foundation["cosmosUrl"].rstrip("/") + "/dbs/target/colls/context",
+            "search": foundation["searchUrl"].rstrip("/") + "/indexes?api-version=2023-11-01",
+        }
     document = {
         "write_files": [
             {"path": "/opt/target-runner/guest.py", "permissions": "0644",
@@ -149,7 +155,16 @@ def check_quota(manifest):
     quotas = {item["name"]["value"].casefold(): item for item in usage}
     for name, cores in required.items():
         quota = quotas.get(name)
-        if not quota or quota["limit"] - quota["currentValue"] < cores:
+        if not quota:
+            raise RuntimeError(f"Insufficient regional/family quota including temporary runner: {name}, "
+                               f"{cores} additional vCPUs required")
+        values = (quota.get("limit"), quota.get("currentValue"))
+        if any(not (type(value) is int and value >= 0
+                    or isinstance(value, str) and re.fullmatch(r"[0-9]+", value))
+               for value in values):
+            raise RuntimeError(f"Malformed regional/family quota values: {name}")
+        limit, used = map(int, values)
+        if limit - used < cores:
             raise RuntimeError(f"Insufficient regional/family quota including temporary runner: {name}, "
                                f"{cores} additional vCPUs required")
 
@@ -310,6 +325,10 @@ def check_private_host():
         else:
             connection.close()
             raise RuntimeError(f"Runner unexpectedly reached an OT service: {host}:{port}")
+    verify_management_network()
+
+
+def verify_management_network():
     nsg = lifecycle.az("network", "nsg", "show", "--resource-group", lifecycle.GROUPS[0], "--name", "nsg-management")
     rules = {rule["name"]: rule for rule in nsg["securityRules"]}
     if (rules.get("deny-inbound", {}).get("access") != "Deny"

@@ -71,6 +71,18 @@ def test_cloud_init_has_no_registration_or_app_credential(foundation, monkeypatc
     assert document["runcmd"] == [["python3", "/opt/target-runner/guest.py", "setup"]]
 
 
+def test_trial_custom_data_contains_only_scoped_nonsecret_publisher_endpoints(foundation, monkeypatch):
+    monkeypatch.setenv("TARGET_VERIFICATION_TOKENS", '{"blob":"not-for-cloud-init"}')
+    raw = base64.b64decode(runner.cloud_init(foundation, foundation_trial=True))
+    assert b"not-for-cloud-init" not in raw
+    files = json.loads(raw.decode().split("\n", 1)[1])["write_files"]
+    config = json.loads(next(item["content"] for item in files if item["path"].endswith("/config.json")))
+    assert config["publisherUrls"]["cosmos"].endswith("/dbs/target/colls/context")
+    assert set(config["publisherUrls"]) == {"blob", "cosmos", "search"}
+    assert all(url.split("/")[2].split(":")[0] in config["privateHosts"]
+               for url in config["publisherUrls"].values())
+
+
 def test_registration_uses_only_protected_environment_not_arguments_or_reusable_agent(tmp_path, monkeypatch):
     (tmp_path / "ready").touch()
     monkeypatch.setattr(runner_guest, "HOME", tmp_path)
@@ -95,6 +107,9 @@ def test_registration_uses_only_protected_environment_not_arguments_or_reusable_
 
 @pytest.mark.parametrize("limit,used,eligible,passes", [
     (10, 0, True, True), (9, 0, True, False), (10, 1, True, False), (100, 0, False, False),
+    ("100", "0", True, True), ("9", "0", True, False), ("10", "1", True, False),
+    (None, 0, True, False), (True, 0, True, False), (-1, 0, True, False),
+    ("100.0", "0", True, False), ("100", "-1", True, False),
 ])
 def test_runner_quota_includes_all_four_utility_vms_and_does_not_override_eligibility(
         monkeypatch, limit, used, eligible, passes):
