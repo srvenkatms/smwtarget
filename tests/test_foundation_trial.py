@@ -218,6 +218,7 @@ def test_workspace_access_gate_requires_exact_scope_and_one_action(monkeypatch, 
 def test_missing_workspace_grant_times_out_without_foundation_continuation(
         manifest, operation, monkeypatch):
     monkeypatch.setattr(lifecycle, "az", lambda *args: None)
+    monkeypatch.setattr(lifecycle, "bicep_template", lambda name: Path(name + ".json"))
     monkeypatch.setattr(trial, "assert_fresh", lambda *args, **kwargs: "test-workspace")
     monkeypatch.setattr(trial, "workspace_access_ready", lambda scope, **kwargs: False)
     clock = iter([0, 1201])
