@@ -596,6 +596,21 @@ $env:AZURE_BICEP_USE_BINARY_FROM_PATH = "true"
 This selects the new compiler without changing shared Azure authentication or
 CLI configuration. An unrelated existing application with the same key, or an
 application containing credentials, is rejected before applying the template.
+Graph requires the delegated VPN scope to exist before it can be preauthorized.
+The template therefore completes the scope/role/group configuration module
+before applying the Microsoft-registered client's preauthorization in a
+dependent module. It does not create both in one Graph update.
+
+**Verified 2026-11-22:** after the user's Cloud Application Administrator
+activation was independently observed, the administrator entry point deployed
+the managed credential-free custom VPN app and an assignment-required service
+principal. Readback verified only the approved operator and administrator
+groups, the human-only app role and Microsoft-registered VPN client's exact
+scope preauthorization. The first update failed because Graph required the
+scope to exist first; the dependent-module fix was compiled and successfully
+deployed. No tenant MFA policy or directory-role assignment was changed by
+the script. The nonsecret receipt records `liveVpnMfaSignInVerified: false`;
+successful resource configuration is not a native VPN sign-in.
 
 The app, existing Entra groups, retained vault and deployment federation are
 outside the disposable three-group teardown. Rebuilding redeclares the same

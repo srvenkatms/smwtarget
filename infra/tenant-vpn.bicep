@@ -24,6 +24,14 @@ module permissions 'entra/vpn-permissions.bicep' = {
   }
 }
 
+module preauthorization 'entra/vpn-preauthorization.bicep' = {
+  name: 'target-vpn-preauthorization'
+  params: {
+    apiConfiguration: permissions.outputs.apiConfiguration
+    scopeId: permissions.outputs.scopeId
+  }
+}
+
 output audience string = permissions.outputs.audience
 output servicePrincipalId string = permissions.outputs.servicePrincipalId
 output expectedTenant string = allowedTenantId

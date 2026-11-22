@@ -9,8 +9,10 @@ disposable lab; the $1,500/month budget remains an alert, not a hard cap.
 This does not mark unknown security prerequisites or live acceptance complete.
 Full rebuild staging now supports generation-specific private workspaces, avoiding
 silent recovery of old evidence. Declarative custom VPN application/group setup
-is provided for an authorized Entra application administrator; the current
-Global Reader context cannot apply that configuration.
+is provided for an authorized Entra application administrator. After the user
+activated that role, the custom VPN app and its two approved human-group
+assignments were deployed and independently verified. Live VPN/MFA sign-in
+and full four-VM teardown/recreation acceptance remain unverified.
 An approved, separately gated [foundation-only trial](docs/phase-1.md#approved-foundation-only-trial)
 does not authorize the four utility VMs or mark those full-lab gates complete.
 The first trial was rejected by Azure template validation. A separately approved

@@ -8,7 +8,6 @@ param administratorGroupObjectId string
 
 var permissionId = guid(tenant().tenantId, 'smwtarget-phase1-vpn-scope')
 var roleId = guid(tenant().tenantId, 'smwtarget-phase1-vpn-user')
-var clientId = 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
 
 resource application 'Microsoft.Graph/applications@v1.0' = {
   uniqueName: 'smwtarget-phase1-human-vpn'
@@ -25,10 +24,6 @@ resource application 'Microsoft.Graph/applications@v1.0' = {
       isEnabled: true
       adminConsentDisplayName: 'Connect to smwtarget Phase 1 VPN'
       adminConsentDescription: 'Allow the Microsoft-registered Azure VPN Client to connect to this utility lab.'
-    }]
-    preAuthorizedApplications: [{
-      appId: clientId
-      delegatedPermissionIds: [permissionId]
     }]
   }
   appRoles: [{
@@ -59,3 +54,5 @@ resource assignments 'Microsoft.Graph/appRoleAssignedTo@v1.0' = [for group in [
 
 output audience string = application.appId
 output servicePrincipalId string = principal.id
+output apiConfiguration object = application.api
+output scopeId string = permissionId
