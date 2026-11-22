@@ -205,6 +205,34 @@ successful full foundation. Private checks were not reached. Reported budget
 spend of zero is delayed accounting, not proof of no charges. The consumed trial
 is closed; no additional paid attempt is authorized.
 
+The user subsequently explicitly approved adding only
+`Microsoft.Network/virtualNetworks/join/action` to the existing IaC-managed
+resource-management role, with disclosure of its subscription-wide scope.
+Administrator Bicep deployment applied that one action. Live readback at
+2026-11-22 02:49:00 UTC verified the exact added-action set, no removed actions,
+unchanged data actions/scopes, and unchanged existing role-assignment/ABAC and
+delegation semantics. Reapplying Bicep updates role timestamps; those are not
+permission differences. This resolves the declared DNS Resolver permission gap,
+not live Resolver acceptance. No lab deployment or feature registration followed.
+
+The actual compiled artifact from run 44975200529 was independently inspected:
+public-IP API `2023-11-01`, SKU `Standard`, properties exactly
+`{"publicIPAllocationMethod":"Static"}`; no emitted `ipAddress` (including null),
+custom/public prefix, IP tags, zones or SKU tier. These declarations are
+consistent with the [public-IP schema for that API](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/2023-11-01/publicipaddresses).
+No evidence-supported emitted-property/API mismatch explains the BYO feature
+demand, and no ordinary-allocation workaround is established.
+For subscription-administrator/Azure Support escalation, include subscription
+`cdc3a3af-3639-47eb-89d6-31497f8b169f`, correlation ID
+`25882e9a-44c5-49d2-af7a-f9afdbe91292`, error
+`SubscriptionNotRegisteredForFeature: Microsoft.Network/AllowBringYourOwnPublicIpAddress`,
+and failed nested deployment targets `rg-swutgt-platform/platform-network`
+and `rg-swutgt-u001-site/site-network`, with expected public-IP names
+`pip-vpn-cloud`, `pip-vpn-site`, `pip-site-firewall`. The preserved subscription
+operation errors identify those nested deployment targets, not a surviving
+individual public-IP operation after group deletion. Feature registration
+remains unapproved and was not attempted.
+
 ## Prerequisites that remain real gates
 
 Do not turn receipt flags on speculatively. Record a review reference and prove:
