@@ -208,6 +208,7 @@ def test_teardown_verifies_all_managed_resources_gone(monkeypatch, remaining):
     role_id = secret_scope + "/providers/Microsoft.Authorization/roleAssignments/owned"
     role_present = True
     budget_present = True
+    budget_id = f"/subscriptions/{lifecycle.SUBSCRIPTION}/providers/Microsoft.Consumption/budgets/swutgt-phase1"
     calls = []
     monkeypatch.setattr(lifecycle, "context", lambda: None)
     monkeypatch.setattr(lifecycle, "external_assignments", lambda *args: [role_id])
@@ -224,9 +225,10 @@ def test_teardown_verifies_all_managed_resources_gone(monkeypatch, remaining):
                 groups.remove(args[-2])
             return None
         if args[:3] == ("consumption", "budget", "list"):
-            return ([{"name": "swutgt-phase1", "filter": {
-                "dimensions": {"name": "ResourceGroupName", "values": lifecycle.GROUPS}}}]
-                if budget_present else [])
+            return [{"name": "swutgt-phase1", "id": budget_id}] if budget_present else []
+        if args[:3] == ("rest", "--method", "get"):
+            return {"id": budget_id, "properties": {"filter": {
+                "dimensions": {"name": "ResourceGroupName", "operator": "In", "values": lifecycle.GROUPS}}}}
         if args[:3] == ("consumption", "budget", "delete"):
             budget_present = remaining == "budget"
             return None
