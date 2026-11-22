@@ -440,6 +440,81 @@ def test_private_checks_require_real_authenticated_scoped_reads_without_printing
     assert "test-private-token" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("failure", [None, "disconnected", "guest", "missing-firewall-route"])
+def test_foundation_receipt_requires_tunnel_guest_reads_and_effective_network(
+        manifest, operation, guest, monkeypatch, tmp_path, capsys, failure):
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    key = tmp_path / "test.pub"
+    key.write_text("test-only-ssh-public-key")
+    manifest["sshPublicKeyPath"] = str(key)
+    monkeypatch.setattr(trial, "prepare", lambda path: manifest)
+    sequence = []
+    monkeypatch.setattr(trial, "bootstrap_workspace", lambda data: sequence.append("workspace"))
+    monkeypatch.setattr(lifecycle, "deploy", lambda *args, **kwargs: sequence.append("foundation"))
+    monkeypatch.setattr(lifecycle, "outputs", lambda name: {"foundation": {"test": True}})
+    monkeypatch.setattr(runner, "cloud_init", lambda *args, **kwargs: "test-only-cloud-init")
+    monkeypatch.setattr(runner, "command_deployment", lambda *args: sequence.append("ready"))
+    clock = iter([0, 901])
+    monkeypatch.setattr(trial.time, "monotonic", lambda: next(clock))
+    nsg_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[0]}"
+              "/providers/Microsoft.Network/networkSecurityGroups/nsg-management")
+    payloads = []
+    def template(name, deployment_name, values):
+        payloads.append((name, values))
+        if name == "runner-command.bicep":
+            monkeypatch.setenv("TARGET_VERIFICATION_TOKENS", json.dumps(values["verificationTokens"]))
+            runner_guest.verify_foundation()
+            sequence.append("publisher-reads")
+    monkeypatch.setattr(runner, "deploy_template", template)
+    def azure(*args):
+        if args[:3] == ("network", "vnet-gateway", "list"):
+            return [{"vpnClientConfiguration": {"vpnClientProtocols": ["OpenVPN", "IkeV2"],
+                                                "vpnAuthenticationTypes": []}}]
+        if args[:3] == ("network", "vpn-connection", "list"):
+            return [{"connectionStatus": "Disconnected" if failure == "disconnected" else "Connected"}]
+        if args[:2] == ("account", "get-access-token"):
+            audience = args[-1]
+            name = {"https://storage.azure.com/": "blob", "https://cosmos.azure.com": "cosmos",
+                    "https://search.azure.com": "search"}[audience]
+            return {"accessToken": "test-private-token-" + name}
+        if args[:3] == ("vm", "run-command", "show"):
+            return {"instanceView": {"executionState": "Failed" if failure == "guest" else "Succeeded",
+                                     "exitCode": 1 if failure == "guest" else 0}}
+        if args[:3] == ("network", "nsg", "show"):
+            return {"id": nsg_id, "securityRules": [
+                {"name": "deny-inbound", "access": "Deny"},
+                {"name": "deny-other-outbound", "access": "Deny"}]}
+        if args[:3] == ("network", "nic", "list-effective-nsg"):
+            return {"value": [{"networkSecurityGroup": {"id": nsg_id}}]}
+        if args[:3] == ("network", "nic", "show-effective-route-table"):
+            prefixes = ["0.0.0.0/0", "10.50.0.0/16", "10.60.0.0/16", "10.250.0.0/24"]
+            if failure == "missing-firewall-route":
+                prefixes.remove("10.60.0.0/16")
+            return {"value": [{"state": "Active", "addressPrefix": [prefix],
+                              "nextHopType": "VirtualAppliance", "nextHopIpAddress": ["10.50.0.4"]}
+                             for prefix in prefixes]}
+        pytest.fail(f"Unexpected Azure request: {args}")
+    monkeypatch.setattr(lifecycle, "az", azure)
+    receipt = tmp_path / ".local" / "foundation-trial-receipt.json"
+    if failure:
+        with pytest.raises(RuntimeError, match={
+                "disconnected": "did not connect", "guest": "verification failed",
+                "missing-firewall-route": "required effective firewall route"}[failure]):
+            trial.create(tmp_path / "manifest.json")
+        assert not receipt.exists()
+    else:
+        trial.create(tmp_path / "manifest.json")
+        assert sequence == ["workspace", "foundation", "ready", "publisher-reads"]
+        result = json.loads(receipt.read_text())
+        assert result["privateDnsTlsAndPublisherReads"] == "passed"
+        assert result["liveUtilityAcceptance"] is False
+        assert len(guest.open.call_args_list) == 3
+    output = capsys.readouterr().out
+    assert "test-private-token" not in output
+    assert all("test-private-token" not in json.dumps(values)
+               for name, values in payloads if name == "runner.bicep")
+
+
 @pytest.mark.parametrize("addresses", [[], [(0, 0, 0, "", ("20.1.2.3", 443))]])
 def test_guest_rejects_missing_or_public_dns_before_publisher_requests(guest, monkeypatch, addresses):
     monkeypatch.setattr(runner_guest.socket, "getaddrinfo", lambda *args, **kwargs: addresses)

@@ -9,8 +9,11 @@ subscription was verified on 2026-11-19 using an isolated local Azure profile;
 this does not configure GitHub's separate OIDC identity. The user separately
 approved required-provider registration only; all nine required namespaces
 were confirmed Registered. This enables APIs, not the lab. Full prerequisite/
-cost approval flags remain false. No managed lab resources have been
-provisioned and no paid security service has been enabled.
+cost approval flags remain false. Bounded foundation trials have created and
+then removed managed lab resources; latest recovery cleanup was independently
+verified on 2026-11-22 at 19:06:52 UTC. No lab resources remain from that trial.
+The four-VM site and its live acceptance have not been completed; no security
+licensing or full-site acceptance is implied by foundation deployment.
 
 ## Authoritative scope
 
@@ -402,6 +405,17 @@ all three managed groups and the budget were absent, retained private vault
 and exact-main authentication remained intact, and no workspace was purged
 or recovered. The consumed trial admission was expired. No fresh trial was
 automatically dispatched after that failure.
+
+The user subsequently selected **implementation without another paid trial**.
+The consolidated VPN/cleanup fixes passed all four CI jobs. Offline integration
+now exercises the staged foundation orchestration through the actual guest
+verification code and receipt, using stubbed Azure/DNS/TLS/service responses.
+It covers Azure's disabled-P2S defaults, both connected tunnels, three scoped
+authenticated metadata reads, effective management NSG/firewall routes, and
+missing-tunnel/failed-command/missing-route rejection without a success receipt.
+The suite-wide Azure process guard remains active. These checks validate code
+paths, not live reachability or successful full Phase 1 operation. No additional
+deployment, trust change or workspace-key grant was performed for this work.
 
 Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
 Independent readback at **05:19:56 UTC** verified all three lab groups/budget
