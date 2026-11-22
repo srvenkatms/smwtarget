@@ -351,6 +351,27 @@ The scoped grant disappeared with its workspace; its unassigned custom role
 definition remains. The consumed trial admission is expired. No second trial
 was dispatched under that approval; a retry requires a fresh approval.
 
+The user later explicitly approved merging the metadata fix, exact-main trust
+and one new bounded foundation trial. [PR #8](https://github.com/srvenkatms/smwtarget/pull/8)
+merged at `2de5baf7062a2024a433822b5a1820e695be26b1` at
+2026-11-22 16:43:20 UTC after all four CI jobs passed. The single FIC was read
+back at that exact main SHA.
+[Trial 45045591519](https://github.com/srvenkatms/smwtarget/actions/runs/45045591519)
+was dispatched at 16:45:21 UTC but its workspace bootstrap failed with
+`InvalidTagValueLength`: the session-generated deployment approval reference
+exceeded Azure's 256-character tag-value limit. No workspace grant was applied,
+and the full foundation/private checks were not reached.
+
+Automatic cleanup completed at **16:55:20 UTC**; independent readback at
+**16:55:54 UTC** verified all three groups/budget absent, no workspace-key role
+assignments, and retained vault/authentication intact. That trial's admission
+was closed. The code now rejects oversized/blank approval tags before spending
+and constrains them in Bicep as well; cleanup still accepts the original
+invalid admission so this input error cannot block teardown. Full approval
+provenance remains in session receipts rather than being squeezed into tags.
+The user subsequently requested deployment again within the agreed scope,
+authorizing one fresh same-boundary trial after this fix.
+
 Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
 Independent readback at **05:19:56 UTC** verified all three lab groups/budget
 absent and the retained private vault/authentication intact. The consumed

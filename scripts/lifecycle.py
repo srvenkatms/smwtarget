@@ -105,11 +105,18 @@ def load_manifest(path):
     return data
 
 
+def validate_approval_reference(manifest):
+    reference = manifest.get("approvalReference")
+    if not isinstance(reference, str) or not reference.strip() or len(reference) > 256:
+        raise ValueError("deployment approvalReference must be a nonempty Azure tag value of at most 256 characters")
+
+
 def gates(manifest):
     if not manifest.get("location") or manifest["location"] != "westus3":
         raise ValueError("Only preferred candidate westus3 is configured; another region requires reviewed code/config")
     if manifest.get("budgetAmount") != 1500 or manifest.get("budgetPeriod") not in ("Monthly", "Quarterly", "Annually"):
         raise ValueError("Explicit user-confirmed $1500 budget period is required; no assumed monthly default")
+    validate_approval_reference(manifest)
     if not manifest.get("budgetPeriodConfirmation") or not manifest.get("approvalReference"):
         raise ValueError("Budget-period confirmation and deployment approval references are required")
     if not manifest.get("budgetContactEmails") or any(

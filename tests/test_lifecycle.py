@@ -39,6 +39,14 @@ def manifest():
     return json.loads((ROOT / "config" / "deployment.example.json").read_text())
 
 
+@pytest.mark.parametrize("reference", ["", " ", None, "a" * 257])
+def test_invalid_approval_tag_blocks_normal_deployment_before_other_gates(reference):
+    data = manifest()
+    data["approvalReference"] = reference
+    with pytest.raises(ValueError, match="approvalReference"):
+        lifecycle.gates(data)
+
+
 def retained_secret_manifest():
     data = manifest()
     vault = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/rg-swutgt-retained-secrets/providers/Microsoft.KeyVault/vaults/kv-test"

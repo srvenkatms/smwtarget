@@ -6,6 +6,8 @@ param allowedTenantId string
 param allowedSubscriptionId string
 @allowed(['westus3'])
 param location string
+@minLength(1)
+@maxLength(256)
 param approvalReference string
 param foundationTrialReference string
 param workspaceName string
