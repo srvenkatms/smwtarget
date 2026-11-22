@@ -179,6 +179,32 @@ completed cleanup timestamp. This closes the consumed approval even if ARM
 validation did not retain a deployment record, while leaving exact-scope cleanup
 available. It is not credential rotation or a change to full-lab approval flags.
 
+The user subsequently requested merging the manual fallback and starting one
+fresh trial. [PR #5](https://github.com/srvenkatms/smwtarget/pull/5) merged at
+`031e9064fc57bdab1c60604d3fe8ce6d0be76a5c` after all four CI jobs passed;
+the single existing FIC was independently verified at that exact SHA.
+Fresh trial [44975200529](https://github.com/srvenkatms/smwtarget/actions/runs/44975200529)
+started at 2026-11-22 02:15:05 UTC, with creation beginning at 02:19:55.
+Azure rejected the deployment at 02:26:54: the existing deployment identity
+lacks `Microsoft.Network/virtualNetworks/join/action` required by DNS Resolver,
+and public-IP creation returned `SubscriptionNotRegisteredForFeature` for
+`Microsoft.Network/AllowBringYourOwnPublicIpAddress`. The declared public IPs
+use ordinary Standard/static addresses, not custom prefixes; the feature error's
+underlying cause is not established. No permission expansion or feature
+registration was performed.
+
+Automatic cleanup stopped at 02:27:29 because the Azure CLI budget model omitted
+the actual ARM scope filter. The corrected ownership check reads the exact budget
+ARM resource and requires its filter to equal only the three managed groups;
+foreign/missing filters still fail closed. Under the existing trial cleanup
+authorization, administrator recovery verified original attempt tags and used
+that corrected check. At **02:35:04 UTC**, all three groups and their budget
+were verified absent; the retained private vault and authentication remained.
+Partial resources included VNets, NSGs, route tables and firewall policy, not a
+successful full foundation. Private checks were not reached. Reported budget
+spend of zero is delayed accounting, not proof of no charges. The consumed trial
+is closed; no additional paid attempt is authorized.
+
 ## Prerequisites that remain real gates
 
 Do not turn receipt flags on speculatively. Record a review reference and prove:

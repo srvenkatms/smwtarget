@@ -13,6 +13,28 @@ from publish_context import validate
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("scope", ["exact", "foreign", "missing"])
+def test_budget_cleanup_checks_raw_arm_filter_when_cli_omits_it(monkeypatch, scope):
+    resource = f"/subscriptions/{lifecycle.SUBSCRIPTION}/providers/Microsoft.Consumption/budgets/swutgt-phase1"
+    cli = {"name": "swutgt-phase1", "id": resource}
+    dimensions = {"name": "ResourceGroupName", "operator": "In",
+                  "values": lifecycle.GROUPS if scope == "exact" else ["unrelated"]}
+    actual = {"id": resource, "properties": {"filter": {"dimensions": dimensions}}}
+    if scope == "missing":
+        actual["properties"] = {}
+    calls = []
+    def azure(*args):
+        calls.append(args)
+        return actual
+    monkeypatch.setattr(lifecycle, "az", azure)
+    if scope == "exact":
+        lifecycle.assert_budget_owned(cli)
+    else:
+        with pytest.raises(ValueError, match="unexpected budget"):
+            lifecycle.assert_budget_owned(cli)
+    assert calls[0][:3] == ("rest", "--method", "get")
+
+
 def manifest():
     return json.loads((ROOT / "config" / "deployment.example.json").read_text())
 
