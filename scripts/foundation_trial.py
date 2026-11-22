@@ -91,7 +91,12 @@ def workspace_access_ready(workspace_id, *, effective=False):
     definitions = lifecycle.az("role", "definition", "list", "--name", workspace_role_id().rsplit("/", 1)[1])
     expected = [{"actions": ["Microsoft.OperationalInsights/workspaces/sharedKeys/action"],
                  "notActions": [], "dataActions": [], "notDataActions": []}]
-    if len(definitions) != 1 or definitions[0].get("permissions") != expected:
+    permissions = definitions[0].get("permissions") if len(definitions) == 1 else None
+    if isinstance(permissions, list) and all(isinstance(item, dict) for item in permissions):
+        permissions = [{key: value for key, value in permission.items()
+                        if key not in ("condition", "conditionVersion") or value is not None}
+                       for permission in permissions]
+    if permissions != expected:
         raise ValueError("Workspace link role must contain only the approved single action")
     if effective:
         permissions = lifecycle.az(
