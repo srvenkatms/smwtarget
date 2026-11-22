@@ -21,6 +21,9 @@ That approved trial successfully applied the scoped grant but stopped at a
 role-metadata verification bug before full foundation creation. Automatic
 cleanup and independent readback verified removal; the source fix is published
 separately and another paid trial requires fresh approval.
+The next explicitly approved attempt failed before foundation creation because
+its approval tag exceeded Azure's length limit. Cleanup was verified; the
+preflight now checks that limit before spending.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.

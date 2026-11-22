@@ -190,6 +190,7 @@ def gates(manifest, *, cleanup=False):
     if manifest.get("enableSentinel") is not False:
         raise ValueError("Foundation trial cannot enable Sentinel")
     if not cleanup:
+        lifecycle.validate_approval_reference(manifest)
         deadline = datetime.fromisoformat(trial["startBefore"].replace("Z", "+00:00"))
         if not deadline.tzinfo or datetime.now(timezone.utc) >= deadline:
             raise ValueError("Foundation trial spending approval has expired")

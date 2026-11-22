@@ -61,6 +61,17 @@ def test_trial_does_not_claim_full_lab_acceptance_or_relax_normal_gates(manifest
         lifecycle.preflight(manifest)
 
 
+@pytest.mark.parametrize("length,allowed", [(256, True), (257, False)])
+def test_trial_approval_tag_length_is_checked_before_creation(manifest, length, allowed):
+    manifest["approvalReference"] = "a" * length
+    if allowed:
+        assert trial.gates(manifest) is manifest
+    else:
+        with pytest.raises(ValueError, match="256"):
+            trial.gates(manifest)
+        assert trial.gates(manifest, cleanup=True) is manifest
+
+
 @pytest.mark.parametrize("change", ["expired", "scope", "allowance", "hours", "loss", "cap",
                                   "approval", "sentinel", "recipient", "context", "budget-dates"])
 def test_trial_rejects_missing_or_broader_approval(manifest, change):

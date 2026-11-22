@@ -43,6 +43,8 @@ param budgetStartDate string
 param budgetEndDate string
 param budgetContactEmails array
 @description('Approved estimate reference and prerequisite evidence, recorded as tags, not verification by themselves.')
+@minLength(1)
+@maxLength(256)
 param approvalReference string
 
 var tags = union({
