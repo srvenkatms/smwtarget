@@ -491,6 +491,37 @@ The latest subscription readback found an already-enabled Defender for Servers
 Standard/P2 plan. This implementation did not enable or change that plan.
 Existing subscription entitlement is not evidence that each new site VM has
 successfully onboarded or produced native security events.
+Existing WDATP integration and unified server solution settings are enabled;
+Linux exclusion is disabled. Regional quota for the four D2s_v4 VMs plus the
+temporary runner and the pinned Marketplace images were independently checked.
+This is not general service-capacity or native-agent acceptance.
+
+The site firewall now includes operator-only Windows Update and certificate
+validation egress, HTTPS-only Defender streamlined core/security-intelligence
+destinations for the four utility hosts, and the Linux-only Defender internal
+configuration endpoint. Sources exclude the temporary runner and human VPN
+pool. Azure Firewall Standard does not intercept TLS; certificate validation
+is not disabled. The Microsoft-managed `WindowsUpdate` FQDN tag can permit its
+required HTTP endpoints even when configured as HTTPS:443. This is not a
+general HTTP/internet allow.
+Operator-only TCP/1688 to Microsoft's two documented Azure Global KMS addresses
+also permits Windows activation through the existing Azure firewall public IP,
+without bypassing inspection or adding a direct Internet route. Marketplace
+entitlement is not a claim that guest activation has completed; verify it on the
+live Windows VM. The exact addresses follow
+[Azure KMS activation requirements](https://learn.microsoft.com/troubleshoot/azure/virtual-machines/windows/custom-routes-enable-kms-activation)
+and must be reviewed if Microsoft changes them.
+
+These rules follow [Windows Update FQDN-tag behavior](https://learn.microsoft.com/azure/firewall/fqdn-tags)
+and [Defender's commercial streamlined endpoint requirements](https://learn.microsoft.com/defender-endpoint/streamlined-device-connectivity-urls-commercial).
+Native acceptance still requires verifying the actual Defender for Cloud
+onboarding connectivity selection, current agent versions and resulting events.
+Legacy connectivity destinations, optional live response and web-protection
+features are not silently enabled or claimed. Additional deployment-tool
+endpoints must be reviewed if a different installation method is selected.
+AMA remains associated with its private DCE/AMPLS; no public Log Analytics
+ingestion fallback or blanket Azure Monitor allow is added. See
+[AMA private networking requirements](https://learn.microsoft.com/azure/azure-monitor/agents/azure-monitor-agent-network-configuration).
 
 ### Full deployment, cost waiver and clean rebuild generations
 

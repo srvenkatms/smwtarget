@@ -274,6 +274,20 @@ resource rules 'Microsoft.Network/firewallPolicies/ruleCollectionGroups@2023-11-
         ]
       }
       {
+        name: 'operator-azure-activation'
+        ruleCollectionType: 'FirewallPolicyFilterRuleCollection'
+        priority: 150
+        action: { type: 'Allow' }
+        rules: [{
+          name: 'windows-license-activation'
+          ruleType: 'NetworkRule'
+          ipProtocols: ['TCP']
+          sourceAddresses: ['10.50.2.5']
+          destinationAddresses: ['20.118.99.224', '40.83.235.53']
+          destinationPorts: ['1688']
+        }]
+      }
+      {
         name: 'bootstrap-and-native-identity'
         ruleCollectionType: 'FirewallPolicyFilterRuleCollection'
         priority: 200
@@ -294,6 +308,36 @@ resource rules 'Microsoft.Network/firewallPolicies/ruleCollectionGroups@2023-11-
             '*${environment().suffixes.keyvaultDns}'
             '*.blob.${environment().suffixes.storage}'
           ]
+        }, {
+          name: 'operator-windows-update'
+          ruleType: 'ApplicationRule'
+          sourceAddresses: ['10.50.2.5']
+          protocols: [{ protocolType: 'Https', port: 443 }]
+          fqdnTags: ['WindowsUpdate']
+        }, {
+          name: 'defender-streamlined-core-and-updates'
+          ruleType: 'ApplicationRule'
+          sourceAddresses: ['10.50.1.4', '10.50.2.4', '10.50.2.5', '10.50.4.4']
+          protocols: [{ protocolType: 'Https', port: 443 }]
+          targetFqdns: [
+            '*.endpoint.security.microsoft.com'
+            'definitionupdates.microsoft.com'
+            'go.microsoft.com'
+            '*.download.microsoft.com'
+            'www.microsoft.com'
+          ]
+        }, {
+          name: 'linux-defender-configuration'
+          ruleType: 'ApplicationRule'
+          sourceAddresses: ['10.50.1.4', '10.50.2.4', '10.50.4.4']
+          protocols: [{ protocolType: 'Https', port: 443 }]
+          targetFqdns: ['config.edge.skype.com']
+        }, {
+          name: 'operator-certificate-validation'
+          ruleType: 'ApplicationRule'
+          sourceAddresses: ['10.50.2.5']
+          protocols: [{ protocolType: 'Http', port: 80 }]
+          targetFqdns: ['www.microsoft.com', 'crl.microsoft.com', 'ctldl.windowsupdate.com']
         }, {
           name: 'temporary-runner-only'
           ruleType: 'ApplicationRule'
