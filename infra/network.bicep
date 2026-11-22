@@ -327,6 +327,12 @@ resource rules 'Microsoft.Network/firewallPolicies/ruleCollectionGroups@2023-11-
             'www.microsoft.com'
           ]
         }, {
+          name: 'defender-onboarding-cyber-data'
+          ruleType: 'ApplicationRule'
+          sourceAddresses: ['10.50.1.4', '10.50.2.4', '10.50.2.5', '10.50.4.4']
+          protocols: [{ protocolType: 'Https', port: 443 }]
+          targetFqdns: ['events.data.microsoft.com']
+        }, {
           name: 'linux-defender-configuration'
           ruleType: 'ApplicationRule'
           sourceAddresses: ['10.50.1.4', '10.50.2.4', '10.50.4.4']

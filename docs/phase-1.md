@@ -525,12 +525,18 @@ Linux exclusion is disabled. Regional quota for the four D2s_v4 VMs plus the
 temporary runner and the pinned Marketplace images were independently checked.
 This is not general service-capacity or native-agent acceptance.
 The supported subscription `mdeOnboardings` readback (`2021-10-01-preview`)
-also found existing Windows and Linux onboarding packages. No package contents
-were logged or persisted. Availability alone does not establish streamlined
-connectivity, automatic per-VM installation or successful onboarding; neither
-returned package provided an explicit consolidated-domain match. The
-`nativeAgentEgressReviewed` gate remains false until the actual supported
-onboarding/connectivity configuration is established and covered by IaC.
+also found existing Windows and Linux onboarding packages. In-memory decoding
+of their base64-text envelopes confirms consolidated
+`*.endpoint.security.microsoft.com` references in both and the separate exact
+`events.data.microsoft.com` cyber-data destination; neither references the
+legacy `winatp-gw` gateways. No package contents were logged, persisted or
+executed. `defender-onboarding-cyber-data` allows only HTTPS:443 to that exact
+documented destination from the four utility addresses, not the runner or VPN
+pool. No regional destination is guessed and no wildcard, tenant-wide
+connectivity switch or all-legacy URL list is added. See Microsoft's
+[required common telemetry destination](https://learn.microsoft.com/en-us/defender-endpoint/standard-device-connectivity-urls-commercial).
+This establishes the current supplied configuration's egress review, not
+automatic per-VM installation, agent health or successful native ingestion.
 
 The site firewall now includes operator-only Windows Update and certificate
 validation egress, HTTPS-only Defender streamlined core/security-intelligence

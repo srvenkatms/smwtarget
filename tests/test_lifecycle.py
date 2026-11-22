@@ -1,6 +1,7 @@
 import base64
 import copy
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -11,6 +12,17 @@ import lifecycle
 from publish_context import validate
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_defender_cyber_data_is_exact_https_and_utility_hosts_only():
+    network = (ROOT / "infra" / "network.bicep").read_text()
+    rule = network.split("name: 'defender-onboarding-cyber-data'", 1)[1].split("}, {", 1)[0]
+    sources = re.search(r"sourceAddresses: \[([^\]]+)\]", rule)[1]
+    destinations = re.search(r"targetFqdns: \[([^\]]+)\]", rule)[1]
+    assert set(re.findall(r"'([^']+)'", sources)) == {"10.50.1.4", "10.50.2.4", "10.50.2.5", "10.50.4.4"}
+    assert re.findall(r"'([^']+)'", destinations) == ["events.data.microsoft.com"]
+    assert re.findall(r"protocolType: '([^']+)', port: (\d+)", rule) == [("Https", "443")]
+    assert "ruleType: 'ApplicationRule'" in rule
 
 
 @pytest.mark.parametrize("scope", ["exact", "foreign", "missing"])
