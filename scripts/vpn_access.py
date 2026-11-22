@@ -50,6 +50,11 @@ def deploy(manifest):
         values[key] = group
     if values["operatorGroupObjectId"] == values["administratorGroupObjectId"]:
         raise ValueError("Operator and administrator groups must remain distinct")
+    existing = collection("/applications?$filter=uniqueName%20eq%20'smwtarget-phase1-human-vpn'")
+    if (len(existing) > 1 or any(
+            not (app.get("notes") or "").startswith("managedBy=smwtarget; environment=swutgt-authentication;")
+            or app.get("passwordCredentials") or app.get("keyCredentials") for app in existing)):
+        raise ValueError("Existing application is not the managed credential-free Target VPN app; no changes attempted")
     lifecycle.az("deployment", "sub", "create", "--name", "smwtarget-vpn-application",
                  "--location", manifest["location"],
                  "--template-file", str(lifecycle.bicep_template("tenant-vpn")),

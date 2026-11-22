@@ -585,6 +585,17 @@ Microsoft's v1.0:1.0.0 types. The returned `vpnAudience` must be reviewed and
 placed in the deployment manifest. Application setup does not grant its caller
 tenant privileges or change existing MFA policy. Its receipt explicitly does
 not claim a live VPN/MFA sign-in.
+For the locally installed checksum-verified Windows compiler, set these
+process-only values before invoking the administrator command:
+
+```powershell
+$env:PATH = "$(Get-Location)\.local\tools\bicep-0.49.2;$env:PATH"
+$env:AZURE_BICEP_USE_BINARY_FROM_PATH = "true"
+```
+
+This selects the new compiler without changing shared Azure authentication or
+CLI configuration. An unrelated existing application with the same key, or an
+application containing credentials, is rejected before applying the template.
 
 The app, existing Entra groups, retained vault and deployment federation are
 outside the disposable three-group teardown. Rebuilding redeclares the same

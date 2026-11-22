@@ -19,6 +19,21 @@ def test_azure_owner_global_reader_cannot_mutate_vpn_application(monkeypatch):
     assert len(calls) == 1
 
 
+def test_vpn_setup_does_not_overwrite_an_unrelated_existing_app(monkeypatch):
+    manifest = {"approvalReference": "test-only-full-approval",
+                "vpnApplicationApprovalReference": "test-only-tenant-app-approval",
+                "operatorGroupObjectId": "33333333-2222-4333-8444-555555555555",
+                "administratorGroupObjectId": "44444444-2222-4333-8444-555555555555"}
+    monkeypatch.setattr(lifecycle, "context", lambda: {"user": {"type": "user"}})
+    monkeypatch.setattr(vpn_access, "collection", lambda path: (
+        [{"roleTemplateId": "158c047a-c907-4556-b7ef-446551a6b5f7"}] if path.startswith("/me/")
+        else [{"notes": "another project's app"}]))
+    monkeypatch.setattr(vpn_access, "get", lambda path: {"securityEnabled": True})
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No mutation or deployment allowed"))
+    with pytest.raises(ValueError, match="no changes attempted"):
+        vpn_access.deploy(manifest)
+
+
 @pytest.fixture
 def access(monkeypatch):
     audience = "11111111-2222-4333-8444-555555555555"
