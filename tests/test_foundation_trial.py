@@ -133,6 +133,7 @@ def test_admission_survives_first_deployment_failure_for_independent_cleanup(
     output = tmp_path / "github-output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr(trial, "prepare", lambda path: manifest)
+    monkeypatch.setattr(trial, "bootstrap_workspace", lambda data: None)
     def failed(*args, **kwargs):
         raise RuntimeError("Partial ARM deployment failure")
     monkeypatch.setattr(lifecycle, "deploy", failed)
@@ -140,6 +141,112 @@ def test_admission_survives_first_deployment_failure_for_independent_cleanup(
     with pytest.raises(RuntimeError, match="Partial"):
         trial.create(tmp_path / "manifest.json")
     assert output.read_text() == "admitted=12345-1\n"
+
+
+@pytest.fixture
+def staged_workspace(manifest, operation, monkeypatch):
+    workspace_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+                    "/providers/Microsoft.OperationalInsights/workspaces/law-target-yrdoxikwabeak")
+    state = {
+        "history": [{"name": trial.workspace_bootstrap_name(manifest)}],
+        "bootstrap": {"properties": {"provisioningState": "Succeeded", "outputs": {
+            "workspaceId": {"value": workspace_id}, "runReference": {"value": "12345-1"},
+            "approvalReference": {"value": manifest["approvalReference"]}}}},
+        "group": {"name": lifecycle.GROUPS[1], "tags": {
+            "managedBy": "smwtarget", "environment": "swutgt-phase1",
+            "foundationTrial": "12345-1", "approval": manifest["approvalReference"]}},
+        "resources": [{"id": workspace_id}],
+    }
+    def azure(*args):
+        if args[:3] == ("deployment", "sub", "list"):
+            return state["history"]
+        if args[:3] == ("deployment", "sub", "show"):
+            return state["bootstrap"]
+        if args[:2] == ("group", "exists"):
+            return args[-1] == lifecycle.GROUPS[1]
+        if args[:2] == ("group", "show"):
+            return state["group"]
+        if args[:2] == ("resource", "list"):
+            return state["resources"]
+        pytest.fail(f"Unexpected Azure call: {args}")
+    monkeypatch.setattr(lifecycle, "az", azure)
+    return state, workspace_id
+
+
+def test_workspace_stage_can_continue_only_same_admitted_attempt(manifest, staged_workspace):
+    state, workspace_id = staged_workspace
+    with pytest.raises(ValueError, match="single-use"):
+        trial.assert_fresh(manifest)
+    assert trial.assert_fresh(manifest, workspace_bootstrapped=True) == workspace_id
+    state["history"].append({"name": trial.deployment_name(manifest)})
+    with pytest.raises(ValueError, match="single-use"):
+        trial.assert_fresh(manifest, workspace_bootstrapped=True)
+
+
+@pytest.mark.parametrize("mismatch", ["run", "approval", "inventory", "failed-bootstrap"])
+def test_workspace_stage_rejects_foreign_or_partial_environment(manifest, staged_workspace, mismatch):
+    state, workspace_id = staged_workspace
+    if mismatch == "run":
+        state["bootstrap"]["properties"]["outputs"]["runReference"]["value"] = "999-1"
+    elif mismatch == "approval":
+        state["group"]["tags"]["approval"] = "unrelated"
+    elif mismatch == "inventory":
+        state["resources"].append({"id": workspace_id + "-other"})
+    else:
+        state["bootstrap"]["properties"]["provisioningState"] = "Failed"
+    with pytest.raises(ValueError):
+        trial.assert_fresh(manifest, workspace_bootstrapped=True)
+
+
+@pytest.mark.parametrize("scope", ["workspace", "subscription"])
+def test_workspace_access_gate_requires_exact_scope_and_one_action(monkeypatch, scope):
+    workspace = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/data/providers/Microsoft.OperationalInsights/workspaces/test"
+    grant = {"scope": workspace if scope == "workspace" else f"/subscriptions/{lifecycle.SUBSCRIPTION}",
+             "principalId": "6892a1c3-916a-4ea4-8b2c-8950f8980bac",
+             "roleDefinitionId": trial.workspace_role_id()}
+    permissions = [{"actions": ["Microsoft.OperationalInsights/workspaces/sharedKeys/action"],
+                    "notActions": [], "dataActions": [], "notDataActions": []}]
+    monkeypatch.setattr(lifecycle, "az", lambda *args: (
+        [grant] if args[:3] == ("role", "assignment", "list") else [{"permissions": permissions}]))
+    assert trial.workspace_access_ready(workspace) == (scope == "workspace")
+    if scope == "workspace":
+        permissions[0]["actions"].append("*")
+        with pytest.raises(ValueError, match="only the approved"):
+            trial.workspace_access_ready(workspace)
+
+
+def test_missing_workspace_grant_times_out_without_foundation_continuation(
+        manifest, operation, monkeypatch):
+    monkeypatch.setattr(lifecycle, "az", lambda *args: None)
+    monkeypatch.setattr(trial, "assert_fresh", lambda *args, **kwargs: "test-workspace")
+    monkeypatch.setattr(trial, "workspace_access_ready", lambda scope, **kwargs: False)
+    clock = iter([0, 1201])
+    monkeypatch.setattr(trial.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(trial.time, "sleep", lambda seconds: pytest.fail("Deadline already expired"))
+    with pytest.raises(RuntimeError, match="no foundation continuation"):
+        trial.bootstrap_workspace(manifest)
+
+
+def test_assignment_metadata_alone_cannot_pass_effective_access_gate(monkeypatch):
+    workspace = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/data/providers/Microsoft.OperationalInsights/workspaces/test"
+    permissions = [{"actions": ["Microsoft.OperationalInsights/workspaces/sharedKeys/action"],
+                    "notActions": [], "dataActions": [], "notDataActions": []}]
+    effective = {"value": []}
+    calls = []
+    def azure(*args):
+        calls.append(args)
+        if args[0] == "rest":
+            return effective
+        if args[:3] == ("role", "definition", "list"):
+            return [{"permissions": permissions}]
+        return [{"scope": workspace, "principalId": "6892a1c3-916a-4ea4-8b2c-8950f8980bac",
+                 "roleDefinitionId": trial.workspace_role_id()}]
+    monkeypatch.setattr(lifecycle, "az", azure)
+    assert trial.workspace_access_ready(workspace) is True
+    assert trial.workspace_access_ready(workspace, effective=True) is False
+    effective["value"] = permissions
+    assert trial.workspace_access_ready(workspace, effective=True) is True
+    assert all("sharedKeys" not in " ".join(call) for call in calls)
 
 
 @pytest.mark.parametrize("foreign", [False, True])

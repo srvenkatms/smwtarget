@@ -18,18 +18,12 @@ var evidenceColumns = [
   { name: 'Simulation', type: 'boolean' }
   { name: 'SchemaVersion', type: 'string' }
 ]
-resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+module workspaceDefinition 'workspace.bicep' = {
+  name: 'workspace-definition'
+  params: { location: location, tags: tags }
+}
+resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: 'law-target-${suffix}'
-  location: location
-  tags: tags
-  properties: {
-    sku: { name: 'PerGB2018' }
-    retentionInDays: 30
-    publicNetworkAccessForIngestion: 'Disabled'
-    publicNetworkAccessForQuery: 'Disabled'
-    features: { enableLogAccessUsingOnlyResourcePermissions: true }
-    workspaceCapping: { dailyQuotaGb: 1 }
-  }
 }
 resource table 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
   parent: workspace
@@ -42,6 +36,7 @@ resource table 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
       columns: evidenceColumns
     }
   }
+  dependsOn: [workspaceDefinition]
 }
 resource dce 'Microsoft.Insights/dataCollectionEndpoints@2023-03-11' = {
   name: 'dce-target'
@@ -60,7 +55,7 @@ resource dcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
         columns: evidenceColumns
       }
     }
-    destinations: { logAnalytics: [{ name: 'evidence', workspaceResourceId: workspace.id }] }
+    destinations: { logAnalytics: [{ name: 'evidence', workspaceResourceId: workspaceDefinition.outputs.id }] }
     dataFlows: [{
       streams: ['Custom-TargetEvidence']
       destinations: ['evidence']
@@ -93,7 +88,7 @@ resource hostDcr 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
         logLevels: ['Debug', 'Info', 'Notice', 'Warning', 'Error', 'Critical', 'Alert', 'Emergency']
       }]
     }
-    destinations: { logAnalytics: [{ name: 'hosts', workspaceResourceId: workspace.id }] }
+    destinations: { logAnalytics: [{ name: 'hosts', workspaceResourceId: workspaceDefinition.outputs.id }] }
     dataFlows: [{
       streams: ['Microsoft-Event', 'Microsoft-Syslog']
       destinations: ['hosts']
@@ -111,7 +106,7 @@ resource ampls 'Microsoft.Insights/privateLinkScopes@2021-07-01-preview' = {
 resource scopedWorkspace 'Microsoft.Insights/privateLinkScopes/scopedResources@2021-07-01-preview' = {
   parent: ampls
   name: 'workspace'
-  properties: { linkedResourceId: workspace.id }
+  properties: { linkedResourceId: workspaceDefinition.outputs.id }
 }
 resource scopedDce 'Microsoft.Insights/privateLinkScopes/scopedResources@2021-07-01-preview' = {
   parent: ampls
@@ -274,6 +269,7 @@ resource sentinel 'Microsoft.SecurityInsights/onboardingStates@2024-03-01' = if 
   name: 'default'
   scope: workspace
   properties: { customerManagedKey: false }
+  dependsOn: [workspaceDefinition]
 }
 resource blobPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for i in [1, 2]: {
   name: guid(containers[i].id, publisherObjectId, 'blob-publisher')
@@ -336,7 +332,7 @@ resource health 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     enabled: true
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
-    scopes: [workspace.id]
+    scopes: [workspaceDefinition.outputs.id]
     autoMitigate: true
     actions: { actionGroups: [actionGroup.id] }
     criteria: {
@@ -366,7 +362,7 @@ resource processAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     enabled: true
     evaluationFrequency: 'PT5M'
     windowSize: 'PT5M'
-    scopes: [workspace.id]
+    scopes: [workspaceDefinition.outputs.id]
     autoMitigate: true
     actions: { actionGroups: [actionGroup.id] }
     criteria: {
@@ -392,8 +388,8 @@ output dceId string = dce.id
 output registryName string = registry.name
 output foundation object = {
   runtimeVaultUrl: 'https://${last(split(runtimeVaultResourceId, '/'))}${environment().suffixes.keyvaultDns}'
-  workspaceId: workspace.id
-  workspaceCustomerId: workspace.properties.customerId
+  workspaceId: workspaceDefinition.outputs.id
+  workspaceCustomerId: workspaceDefinition.outputs.customerId
   dceId: dce.id
   dceEndpoint: dce.properties.logsIngestion.endpoint
   dcrImmutableId: dcr.properties.immutableId

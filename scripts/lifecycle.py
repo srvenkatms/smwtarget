@@ -242,7 +242,7 @@ def assert_no_recoverable_workspaces():
             "separate explicit review and approval; no workspace was purged or recovered.")
 
 
-def preflight(manifest, *, foundation_trial=False):
+def preflight(manifest, *, foundation_trial=False, workspace_bootstrapped=False):
     if foundation_trial:
         from foundation_trial import gates as trial_gates
         trial_gates(manifest)
@@ -278,7 +278,7 @@ def preflight(manifest, *, foundation_trial=False):
             assert_owned(az("group", "show", "--name", group))
     if foundation_trial:
         from foundation_trial import assert_fresh
-        assert_fresh(manifest)
+        assert_fresh(manifest, workspace_bootstrapped=workspace_bootstrapped)
 
 
 def assert_owned(group):
@@ -349,11 +349,14 @@ def external_assignments(manifest, vms):
     return roles
 
 
-def deploy(manifest, action, *, foundation_trial=False):
+def deploy(manifest, action, *, foundation_trial=False, workspace_bootstrapped=False):
     if foundation_trial:
         if action != "foundation":
             raise ValueError("Foundation trial cannot deploy utility VMs or another action")
-        preflight(manifest, foundation_trial=True)
+        if workspace_bootstrapped:
+            preflight(manifest, foundation_trial=True, workspace_bootstrapped=True)
+        else:
+            preflight(manifest, foundation_trial=True)
     else:
         preflight(manifest)
     compile_bicep()

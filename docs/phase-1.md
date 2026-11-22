@@ -284,6 +284,34 @@ No shared keys would need to be retrieved/logged by automation, and private
 ingestion/public-access restrictions must remain unchanged. That grant/staging
 change is **not implemented or approved**.
 
+The user subsequently approved all listed pending steps on 2026-11-22:
+workspace-only grant/staging, integrating the tested Cosmos/VPN corrections,
+exact-main trust and one new same-boundary foundation trial. The new
+`workspace-bootstrap.bicep` creates only the owned data resource group and its
+private workspace. Its successful deployment, exact approval/run tags and
+single-workspace inventory must be verified before continuation; a consumed
+bootstrap cannot start another trial.
+`workspace-access.bicep` is an administrator entry point: by default it only
+defines the one-action custom role; `grantAccess=true` assigns it to the
+dedicated deployment identity at the deterministic Target workspace resource.
+Existing subscription management/delegation permissions remain unchanged.
+The role definition is retained; deleting the workspace removes its scoped grant.
+
+The admitted Actions trial waits at most 20 minutes for that exact scoped
+assignment and read-only effective-permissions verification. No keys are
+retrieved. From the existing approved human Azure context, after the active
+trial bootstrap is verified, run:
+
+```powershell
+python scripts\foundation_trial.py grant-workspace-access `
+  --manifest .local\foundation-trial.approved.json --run-reference RUN_ID-ATTEMPT
+```
+
+The command rejects foreign/inactive/non-owner runs, wrong workspace ownership,
+consumed attempts and broader role definitions. All grant mutations use Bicep.
+Timeout/failure leaves continuation blocked and independent automatic teardown
+enabled. Human VPN and utility VMs remain disabled for this trial.
+
 Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
 Independent readback at **05:19:56 UTC** verified all three lab groups/budget
 absent and the retained private vault/authentication intact. The consumed

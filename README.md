@@ -12,8 +12,11 @@ recovery teardown verified the disposable groups/budget absent. Neither achieved
 live acceptance. A third approved trial progressed further but failed Cosmos
 assignment ordering, the site VPN ASN and DCR linked-workspace authorization.
 Automatic teardown and independent readback verified cleanup. Ordering/ASN
-fixes are now in source; the newly required workspace-key permission remains
-unapproved. No additional paid attempt is authorized.
+fixes are now in source. The user subsequently approved workspace-only DCR
+authorization, staging, integration and one fresh bounded foundation trial.
+The staged implementation creates only the private workspace first and waits
+for an administrator's exact-workspace grant before continuing. It does not
+expand subscription-wide key access or enable the four utility VMs.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
@@ -32,7 +35,7 @@ are **not** implemented/enabled in Phase 1.
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
 The reusable **Bicep build** workflow (`.github\workflows\bicep-build.yml`) runs
-the checksum-pinned compiler in GitHub Actions for all eight deployment entry
+the checksum-pinned compiler in GitHub Actions for all ten deployment entry
 points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
 with mandatory artifact publication, then deploys the same commit/hash-verified
 compiled ARM templates on both runners. Build-only CI does not upload artifacts.

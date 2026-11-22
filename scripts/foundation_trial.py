@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 import time
+import uuid
 
 import environment
 import lifecycle
@@ -21,13 +23,133 @@ def deployment_name(manifest):
     return "smwtarget-trial-" + hashlib.sha256(approval.encode()).hexdigest()[:16]
 
 
-def assert_fresh(manifest):
-    if any(item["name"] == deployment_name(manifest)
-           for item in lifecycle.az("deployment", "sub", "list")):
+def workspace_bootstrap_name(manifest):
+    return deployment_name(manifest) + "-workspace"
+
+
+def assert_fresh(manifest, *, workspace_bootstrapped=False, expected_reference=None):
+    history = lifecycle.az("deployment", "sub", "list")
+    if any(item["name"] == deployment_name(manifest) for item in history):
         raise ValueError("This single-use trial approval already has a deployment attempt; no repeat spending")
+    bootstrap_exists = any(item["name"] == workspace_bootstrap_name(manifest) for item in history)
+    if not workspace_bootstrapped and bootstrap_exists:
+        raise ValueError("This single-use trial approval already has a workspace bootstrap; no repeat spending")
+    workspace_id = None
+    if workspace_bootstrapped:
+        expected_reference = expected_reference or runner.reference()
+    if workspace_bootstrapped:
+        if not bootstrap_exists:
+            raise ValueError("Completed workspace bootstrap required before continuing this trial")
+        bootstrap = lifecycle.az("deployment", "sub", "show", "--name", workspace_bootstrap_name(manifest))
+        properties = bootstrap.get("properties", {})
+        outputs = properties.get("outputs", {})
+        workspace_id = outputs.get("workspaceId", {}).get("value", "")
+        prefix = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}/providers/Microsoft.OperationalInsights/workspaces/"
+        if (properties.get("provisioningState") != "Succeeded"
+                or outputs.get("runReference", {}).get("value") != expected_reference
+                or outputs.get("approvalReference", {}).get("value") != manifest["approvalReference"]
+                or not re.fullmatch(re.escape(prefix) + r"law-target-[a-z0-9]{13}", workspace_id)):
+            raise ValueError("Workspace bootstrap must belong to this exact admitted trial and approval")
     for group in lifecycle.GROUPS:
         if lifecycle.az("group", "exists", "--name", group):
-            raise ValueError("Foundation trial requires absent lab groups; never reuse an existing environment")
+            if not workspace_bootstrapped or group != lifecycle.GROUPS[1]:
+                raise ValueError("Foundation trial requires absent lab groups; never reuse an existing environment")
+            details = lifecycle.az("group", "show", "--name", group)
+            lifecycle.assert_owned(details)
+            if (details.get("tags", {}).get("foundationTrial") != expected_reference
+                    or details.get("tags", {}).get("approval") != manifest["approvalReference"]):
+                raise ValueError("Workspace group belongs to another trial or approval")
+            resources = lifecycle.az("resource", "list", "--resource-group", group)
+            if len(resources) != 1 or resources[0].get("id", "").casefold() != workspace_id.casefold():
+                raise ValueError("Only this trial's single workspace may exist before foundation continuation")
+        elif workspace_bootstrapped and group == lifecycle.GROUPS[1]:
+            raise ValueError("Bootstrapped workspace group is missing")
+    return workspace_id
+
+
+def workspace_role_id():
+    subscription = f"/subscriptions/{lifecycle.SUBSCRIPTION}"
+    role = uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+                     subscription + "-smwtarget-workspace-link-authorization-v1")
+    return f"{subscription}/providers/Microsoft.Authorization/roleDefinitions/{role}"
+
+
+def workspace_access_ready(workspace_id, *, effective=False):
+    principal = "6892a1c3-916a-4ea4-8b2c-8950f8980bac"
+    grants = lifecycle.az("role", "assignment", "list", "--scope", workspace_id)
+    found = [grant for grant in grants
+             if grant.get("scope", "").casefold() == workspace_id.casefold()
+             and grant.get("principalId") == principal
+             and grant.get("roleDefinitionId", "").casefold() == workspace_role_id().casefold()]
+    if not found:
+        return False
+    definitions = lifecycle.az("role", "definition", "list", "--name", workspace_role_id().rsplit("/", 1)[1])
+    expected = [{"actions": ["Microsoft.OperationalInsights/workspaces/sharedKeys/action"],
+                 "notActions": [], "dataActions": [], "notDataActions": []}]
+    if len(definitions) != 1 or definitions[0].get("permissions") != expected:
+        raise ValueError("Workspace link role must contain only the approved single action")
+    if effective:
+        permissions = lifecycle.az(
+            "rest", "--method", "get", "--url",
+            f"https://management.azure.com{workspace_id}/providers/Microsoft.Authorization/permissions?api-version=2015-07-01")
+        action = expected[0]["actions"][0]
+        return any(action in item.get("actions", []) and not item.get("notActions")
+                   for item in permissions.get("value", []))
+    return True
+
+
+def bootstrap_workspace(manifest):
+    values = {
+        "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
+        "location": manifest["location"], "approvalReference": manifest["approvalReference"],
+        "foundationTrialReference": runner.reference(),
+    }
+    with tempfile.TemporaryDirectory(prefix="target-workspace-") as directory:
+        path = Path(directory) / "parameters.json"
+        environment.write_json(path, {"parameters": {key: {"value": value} for key, value in values.items()}})
+        lifecycle.az("deployment", "sub", "create", "--name", workspace_bootstrap_name(manifest),
+                     "--location", manifest["location"],
+                     "--template-file", str(lifecycle.bicep_template("workspace-bootstrap")),
+                     "--parameters", f"@{path}")
+    workspace_id = assert_fresh(manifest, workspace_bootstrapped=True)
+    print("Trial workspace bootstrapped; waiting up to 20 minutes for the approved administrator workspace-only grant.",
+          flush=True)
+    deadline = time.monotonic() + 1200
+    while not workspace_access_ready(workspace_id, effective=True):
+        gates(manifest)
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Administrator workspace-only DCR grant not observed; no foundation continuation")
+        time.sleep(15)
+
+
+def grant_workspace_access(manifest, run_reference):
+    gates(manifest)
+    if not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", run_reference or ""):
+        raise ValueError("Exact admitted trial run ID-attempt required")
+    run_id, attempt = run_reference.split("-")
+    run = json.loads(lifecycle.run(["gh", "api", f"repos/{runner.REPO}/actions/runs/{run_id}"]))
+    if (run.get("event") != "workflow_dispatch" or run.get("head_branch") != "main"
+            or run.get("path") != ".github/workflows/environment.yml"
+            or run.get("status") != "in_progress" or run.get("run_attempt") != int(attempt)
+            or run.get("actor", {}).get("id") != 66653353
+            or run.get("repository", {}).get("full_name") != runner.REPO
+            or run.get("repository", {}).get("private") is not True):
+        raise ValueError("Administrator grant requires the active owner/main/private trial")
+    account = lifecycle.context()
+    if account["user"]["type"] != "user":
+        raise ValueError("Workspace-only grant requires the approved administrator's existing Azure context")
+    workspace_id = assert_fresh(manifest, workspace_bootstrapped=True, expected_reference=run_reference)
+    lifecycle.az("deployment", "sub", "create", "--name", "smwtarget-workspace-access",
+                 "--location", manifest["location"],
+                 "--template-file", str(lifecycle.bicep_template("workspace-access")),
+                 "--parameters", f"allowedTenantId={lifecycle.TENANT}",
+                 f"allowedSubscriptionId={lifecycle.SUBSCRIPTION}", "grantAccess=true")
+    deadline = time.monotonic() + 180
+    while not workspace_access_ready(workspace_id):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Workspace-only assignment was not independently observed after administrator Bicep")
+        time.sleep(10)
+    print("Approved single-action role verified at the exact trial workspace; no workspace keys retrieved.")
 
 
 def gates(manifest, *, cleanup=False):
@@ -101,7 +223,8 @@ def admit(path):
 
 def create(path):
     manifest = prepare(path)
-    lifecycle.deploy(manifest, "foundation", foundation_trial=True)
+    bootstrap_workspace(manifest)
+    lifecycle.deploy(manifest, "foundation", foundation_trial=True, workspace_bootstrapped=True)
     foundation = lifecycle.outputs(deployment_name(manifest))["foundation"]
     runner.deploy_template("runner.bicep", f"runner-{runner.reference()}", {
         "location": manifest["location"], "runReference": runner.reference(),
@@ -201,11 +324,15 @@ def cleanup(*, manual=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["prepare", "admit", "create", "cleanup", "manual-cleanup"])
+    parser.add_argument("operation", choices=["prepare", "admit", "create", "cleanup", "manual-cleanup",
+                                             "grant-workspace-access"])
     parser.add_argument("--manifest", type=Path, default=Path(".local/foundation-trial.json"))
+    parser.add_argument("--run-reference")
     args = parser.parse_args()
     try:
-        if args.operation in ("cleanup", "manual-cleanup"):
+        if args.operation == "grant-workspace-access":
+            grant_workspace_access(json.loads(args.manifest.read_text()), args.run_reference)
+        elif args.operation in ("cleanup", "manual-cleanup"):
             cleanup(manual=args.operation == "manual-cleanup")
         else:
             {"prepare": prepare, "admit": admit, "create": create}[args.operation](args.manifest)
