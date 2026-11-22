@@ -3,6 +3,8 @@ import argparse
 import ipaddress
 import json
 import socket
+import ssl
+from urllib.parse import urlsplit
 
 from lifecycle import GROUPS, assert_owned, az, context, load_manifest, outputs
 
@@ -13,13 +15,19 @@ def require(condition, message):
 
 
 def private_endpoint(url):
-    host = url.split("://", 1)[-1].split("/", 1)[0]
+    endpoint = urlsplit(url if "://" in url else "https://" + url)
+    require(endpoint.scheme == "https" and endpoint.hostname and endpoint.port in (None, 443)
+            and endpoint.username is None and endpoint.password is None,
+            "Private endpoint verification requires an HTTPS hostname on port 443 without credentials")
+    host = endpoint.hostname
     addresses = {entry[4][0] for entry in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
     network = ipaddress.ip_network("10.60.2.0/24")
     require(addresses and all(ipaddress.ip_address(address) in network for address in addresses),
             f"{host} does not resolve exclusively into managed endpoint subnet: {addresses}")
-    with socket.create_connection((host, 443), timeout=5):
-        pass
+    context = ssl.create_default_context()
+    with socket.create_connection((host, 443), timeout=5) as connection:
+        with context.wrap_socket(connection, server_hostname=host):
+            pass
 
 
 def main():
@@ -50,7 +58,7 @@ def main():
         for name in ("storageUrl", "cosmosUrl", "searchUrl", "dceEndpoint", "runtimeVaultUrl"):
             private_endpoint(foundation[name])
         private_endpoint(foundation["registry"])
-    print(json.dumps({"inventory": "passed", "privateDnsTcp": "passed" if args.private_network else "NOT RUN",
+    print(json.dumps({"inventory": "passed", "privateDnsTls": "passed" if args.private_network else "NOT RUN",
                       "liveAcceptance": "NOT COMPLETE: execute docs/phase-1.md acceptance matrix"}, indent=2))
 
 

@@ -603,7 +603,9 @@ python scripts\environment.py teardown --manifest .local\deployment.json --confi
 archive using `--image-archive`), runs actual OpenPLC/container regressions,
 deploys foundations, requires private endpoint access, publishes digest-pinned
 images, deploys all four VMs, initializes Search/reviewed context and runs
-inventory/private-DNS/TCP checks. Live acceptance is still separate. It refuses
+inventory/private-DNS/hostname-verified TLS checks. The verifier rejects public,
+mixed-subnet, non-HTTPS and certificate-invalid endpoints; a reachable TCP port
+alone cannot pass. Live acceptance is still separate. It refuses
 to replace existing VMs; explicitly tear down before a fresh rebuild.
 An owned foundation-only partial deployment can be retried.
 

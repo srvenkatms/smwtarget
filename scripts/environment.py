@@ -107,7 +107,7 @@ def provision(manifest_path, context_path, image_archive=None):
         ("verify.py", ["--manifest", str(effective_path), "--private-network"]),
     ):
         lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / script), *args], capture=False)
-    print("Provisioned from IaC, initialized reviewed seed/index and checked inventory/private endpoints.")
+    print("Provisioned from IaC, initialized reviewed seed/index and checked inventory/private DNS and TLS.")
     print("This is not full live acceptance; complete docs/phase-1.md. Preserve the manifest for teardown.")
 
 
