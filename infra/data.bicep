@@ -292,6 +292,7 @@ resource cosmosPublisher 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignmen
     roleDefinitionId: '${cosmos.id}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002'
     scope: '${cosmos.id}/dbs/target/colls/context'
   }
+  dependsOn: [sqlContainers[0]]
 }
 resource searchPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(search.id, publisherObjectId, 'search-schema')

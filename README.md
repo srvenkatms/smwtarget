@@ -9,7 +9,11 @@ does not authorize the four utility VMs or mark those full-lab gates complete.
 The first trial was rejected by Azure template validation. A separately approved
 fresh trial reached partial networking creation but failed Azure prerequisites;
 recovery teardown verified the disposable groups/budget absent. Neither achieved
-live acceptance, and no additional paid attempt is authorized.
+live acceptance. A third approved trial progressed further but failed Cosmos
+assignment ordering, the site VPN ASN and DCR linked-workspace authorization.
+Automatic teardown and independent readback verified cleanup. Ordering/ASN
+fixes are now in source; the newly required workspace-key permission remains
+unapproved. No additional paid attempt is authorized.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
