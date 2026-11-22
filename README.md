@@ -17,6 +17,10 @@ authorization, staging, integration and one fresh bounded foundation trial.
 The staged implementation creates only the private workspace first and waits
 for an administrator's exact-workspace grant before continuing. It does not
 expand subscription-wide key access or enable the four utility VMs.
+That approved trial successfully applied the scoped grant but stopped at a
+role-metadata verification bug before full foundation creation. Automatic
+cleanup and independent readback verified removal; the source fix is published
+separately and another paid trial requires fresh approval.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.

@@ -207,11 +207,16 @@ def test_workspace_access_gate_requires_exact_scope_and_one_action(monkeypatch, 
              "principalId": "6892a1c3-916a-4ea4-8b2c-8950f8980bac",
              "roleDefinitionId": trial.workspace_role_id()}
     permissions = [{"actions": ["Microsoft.OperationalInsights/workspaces/sharedKeys/action"],
-                    "notActions": [], "dataActions": [], "notDataActions": []}]
+                    "notActions": [], "dataActions": [], "notDataActions": [],
+                    "condition": None, "conditionVersion": None}]
     monkeypatch.setattr(lifecycle, "az", lambda *args: (
         [grant] if args[:3] == ("role", "assignment", "list") else [{"permissions": permissions}]))
     assert trial.workspace_access_ready(workspace) == (scope == "workspace")
     if scope == "workspace":
+        permissions[0]["condition"] = "unexpected"
+        with pytest.raises(ValueError, match="only the approved"):
+            trial.workspace_access_ready(workspace)
+        permissions[0]["condition"] = None
         permissions[0]["actions"].append("*")
         with pytest.raises(ValueError, match="only the approved"):
             trial.workspace_access_ready(workspace)

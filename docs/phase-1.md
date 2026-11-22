@@ -329,6 +329,28 @@ other recoverable workspaces remain untouched. The normal full-lab path retains
 its conservative recovery guard. No purge or recovery was performed, and this
 naming decision is recorded separately from the key-action/trial approvals.
 
+[PR #7](https://github.com/srvenkatms/smwtarget/pull/7) merged at
+`72899491a763371389b2a6154948187a0df2e00c` on 2026-11-22 06:35:03 UTC,
+after all four CI jobs passed. The existing single FIC was updated and read
+back at that exact main SHA. The approved
+[trial 44994559471](https://github.com/srvenkatms/smwtarget/actions/runs/44994559471)
+was dispatched at 06:37:30 UTC. Workspace bootstrap succeeded; administrator
+Bicep successfully created the single-action custom role and its exact-workspace
+assignment. Existing subscription management/delegation roles were not expanded,
+and no shared keys were retrieved.
+
+The next verification failed at 06:46:48 UTC: Azure CLI returned null
+`condition`/`conditionVersion` fields in the role permission object, causing the
+strict whole-object comparison to reject the otherwise exact single action.
+The source fix ignores only those two fields when null, still rejecting broader
+actions, non-null conditions, unexpected permission fields and malformed entries.
+The full foundation deployment/private acceptance was not reached. Automatic
+teardown completed at **06:48:44 UTC**; independent readback at **06:49:19 UTC**
+verified all three groups/budget absent and retained vault/authentication intact.
+The scoped grant disappeared with its workspace; its unassigned custom role
+definition remains. The consumed trial admission is expired. No second trial
+was dispatched under that approval; a retry requires a fresh approval.
+
 Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
 Independent readback at **05:19:56 UTC** verified all three lab groups/budget
 absent and the retained private vault/authentication intact. The consumed
