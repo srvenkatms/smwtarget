@@ -1,4 +1,4 @@
-"""Explicitly approved foundation-only trial; never sets full-lab acceptance flags."""
+"""Approved workspace staging and foundation-only trials; never fabricates acceptance."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -19,6 +19,10 @@ CONFIRMATION = "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE"
 
 
 def deployment_name(manifest):
+    if "fullDeployment" in manifest:
+        require_workspace_access_approval(manifest)
+        approval = manifest["approvalReference"] + "/" + manifest["fullDeployment"]["workspaceGeneration"]
+        return "smwtarget-full-" + hashlib.sha256(approval.encode()).hexdigest()[:16]
     approval = manifest["foundationTrial"]["approvalReference"]
     return "smwtarget-trial-" + hashlib.sha256(approval.encode()).hexdigest()[:16]
 
@@ -28,13 +32,16 @@ def workspace_bootstrap_name(manifest):
 
 
 def workspace_name(manifest):
+    if "fullDeployment" in manifest:
+        return "law-target-full-" + deployment_name(manifest).rsplit("-", 1)[1][:13]
     return "law-target-trial-" + hashlib.sha256(
         manifest["foundationTrial"]["approvalReference"].encode()).hexdigest()[:13]
 
 
 def assert_fresh(manifest, *, workspace_bootstrapped=False, expected_reference=None):
+    full = "fullDeployment" in manifest
     history = lifecycle.az("deployment", "sub", "list")
-    if any(item["name"] == deployment_name(manifest) for item in history):
+    if not full and any(item["name"] == deployment_name(manifest) for item in history):
         raise ValueError("This single-use trial approval already has a deployment attempt; no repeat spending")
     bootstrap_exists = any(item["name"] == workspace_bootstrap_name(manifest) for item in history)
     if not workspace_bootstrapped and bootstrap_exists:
@@ -61,7 +68,7 @@ def assert_fresh(manifest, *, workspace_bootstrapped=False, expected_reference=N
                 raise ValueError("Foundation trial requires absent lab groups; never reuse an existing environment")
             details = lifecycle.az("group", "show", "--name", group)
             lifecycle.assert_owned(details)
-            if (details.get("tags", {}).get("foundationTrial") != expected_reference
+            if (details.get("tags", {}).get("targetRun" if full else "foundationTrial") != expected_reference
                     or details.get("tags", {}).get("approval") != manifest["approvalReference"]):
                 raise ValueError("Workspace group belongs to another trial or approval")
             resources = lifecycle.az("resource", "list", "--resource-group", group)
@@ -110,12 +117,19 @@ def workspace_access_ready(workspace_id, *, effective=False):
 
 def bootstrap_workspace(manifest):
     require_workspace_access_approval(manifest)
+    full = "fullDeployment" in manifest
+    if full:
+        lifecycle.gates(manifest)
+        lifecycle.context()
+        assert_fresh(manifest)
     values = {
         "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
         "location": manifest["location"], "approvalReference": manifest["approvalReference"],
-        "foundationTrialReference": runner.reference(),
+        "foundationTrialReference": "" if full else runner.reference(),
         "workspaceName": workspace_name(manifest),
     }
+    if full:
+        values["fullDeploymentReference"] = runner.reference()
     with tempfile.TemporaryDirectory(prefix="target-workspace-") as directory:
         path = Path(directory) / "parameters.json"
         environment.write_json(path, {"parameters": {key: {"value": value} for key, value in values.items()}})
@@ -124,18 +138,18 @@ def bootstrap_workspace(manifest):
                      "--template-file", str(lifecycle.bicep_template("workspace-bootstrap")),
                      "--parameters", f"@{path}")
     workspace_id = assert_fresh(manifest, workspace_bootstrapped=True)
-    print("Trial workspace bootstrapped; waiting up to 20 minutes for the approved administrator workspace-only grant.",
+    print("Workspace bootstrapped; waiting up to 20 minutes for the approved administrator workspace-only grant.",
           flush=True)
     deadline = time.monotonic() + 1200
     while not workspace_access_ready(workspace_id, effective=True):
-        gates(manifest)
+        lifecycle.gates(manifest) if full else gates(manifest)
         if time.monotonic() >= deadline:
             raise RuntimeError("Administrator workspace-only DCR grant not observed; no foundation continuation")
         time.sleep(15)
 
 
 def grant_workspace_access(manifest, run_reference):
-    gates(manifest)
+    lifecycle.gates(manifest) if "fullDeployment" in manifest else gates(manifest)
     require_workspace_access_approval(manifest)
     if not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", run_reference or ""):
         raise ValueError("Exact admitted trial run ID-attempt required")
@@ -163,16 +177,24 @@ def grant_workspace_access(manifest, run_reference):
         if time.monotonic() >= deadline:
             raise RuntimeError("Workspace-only assignment was not independently observed after administrator Bicep")
         time.sleep(10)
-    print("Approved single-action role verified at the exact trial workspace; no workspace keys retrieved.")
+    print("Approved single-action role verified at the exact staged workspace; no workspace keys retrieved.")
 
 
 def require_workspace_access_approval(manifest):
-    reference = manifest.get("foundationTrial", {}).get("workspaceAccessApprovalReference")
+    full = "fullDeployment" in manifest
+    if full and "foundationTrial" in manifest:
+        raise ValueError("Full deployment and foundation-only trial admissions cannot be combined")
+    policy = manifest.get("fullDeployment" if full else "foundationTrial", {})
+    if not isinstance(policy, dict):
+        raise ValueError("Workspace staging approval policy must be an object")
+    reference = policy.get("workspaceAccessApprovalReference")
     if not isinstance(reference, str) or not reference.strip():
         raise ValueError("Explicit workspace-only DCR key-action approval reference required")
-    naming = manifest.get("foundationTrial", {}).get("workspaceNamingApprovalReference")
+    naming = policy.get("workspaceNamingApprovalReference")
     if not isinstance(naming, str) or not naming.strip():
         raise ValueError("Explicit trial-specific workspace naming approval reference required")
+    if full and not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", policy.get("workspaceGeneration", "")):
+        raise ValueError("Full deployment requires an explicit immutable workspaceGeneration")
 
 
 def gates(manifest, *, cleanup=False):
@@ -378,7 +400,7 @@ def main():
             {"prepare": prepare, "admit": admit, "create": create}[args.operation](args.manifest)
     except (ValueError, KeyError, OSError, RuntimeError) as error:
         print(f"BLOCKED: {error}", file=sys.stderr)
-        print("Failed cleanup can leave billable resources. The $75 allowance is not a hard cap.", file=sys.stderr)
+        print("Failed cleanup can leave billable resources. Budget alerts are not a hard cap.", file=sys.stderr)
         raise SystemExit(1) from error
 
 

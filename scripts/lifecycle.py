@@ -111,6 +111,18 @@ def validate_approval_reference(manifest):
         raise ValueError("deployment approvalReference must be a nonempty Azure tag value of at most 256 characters")
 
 
+def cost_ceiling_waived(manifest):
+    approval = manifest.get("costApproval")
+    if approval is None:
+        return False
+    if (not isinstance(approval, dict)
+            or approval.get("mode") != "disposable-without-cost-ceiling"
+            or not isinstance(approval.get("approvalReference"), str)
+            or not approval["approvalReference"].strip()):
+        raise ValueError("Cost-ceiling waiver requires explicit disposable-deployment approval provenance")
+    return True
+
+
 def gates(manifest):
     if not manifest.get("location") or manifest["location"] != "westus3":
         raise ValueError("Only preferred candidate westus3 is configured; another region requires reviewed code/config")
@@ -123,15 +135,19 @@ def gates(manifest):
             not isinstance(email, str) or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
             for email in manifest["budgetContactEmails"]):
         raise ValueError("Approved budget and monitoring notification recipients are required")
-    if not manifest.get("estimate", {}).get("allRequiredCostsIncluded"):
-        raise ValueError("Estimate must include all required service, licensing, retention and network costs")
-    estimate = manifest["estimate"]
-    if estimate.get("period") != manifest["budgetPeriod"] or estimate.get("currency") != "USD":
-        raise ValueError("Estimate period/currency must match the budget")
-    total = estimate.get("total")
-    if isinstance(total, bool) or not isinstance(total, (int, float)) or not 0 < total <= 1500:
-        raise ValueError("Reviewed estimate exceeds budget or is incomplete; no automatic topology downgrade")
-    missing = [key for key in APPROVALS if manifest.get("prerequisites", {}).get(key) is not True]
+    waiver = cost_ceiling_waived(manifest)
+    if not waiver:
+        if not manifest.get("estimate", {}).get("allRequiredCostsIncluded"):
+            raise ValueError("Estimate must include all required service, licensing, retention and network costs")
+        estimate = manifest["estimate"]
+        if estimate.get("period") != manifest["budgetPeriod"] or estimate.get("currency") != "USD":
+            raise ValueError("Estimate period/currency must match the budget")
+        total = estimate.get("total")
+        if isinstance(total, bool) or not isinstance(total, (int, float)) or not 0 < total <= 1500:
+            raise ValueError("Reviewed estimate exceeds budget or is incomplete; no automatic topology downgrade")
+    missing = [key for key in APPROVALS
+               if not (waiver and key == "costEstimateReviewed")
+               and manifest.get("prerequisites", {}).get(key) is not True]
     if missing:
         raise ValueError("Unverified prerequisites: " + ", ".join(missing))
     for key in ("operatorGroupObjectId", "administratorGroupObjectId", "publisherObjectId"):
@@ -140,6 +156,9 @@ def gates(manifest):
     for key in ("linuxImageVersion", "windowsImageVersion"):
         if not re.fullmatch(r"\d+\.\d+\.\d+", manifest.get(key, "")):
             raise ValueError(f"{key} must pin an available Marketplace version, never latest")
+    if "fullDeployment" in manifest:
+        from foundation_trial import require_workspace_access_approval
+        require_workspace_access_approval(manifest)
     if manifest.get("enableSentinel") and not manifest.get("sentinelApprovalReference"):
         raise ValueError("Paid Sentinel onboarding requires an explicit approval reference")
     runtime_vault(manifest)
@@ -265,7 +284,7 @@ def preflight(manifest, *, foundation_trial=False, workspace_bootstrapped=False)
     missing = {name for name in required if name.casefold() not in registered}
     if missing:
         raise RuntimeError(f"Providers require authorized registration: {sorted(missing)}")
-    if foundation_trial:
+    if foundation_trial or "fullDeployment" in manifest:
         from foundation_trial import workspace_name
         assert_no_recoverable_workspaces(workspace_name(manifest))
     else:
@@ -309,6 +328,9 @@ def parameters(manifest, deploy_site=False, foundation=None):
     values = {name: manifest[name] for name in names}
     if "vpnAudience" in manifest:
         values["vpnAudience"] = manifest["vpnAudience"]
+    if "fullDeployment" in manifest:
+        from foundation_trial import workspace_name
+        values["foundationWorkspaceName"] = workspace_name(manifest)
     values.update(allowedTenantId=TENANT, allowedSubscriptionId=SUBSCRIPTION,
                   runtimeVaultResourceId=runtime_vault(manifest),
                   deploySite=deploy_site, enableSentinel=manifest.get("enableSentinel", False),

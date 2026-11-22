@@ -233,6 +233,95 @@ def test_workspace_stage_rejects_foreign_or_partial_environment(manifest, staged
         trial.assert_fresh(manifest, workspace_bootstrapped=True)
 
 
+def test_full_workspace_generation_preserves_old_recoverable_evidence(manifest, monkeypatch):
+    manifest.pop("foundationTrial")
+    manifest["fullDeployment"] = {
+        "workspaceGeneration": "12345-1",
+        "workspaceAccessApprovalReference": "test-only-full-workspace-approval",
+        "workspaceNamingApprovalReference": "test-only-full-generation-approval",
+    }
+    previous = trial.workspace_name(manifest)
+    manifest["fullDeployment"]["workspaceGeneration"] = "12346-1"
+    current = trial.workspace_name(manifest)
+    assert current != previous
+    prefix = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+              "/providers/Microsoft.OperationalInsights/workspaces/")
+    inventory = {"value": [{"id": prefix + previous}]}
+    monkeypatch.setattr(lifecycle, "az", lambda *args: inventory)
+    lifecycle.assert_no_recoverable_workspaces(current)
+    inventory["value"].append({"id": prefix + current})
+    with pytest.raises(RuntimeError, match="Fresh rebuild blocked"):
+        lifecycle.assert_no_recoverable_workspaces(current)
+
+
+def test_full_workspace_staging_requires_same_run_and_single_workspace(manifest, staged_workspace):
+    state, _ = staged_workspace
+    manifest.pop("foundationTrial")
+    manifest["fullDeployment"] = {
+        "workspaceGeneration": "12345-1",
+        "workspaceAccessApprovalReference": "test-only-full-workspace-approval",
+        "workspaceNamingApprovalReference": "test-only-full-generation-approval",
+    }
+    workspace_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+                    "/providers/Microsoft.OperationalInsights/workspaces/" + trial.workspace_name(manifest))
+    state["history"] = [{"name": trial.workspace_bootstrap_name(manifest)}]
+    state["bootstrap"]["properties"]["outputs"]["workspaceId"]["value"] = workspace_id
+    state["group"]["tags"].pop("foundationTrial")
+    state["group"]["tags"]["targetRun"] = "12345-1"
+    state["resources"] = [{"id": workspace_id}]
+    assert trial.assert_fresh(manifest, workspace_bootstrapped=True) == workspace_id
+    with pytest.raises(ValueError, match="single-use"):
+        trial.assert_fresh(manifest)
+    state["resources"].append({"id": workspace_id + "-foreign"})
+    with pytest.raises(ValueError, match="single workspace"):
+        trial.assert_fresh(manifest, workspace_bootstrapped=True)
+
+
+def test_full_bootstrap_waits_for_workspace_authorization_before_foundation(
+        manifest, operation, monkeypatch, tmp_path):
+    manifest.pop("foundationTrial")
+    manifest["fullDeployment"] = {
+        "workspaceGeneration": "12345-1",
+        "workspaceAccessApprovalReference": "test-only-full-workspace-approval",
+        "workspaceNamingApprovalReference": "test-only-full-generation-approval",
+    }
+    manifest["enableSentinel"] = True
+    key = tmp_path / "test.pub"
+    key.write_text("test-only-public-key")
+    manifest["sshPublicKeyPath"] = str(key)
+    before = copy.deepcopy(manifest)
+    sequence, payloads = [], []
+    monkeypatch.setattr(runner, "prepare", lambda *args: manifest)
+    monkeypatch.setattr(lifecycle, "gates", lambda data: sequence.append("full-gates"))
+    monkeypatch.setattr(trial, "assert_fresh", lambda *args, **kwargs: "test-workspace")
+    monkeypatch.setattr(lifecycle, "bicep_template", lambda name: Path(name + ".json"))
+    def azure(*args):
+        assert args[:3] == ("deployment", "sub", "create")
+        payloads.append(json.loads(Path(args[args.index("--parameters") + 1][1:]).read_text()))
+        sequence.append("workspace")
+    monkeypatch.setattr(lifecycle, "az", azure)
+    attempts = iter([False, True])
+    def authorization(*args, **kwargs):
+        assert kwargs == {"effective": True}
+        ready = next(attempts)
+        sequence.append("authorized" if ready else "waiting")
+        return ready
+    monkeypatch.setattr(trial, "workspace_access_ready", authorization)
+    monkeypatch.setattr(trial.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(lifecycle, "deploy", lambda data, action: sequence.append(action))
+    monkeypatch.setattr(lifecycle, "outputs", lambda: {"foundation": {}})
+    monkeypatch.setattr(runner, "cloud_init", lambda foundation: "test-only-cloud-init")
+    monkeypatch.setattr(runner, "deploy_template", lambda *args: sequence.append("runner"))
+    monkeypatch.setattr(runner, "command_deployment", lambda *args: sequence.append("ready"))
+    runner.create(tmp_path / "manifest.json", tmp_path / "context.json")
+    assert sequence == ["full-gates", "workspace", "waiting", "full-gates", "authorized",
+                        "foundation", "runner", "ready"]
+    values = payloads[0]["parameters"]
+    assert values["fullDeploymentReference"]["value"] == "12345-1"
+    assert values["foundationTrialReference"]["value"] == ""
+    assert manifest == before
+
+
 @pytest.mark.parametrize("scope", ["workspace", "subscription"])
 def test_workspace_access_gate_requires_exact_scope_and_one_action(monkeypatch, scope):
     workspace = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/data/providers/Microsoft.OperationalInsights/workspaces/test"

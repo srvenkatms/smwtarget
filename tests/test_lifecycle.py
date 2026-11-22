@@ -56,6 +56,34 @@ def retained_secret_manifest():
     return data, vault
 
 
+def test_explicit_disposable_cost_approval_does_not_fake_other_prerequisites(monkeypatch):
+    data = manifest()
+    data.update(approvalReference="test-only-full-deployment", budgetContactEmails=["test@example.invalid"])
+    data["costApproval"] = {
+        "mode": "disposable-without-cost-ceiling",
+        "approvalReference": "test-only-direct-user-cost-approval",
+    }
+    before = copy.deepcopy(data)
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No Azure mutation permitted"))
+    with pytest.raises(ValueError, match="Unverified prerequisites:") as error:
+        lifecycle.gates(data)
+    assert "costEstimateReviewed" not in str(error.value)
+    assert "vpnAppAssignmentAndMfaVerified" in str(error.value)
+    assert "externalSecretBackupVerified" in str(error.value)
+    assert data == before
+
+
+@pytest.mark.parametrize("approval", [
+    True, {}, {"mode": "ignore"},
+    {"mode": "disposable-without-cost-ceiling", "approvalReference": " "},
+])
+def test_cost_waiver_requires_explicit_mode_and_provenance(approval):
+    data = manifest()
+    data["costApproval"] = approval
+    with pytest.raises(ValueError, match="waiver"):
+        lifecycle.cost_ceiling_waived(data)
+
+
 def test_runtime_vault_is_derived_from_both_exact_versioned_secret_references():
     data, vault = retained_secret_manifest()
     assert lifecycle.runtime_vault(data) == vault
@@ -63,9 +91,16 @@ def test_runtime_vault_is_derived_from_both_exact_versioned_secret_references():
 
 @pytest.mark.parametrize("deploy_site", [False, True])
 @pytest.mark.parametrize("explicit_audience", [False, True])
+@pytest.mark.parametrize("generation", [None, "12345-1"])
 def test_parameters_forward_configured_vpn_audience_without_overriding_bicep_default(
-        tmp_path, monkeypatch, deploy_site, explicit_audience):
+        tmp_path, monkeypatch, deploy_site, explicit_audience, generation):
     data, _ = retained_secret_manifest()
+    if generation:
+        data["fullDeployment"] = {
+            "workspaceGeneration": generation,
+            "workspaceAccessApprovalReference": "test-only-workspace-approval",
+            "workspaceNamingApprovalReference": "test-only-generation-approval",
+        }
     if explicit_audience:
         data["vpnAudience"] = "11111111-2222-4333-8444-555555555555"
     key = tmp_path / "test.pub"
@@ -83,6 +118,11 @@ def test_parameters_forward_configured_vpn_audience_without_overriding_bicep_def
         assert values["vpnAudience"] == {"value": data["vpnAudience"]}
     else:
         assert "vpnAudience" not in values
+    if generation:
+        from foundation_trial import workspace_name
+        assert values["foundationWorkspaceName"] == {"value": workspace_name(data)}
+    else:
+        assert "foundationWorkspaceName" not in values
     assert data == before
 
 

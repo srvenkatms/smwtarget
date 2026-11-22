@@ -243,6 +243,9 @@ def prepare(manifest_path, context_path):
 
 def create(manifest_path, context_path):
     manifest = prepare(manifest_path, context_path)
+    if "fullDeployment" in manifest:
+        from foundation_trial import bootstrap_workspace
+        bootstrap_workspace(manifest)
     lifecycle.deploy(manifest, "foundation")
     foundation = lifecycle.outputs()["foundation"]
     deploy_template("runner.bicep", f"runner-{reference()}", {

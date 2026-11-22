@@ -434,7 +434,9 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    or incomplete deleted-workspace inventory blocks deployment, not an assumed
    empty recycle bin. Granting this permission is not automated or authorized here.
 2. Full cost estimate within the confirmed **$1,500 monthly** budget and explicit
-   deployment approval; period confirmation alone does not satisfy this gate.
+   deployment approval, unless the manifest records the user's separately
+   approved disposable cost-ceiling waiver. Period confirmation alone does not
+   satisfy either approval path.
    Firewall/VPN/DNS/ACR/Search keep billing with VMs deallocated. Budget alerts do
    **not** enforce a hard spend cap.
 3. West US 3 service/SKU/private-link support, subscription quotas/capacity, VM
@@ -450,12 +452,22 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    registered audience `c632b3df-fb67-4d84-bdcf-b95ad541b5c8` does **not** require
    the old manual Azure VPN Client registration/admin-consent step. This does
    not prove effective group assignment, MFA policy or user entitlement.
+   `infra/tenant-vpn.bicep` now declares a retained single-tenant custom audience,
+   the Microsoft-registered client preauthorization, assignment-required service
+   principal and assignments only to the operator and administrator groups.
+   It creates no client secrets, directory roles or Conditional Access policies.
+   `scripts/vpn_access.py` requires an existing Entra Application Administrator
+   or Cloud Application Administrator context before attempting changes and
+   independently verifies the resulting group restrictions. Azure Owner,
+   Global Reader and token scopes alone are not that authority.
    An optional reviewed `vpnAudience` manifest field is forwarded unchanged to
    Bicep for both foundation and site deployment. Omitting it preserves the
-   existing Bicep default; the lifecycle does not select or create a custom app.
-   Bicep configures
-   gateway authentication, **not** tenant Conditional Access or enterprise-app
-   assignments. These tenant-admin prerequisites are not simulated as complete.
+   existing Bicep default. The separate administrator template creates a custom
+   app; the ordinary lifecycle never creates or grants tenant privileges.
+   The main environment template configures gateway authentication. Enterprise-
+   app assignments use the separate administrator entry point; tenant
+   Conditional Access remains external. These prerequisites are not simulated
+   as complete.
 5. Windows Server Entra VM sign-in requirements and supported RDP client. The
    Windows Server extension does not prove Windows client join/Intune support or
    Windows Server per-desktop Conditional Access; MFA is enforced at the VPN.
@@ -475,6 +487,80 @@ licensing, supported tenant permissions and separately approved configuration.
 `enableSentinel` explicitly gates paid workspace onboarding; security connectors
 are not invented. Full endpoint/native security acceptance is blocked until these
 are selected, approved and implemented against real prerequisites.
+The latest subscription readback found an already-enabled Defender for Servers
+Standard/P2 plan. This implementation did not enable or change that plan.
+Existing subscription entitlement is not evidence that each new site VM has
+successfully onboarded or produced native security events.
+
+### Full deployment, cost waiver and clean rebuild generations
+
+The latest direct user approval prioritizes a working disposable full Phase 1
+over a cost ceiling. Record it separately, without turning an incomplete
+estimate or unverified security flag into a success:
+
+```json
+{
+  "costApproval": {
+    "mode": "disposable-without-cost-ceiling",
+    "approvalReference": "<direct user approval reference>"
+  },
+  "fullDeployment": {
+    "workspaceGeneration": "workflow-run",
+    "workspaceAccessApprovalReference": "<workspace-only DCR grant approval>",
+    "workspaceNamingApprovalReference": "<generation-specific naming approval>"
+  },
+  "vpnApplicationApprovalReference": "<custom VPN app and approved-group assignment approval>"
+}
+```
+
+The cost waiver bypasses only the estimate ceiling/completeness and
+`costEstimateReviewed` prerequisite. The configured $1,500/month scoped budget
+and notifications remain; every identity, licensing, networking, secret-backup
+and region prerequisite remains enforced. This is not a hard spending cap.
+
+For Actions provision, `workflow-run` is replaced with the immutable run ID and
+attempt in both hosted and private jobs. Both foundation and utility deployment
+use the same `law-target-full-<generation hash>` workspace. After teardown, a new
+run uses a new name. Preflight still rejects a soft-deleted workspace matching
+the new name; unrelated old recoverable evidence is left untouched. Legacy
+manifests without `fullDeployment` remain conservatively blocked by any
+recoverable workspace in the managed data group. No purge or recovery occurs.
+
+The full hosted bootstrap creates only that generation's workspace first,
+verifies exact approval/run ownership and a single-resource inventory, and
+waits up to 20 minutes for the approved administrator's workspace-only DCR
+grant. Apply it with:
+
+```text
+python scripts/foundation_trial.py grant-workspace-access --manifest <materialized-full-manifest> --run-reference <run-id>-<attempt>
+```
+
+This command now supports both admission types without changing the one-action
+role or expanding its assignment scope. The full path does not disable human
+VPN or utility VMs and preserves the explicitly chosen Sentinel setting.
+Generation naming and staging are implemented, not a claim of live rebuild
+acceptance.
+
+Custom VPN application setup is a separate retained authentication prerequisite:
+
+```text
+python scripts/vpn_access.py deploy --manifest <full-manifest>
+python scripts/vpn_access.py verify --manifest <full-manifest>
+```
+
+Use Bicep 0.36.1+ (CI pins 0.49.2) and an already authorized Entra application
+administrator in the configured tenant. The Graph extension is pinned to
+Microsoft's v1.0:1.0.0 types. The returned `vpnAudience` must be reviewed and
+placed in the deployment manifest. Application setup does not grant its caller
+tenant privileges or change existing MFA policy. Its receipt explicitly does
+not claim a live VPN/MFA sign-in.
+
+The app, existing Entra groups, retained vault and deployment federation are
+outside the disposable three-group teardown. Rebuilding redeclares the same
+retained custom app by its immutable `uniqueName`; resource-group deletion does
+not delete Graph objects. Full acceptance still requires actual site operation,
+private ingestion, native security evidence, human VPN/MFA sign-in and a
+verified teardown followed by a working recreation.
 
 ### Retained runtime secret store
 

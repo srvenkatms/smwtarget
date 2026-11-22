@@ -2,8 +2,15 @@
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Not deployed or
-live-accepted.** Deployment is intentionally gated on full cost approval,
+live-accepted.** Deployment is intentionally gated on
 region/quota review, tenant access and actual identity/security prerequisites.
+The user has approved full deployment and waived the cost ceiling for a
+disposable lab; the $1,500/month budget remains an alert, not a hard cap.
+This does not mark unknown security prerequisites or live acceptance complete.
+Full rebuild staging now supports generation-specific private workspaces, avoiding
+silent recovery of old evidence. Declarative custom VPN application/group setup
+is provided for an authorized Entra application administrator; the current
+Global Reader context cannot apply that configuration.
 An approved, separately gated [foundation-only trial](docs/phase-1.md#approved-foundation-only-trial)
 does not authorize the four utility VMs or mark those full-lab gates complete.
 The first trial was rejected by Azure template validation. A separately approved

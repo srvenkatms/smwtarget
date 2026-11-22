@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,27 @@ def test_actions_teardown_needs_no_runtime_secret_values(tmp_path, monkeypatch, 
     environment.github_inputs("teardown", path, None)
     assert lifecycle.load_manifest(path) == data
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_full_rebuild_materializes_one_generation_for_all_jobs(tmp_path, monkeypatch, owner_dispatch):
+    data = json.loads((ROOT / "config" / "deployment.example.json").read_text())
+    data["fullDeployment"] = {"workspaceGeneration": "workflow-run"}
+    context = json.loads((ROOT / "seed" / "context.json").read_text())
+    context.update(status="approved", approvedBy="test-reviewer", approvalReference="test-only")
+    monkeypatch.setenv("TARGET_MANIFEST_JSON", json.dumps(data))
+    monkeypatch.setenv("TARGET_CONTEXT_JSON", json.dumps(context))
+    monkeypatch.setenv("TARGET_SSH_PUBLIC_KEY", "test-only-public-key")
+    monkeypatch.setenv("GITHUB_RUN_ID", "12345")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    path = tmp_path / "deployment.json"
+    environment.github_inputs("provision", path, tmp_path / "context.json")
+    assert lifecycle.load_manifest(path)["fullDeployment"]["workspaceGeneration"] == "12345-1"
+    environment.github_inputs("provision", path, tmp_path / "context.json")
+    assert lifecycle.load_manifest(path)["fullDeployment"]["workspaceGeneration"] == "12345-1"
+    monkeypatch.setenv("GITHUB_RUN_ID", "12346")
+    environment.github_inputs("provision", path, tmp_path / "context.json")
+    assert lifecycle.load_manifest(path)["fullDeployment"]["workspaceGeneration"] == "12346-1"
+    assert json.loads(os.environ["TARGET_MANIFEST_JSON"]) == data
 
 
 @pytest.fixture

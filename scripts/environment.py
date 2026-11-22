@@ -43,6 +43,10 @@ def github_inputs(action, manifest_path, context_path):
     authorize_github()
     data = json.loads(os.environ["TARGET_MANIFEST_JSON"])
     if action == "provision":
+        policy = data.get("fullDeployment")
+        if isinstance(policy, dict) and policy.get("workspaceGeneration") == "workflow-run":
+            from runner import reference
+            policy["workspaceGeneration"] = reference()
         ssh_path = manifest_path.with_suffix(".pub")
         ssh_path.parent.mkdir(parents=True, exist_ok=True)
         ssh_path.write_text(os.environ["TARGET_SSH_PUBLIC_KEY"].strip(), encoding="utf-8")

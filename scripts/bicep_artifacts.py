@@ -8,7 +8,7 @@ import sys
 
 TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-access",
              "retained-secrets", "runtime-secrets", "runtime-secret-access",
-             "workspace-bootstrap", "workspace-access")
+             "workspace-bootstrap", "workspace-access", "tenant-vpn")
 MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 
