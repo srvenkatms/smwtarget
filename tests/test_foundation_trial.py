@@ -28,6 +28,7 @@ def manifest():
         publisherObjectId="33333333-2222-4333-8444-555555555555",
         foundationTrial=dict(scope="foundation-only", plannedHours=8, planningAllowanceUsd=75,
                              hardCap=False, approvalReference="test-only-trial-approval",
+                             workspaceAccessApprovalReference="test-only-workspace-access-approval",
                              startBefore=(now + timedelta(hours=1)).isoformat(),
                              lossConfirmation=trial.CONFIRMATION))
     vault = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/rg-swutgt-retained-secrets"
@@ -248,6 +249,15 @@ def test_assignment_metadata_alone_cannot_pass_effective_access_gate(monkeypatch
     effective["value"] = permissions
     assert trial.workspace_access_ready(workspace, effective=True) is True
     assert all("sharedKeys" not in " ".join(call) for call in calls)
+
+
+def test_workspace_grant_needs_separate_key_action_approval(manifest, monkeypatch):
+    del manifest["foundationTrial"]["workspaceAccessApprovalReference"]
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No Azure before explicit key-action approval"))
+    with pytest.raises(ValueError, match="Explicit workspace-only"):
+        trial.bootstrap_workspace(manifest)
+    with pytest.raises(ValueError, match="Explicit workspace-only"):
+        trial.grant_workspace_access(manifest, "12345-1")
 
 
 @pytest.mark.parametrize("foreign", [False, True])

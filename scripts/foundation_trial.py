@@ -99,6 +99,7 @@ def workspace_access_ready(workspace_id, *, effective=False):
 
 
 def bootstrap_workspace(manifest):
+    require_workspace_access_approval(manifest)
     values = {
         "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
         "location": manifest["location"], "approvalReference": manifest["approvalReference"],
@@ -124,6 +125,7 @@ def bootstrap_workspace(manifest):
 
 def grant_workspace_access(manifest, run_reference):
     gates(manifest)
+    require_workspace_access_approval(manifest)
     if not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", run_reference or ""):
         raise ValueError("Exact admitted trial run ID-attempt required")
     run_id, attempt = run_reference.split("-")
@@ -150,6 +152,12 @@ def grant_workspace_access(manifest, run_reference):
             raise RuntimeError("Workspace-only assignment was not independently observed after administrator Bicep")
         time.sleep(10)
     print("Approved single-action role verified at the exact trial workspace; no workspace keys retrieved.")
+
+
+def require_workspace_access_approval(manifest):
+    reference = manifest.get("foundationTrial", {}).get("workspaceAccessApprovalReference")
+    if not isinstance(reference, str) or not reference.strip():
+        raise ValueError("Explicit workspace-only DCR key-action approval reference required")
 
 
 def gates(manifest, *, cleanup=False):
