@@ -248,4 +248,5 @@ def test_teardown_verifies_all_managed_resources_gone(monkeypatch, remaining):
     else:
         lifecycle.destroy({}, CONFIRMATION)
         assert not groups and not role_present and not budget_present
-    assert len([call for call in calls if call[:2] == ("group", "delete")]) == 3
+    assert [call[3] for call in calls if call[:2] == ("group", "delete")] == [
+        lifecycle.GROUPS[1], lifecycle.GROUPS[2], lifecycle.GROUPS[0]]

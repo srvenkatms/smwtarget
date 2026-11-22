@@ -245,6 +245,23 @@ def admit(path):
         output.write(f"admitted={runner.reference()}\n")
 
 
+def assert_human_vpn_disabled(gateways):
+    if len(gateways) != 1:
+        raise RuntimeError("Exactly one cloud gateway required for the foundation trial")
+    configuration = gateways[0].get("vpnClientConfiguration")
+    if configuration is None:
+        return
+    if not isinstance(configuration, dict):
+        raise RuntimeError("Malformed human VPN configuration; cannot verify it is disabled")
+    for key, value in configuration.items():
+        if value is None or value == [] or value == {}:
+            continue
+        if (key == "vpnClientProtocols" and isinstance(value, list)
+                and all(protocol in ("OpenVPN", "IkeV2") for protocol in value)):
+            continue
+        raise RuntimeError("Human VPN must remain disabled throughout the foundation trial")
+
+
 def create(path):
     manifest = prepare(path)
     bootstrap_workspace(manifest)
@@ -260,8 +277,7 @@ def create(path):
     runner.command_deployment(manifest, "ready")
     gateways = lifecycle.az("network", "vnet-gateway", "list",
                            "--resource-group", lifecycle.GROUPS[2])
-    if len(gateways) != 1 or gateways[0].get("vpnClientConfiguration"):
-        raise RuntimeError("Human VPN must remain disabled throughout the foundation trial")
+    assert_human_vpn_disabled(gateways)
     deadline = time.monotonic() + 900
     while True:
         connections = [connection for group in (lifecycle.GROUPS[0], lifecycle.GROUPS[2])

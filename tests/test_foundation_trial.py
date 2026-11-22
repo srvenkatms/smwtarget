@@ -72,6 +72,28 @@ def test_trial_approval_tag_length_is_checked_before_creation(manifest, length, 
         assert trial.gates(manifest, cleanup=True) is manifest
 
 
+def test_disabled_gateway_protocol_defaults_do_not_claim_human_vpn_is_enabled():
+    trial.assert_human_vpn_disabled([{"vpnClientConfiguration": {
+        "radiusServers": [], "vngClientConnectionConfigurations": [],
+        "vpnAuthenticationTypes": [], "vpnClientIpsecPolicies": [],
+        "vpnClientProtocols": ["OpenVPN", "IkeV2"],
+        "vpnClientRevokedCertificates": [], "vpnClientRootCertificates": [],
+    }}])
+    trial.assert_human_vpn_disabled([{"vpnClientConfiguration": None}])
+
+
+@pytest.mark.parametrize("setting", [
+    {"vpnClientAddressPool": {"addressPrefixes": ["10.250.0.0/24"]}},
+    {"vpnAuthenticationTypes": ["AAD"]}, {"aadTenant": "https://tenant.invalid"},
+    {"vpnClientRootCertificates": [{"name": "test"}]}, {"radiusServerAddress": "10.0.0.1"},
+    {"vngClientConnectionConfigurations": [{"name": "test"}]}, {"vpnClientProtocols": ["SSTP"]},
+])
+def test_trial_rejects_human_vpn_configuration_even_with_default_protocols(setting):
+    configuration = {"vpnClientProtocols": ["OpenVPN", "IkeV2"], **setting}
+    with pytest.raises(RuntimeError, match="remain disabled"):
+        trial.assert_human_vpn_disabled([{"vpnClientConfiguration": configuration}])
+
+
 @pytest.mark.parametrize("change", ["expired", "scope", "allowance", "hours", "loss", "cap",
                                   "approval", "sentinel", "recipient", "context", "budget-dates"])
 def test_trial_rejects_missing_or_broader_approval(manifest, change):

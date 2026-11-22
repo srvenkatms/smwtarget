@@ -372,6 +372,31 @@ provenance remains in session receipts rather than being squeezed into tags.
 The user subsequently requested deployment again within the agreed scope,
 authorizing one fresh same-boundary trial after this fix.
 
+[PR #9](https://github.com/srvenkatms/smwtarget/pull/9) merged at
+`450ace926e2e99079e3fa6efbe3d1f29971986e8` at 2026-11-22 17:01:03 UTC
+after all four CI jobs passed. Exact-main FIC readback and a short valid approval
+tag were verified before dispatching
+[trial 45047182776](https://github.com/srvenkatms/smwtarget/actions/runs/45047182776)
+at **17:02:40 UTC**.
+The workspace-only grant passed verification; the full foundation ARM deployment
+succeeded and the temporary management VM completed its readiness command.
+The next check stopped at 17:55:49 UTC because Azure returned a nonempty
+`vpnClientConfiguration` containing only default protocols `OpenVPN`/`IkeV2`
+and empty authentication/certificate/connection arrays. There was no client
+address pool or Entra/RADIUS authentication configuration. The source now checks
+these settings rather than treating any nonempty response object as enabled
+human VPN. Configured pools, authentication, certificates, connection settings
+and unsupported protocols still block the trial.
+
+Automatic cleanup failed at **18:21:54 UTC** because the site management subnet
+was referenced by the temporary runner NIC in the platform group. Repeating
+the same group order from the administrator context also failed. Recovery
+verified exact trial tags and budget scope, then removed **data, platform,
+site**, in that order: data endpoints reference cloud subnets, and the platform
+runner NIC references a site subnet. This order is now enforced by the lifecycle
+with regression coverage; it does not broaden deletion scope or detach
+network protections. The prior private guest acceptance was not reached.
+
 Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
 Independent readback at **05:19:56 UTC** verified all three lab groups/budget
 absent and the retained private vault/authentication intact. The consumed

@@ -445,7 +445,10 @@ def destroy(manifest, confirmation):
         assert_budget_owned(budget)
     for role_id in role_ids:
         az("role", "assignment", "delete", "--ids", role_id)
-    for name in existing:
+    # Data endpoints reference cloud subnets; the platform runner NIC references a site subnet.
+    for name in (GROUPS[1], GROUPS[2], GROUPS[0]):
+        if name not in existing:
+            continue
         az("group", "delete", "--name", name, "--yes")
     if budgets:
         az("consumption", "budget", "delete", "--budget-name", "swutgt-phase1")
