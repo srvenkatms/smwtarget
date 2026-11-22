@@ -386,6 +386,21 @@ def deploy(manifest, action, *, foundation_trial=False):
         print("ARM deployment completed. This is not live site acceptance; run verify and the acceptance matrix.")
 
 
+def assert_budget_owned(budget):
+    # CLI budget models can omit filter; validate the actual ARM resource.
+    resource_id = f"/subscriptions/{SUBSCRIPTION}/providers/Microsoft.Consumption/budgets/swutgt-phase1"
+    if budget.get("name") != "swutgt-phase1" or budget.get("id", "").casefold() != resource_id.casefold():
+        raise ValueError("Refusing to delete an unexpected budget resource")
+    actual = az("rest", "--method", "get", "--url",
+                f"https://management.azure.com{resource_id}?api-version=2023-11-01")
+    dimensions = actual.get("properties", {}).get("filter", {}).get("dimensions", {})
+    if (actual.get("id", "").casefold() != resource_id.casefold()
+            or dimensions.get("name") != "ResourceGroupName"
+            or dimensions.get("operator") != "In"
+            or sorted(dimensions.get("values", [])) != sorted(GROUPS)):
+        raise ValueError("Refusing to delete an unexpected budget with the same name")
+
+
 def destroy(manifest, confirmation):
     context()
     expected = "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE"
@@ -409,9 +424,7 @@ def destroy(manifest, confirmation):
     role_ids = external_assignments(manifest, site_vms)
     budgets = [budget for budget in az("consumption", "budget", "list") if budget["name"] == "swutgt-phase1"]
     for budget in budgets:
-        dimensions = budget.get("filter", budget.get("properties", {}).get("filter", {})).get("dimensions", {})
-        if dimensions.get("name") != "ResourceGroupName" or sorted(dimensions.get("values", [])) != sorted(GROUPS):
-            raise ValueError("Refusing to delete an unexpected budget with the same name")
+        assert_budget_owned(budget)
     for role_id in role_ids:
         az("role", "assignment", "delete", "--ids", role_id)
     for name in existing:

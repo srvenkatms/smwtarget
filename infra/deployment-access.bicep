@@ -61,6 +61,7 @@ var operations = [
   'Microsoft.Storage/storageAccounts/blobServices/write'
   'Microsoft.Resources/deployments/validate/action'
   'Microsoft.Resources/deployments/whatIf/action'
+  'Microsoft.Network/virtualNetworks/join/action'
   'Microsoft.Network/virtualNetworks/subnets/join/action'
   'Microsoft.Network/publicIPAddresses/join/action'
   'Microsoft.Network/networkInterfaces/join/action'

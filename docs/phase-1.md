@@ -179,6 +179,74 @@ completed cleanup timestamp. This closes the consumed approval even if ARM
 validation did not retain a deployment record, while leaving exact-scope cleanup
 available. It is not credential rotation or a change to full-lab approval flags.
 
+The user subsequently requested merging the manual fallback and starting one
+fresh trial. [PR #5](https://github.com/srvenkatms/smwtarget/pull/5) merged at
+`031e9064fc57bdab1c60604d3fe8ce6d0be76a5c` after all four CI jobs passed;
+the single existing FIC was independently verified at that exact SHA.
+Fresh trial [44975200529](https://github.com/srvenkatms/smwtarget/actions/runs/44975200529)
+started at 2026-11-22 02:15:05 UTC, with creation beginning at 02:19:55.
+Azure rejected the deployment at 02:26:54: the existing deployment identity
+lacks `Microsoft.Network/virtualNetworks/join/action` required by DNS Resolver,
+and public-IP creation returned `SubscriptionNotRegisteredForFeature` for
+`Microsoft.Network/AllowBringYourOwnPublicIpAddress`. The declared public IPs
+use ordinary Standard/static addresses, not custom prefixes; the feature error's
+underlying cause is not established. No permission expansion or feature
+registration was performed.
+
+Automatic cleanup stopped at 02:27:29 because the Azure CLI budget model omitted
+the actual ARM scope filter. The corrected ownership check reads the exact budget
+ARM resource and requires its filter to equal only the three managed groups;
+foreign/missing filters still fail closed. Under the existing trial cleanup
+authorization, administrator recovery verified original attempt tags and used
+that corrected check. At **02:35:04 UTC**, all three groups and their budget
+were verified absent; the retained private vault and authentication remained.
+Partial resources included VNets, NSGs, route tables and firewall policy, not a
+successful full foundation. Private checks were not reached. Reported budget
+spend of zero is delayed accounting, not proof of no charges. The consumed trial
+is closed; no additional paid attempt is authorized.
+
+The user subsequently explicitly approved adding only
+`Microsoft.Network/virtualNetworks/join/action` to the existing IaC-managed
+resource-management role, with disclosure of its subscription-wide scope.
+Administrator Bicep deployment applied that one action. Live readback at
+2026-11-22 02:49:00 UTC verified the exact added-action set, no removed actions,
+unchanged data actions/scopes, and unchanged existing role-assignment/ABAC and
+delegation semantics. Reapplying Bicep updates role timestamps; those are not
+permission differences. This resolves the declared DNS Resolver permission gap,
+not live Resolver acceptance. No lab deployment or feature registration followed.
+
+The actual compiled artifact from run 44975200529 was independently inspected:
+public-IP API `2023-11-01`, SKU `Standard`, properties exactly
+`{"publicIPAllocationMethod":"Static"}`; no emitted `ipAddress` (including null),
+custom/public prefix, IP tags, zones or SKU tier. These declarations are
+consistent with the [public-IP schema for that API](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/2023-11-01/publicipaddresses).
+No evidence-supported emitted-property/API mismatch explains the BYO feature
+demand, and no ordinary-allocation workaround is established.
+For subscription-administrator/Azure Support escalation, include subscription
+`cdc3a3af-3639-47eb-89d6-31497f8b169f`, correlation ID
+`25882e9a-44c5-49d2-af7a-f9afdbe91292`, error
+`SubscriptionNotRegisteredForFeature: Microsoft.Network/AllowBringYourOwnPublicIpAddress`,
+and failed nested deployment targets `rg-swutgt-platform/platform-network`
+and `rg-swutgt-u001-site/site-network`, with expected public-IP names
+`pip-vpn-cloud`, `pip-vpn-site`, `pip-site-firewall`. The preserved subscription
+operation errors identify those nested deployment targets, not a surviving
+individual public-IP operation after group deletion. Feature registration
+was not authorized during that investigation.
+
+The user later explicitly approved attempting only registration of
+`Microsoft.Network/AllowBringYourOwnPublicIpAddress`, not public-IP creation or
+a further paid trial. At 2026-11-22 02:58:57 UTC the administrator registration
+call succeeded, and independent feature readback returned **Registered**.
+The [feature registration API](https://learn.microsoft.com/en-us/rest/api/resources/features/register?view=rest-resources-2021-07-01)
+is a subscription-level POST prerequisite, not a lab ARM resource deployment.
+It was executed explicitly with the guarded subscription and existing tenant
+context; no shared subscription default, deployment identity permissions or
+provider registrations were changed. For recreation, read the feature state
+and require `Registered`; do not register features implicitly in lab lifecycle.
+The reported registration prerequisite is now satisfied, but successful
+public-IP allocation has **not** been re-tested. No public IP, firewall, VPN,
+lab group or additional trial was created by registration.
+
 ## Prerequisites that remain real gates
 
 Do not turn receipt flags on speculatively. Record a review reference and prove:
