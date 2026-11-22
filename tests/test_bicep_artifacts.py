@@ -84,6 +84,55 @@ def test_changed_or_cross_commit_build_is_rejected(build, mutation):
         bicep_artifacts.verify(directory, commit, digest)
 
 
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("action", ["package", "verify"])
+def test_compiled_resource_property_copy_collision_is_rejected_even_with_valid_hashes(
+        build, nested, action):
+    directory, commit, _ = build
+    resource = {
+        "type": "Microsoft.Network/routeTables", "apiVersion": "2023-11-01",
+        "name": "rt-control", "copy": {"name": "routes", "count": 3},
+        "properties": {"copy": [{"name": "routes", "count": 7, "input": {"name": "inspect"}}]},
+    }
+    if nested:
+        resource = {
+            "type": "Microsoft.Resources/deployments", "apiVersion": "2022-09-01",
+            "name": "site-network", "properties": {"template": {"resources": [resource]}}}
+    path = directory / "main.json"
+    template = json.loads(path.read_text())
+    template["resources"] = [resource]
+    path.write_text(json.dumps(template))
+    if action == "package":
+        with pytest.raises(ValueError, match="copy loop name collision: routes"):
+            bicep_artifacts.package(directory, commit)
+    else:
+        manifest = json.loads((directory / bicep_artifacts.MANIFEST).read_text())
+        manifest["files"]["main.json"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        raw = json.dumps(manifest).encode()
+        (directory / bicep_artifacts.MANIFEST).write_bytes(raw)
+        with pytest.raises(ValueError, match="copy loop name collision: routes"):
+            bicep_artifacts.verify(directory, commit, hashlib.sha256(raw).hexdigest())
+
+
+def test_copy_names_are_separate_between_resources_and_nested_templates(build):
+    directory, commit, _ = build
+    resource = {
+        "type": "Microsoft.Network/routeTables", "apiVersion": "2023-11-01",
+        "name": "rt-control", "copy": {"name": "workloadRouteTables", "count": 3},
+        "properties": {"copy": [{"name": "routes", "count": 7, "input": {"name": "inspect"}}]},
+    }
+    template = {
+        "$schema": "test-template", "resources": [{
+            "type": "Microsoft.Resources/deployments", "apiVersion": "2022-09-01",
+            "name": "network", "copy": {"name": "routes", "count": 1},
+            "properties": {"template": {"resources": [
+                resource, {**resource, "name": "rt-supervisory",
+                           "copy": {"name": "otherRouteTables", "count": 3}}]}}}]}
+    (directory / "main.json").write_text(json.dumps(template))
+    digest = bicep_artifacts.package(directory, commit)
+    assert bicep_artifacts.verify(directory, commit, digest)["commit"] == commit
+
+
 @pytest.mark.parametrize("args", [
     ["az", "group", "create", "--name", "unexpected"],
     ["az", "vm", "create", "--name", "unexpected"],

@@ -180,7 +180,9 @@ def compile_bicep():
     with tempfile.TemporaryDirectory(prefix="smwtarget-") as directory:
         output = Path(directory) / "main.json"
         run(["bicep", "build", str(template), "--outfile", str(output)])
-        return json.loads(output.read_text(encoding="utf-8-sig"))
+        compiled = json.loads(output.read_text(encoding="utf-8-sig"))
+        bicep_artifacts.validate_copy_names(compiled)
+        return compiled
 
 
 def sku_supports_deployment(sku, location, zones=()):

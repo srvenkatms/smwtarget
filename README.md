@@ -6,6 +6,9 @@ live-accepted.** Deployment is intentionally gated on full cost approval,
 region/quota review, tenant access and actual identity/security prerequisites.
 An approved, separately gated [foundation-only trial](docs/phase-1.md#approved-foundation-only-trial)
 does not authorize the four utility VMs or mark those full-lab gates complete.
+The first trial was rejected by Azure template validation; cleanup and independent
+readback verified the disposable groups/budget absent. Its bounded source fix
+does not authorize a second paid attempt.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
