@@ -24,6 +24,11 @@ separately and another paid trial requires fresh approval.
 The next explicitly approved attempt failed before foundation creation because
 its approval tag exceeded Azure's length limit. Cleanup was verified; the
 preflight now checks that limit before spending.
+The following trial created the foundation successfully but stopped at a
+false human-VPN configuration check; cleanup also exposed a cross-group NIC
+dependency. Source fixes address both. Recovery cleanup verified all three
+managed groups and budget absent at 2026-11-22 19:06:52 UTC. Private foundation
+acceptance and the four-VM live site remain unverified.
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.

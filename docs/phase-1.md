@@ -397,6 +397,12 @@ runner NIC references a site subnet. This order is now enforced by the lifecycle
 with regression coverage; it does not broaden deletion scope or detach
 network protections. The prior private guest acceptance was not reached.
 
+Recovery teardown and independent readback completed at **19:06:52 UTC**:
+all three managed groups and the budget were absent, retained private vault
+and exact-main authentication remained intact, and no workspace was purged
+or recovered. The consumed trial admission was expired. No fresh trial was
+automatically dispatched after that failure.
+
 Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
 Independent readback at **05:19:56 UTC** verified all three lab groups/budget
 absent and the retained private vault/authentication intact. The consumed
