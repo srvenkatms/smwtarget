@@ -152,11 +152,32 @@ def create(path):
     print("Private foundation checks passed; no utility VM or human-VPN acceptance is claimed.")
 
 
-def cleanup():
+def manual_cleanup_reference():
+    if os.environ.get("TARGET_LOSS_CONFIRMATION") != CONFIRMATION:
+        raise ValueError("Manual teardown requires exact evidence-loss confirmation")
+    expected = os.environ.get("TARGET_TRIAL_REFERENCE", "")
+    if not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", expected):
+        raise ValueError("Manual teardown requires the original trial run ID-attempt")
+    run_id, attempt = expected.split("-")
+    original = json.loads(lifecycle.run([
+        "gh", "api", f"repos/{runner.REPO}/actions/runs/{run_id}"]))
+    if (original.get("id") != int(run_id) or original.get("event") != "workflow_dispatch"
+            or original.get("path") != ".github/workflows/environment.yml"
+            or original.get("head_branch") != "main" or original.get("status") != "completed"
+            or original.get("repository", {}).get("full_name") != runner.REPO
+            or original.get("repository", {}).get("private") is not True
+            or original.get("actor", {}).get("id") != 66653353
+            or type(original.get("run_attempt")) is not int
+            or original["run_attempt"] < int(attempt)):
+        raise ValueError("Original owner-triggered workflow must be completed before manual teardown")
+    return expected
+
+
+def cleanup(*, manual=False):
     environment.authorize_github()
     current = runner.reference()
-    expected = os.environ.get("TARGET_TRIAL_REFERENCE", "")
-    if (not re.fullmatch(re.escape(os.environ["GITHUB_RUN_ID"]) + r"-[1-9][0-9]{0,17}", expected)
+    expected = manual_cleanup_reference() if manual else os.environ.get("TARGET_TRIAL_REFERENCE", "")
+    if not manual and (not re.fullmatch(re.escape(os.environ["GITHUB_RUN_ID"]) + r"-[1-9][0-9]{0,17}", expected)
             or int(expected.rsplit("-", 1)[1]) > int(os.environ["GITHUB_RUN_ATTEMPT"])):
         raise ValueError("Cleanup requires the admitted attempt from this workflow run")
     manifest = json.loads(os.environ["TARGET_FOUNDATION_TRIAL_JSON"])
@@ -172,6 +193,7 @@ def cleanup():
     environment.write_json(lifecycle.ROOT / ".local" / "foundation-trial-cleanup.json", {
         "workflowSha": os.environ["GITHUB_WORKFLOW_SHA"], "runReference": expected,
         "cleanupAttempt": current,
+        "manualFallback": manual,
         "managedGroupsAndBudgetVerifiedAbsent": True, "retainedVaultAndAuthenticationDeleted": False,
         "workspacePurgePerformed": False,
     })
@@ -179,12 +201,12 @@ def cleanup():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["prepare", "admit", "create", "cleanup"])
+    parser.add_argument("operation", choices=["prepare", "admit", "create", "cleanup", "manual-cleanup"])
     parser.add_argument("--manifest", type=Path, default=Path(".local/foundation-trial.json"))
     args = parser.parse_args()
     try:
-        if args.operation == "cleanup":
-            cleanup()
+        if args.operation in ("cleanup", "manual-cleanup"):
+            cleanup(manual=args.operation == "manual-cleanup")
         else:
             {"prepare": prepare, "admit": admit, "create": create}[args.operation](args.manifest)
     except (ValueError, KeyError, OSError, RuntimeError) as error:

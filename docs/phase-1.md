@@ -133,6 +133,22 @@ Rerunning only the failed cleanup job retains the original admitted reference;
 it can delete that original attempt's tagged groups without granting new creation.
 Do not rerun creation to repair cleanup.
 
+**Manual fallback (automatic cleanup remains enabled):** in GitHub Actions,
+select **Disposable Phase 1 environment**, **Run workflow** on `main`, then
+`operation=teardown-foundation-trial`. Enter the original trial's `run ID-attempt`
+as `trial_reference` and type
+`DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE` as `loss_confirmation`.
+The original owner-triggered main workflow must already be completed; an active
+run is rejected to avoid deleting resources while creation is still running.
+Exact Target ownership and the original trial tag on every existing group are
+required. An expired spending approval does not block cleanup. This operation
+does not provision resources, register a runner, restore secrets or enable a
+second trial. It deletes only the three lab groups and their matching budget,
+retains the external vault/authentication and verifies absence in a receipt.
+The full-lab `teardown` operation remains separate. The fallback must be merged
+and the exact-main trust activated before it is executable; source publication
+does not itself change trust or authorize deletion.
+
 The user separately authorized integration/merge, exact-main trust activation
 and trial execution. [PR #3](https://github.com/srvenkatms/smwtarget/pull/3) merged
 at `7c27e9595ff82f67f8885cdd992fb9af2b03cf64`; the single existing trust was
