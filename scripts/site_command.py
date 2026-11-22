@@ -40,9 +40,15 @@ def main(operation):
     role = config["role"]
     if operation not in ("verify-secret", "activate"):
         raise ValueError("Unsupported site command")
-    if subprocess.run(["systemctl", "is-active", "--quiet", "target-bootstrap"],
-                      capture_output=True).returncode == 0:
+    result = subprocess.run(["systemctl", "show", "--property=LoadState,ActiveState",
+                             "--no-pager", "target-bootstrap"], capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError("Cannot establish the installed utility service's stopped state")
+    state = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    if state.get("ActiveState") == "active":
         raise ValueError("Utility software must remain stopped until this generation's verification completes")
+    if state != {"LoadState": "loaded", "ActiveState": "inactive"}:
+        raise RuntimeError("Cannot establish the installed utility service's stopped state")
     digest = None
     if role in ("hmi", "gateway"):
         digest = verify_secret(config, os.environ.get("TARGET_SECRET_URI", ""),

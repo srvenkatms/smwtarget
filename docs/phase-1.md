@@ -433,6 +433,20 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    `Microsoft.OperationalInsights/deletedWorkspaces/read` permission. A failed
    or incomplete deleted-workspace inventory blocks deployment, not an assumed
    empty recycle bin. Granting this permission is not automated or authorized here.
+   When `enableSentinel` is true, `Microsoft.SecurityInsights` must also be
+   registered before any paid foundation creation. The current readback is
+   `NotRegistered`. Provider registration is a subscription prerequisite, not
+   an ordinary deployable Bicep resource; the lifecycle does not bypass its
+   declarative-only mutation guard. An authorized subscription administrator
+   must perform the explicit registration and verify completion:
+
+   ```powershell
+   az provider register --namespace Microsoft.SecurityInsights --subscription cdc3a3af-3639-47eb-89d6-31497f8b169f --wait
+   az provider show --namespace Microsoft.SecurityInsights --subscription cdc3a3af-3639-47eb-89d6-31497f8b169f --query registrationState -o tsv
+   ```
+
+   This registers the namespace; it does not itself onboard a workspace,
+   configure security connectors or prove native security coverage.
 2. Full cost estimate within the confirmed **$1,500 monthly** budget and explicit
    deployment approval, unless the manifest records the user's separately
    approved disposable cost-ceiling waiver. Period confirmation alone does not
@@ -471,6 +485,21 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
 5. Windows Server Entra VM sign-in requirements and supported RDP client. The
    Windows Server extension does not prove Windows client join/Intune support or
    Windows Server per-desktop Conditional Access; MFA is enforced at the VPN.
+   The supported Windows 11 client's **Use a web account to sign in** option
+   (`enablerdsaadauth:i:1`) does not require that client to be joined to the
+   target tenant. It does require a network-resolvable name matching the
+   Windows device hostname; an IP address is not supported for this mode.
+   `operator-dns.bicep` therefore declares a private `site.swutgt.internal` zone,
+   automatic site-VM registration and cloud-VNet resolution through the existing
+   DNS resolver. The Windows computer name is aligned with its VM resource name
+   (`vm-tgt-operator`, 15 characters) so registration and device naming agree.
+   Private verification checks that actual
+   computer name and its exclusive `10.50.2.5` DNS answer before reporting success.
+   After provisioning, verify the actual `vm-tgt-operator` record and
+   configure `site.swutgt.internal` as an Azure VPN Client DNS suffix before
+   connecting to `vm-tgt-operator` with the web-account option. No public DNS,
+   unreviewed static hostname or new DNS record-write permission is added.
+   Follow the [supported Windows VM sign-in requirements](https://learn.microsoft.com/entra/identity/devices/howto-vm-sign-in-azure-ad-windows).
 6. Retained RBAC-enabled Key Vault with durable, versioned certificate/auth
    secrets reachable through an approved path, external backup and rotation policy.
    Its secret values are not copied into git or ARM custom data.
@@ -495,6 +524,13 @@ Existing WDATP integration and unified server solution settings are enabled;
 Linux exclusion is disabled. Regional quota for the four D2s_v4 VMs plus the
 temporary runner and the pinned Marketplace images were independently checked.
 This is not general service-capacity or native-agent acceptance.
+The supported subscription `mdeOnboardings` readback (`2021-10-01-preview`)
+also found existing Windows and Linux onboarding packages. No package contents
+were logged or persisted. Availability alone does not establish streamlined
+connectivity, automatic per-VM installation or successful onboarding; neither
+returned package provided an explicit consolidated-domain match. The
+`nativeAgentEgressReviewed` gate remains false until the actual supported
+onboarding/connectivity configuration is established and covered by IaC.
 
 The site firewall now includes operator-only Windows Update and certificate
 validation egress, HTTPS-only Defender streamlined core/security-intelligence

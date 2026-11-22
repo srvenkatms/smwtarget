@@ -30,6 +30,14 @@ def private_endpoint(url):
             pass
 
 
+def operator_hostname(vm):
+    hostname = vm.get("osProfile", {}).get("computerName")
+    require(hostname == "vm-tgt-operator", "Windows device name must match the private RDP hostname")
+    addresses = {entry[4][0] for entry in socket.getaddrinfo(
+        hostname + ".site.swutgt.internal", 3389, type=socket.SOCK_STREAM)}
+    require(addresses == {"10.50.2.5"}, "Private operator hostname must resolve only to the intended Windows VM")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True)
@@ -58,7 +66,9 @@ def main():
         for name in ("storageUrl", "cosmosUrl", "searchUrl", "dceEndpoint", "runtimeVaultUrl"):
             private_endpoint(foundation[name])
         private_endpoint(foundation["registry"])
+        operator_hostname(next(vm for vm in vms if vm["name"] == "vm-tgt-operator"))
     print(json.dumps({"inventory": "passed", "privateDnsTls": "passed" if args.private_network else "NOT RUN",
+                      "privateOperatorDns": "passed" if args.private_network else "NOT RUN",
                       "liveAcceptance": "NOT COMPLETE: execute docs/phase-1.md acceptance matrix"}, indent=2))
 
 

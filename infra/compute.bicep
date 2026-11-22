@@ -53,7 +53,7 @@ resource vms 'Microsoft.Compute/virtualMachines@2024-07-01' = [for (spec, i) in 
       osDisk: { createOption: 'FromImage', managedDisk: { storageAccountType: 'StandardSSD_LRS' }, deleteOption: 'Delete' }
     }
     osProfile: union({
-      computerName: 'tgt-${spec.name}'
+      computerName: spec.windows ? 'vm-tgt-${spec.name}' : 'tgt-${spec.name}'
       adminUsername: adminUsername
     }, spec.windows ? {
       adminPassword: windowsPassword

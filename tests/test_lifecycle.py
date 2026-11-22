@@ -128,6 +128,22 @@ def test_staging_is_not_available_to_legacy_or_foundation_only_manifests(monkeyp
         lifecycle.deploy(manifest(), "stage")
 
 
+def test_sentinel_registration_is_required_before_paid_full_foundation(monkeypatch):
+    data = manifest()
+    data["enableSentinel"] = True
+    monkeypatch.setattr(lifecycle, "gates", lambda data: None)
+    monkeypatch.setattr(lifecycle, "context", lambda: None)
+    required = ["Microsoft.Network", "Microsoft.Compute", "Microsoft.Storage", "microsoft.insights",
+                "Microsoft.OperationalInsights", "Microsoft.DocumentDB", "Microsoft.Search",
+                "Microsoft.ContainerRegistry", "Microsoft.Consumption"]
+    def azure(*args):
+        assert args == ("provider", "list")
+        return [{"namespace": name, "registrationState": "Registered"} for name in required]
+    monkeypatch.setattr(lifecycle, "az", azure)
+    with pytest.raises(RuntimeError, match="Microsoft.SecurityInsights"):
+        lifecycle.preflight(data)
+
+
 @pytest.mark.parametrize("deploy_site", [False, True])
 @pytest.mark.parametrize("explicit_audience", [False, True])
 @pytest.mark.parametrize("generation", [None, "12345-1"])

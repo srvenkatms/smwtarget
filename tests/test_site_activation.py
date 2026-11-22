@@ -38,6 +38,34 @@ def test_intended_guest_checks_private_value_against_preserved_payload_hash(secr
     assert calls == ["https://vault.azure.net", uri + "?api-version=7.4"]
 
 
+@pytest.mark.parametrize("code,properties", [
+    (0, "LoadState=loaded\nActiveState=active"),
+    (0, "LoadState=not-found\nActiveState=inactive"),
+    (0, "LoadState=loaded\nActiveState=failed"),
+    (1, ""),
+    (4, ""),
+])
+def test_unknown_or_active_service_state_prevents_secret_read_and_activation(monkeypatch, code, properties):
+    monkeypatch.setattr(site_command.Path, "read_text", lambda *args, **kwargs: json.dumps({"role": "plant"}))
+    monkeypatch.setattr(site_command.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(returncode=code, stdout=properties))
+    monkeypatch.setattr(site_command, "verify_secret", lambda *args: pytest.fail("No private read permitted"))
+    with pytest.raises((ValueError, RuntimeError)):
+        site_command.main("activate")
+
+
+def test_loaded_inactive_service_can_activate_after_staging(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(site_command.Path, "read_text", lambda *args, **kwargs: json.dumps({"role": "plant"}))
+    def run(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stdout="ActiveState=inactive\nLoadState=loaded\n")
+    monkeypatch.setattr(site_command.subprocess, "run", run)
+    site_command.main("activate")
+    assert calls[-1] == ["systemctl", "enable", "--now", "target-bootstrap"]
+    assert json.loads(capsys.readouterr().out)["operation"] == "activate"
+
+
 @pytest.mark.parametrize("mismatch", ["public-dns", "mixed-dns", "role", "version", "hash"])
 def test_guest_secret_failure_never_starts_software(secret, monkeypatch, mismatch):
     config, uri, digest, _, calls = secret

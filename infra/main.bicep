@@ -151,6 +151,15 @@ module machines 'compute.bicep' = if (deploySite) {
   }
   dependsOn: [siteTunnel, cloudTunnel]
 }
+module operatorDns 'operator-dns.bicep' = if (enableHumanVpn) {
+  name: 'operator-private-hostnames'
+  scope: site
+  params: {
+    siteVnetId: siteNetwork.outputs.vnetId
+    cloudVnetId: cloudNetwork.outputs.vnetId
+    tags: tags
+  }
+}
 module runtimeRoles 'roles.bicep' = if (deploySite) {
   name: 'runtime-data-permissions'
   scope: data

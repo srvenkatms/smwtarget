@@ -7,6 +7,27 @@ import pytest
 import verify
 
 
+@pytest.mark.parametrize("hostname,addresses,accepted", [
+    ("vm-tgt-operator", ["10.50.2.5"], True),
+    ("tgt-operator", ["10.50.2.5"], False),
+    ("vm-tgt-operator", [], False),
+    ("vm-tgt-operator", ["20.1.2.3"], False),
+    ("vm-tgt-operator", ["10.50.2.5", "20.1.2.3"], False),
+    ("vm-tgt-operator", ["10.50.2.4"], False),
+])
+def test_web_account_rdp_requires_device_matching_private_hostname(monkeypatch, hostname, addresses, accepted):
+    def dns(name, port, **kwargs):
+        assert name == "vm-tgt-operator.site.swutgt.internal" and port == 3389
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (address, port)) for address in addresses]
+    monkeypatch.setattr(verify.socket, "getaddrinfo", dns)
+    vm = {"osProfile": {"computerName": hostname}}
+    if accepted:
+        verify.operator_hostname(vm)
+    else:
+        with pytest.raises(RuntimeError):
+            verify.operator_hostname(vm)
+
+
 @pytest.fixture
 def private_endpoint(monkeypatch):
     monkeypatch.setattr(verify.socket, "getaddrinfo", lambda *args, **kwargs: [
