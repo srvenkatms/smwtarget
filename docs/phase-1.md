@@ -231,7 +231,21 @@ and `rg-swutgt-u001-site/site-network`, with expected public-IP names
 `pip-vpn-cloud`, `pip-vpn-site`, `pip-site-firewall`. The preserved subscription
 operation errors identify those nested deployment targets, not a surviving
 individual public-IP operation after group deletion. Feature registration
-remains unapproved and was not attempted.
+was not authorized during that investigation.
+
+The user later explicitly approved attempting only registration of
+`Microsoft.Network/AllowBringYourOwnPublicIpAddress`, not public-IP creation or
+a further paid trial. At 2026-11-22 02:58:57 UTC the administrator registration
+call succeeded, and independent feature readback returned **Registered**.
+The [feature registration API](https://learn.microsoft.com/en-us/rest/api/resources/features/register?view=rest-resources-2021-07-01)
+is a subscription-level POST prerequisite, not a lab ARM resource deployment.
+It was executed explicitly with the guarded subscription and existing tenant
+context; no shared subscription default, deployment identity permissions or
+provider registrations were changed. For recreation, read the feature state
+and require `Registered`; do not register features implicitly in lab lifecycle.
+The reported registration prerequisite is now satisfied, but successful
+public-IP allocation has **not** been re-tested. No public IP, firewall, VPN,
+lab group or additional trial was created by registration.
 
 ## Prerequisites that remain real gates
 
