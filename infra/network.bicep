@@ -217,7 +217,7 @@ resource gateway 'Microsoft.Network/virtualNetworkGateways@2023-11-01' = {
     vpnType: 'RouteBased'
     activeActive: false
     enableBgp: true
-    bgpSettings: { asn: site ? 65520 : 65521 }
+    bgpSettings: { asn: site ? 65010 : 65521 }
     sku: { name: 'VpnGw1AZ', tier: 'VpnGw1AZ' }
     ipConfigurations: [{
       name: 'gateway'

@@ -247,6 +247,94 @@ The reported registration prerequisite is now satisfied, but successful
 public-IP allocation has **not** been re-tested. No public IP, firewall, VPN,
 lab group or additional trial was created by registration.
 
+The user then requested merge and deploy. [PR #6](https://github.com/srvenkatms/smwtarget/pull/6)
+merged at `1aa1ed443dd8b0f57cffdd4dfa1f31e519c50628`, with exact-main FIC
+readback and one fresh trial [44978987479](https://github.com/srvenkatms/smwtarget/actions/runs/44978987479)
+dispatched at 2026-11-22 03:05:07 UTC. The deployment got past the former
+network prerequisites: cleanup inventory later included all three public IPs,
+both gateway resources and the firewall. This is not proof every resource
+finished provisioning or that private connectivity worked.
+
+ARM returned three further concrete failures at 03:54:57 UTC:
+the Cosmos publisher assignment raced creation of the `context` container;
+the site VPN ASN `65520` was rejected as `InvalidAsn`; and both DCRs failed linked
+authorization for `Microsoft.OperationalInsights/workspaces/sharedKeys/action`.
+The source fixes explicitly depend on `sqlContainers[0]` before creating the
+Cosmos role assignment, and replace only the site ASN with `65010`, a private
+ASN used by [Azure's BGP configuration examples](https://learn.microsoft.com/en-us/azure/vpn-gateway/configure-bgp).
+Cloud ASN `65521` and all routing/security intent remain unchanged.
+
+No `listKeys`/`sharedKeys` call occurs in repository infrastructure or scripts;
+the actual DCR PUT error requires the action on the linked workspace despite
+the template containing only `workspaceResourceId`. There is no established
+keyless template workaround for that service authorization check. The action
+permits retrieval of workspace shared keys, so it must **not** be added silently
+to the subscription-wide deployment role.
+The smallest Azure-enforced scope is the exact Target workspace
+`rg-swutgt-u001-data/providers/Microsoft.OperationalInsights/workspaces/law-target-yrdoxikwabeak`.
+A separately approved administrator Bicep bootstrap can define a custom role
+containing only that action and assign it at the workspace resource (not the
+subscription). An assignable subscription scope on the role definition does not
+grant keys; the role assignment must remain workspace-scoped. This requires
+creating the workspace before the administrator grant, then creating DCRs;
+the existing all-at-once foundation flow would need an explicitly reviewed
+staging change. Its current role-delegation allowlist does not permit this new
+role, and should not be broadened just to bypass administrator approval.
+No shared keys would need to be retrieved/logged by automation, and private
+ingestion/public-access restrictions must remain unchanged. That grant/staging
+change is **not implemented or approved**.
+
+The user subsequently approved all listed pending steps on 2026-11-22:
+workspace-only grant/staging, integrating the tested Cosmos/VPN corrections,
+exact-main trust and one new same-boundary foundation trial. The new
+`workspace-bootstrap.bicep` creates only the owned data resource group and its
+private workspace. Its successful deployment, exact approval/run tags and
+single-workspace inventory must be verified before continuation; a consumed
+bootstrap cannot start another trial.
+`workspace-access.bicep` is an administrator entry point: by default it only
+defines the one-action custom role; `grantAccess=true` assigns it to the
+dedicated deployment identity at the deterministic Target workspace resource.
+Existing subscription management/delegation permissions remain unchanged.
+The role definition is retained; deleting the workspace removes its scoped grant.
+
+The admitted Actions trial waits at most 20 minutes for that exact scoped
+assignment and read-only effective-permissions verification. No keys are
+retrieved. From the existing approved human Azure context, after the active
+trial bootstrap is verified, run:
+
+```powershell
+python scripts\foundation_trial.py grant-workspace-access `
+  --manifest .local\foundation-trial.approved.json --run-reference RUN_ID-ATTEMPT
+```
+
+The command rejects foreign/inactive/non-owner runs, wrong workspace ownership,
+consumed attempts and broader role definitions. All grant mutations use Bicep.
+Timeout/failure leaves continuation blocked and independent automatic teardown
+enabled. Human VPN and utility VMs remain disabled for this trial.
+
+An early local staging regression initially lacked its new bootstrap mock and
+inadvertently created the private workspace/data group with test-only tags.
+The exact single-resource inventory and test approval/run tags were verified
+before deleting only that group; absence was verified at **2026-11-22 06:25:51 UTC**.
+No utility VMs, firewall, gateways or shared-key grant were created by that test.
+The fixture was corrected and the whole unit suite now blocks unstubbed Azure
+commands before any CLI process can start.
+
+The user then explicitly approved distinct workspace names per trial rather
+than waiting for the 14-day recovery window. Trial names are derived from the
+single-use approval, passed consistently to workspace bootstrap, foundation
+and administrator grant, and checked against the exact bootstrap inventory.
+Deleted-workspace preflight still rejects a collision with that precise name;
+other recoverable workspaces remain untouched. The normal full-lab path retains
+its conservative recovery guard. No purge or recovery was performed, and this
+naming decision is recorded separately from the key-action/trial approvals.
+
+Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
+Independent readback at **05:19:56 UTC** verified all three lab groups/budget
+absent and the retained private vault/authentication intact. The consumed
+spending admission is expired; no additional deployment or permission grant
+was attempted. Private acceptance was not reached.
+
 ## Prerequisites that remain real gates
 
 Do not turn receipt flags on speculatively. Record a review reference and prove:
