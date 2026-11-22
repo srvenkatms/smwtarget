@@ -1,8 +1,9 @@
 param location string
 param tags object
+param workspaceName string = ''
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
-  name: 'law-target-${uniqueString(subscription().id, resourceGroup().id)}'
+  name: empty(workspaceName) ? 'law-target-${uniqueString(subscription().id, resourceGroup().id)}' : workspaceName
   location: location
   tags: tags
   properties: {

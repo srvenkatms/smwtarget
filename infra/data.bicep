@@ -6,6 +6,7 @@ param enableSentinel bool
 param publisherObjectId string
 param runtimeVaultResourceId string
 param notificationEmails array
+param workspaceName string = ''
 var suffix = uniqueString(subscription().id, resourceGroup().id)
 var evidenceColumns = [
   { name: 'TimeGenerated', type: 'datetime' }
@@ -20,10 +21,10 @@ var evidenceColumns = [
 ]
 module workspaceDefinition 'workspace.bicep' = {
   name: 'workspace-definition'
-  params: { location: location, tags: tags }
+  params: { location: location, tags: tags, workspaceName: workspaceName }
 }
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
-  name: 'law-target-${suffix}'
+  name: empty(workspaceName) ? 'law-target-${suffix}' : workspaceName
 }
 resource table 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
   parent: workspace

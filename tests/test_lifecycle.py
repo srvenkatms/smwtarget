@@ -215,6 +215,22 @@ def test_regional_preflight_accepts_zone_only_sku_restrictions(preflight_inputs)
         lifecycle.preflight(data)
 
 
+def test_trial_specific_workspace_does_not_recover_a_deleted_different_name(monkeypatch):
+    prefix = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+              "/providers/Microsoft.OperationalInsights/workspaces/")
+    monkeypatch.setattr(lifecycle, "az", lambda *args: {"value": [{"id": prefix + "law-old"}]})
+    lifecycle.assert_no_recoverable_workspaces("law-new")
+    with pytest.raises(RuntimeError, match="soft-deleted"):
+        lifecycle.assert_no_recoverable_workspaces("law-old")
+    with pytest.raises(RuntimeError, match="soft-deleted"):
+        lifecycle.assert_no_recoverable_workspaces()
+
+
+def test_unmocked_azure_calls_cannot_run_from_the_unit_suite():
+    with pytest.raises(pytest.fail.Exception, match="live Azure access is prohibited"):
+        lifecycle.run(["az", "group", "list", "--subscription", lifecycle.SUBSCRIPTION])
+
+
 @pytest.mark.parametrize("subscription,group,blocked", [
     (lifecycle.SUBSCRIPTION.upper(), lifecycle.GROUPS[1].upper(), True),
     (lifecycle.SUBSCRIPTION, "unrelated-group", False),

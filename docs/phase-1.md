@@ -312,6 +312,23 @@ consumed attempts and broader role definitions. All grant mutations use Bicep.
 Timeout/failure leaves continuation blocked and independent automatic teardown
 enabled. Human VPN and utility VMs remain disabled for this trial.
 
+An early local staging regression initially lacked its new bootstrap mock and
+inadvertently created the private workspace/data group with test-only tags.
+The exact single-resource inventory and test approval/run tags were verified
+before deleting only that group; absence was verified at **2026-11-22 06:25:51 UTC**.
+No utility VMs, firewall, gateways or shared-key grant were created by that test.
+The fixture was corrected and the whole unit suite now blocks unstubbed Azure
+commands before any CLI process can start.
+
+The user then explicitly approved distinct workspace names per trial rather
+than waiting for the 14-day recovery window. Trial names are derived from the
+single-use approval, passed consistently to workspace bootstrap, foundation
+and administrator grant, and checked against the exact bootstrap inventory.
+Deleted-workspace preflight still rejects a collision with that precise name;
+other recoverable workspaces remain untouched. The normal full-lab path retains
+its conservative recovery guard. No purge or recovery was performed, and this
+naming decision is recorded separately from the key-action/trial approvals.
+
 Automatic teardown began at 03:55:02 and completed at **04:34:29 UTC**.
 Independent readback at **05:19:56 UTC** verified all three lab groups/budget
 absent and the retained private vault/authentication intact. The consumed

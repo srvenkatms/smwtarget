@@ -8,6 +8,7 @@ param allowedSubscriptionId string
 param location string
 param approvalReference string
 param foundationTrialReference string
+param workspaceName string
 
 var tags = {
   managedBy: 'smwtarget'
@@ -24,7 +25,7 @@ resource data 'Microsoft.Resources/resourceGroups@2024-03-01' = {
 module workspace 'workspace.bicep' = {
   name: 'trial-workspace'
   scope: data
-  params: { location: location, tags: tags }
+  params: { location: location, tags: tags, workspaceName: workspaceName }
 }
 output workspaceId string = workspace.outputs.id
 output runReference string = foundationTrialReference

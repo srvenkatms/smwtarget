@@ -5,6 +5,7 @@ param allowedTenantId string
 @allowed(['cdc3a3af-3639-47eb-89d6-31497f8b169f'])
 param allowedSubscriptionId string
 param grantAccess bool = false
+param workspaceName string = ''
 
 resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
   name: 'id-swutgt-github-actions'
@@ -32,7 +33,7 @@ module workspaceGrant 'workspace-role.bicep' = if (grantAccess) {
   name: 'target-workspace-link-access'
   scope: data
   params: {
-    workspaceName: 'law-target-${uniqueString(subscription().id, data.id)}'
+    workspaceName: workspaceName
     principalId: identity.properties.principalId
     roleDefinitionId: role.id
   }

@@ -207,7 +207,7 @@ def sku_supports_deployment(sku, location, zones=()):
     return True
 
 
-def assert_no_recoverable_workspaces():
+def assert_no_recoverable_workspaces(workspace_name=None):
     # Subscription listing includes workspaces whose resource group was deleted.
     url = (f"https://management.azure.com/subscriptions/{SUBSCRIPTION}"
            "/providers/Microsoft.OperationalInsights/deletedWorkspaces?api-version=2023-09-01")
@@ -232,7 +232,8 @@ def assert_no_recoverable_workspaces():
             raise RuntimeError("Deleted workspace inventory has an invalid resource ID; fresh rebuild is blocked")
         # The data group is exclusively Target-owned; conservatively block any
         # recoverable workspace there rather than reimplement ARM uniqueString().
-        if resource_id.casefold().startswith(prefix):
+        if resource_id.casefold().startswith(prefix) and (
+                workspace_name is None or resource_id.casefold() == prefix + workspace_name.casefold()):
             conflicts.append(resource_id)
     if conflicts:
         raise RuntimeError(
@@ -257,7 +258,11 @@ def preflight(manifest, *, foundation_trial=False, workspace_bootstrapped=False)
     missing = {name for name in required if name.casefold() not in registered}
     if missing:
         raise RuntimeError(f"Providers require authorized registration: {sorted(missing)}")
-    assert_no_recoverable_workspaces()
+    if foundation_trial:
+        from foundation_trial import workspace_name
+        assert_no_recoverable_workspaces(workspace_name(manifest))
+    else:
+        assert_no_recoverable_workspaces()
     skus = az("vm", "list-skus", "--location", manifest["location"], "--resource-type", "virtualMachines",
               "--all")
     for name in (manifest["linuxVmSize"], manifest["windowsVmSize"]):
@@ -373,6 +378,9 @@ def deploy(manifest, action, *, foundation_trial=False, workspace_bootstrapped=F
         deployment_name = trial_deployment_name(manifest)
         values["parameters"].update(enableHumanVpn={"value": False},
                                     foundationTrialReference={"value": reference()})
+        if workspace_bootstrapped:
+            from foundation_trial import workspace_name
+            values["parameters"]["foundationWorkspaceName"] = {"value": workspace_name(manifest)}
     # A private temporary file is necessary for CLI secure parameters. Use the user's
     # protected temp directory; never persist parameter files or secrets in the repository.
     with tempfile.TemporaryDirectory(prefix="smwtarget-") as directory:

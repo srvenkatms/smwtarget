@@ -29,6 +29,7 @@ def manifest():
         foundationTrial=dict(scope="foundation-only", plannedHours=8, planningAllowanceUsd=75,
                              hardCap=False, approvalReference="test-only-trial-approval",
                              workspaceAccessApprovalReference="test-only-workspace-access-approval",
+                             workspaceNamingApprovalReference="test-only-naming-approval",
                              startBefore=(now + timedelta(hours=1)).isoformat(),
                              lossConfirmation=trial.CONFIRMATION))
     vault = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/rg-swutgt-retained-secrets"
@@ -147,7 +148,7 @@ def test_admission_survives_first_deployment_failure_for_independent_cleanup(
 @pytest.fixture
 def staged_workspace(manifest, operation, monkeypatch):
     workspace_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
-                    "/providers/Microsoft.OperationalInsights/workspaces/law-target-yrdoxikwabeak")
+                    "/providers/Microsoft.OperationalInsights/workspaces/" + trial.workspace_name(manifest))
     state = {
         "history": [{"name": trial.workspace_bootstrap_name(manifest)}],
         "bootstrap": {"properties": {"provisioningState": "Succeeded", "outputs": {

@@ -22,6 +22,7 @@ param publisherObjectId string
 param vpnAudience string = 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
 param enableHumanVpn bool = true
 param foundationTrialReference string = ''
+param foundationWorkspaceName string = ''
 @description('Existing secret resource IDs to scope Key Vault Secrets User assignments.')
 #disable-next-line secure-secrets-in-params
 param hmiSecretResourceId string = ''
@@ -123,6 +124,7 @@ module stores 'data.bicep' = {
     publisherObjectId: publisherObjectId
     runtimeVaultResourceId: runtimeVaultResourceId
     notificationEmails: budgetContactEmails
+    workspaceName: foundationWorkspaceName
   }
 }
 module machines 'compute.bicep' = if (deploySite) {

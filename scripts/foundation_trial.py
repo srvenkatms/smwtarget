@@ -27,6 +27,11 @@ def workspace_bootstrap_name(manifest):
     return deployment_name(manifest) + "-workspace"
 
 
+def workspace_name(manifest):
+    return "law-target-trial-" + hashlib.sha256(
+        manifest["foundationTrial"]["approvalReference"].encode()).hexdigest()[:13]
+
+
 def assert_fresh(manifest, *, workspace_bootstrapped=False, expected_reference=None):
     history = lifecycle.az("deployment", "sub", "list")
     if any(item["name"] == deployment_name(manifest) for item in history):
@@ -48,7 +53,7 @@ def assert_fresh(manifest, *, workspace_bootstrapped=False, expected_reference=N
         if (properties.get("provisioningState") != "Succeeded"
                 or outputs.get("runReference", {}).get("value") != expected_reference
                 or outputs.get("approvalReference", {}).get("value") != manifest["approvalReference"]
-                or not re.fullmatch(re.escape(prefix) + r"law-target-[a-z0-9]{13}", workspace_id)):
+                or workspace_id != prefix + workspace_name(manifest)):
             raise ValueError("Workspace bootstrap must belong to this exact admitted trial and approval")
     for group in lifecycle.GROUPS:
         if lifecycle.az("group", "exists", "--name", group):
@@ -104,6 +109,7 @@ def bootstrap_workspace(manifest):
         "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
         "location": manifest["location"], "approvalReference": manifest["approvalReference"],
         "foundationTrialReference": runner.reference(),
+        "workspaceName": workspace_name(manifest),
     }
     with tempfile.TemporaryDirectory(prefix="target-workspace-") as directory:
         path = Path(directory) / "parameters.json"
@@ -145,7 +151,8 @@ def grant_workspace_access(manifest, run_reference):
                  "--location", manifest["location"],
                  "--template-file", str(lifecycle.bicep_template("workspace-access")),
                  "--parameters", f"allowedTenantId={lifecycle.TENANT}",
-                 f"allowedSubscriptionId={lifecycle.SUBSCRIPTION}", "grantAccess=true")
+                 f"allowedSubscriptionId={lifecycle.SUBSCRIPTION}", "grantAccess=true",
+                 f"workspaceName={workspace_name(manifest)}")
     deadline = time.monotonic() + 180
     while not workspace_access_ready(workspace_id):
         if time.monotonic() >= deadline:
@@ -158,6 +165,9 @@ def require_workspace_access_approval(manifest):
     reference = manifest.get("foundationTrial", {}).get("workspaceAccessApprovalReference")
     if not isinstance(reference, str) or not reference.strip():
         raise ValueError("Explicit workspace-only DCR key-action approval reference required")
+    naming = manifest.get("foundationTrial", {}).get("workspaceNamingApprovalReference")
+    if not isinstance(naming, str) or not naming.strip():
+        raise ValueError("Explicit trial-specific workspace naming approval reference required")
 
 
 def gates(manifest, *, cleanup=False):
