@@ -216,6 +216,63 @@ def guest(tmp_path, monkeypatch):
     return opener
 
 
+@pytest.fixture
+def manual_operation(operation, monkeypatch):
+    monkeypatch.setenv("TARGET_TRIAL_REFERENCE", "98765-1")
+    monkeypatch.setenv("TARGET_LOSS_CONFIRMATION", trial.CONFIRMATION)
+    original = dict(id=98765, event="workflow_dispatch", path=".github/workflows/environment.yml",
+                    head_branch="main", status="completed", run_attempt=1,
+                    repository=dict(full_name=runner.REPO, private=True), actor=dict(id=66653353))
+    monkeypatch.setattr(lifecycle, "run", lambda *args: json.dumps(original))
+    return original
+
+
+@pytest.mark.parametrize("change", ["confirmation", "reference", "active", "repository", "actor", "attempt"])
+def test_manual_fallback_rejects_unconfirmed_foreign_or_active_runs(manual_operation, monkeypatch, change):
+    if change == "confirmation":
+        monkeypatch.setenv("TARGET_LOSS_CONFIRMATION", "")
+    elif change == "reference":
+        monkeypatch.setenv("TARGET_TRIAL_REFERENCE", "98765")
+    elif change == "active":
+        manual_operation["status"] = "in_progress"
+    elif change == "repository":
+        manual_operation["repository"]["full_name"] = "someone/else"
+    elif change == "actor":
+        manual_operation["actor"]["id"] = 1
+    else:
+        manual_operation["run_attempt"] = 0
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No Azure access for invalid manual input"))
+    with pytest.raises(ValueError):
+        trial.cleanup(manual=True)
+
+
+@pytest.mark.parametrize("foreign", [False, True])
+def test_manual_fallback_after_expiry_only_deletes_original_trial_tags(
+        manifest, manual_operation, monkeypatch, tmp_path, foreign):
+    manifest["foundationTrial"]["startBefore"] = "2020-01-01T00:00:00Z"
+    monkeypatch.setenv("TARGET_FOUNDATION_TRIAL_JSON", json.dumps(manifest))
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    def azure(*args):
+        if args[:2] == ("group", "exists"):
+            return True
+        return dict(name=args[-1], tags=dict(
+            managedBy="smwtarget", environment="swutgt-phase1",
+            foundationTrial="other-1" if foreign else "98765-1"))
+    monkeypatch.setattr(lifecycle, "az", azure)
+    calls = []
+    monkeypatch.setattr(lifecycle, "destroy", lambda *args: calls.append(args))
+    if foreign:
+        with pytest.raises(ValueError, match="another run"):
+            trial.cleanup(manual=True)
+        assert not calls
+    else:
+        trial.cleanup(manual=True)
+        assert len(calls) == 1
+        receipt = json.loads((tmp_path / ".local" / "foundation-trial-cleanup.json").read_text())
+        assert receipt["runReference"] == "98765-1"
+        assert receipt["manualFallback"] is True
+
+
 def test_private_checks_require_real_authenticated_scoped_reads_without_printing_tokens(guest, capsys):
     runner_guest.verify_foundation()
     requests = [call.args[0] for call in guest.open.call_args_list]
