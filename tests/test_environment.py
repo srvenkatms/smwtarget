@@ -151,6 +151,45 @@ def test_provision_orders_full_rebuild_without_overwriting_approval_inputs(provi
     assert effective["prerequisites"] == json.loads(before)["prerequisites"]
 
 
+@pytest.mark.parametrize("private_read_succeeds", [True, False])
+def test_full_provision_stages_identity_and_proves_recovery_before_software_activation(
+        provision_inputs, monkeypatch, private_read_succeeds):
+    import site_activation
+    manifest_path, context_path, calls, _ = provision_inputs
+    data = json.loads(manifest_path.read_text())
+    data["fullDeployment"] = {"workspaceGeneration": "12345-1"}
+    environment.write_json(manifest_path, data)
+    before = manifest_path.read_bytes()
+    monkeypatch.setattr(lifecycle, "preparation_gates", lambda data: calls.append("preparation"))
+    monkeypatch.setattr(lifecycle, "preflight", lambda data, **kwargs: calls.append("preflight"))
+    def verify(data):
+        calls.append("private-runtime-read")
+        assert data["prerequisites"]["externalSecretBackupVerified"] is False
+        if not private_read_succeeds:
+            raise ValueError("Private runtime mismatch")
+        return {"utilitySoftwareActivated": False, "privateValueReadVerified": True}
+    def gates(data):
+        assert data["prerequisites"]["externalSecretBackupVerified"] is True
+        calls.append("activation-gates")
+    def activate(data, receipt):
+        assert receipt["privateValueReadVerified"] is True
+        calls.append("activate")
+    monkeypatch.setattr(site_activation, "verify_runtime_secrets", verify)
+    monkeypatch.setattr(site_activation, "activate", activate)
+    monkeypatch.setattr(lifecycle, "gates", gates)
+    if private_read_succeeds:
+        environment.provision(manifest_path, context_path)
+        assert calls.index("stage") < calls.index("private-runtime-read") < calls.index("activation-gates") < calls.index("activate")
+    else:
+        with pytest.raises(ValueError, match="mismatch"):
+            environment.provision(manifest_path, context_path)
+        assert "stage" in calls and "activate" not in calls and "activation-gates" not in calls
+    assert "deploy" not in calls
+    assert manifest_path.read_bytes() == before
+    effective = json.loads(manifest_path.with_name("deployment.provisioned.json").read_text())
+    assert effective["prerequisites"]["externalSecretBackupVerified"] is private_read_succeeds
+
+
 def test_actual_regressions_use_the_images_built_for_this_rebuild(provision_inputs, monkeypatch):
     manifest_path, context_path, _, _ = provision_inputs
     monkeypatch.setenv("TARGET_OPENPLC_TEST_IMAGE", "unrelated:old")

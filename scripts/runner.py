@@ -260,7 +260,7 @@ def create(manifest_path, context_path):
 def register(manifest_path):
     environment.authorize_github()
     manifest = lifecycle.load_manifest(manifest_path)
-    lifecycle.gates(manifest)
+    lifecycle.preparation_gates(manifest)
     lifecycle.context()
     if len(inventory()) != 3 or matching_runners():
         raise RuntimeError("Fresh complete temporary runner required before registration")

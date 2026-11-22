@@ -244,6 +244,8 @@ jobs:
       TARGET_TUNNEL_KEY: ${{ secrets.TARGET_TUNNEL_KEY }}
       TARGET_RUNNER_APP_ID: ${{ vars.TARGET_RUNNER_APP_ID }}
       TARGET_RUNNER_APP_KEY: ${{ secrets.TARGET_RUNNER_APP_KEY }}
+      TARGET_RUNTIME_RECOVERY_JSON: ${{ secrets.TARGET_RUNTIME_RECOVERY_JSON }}
+      TARGET_RUNTIME_RECOVERY_SHA256: ${{ vars.TARGET_RUNTIME_RECOVERY_SHA256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -273,7 +275,7 @@ jobs:
           import environment, lifecycle
           from publish_context import validate
           environment.github_inputs("provision", Path(".local/actions-deployment.json"), Path(".local/actions-context.json"))
-          manifest = lifecycle.gates(lifecycle.load_manifest(".local/actions-deployment.json"))
+          manifest = lifecycle.preparation_gates(lifecycle.load_manifest(".local/actions-deployment.json"))
           validate(__import__("json").loads(Path(".local/actions-context.json").read_text()), approved=True)
           lifecycle.parameters(manifest)
           PY
@@ -347,6 +349,8 @@ jobs:
       TARGET_SSH_PUBLIC_KEY: ${{ vars.TARGET_SSH_PUBLIC_KEY }}
       TARGET_WINDOWS_PASSWORD: ${{ secrets.TARGET_WINDOWS_PASSWORD }}
       TARGET_TUNNEL_KEY: ${{ secrets.TARGET_TUNNEL_KEY }}
+      TARGET_RUNTIME_RECOVERY_JSON: ${{ secrets.TARGET_RUNTIME_RECOVERY_JSON }}
+      TARGET_RUNTIME_RECOVERY_SHA256: ${{ vars.TARGET_RUNTIME_RECOVERY_SHA256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

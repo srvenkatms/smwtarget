@@ -123,7 +123,9 @@ def cost_ceiling_waived(manifest):
     return True
 
 
-def gates(manifest):
+def gates(manifest, *, private_access_pending=False):
+    if private_access_pending and "fullDeployment" not in manifest:
+        raise ValueError("Private verification staging requires the approved full-deployment policy")
     if not manifest.get("location") or manifest["location"] != "westus3":
         raise ValueError("Only preferred candidate westus3 is configured; another region requires reviewed code/config")
     if manifest.get("budgetAmount") != 1500 or manifest.get("budgetPeriod") not in ("Monthly", "Quarterly", "Annually"):
@@ -147,6 +149,7 @@ def gates(manifest):
             raise ValueError("Reviewed estimate exceeds budget or is incomplete; no automatic topology downgrade")
     missing = [key for key in APPROVALS
                if not (waiver and key == "costEstimateReviewed")
+               and not (private_access_pending and key == "externalSecretBackupVerified")
                and manifest.get("prerequisites", {}).get(key) is not True]
     if missing:
         raise ValueError("Unverified prerequisites: " + ", ".join(missing))
@@ -162,6 +165,15 @@ def gates(manifest):
     if manifest.get("enableSentinel") and not manifest.get("sentinelApprovalReference"):
         raise ValueError("Paid Sentinel onboarding requires an explicit approval reference")
     runtime_vault(manifest)
+    return manifest
+
+
+def preparation_gates(manifest):
+    if "fullDeployment" not in manifest:
+        return gates(manifest)
+    gates(manifest, private_access_pending=True)
+    from restore_runtime_secrets import checked_record
+    checked_record()
     return manifest
 
 
@@ -269,10 +281,12 @@ def assert_no_recoverable_workspaces(workspace_name=None):
             "separate explicit review and approval; no workspace was purged or recovered.")
 
 
-def preflight(manifest, *, foundation_trial=False, workspace_bootstrapped=False):
+def preflight(manifest, *, foundation_trial=False, workspace_bootstrapped=False, private_access_pending=False):
     if foundation_trial:
         from foundation_trial import gates as trial_gates
         trial_gates(manifest)
+    elif private_access_pending:
+        preparation_gates(manifest)
     else:
         gates(manifest)
     context()
@@ -384,6 +398,9 @@ def external_assignments(manifest, vms):
 
 
 def deploy(manifest, action, *, foundation_trial=False, workspace_bootstrapped=False):
+    pending = "fullDeployment" in manifest and action in ("foundation", "stage")
+    if action == "stage" and not pending:
+        raise ValueError("Stopped utility-VM staging requires the approved full-deployment policy")
     if foundation_trial:
         if action != "foundation":
             raise ValueError("Foundation trial cannot deploy utility VMs or another action")
@@ -391,10 +408,12 @@ def deploy(manifest, action, *, foundation_trial=False, workspace_bootstrapped=F
             preflight(manifest, foundation_trial=True, workspace_bootstrapped=True)
         else:
             preflight(manifest, foundation_trial=True)
+    elif pending:
+        preflight(manifest, private_access_pending=True)
     else:
         preflight(manifest)
     compile_bicep()
-    site = action == "deploy"
+    site = action in ("deploy", "stage")
     if action == "foundation" and az("group", "exists", "--name", GROUPS[0]):
         if az("vm", "list", "--resource-group", GROUPS[0]):
             raise ValueError("Foundation cannot overwrite lifecycle outputs after site provisioning; use deploy")
@@ -491,7 +510,7 @@ def destroy(manifest, confirmation):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["validate", "preflight", "plan", "foundation", "deploy", "destroy", "outputs"])
+    parser.add_argument("action", choices=["validate", "preflight", "plan", "foundation", "stage", "deploy", "destroy", "outputs"])
     parser.add_argument("--manifest")
     parser.add_argument("--confirm")
     args = parser.parse_args()

@@ -572,6 +572,48 @@ VPN or utility VMs and preserves the explicitly chosen Sentinel setting.
 Generation naming and staging are implemented, not a claim of live rebuild
 acceptance.
 
+Full provision separates predeployment review from private runtime acceptance.
+`preparation_gates` enforces every existing prerequisite except
+`externalSecretBackupVerified`, then independently validates the current
+GitHub recovery payload against its preserved fingerprint, certificate/key
+pairs, expiry and password hash. It does not set that pending flag true.
+Only an approved `fullDeployment` manifest can use this preparation path;
+legacy manifests and foundation-only trials do not gain a utility staging
+exception. Cost and all other security gates retain their existing semantics.
+
+After the foundation/private runner and immutable image publication, the
+`stage` lifecycle action creates the four VMs, their system-assigned identities
+and existing exact HMI/edge secret assignments. Linux cloud-init installs the
+dependencies but leaves `target-bootstrap` disabled and stopped, including on
+reboot. It starts neither OpenPLC, the HMI nor the collector/relay. The Windows
+desktop and approved host-monitoring/identity extensions can provision at this
+stage; that is not utility software or PLC ingestion activation.
+
+`site-command.bicep` then invokes the HMI and edge guests individually through
+managed Run Command. Each guest verifies that its exact versioned vault URI
+resolves only into the private endpoint subnet and performs normal
+certificate-verified HTTPS retrieval using **its own system-assigned identity**.
+Canonical payload hashes must equal the independently preserved, cryptographically
+validated recovery source. No secret contents or bearer tokens enter command
+parameters, cloud-init, receipts or logs; the temporary runner receives no
+vault data-plane permissions.
+
+Both reads must succeed before `externalSecretBackupVerified` is set in a new
+effective manifest. The original approved inputs remain unchanged. The receipt
+binds the two versioned URIs, payload/source hashes, intended principals, image
+digests, approval and deployment generation. Activation rechecks that binding
+and the current VM identities, and the HMI/edge repeat their own secret comparison
+before enabling software. Failed or stale verification prevents activation;
+failed activation is surfaced and leaves a potentially partial environment
+requiring inspection and the existing exact-scope teardown. This is no promise
+of atomic rollout or automatic rollback.
+
+Private equality plus independently preserved recovery material proves the
+predeployment backup/consumption prerequisite, not an actual evidence backup,
+destructive secret-loss recovery drill or full site acceptance. The later
+teardown/recreation test remains mandatory. Utility evidence is lost when its
+stores are destroyed unless separately exported and restored.
+
 Custom VPN application setup is a separate retained authentication prerequisite:
 
 ```text

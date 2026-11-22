@@ -89,6 +89,45 @@ def test_runtime_vault_is_derived_from_both_exact_versioned_secret_references():
     assert lifecycle.runtime_vault(data) == vault
 
 
+def test_private_preparation_defers_only_retrieval_and_checks_actual_recovery_source(monkeypatch):
+    import restore_runtime_secrets
+    data, _ = retained_secret_manifest()
+    data.update(
+        approvalReference="test-only-full-approval", budgetContactEmails=["test@example.invalid"],
+        operatorGroupObjectId="1" * 36, administratorGroupObjectId="2" * 36, publisherObjectId="3" * 36,
+        linuxImageVersion="24.04.202611170", windowsImageVersion="20348.5773.261025",
+        costApproval={"mode": "disposable-without-cost-ceiling", "approvalReference": "test-only-cost-approval"},
+        fullDeployment={"workspaceGeneration": "12345-1",
+                        "workspaceAccessApprovalReference": "test-only-scoped-access-approval",
+                        "workspaceNamingApprovalReference": "test-only-naming-approval"},
+        prerequisites={key: key != "externalSecretBackupVerified" for key in lifecycle.APPROVALS})
+    source_checks = []
+    monkeypatch.setattr(restore_runtime_secrets, "checked_record", lambda: source_checks.append(True))
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No Azure operation during offline gates"))
+    before = copy.deepcopy(data)
+    assert lifecycle.preparation_gates(data) is data
+    assert source_checks == [True]
+    assert data == before
+    with pytest.raises(ValueError, match="externalSecretBackupVerified"):
+        lifecycle.gates(data)
+    data["prerequisites"]["vpnAppAssignmentAndMfaVerified"] = False
+    with pytest.raises(ValueError, match="vpnAppAssignmentAndMfaVerified"):
+        lifecycle.preparation_gates(data)
+    assert source_checks == [True]
+    data["prerequisites"]["vpnAppAssignmentAndMfaVerified"] = True
+    def changed_source():
+        raise ValueError("Recovery source fingerprint mismatch")
+    monkeypatch.setattr(restore_runtime_secrets, "checked_record", changed_source)
+    with pytest.raises(ValueError, match="fingerprint"):
+        lifecycle.preparation_gates(data)
+
+
+def test_staging_is_not_available_to_legacy_or_foundation_only_manifests(monkeypatch):
+    monkeypatch.setattr(lifecycle, "preflight", lambda *args, **kwargs: pytest.fail("No preflight or spending"))
+    with pytest.raises(ValueError, match="Stopped utility-VM staging"):
+        lifecycle.deploy(manifest(), "stage")
+
+
 @pytest.mark.parametrize("deploy_site", [False, True])
 @pytest.mark.parametrize("explicit_audience", [False, True])
 @pytest.mark.parametrize("generation", [None, "12345-1"])

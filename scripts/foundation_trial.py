@@ -119,7 +119,7 @@ def bootstrap_workspace(manifest):
     require_workspace_access_approval(manifest)
     full = "fullDeployment" in manifest
     if full:
-        lifecycle.gates(manifest)
+        lifecycle.preparation_gates(manifest)
         lifecycle.context()
         assert_fresh(manifest)
     values = {
@@ -142,14 +142,14 @@ def bootstrap_workspace(manifest):
           flush=True)
     deadline = time.monotonic() + 1200
     while not workspace_access_ready(workspace_id, effective=True):
-        lifecycle.gates(manifest) if full else gates(manifest)
+        lifecycle.preparation_gates(manifest) if full else gates(manifest)
         if time.monotonic() >= deadline:
             raise RuntimeError("Administrator workspace-only DCR grant not observed; no foundation continuation")
         time.sleep(15)
 
 
 def grant_workspace_access(manifest, run_reference):
-    lifecycle.gates(manifest) if "fullDeployment" in manifest else gates(manifest)
+    lifecycle.gates(manifest, private_access_pending=True) if "fullDeployment" in manifest else gates(manifest)
     require_workspace_access_approval(manifest)
     if not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", run_reference or ""):
         raise ValueError("Exact admitted trial run ID-attempt required")

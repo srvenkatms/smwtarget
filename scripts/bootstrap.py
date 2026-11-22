@@ -37,6 +37,9 @@ def render(manifest, foundation):
             {"path": "/etc/docker/daemon.json", "permissions": "0644",
              "content": json.dumps({"ip-forward": False, "iptables": False, "ip6tables": False, "bridge": "none"})},
         ]
+        if "fullDeployment" in manifest:
+            files.append({"path": "/opt/target/site_command.py", "permissions": "0700",
+                          "content": (BASE / "site_command.py").read_text()})
         unit = """[Unit]
 Description=Target immutable site bootstrap
 After=network-online.target docker.service
@@ -52,12 +55,14 @@ RestartSec=30
 WantedBy=multi-user.target
 """
         files.append({"path": "/etc/systemd/system/target-bootstrap.service", "permissions": "0644", "content": unit})
+        staged = "fullDeployment" in manifest
         document = "#cloud-config\n" + json.dumps({
             "package_update": True, "packages": ["docker.io", "python3", "rsyslog"],
             "write_files": files,
             "runcmd": [["systemctl", "enable", "docker"], ["systemctl", "restart", "docker"],
                        ["systemctl", "daemon-reload"],
-                       ["systemctl", "enable", "--now", "target-bootstrap"]],
+                       ["systemctl", "disable", "target-bootstrap"] if staged
+                       else ["systemctl", "enable", "--now", "target-bootstrap"]],
         })
         if len(document.encode()) > 65535:
             raise ValueError("Cloud-init exceeds Azure customData limit")

@@ -58,11 +58,14 @@ def github_inputs(action, manifest_path, context_path):
 
 def check_provision(manifest_path, context_path):
     manifest = lifecycle.load_manifest(manifest_path)
-    lifecycle.gates(manifest)
+    lifecycle.preparation_gates(manifest)
     validate(json.loads(context_path.read_text(encoding="utf-8")), approved=True)
     # Fail on missing bootstrap inputs before creating any paid foundations.
     lifecycle.parameters(manifest)
-    lifecycle.preflight(manifest)
+    if "fullDeployment" in manifest:
+        lifecycle.preflight(manifest, private_access_pending=True)
+    else:
+        lifecycle.preflight(manifest)
     if lifecycle.az("group", "exists", "--name", lifecycle.GROUPS[0]):
         if lifecycle.az("vm", "list", "--resource-group", lifecycle.GROUPS[0]):
             raise ValueError("Provision does not replace running VMs; explicitly tear down the lab first")
@@ -104,7 +107,21 @@ def provision(manifest_path, context_path, image_archive=None):
     render(effective, foundation)
     effective_path = manifest_path.with_name(manifest_path.stem + ".provisioned.json")
     write_json(effective_path, effective)
-    lifecycle.deploy(effective, "deploy")
+    if "fullDeployment" in effective:
+        import site_activation
+        lifecycle.deploy(effective, "stage")
+        receipt = site_activation.verify_runtime_secrets(effective)
+        environment_receipt = effective_path.with_name(effective_path.stem + ".runtime-verification.json")
+        write_json(environment_receipt, receipt)
+        effective = {**effective, "prerequisites": {
+            **effective["prerequisites"], "externalSecretBackupVerified": True}}
+        write_json(effective_path, effective)
+        lifecycle.gates(effective)
+        site_activation.activate(effective, receipt)
+        receipt["utilitySoftwareActivated"] = True
+        write_json(environment_receipt, receipt)
+    else:
+        lifecycle.deploy(effective, "deploy")
     for script, args in (
         ("initialize_search.py", ["--manifest", str(effective_path)]),
         ("publish_context.py", [str(context_path), "--publish", "--manifest", str(effective_path)]),

@@ -60,6 +60,7 @@ jobs:
           bicep build infra/workspace-bootstrap.bicep --outfile "$RUNNER_TEMP/target-bicep-build/workspace-bootstrap.json"
           bicep build infra/workspace-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/workspace-access.json"
           bicep build infra/tenant-vpn.bicep --outfile "$RUNNER_TEMP/target-bicep-build/tenant-vpn.json"
+          bicep build infra/site-command.bicep --outfile "$RUNNER_TEMP/target-bicep-build/site-command.json"
       - name: Bind compiled templates to this immutable commit
         id: package
         run: |

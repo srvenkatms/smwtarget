@@ -292,7 +292,7 @@ def test_full_bootstrap_waits_for_workspace_authorization_before_foundation(
     before = copy.deepcopy(manifest)
     sequence, payloads = [], []
     monkeypatch.setattr(runner, "prepare", lambda *args: manifest)
-    monkeypatch.setattr(lifecycle, "gates", lambda data: sequence.append("full-gates"))
+    monkeypatch.setattr(lifecycle, "preparation_gates", lambda data: sequence.append("full-gates"))
     monkeypatch.setattr(trial, "assert_fresh", lambda *args, **kwargs: "test-workspace")
     monkeypatch.setattr(lifecycle, "bicep_template", lambda name: Path(name + ".json"))
     def azure(*args):
