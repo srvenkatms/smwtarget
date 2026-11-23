@@ -32,6 +32,11 @@ def checked_site(manifest):
     config = json.loads(configs[0])
     effective = {**manifest, **{key: config[key] for key in ("runtimeImage", "openplcImage")}}
     expected = lifecycle.parameters(effective, deploy_site=True, foundation=foundation)["parameters"]
+    if custom_data != expected["linuxCustomData"]["value"]:
+        from repair_logging import legacy_custom_data
+        legacy = legacy_custom_data(expected["linuxCustomData"]["value"])
+        if custom_data == legacy:
+            expected["linuxCustomData"]["value"] = legacy
     if any(parameters.get(key, {}).get("value") != value["value"] for key, value in expected.items()
            if key not in ("windowsPassword", "tunnelKey")):
         raise ValueError("Finalization cannot adopt changed site parameters, images, software or approval")

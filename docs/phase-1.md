@@ -131,6 +131,24 @@ GitHub run identity. Only the source-controlled read-only inspector executes;
 no credentials, arbitrary script, service restart or site replacement is
 submitted. Preserve failed run records rather than overwriting their commands.
 
+The original bootstrap configured `unix:///dev/log` (stream) for the native
+datagram syslog socket. The first container remains `Created` with Docker exit
+125 while all three bootstrap units auto-retry; completed activation commands
+were not proof of running applications. Fresh bootstrap uses `unixgram:///dev/log`.
+Real Docker CI reproduces rejection of the old transport and starts the runtime
+with the actual bootstrap's corrected option.
+The separate declarative `repair-logging` guest operation is **not read-only**
+and is never automatically invoked by `finalize`. It accepts only the exact
+original bootstrap hash, its single reviewed transport correction, and an
+actually observed `/dev/log` protocol-type failure. It preserves the original
+script, stops/starts only `target-bootstrap`, and verifies the completion marker;
+it changes no VM identities, images, config/secrets, networking, data volumes or
+Azure grants. Already-correct healthy software is not restarted. Its success
+still requires separate runtime/cloud-record acceptance. Finalization recognizes
+only that exact legacy bootstrap source in the original cloud-init; every other
+parameter and cloud-init byte must still match. No arbitrary software change or
+replaced VM is adopted through that exception.
+
 The private runner also forwards only the exact Log Analytics query hostname
 `api.loganalytics.azure.com` to the owned resolver. `verify_ingestion.py` requires
 private endpoint-subnet DNS and verified TLS before sending any bearer token,

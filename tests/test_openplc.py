@@ -118,3 +118,27 @@ def test_collector_relay_different_uids_share_durable_outbox(tmp_path):
     docker("run", "--rm", "--user", "10002:10001", "-v", f"{tmp_path}:/data",
            "--entrypoint", "python", image, "-c",
            "from target.outbox import Outbox; b=Outbox('/data/outbox.db'); assert b.batch()[0][0]=='shared'; b.ack(['shared']); b.db.close()")
+
+
+def test_actual_bootstrap_logging_uses_native_unix_datagram_socket():
+    from unittest.mock import patch
+    import vm_bootstrap
+    image = os.environ.get("TARGET_RUNTIME_TEST_IMAGE", "target-runtime:test")
+    name = "target-logging-test-" + uuid.uuid4().hex[:12]
+    with patch.object(vm_bootstrap.subprocess, "run") as existing, patch.object(vm_bootstrap, "run") as launch:
+        existing.return_value.returncode = 1
+        vm_bootstrap.container(name, image, "target.plant")
+    deployed = list(launch.call_args.args)
+    address = deployed[deployed.index("--log-opt") + 1]
+    docker("create", "--name", name, "--log-driver", "syslog", "--log-opt",
+           "syslog-address=unix:///dev/log", "--entrypoint", "python", image, "-c", "print('probe')")
+    try:
+        broken = subprocess.run(["docker", "start", "-a", name], capture_output=True, text=True, timeout=30)
+        assert broken.returncode != 0 and "protocol wrong type for socket" in broken.stderr.lower()
+        assert "target-bootstrap-logging-probe" in docker(
+            "run", "--rm", "--read-only", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", "--user", "10001:10001",
+            "--log-driver", "syslog", "--log-opt", address, "--entrypoint", "python", image,
+            "-c", "print('target-bootstrap-logging-probe')")
+    finally:
+        docker("rm", "-f", name)

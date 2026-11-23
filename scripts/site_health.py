@@ -48,7 +48,8 @@ def bootstrap_diagnostics():
         r"ssl\.SSLError|json\.decoder\.JSONDecodeError):", journal)))
     categories = [phrase for phrase in ("unauthorized", "denied", "timeout", "timed out",
                                         "certificate", "no such file", "address already in use",
-                                        "connection refused", "no route to host", "network is unreachable")
+                                        "connection refused", "no route to host", "network is unreachable",
+                                        "protocol wrong type for socket", "logging driver")
                   if phrase in journal.lower()]
     return {"service": dict(line.split("=", 1) for line in properties.splitlines() if "=" in line),
             "bootstrapCompleteMarker": (ROOT / "bootstrap-complete").exists(),

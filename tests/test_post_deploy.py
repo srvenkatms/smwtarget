@@ -1,4 +1,5 @@
 import copy
+import base64
 import json
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import environment
 import foundation_trial
 import lifecycle
 import post_deploy
+import repair_logging
 
 
 @pytest.fixture
@@ -97,6 +99,28 @@ def test_finalization_reuses_only_verified_existing_identities_images_and_activa
     assert "@sha256:" in effective["runtimeImage"]
     assert manifest == original and manifest["prerequisites"]["externalSecretBackupVerified"] is False
     assert len([call for call in calls if call[:3] == ("vm", "run-command", "show")]) == 5
+
+
+def test_finalization_recognizes_only_the_exact_original_syslog_transport_source(activated_site):
+    manifest, prior, *_ = activated_site
+    prior["parameters"]["linuxCustomData"]["value"] = repair_logging.legacy_custom_data(
+        prior["parameters"]["linuxCustomData"]["value"])
+    assert post_deploy.checked_site(manifest)["prerequisites"]["externalSecretBackupVerified"] is True
+
+
+@pytest.mark.parametrize("tamper", ["unit", "bootstrap"])
+def test_logging_compatibility_cannot_adopt_other_bootstrap_changes(activated_site, tamper):
+    manifest, prior, *_ = activated_site
+    data = repair_logging.legacy_custom_data(prior["parameters"]["linuxCustomData"]["value"])
+    header, encoded = base64.b64decode(data["plant"]).decode().split("\n", 1)
+    document = json.loads(encoded)
+    target = "/etc/systemd/system/target-bootstrap.service" if tamper == "unit" else "/opt/target/bootstrap.py"
+    item = next(item for item in document["write_files"] if item["path"] == target)
+    item["content"] += "unreviewed"
+    data["plant"] = base64.b64encode((header + "\n" + json.dumps(document)).encode()).decode()
+    prior["parameters"]["linuxCustomData"]["value"] = data
+    with pytest.raises(ValueError, match="Finalization"):
+        post_deploy.checked_site(manifest)
 
 
 @pytest.mark.parametrize("mutation", [

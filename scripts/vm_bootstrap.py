@@ -47,7 +47,7 @@ def container(name, image, module, *args, env=None, user="10001:10001"):
     command = ["docker", "run", "-d", "--name", name, "--restart", "unless-stopped",
                "--network", "host", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", user,
-               "--log-driver", "syslog", "--log-opt", "syslog-address=unix:///dev/log"]
+               "--log-driver", "syslog", "--log-opt", "syslog-address=unixgram:///dev/log"]
     if env:
         command += ["--env-file", str(env)]
     command += list(args)
