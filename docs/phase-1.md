@@ -9,10 +9,13 @@ been staged explicitly; none substitutes for live acceptance.
 Run `45258059966` completed the actual foundation, including Sentinel onboarding,
 published both tested images privately, and deployed all four utility VMs.
 Both intended-identity private recovery checks and all three Linux software
-activation commands succeeded. Final configuration stopped at Search initialization
-because `AzureCliCredential` supplied mutually exclusive tenant/subscription
-arguments. The site remains deployed; bootstrap activation is not service-health
-or ingestion acceptance.
+activation commands succeeded. Its Search initialization error was repaired.
+Finalizer `45277096215` actually initialized the Search schema, published the
+immutable reviewed Blob/Cosmos context, and passed inventory/private DNS/TLS and
+operator hostname checks. Its first plant inspection failed because a required
+Linux service was not active. The inspector now reports every required service's
+named state instead of only a generic `systemctl` failure. The site remains
+deployed; bootstrap activation is not service-health or ingestion acceptance.
 The example manifest remains deliberately blocked; protected approved inputs
 are separate. Actual runtime health, native security ingestion, human
 VPN/RDP sign-in and full teardown/recreation acceptance remain unproven.
@@ -121,6 +124,12 @@ read runtime secret values, or log container environment variables. A healthy
 edge process or empty outbox is explicitly not independent proof of cloud
 ingestion. Windows host evidence, actual cloud records, human sign-in/actions,
 outages/replay and the remaining acceptance matrix are still separate.
+An already-authorized Azure operator can diagnose through that same reviewed
+`site-command.bicep` with `operation=inspect`, after exact tenant/subscription
+and owned-VM checks, using a unique `local-...` reference rather than inventing a
+GitHub run identity. Only the source-controlled read-only inspector executes;
+no credentials, arbitrary script, service restart or site replacement is
+submitted. Preserve failed run records rather than overwriting their commands.
 
 The private runner also forwards only the exact Log Analytics query hostname
 `api.loganalytics.azure.com` to the owned resolver. `verify_ingestion.py` requires

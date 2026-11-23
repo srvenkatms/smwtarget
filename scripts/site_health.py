@@ -30,7 +30,7 @@ with ModbusTcpClient("127.0.0.1", port=502, timeout=5) as client:
 def command(*args):
     result = subprocess.run(args, capture_output=True, text=True, timeout=30)
     if result.returncode:
-        raise RuntimeError(f"Read-only health probe failed: {args[0]}")
+        raise RuntimeError(f"Read-only health probe failed: {' '.join(args[:5])} (exit {result.returncode})")
     return result.stdout.strip()
 
 
@@ -38,12 +38,14 @@ def guest_health(config):
     role = config["role"]
     if role not in CONTAINERS:
         raise ValueError("Unsupported site health role")
-    for service in ("target-bootstrap", "docker", "rsyslog", "azuremonitoragent"):
-        command("systemctl", "is-active", "--quiet", service)
+    services = {service: command("systemctl", "show", "--property=ActiveState", "--value", service)
+                for service in ("target-bootstrap", "docker", "rsyslog", "azuremonitoragent")}
+    if any(state != "active" for state in services.values()):
+        raise RuntimeError("Required Linux services are not active: " + json.dumps(services, sort_keys=True))
     actual = set(command("docker", "ps", "-a", "--filter", "name=target-", "--format", "{{.Names}}").splitlines())
     if actual != set(CONTAINERS[role]):
         raise RuntimeError("Named Target containers differ from the declared role")
-    report = {"role": role, "healthy": True, "containers": {}}
+    report = {"role": role, "healthy": True, "services": services, "containers": {}}
     for name in CONTAINERS[role]:
         inspected = json.loads(command(
             "docker", "inspect", "--format", '{"image":{{json .Config.Image}},"state":{{json .State}}}', name))

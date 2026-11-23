@@ -15,9 +15,10 @@ def plant_host(monkeypatch):
     states = {name: {"image": config["openplcImage"] if name == "target-openplc" else config["runtimeImage"],
                      "state": {"Running": True, "Restarting": False, "Health": {"Status": "healthy"}}}
               for name in site_health.CONTAINERS["plant"]}
+    services = dict.fromkeys(("target-bootstrap", "docker", "rsyslog", "azuremonitoragent"), "active")
     def command(*args):
-        if args[:2] == ("systemctl", "is-active"):
-            return ""
+        if args[:2] == ("systemctl", "show"):
+            return services[args[-1]]
         if args[:2] == ("docker", "ps"):
             return "\n".join(states)
         if args[:2] == ("docker", "inspect"):
@@ -26,7 +27,7 @@ def plant_host(monkeypatch):
             return '{"TankLevelPct": 50.0, "PumpState": 1.0}'
         pytest.fail(f"Unexpected health probe: {args}")
     monkeypatch.setattr(site_health, "command", command)
-    return config, states
+    return config, states, services
 
 
 def test_health_requires_pinned_running_containers_and_actual_read_only_modbus(plant_host):
@@ -38,7 +39,7 @@ def test_health_requires_pinned_running_containers_and_actual_read_only_modbus(p
 
 @pytest.mark.parametrize("mutation", ["wrong-image", "stopped", "restarting", "unhealthy-openplc", "extra-container"])
 def test_running_vm_does_not_imply_healthy_software(plant_host, mutation):
-    config, states = plant_host
+    config, states, _ = plant_host
     if mutation == "wrong-image":
         states["target-plant"]["image"] = "unreviewed:latest"
     elif mutation == "stopped":
@@ -53,6 +54,16 @@ def test_running_vm_does_not_imply_healthy_software(plant_host, mutation):
         site_health.guest_health(config)
 
 
+def test_missing_services_are_named_without_dropping_the_health_requirement(plant_host):
+    config, _, services = plant_host
+    services["target-bootstrap"] = "inactive"
+    services["azuremonitoragent"] = "failed"
+    with pytest.raises(RuntimeError, match="not active") as error:
+        site_health.guest_health(config)
+    assert '"target-bootstrap": "inactive"' in str(error.value)
+    assert '"azuremonitoragent": "failed"' in str(error.value)
+
+
 def test_edge_reports_backlog_without_claiming_cloud_ingestion(tmp_path, monkeypatch):
     monkeypatch.setattr(site_health, "DATA", tmp_path)
     with sqlite3.connect(tmp_path / "outbox.db") as database:
@@ -60,6 +71,8 @@ def test_edge_reports_backlog_without_claiming_cloud_ingestion(tmp_path, monkeyp
         database.executemany("INSERT INTO events VALUES (?)", [("one",), ("two",)])
     config = {"role": "gateway", "runtimeImage": "runtime@sha256:pinned"}
     def command(*args):
+        if args[:2] == ("systemctl", "show"):
+            return "active"
         if args[:2] == ("docker", "ps"):
             return "\n".join(site_health.CONTAINERS["gateway"])
         if args[:2] == ("docker", "inspect"):

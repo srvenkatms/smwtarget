@@ -2,8 +2,8 @@
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
-are deployed and bootstrap-activated; final configuration and live acceptance
-are incomplete.** Deployment is intentionally gated on
+are deployed and bootstrap-activated; Search schema and reviewed context are
+initialized, but runtime health and live acceptance are incomplete.** Deployment is intentionally gated on
 region/quota review, tenant access and actual identity/security prerequisites.
 The user has approved full deployment and waived the cost ceiling for a
 disposable lab; the $1,500/month budget remains an alert, not a hard cap.
@@ -16,8 +16,11 @@ assignments were deployed and independently verified. Live VPN/MFA sign-in
 and full four-VM teardown/recreation acceptance remain unverified.
 Run `45258059966` published both real tested images privately, provisioned all
 four utility VMs, verified private secret equality using the intended identities,
-and completed plant/HMI/edge bootstrap activation. It then stopped at an SDK
-credential error during Search initialization. The running site is retained.
+and completed plant/HMI/edge bootstrap activation. Its Search credential error
+was fixed: finalizer `45277096215` initialized the Search schema, published the
+reviewed immutable Blob/Cosmos context, and passed inventory/private DNS/TLS
+checks. The first actual plant-health probe then found a required Linux service
+not active; diagnosis is ongoing. The site is retained, not claimed healthy.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
