@@ -72,6 +72,7 @@ jobs:
             runuser -u targetagent -- /opt/target-runner/agent/bin/Runner.Listener --version
             runuser -u targetagent -- /opt/target-runner/agent/config.sh --help
             test "$(stat -c %U /opt/target-runner/agent/_diag)" = targetagent
+            runuser -u targetagent -- env PYTHONPATH=/src/scripts python -c "import runner_guest; assert runner_guest.service_command([str(runner_guest.AGENT / \"bin\" / \"Runner.Listener\"), \"--version\"]).strip() == runner_guest.RUNNER_VERSION; runner_guest.service_command([str(runner_guest.AGENT / \"config.sh\"), \"--help\"])"
             az version
             bicep --version
             docker info --format "{{.ServerVersion}}"

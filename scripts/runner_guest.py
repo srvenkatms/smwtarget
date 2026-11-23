@@ -44,6 +44,15 @@ def command(args, env=None, sensitive=False):
     return result.stdout
 
 
+def service_command(args):
+    import pwd
+    if os.geteuid() == 0:
+        return command(["runuser", "-u", USER, "--", *args])
+    if pwd.getpwuid(os.geteuid()).pw_name != USER:
+        raise RuntimeError("Runner startup checks require root or the exact runner service account")
+    return command(args)
+
+
 def dns_config(hosts):
     if not hosts or any(not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,250}", host) for host in hosts):
         raise ValueError("Explicit safe private service DNS names required")
@@ -142,10 +151,9 @@ def ready():
     command(["docker", "info"])
     if json.loads(command(["az", "version"]))["azure-cli"] != "2.88.0":
         raise RuntimeError("Unexpected Azure CLI version")
-    if command(["runuser", "-u", USER, "--", str(AGENT / "bin" / "Runner.Listener"),
-                "--version"]).strip() != RUNNER_VERSION:
+    if service_command([str(AGENT / "bin" / "Runner.Listener"), "--version"]).strip() != RUNNER_VERSION:
         raise RuntimeError("Unexpected Actions runner version; review package pins before use")
-    command(["runuser", "-u", USER, "--", str(AGENT / "config.sh"), "--help"])
+    service_command([str(AGENT / "config.sh"), "--help"])
     if "0.49.2" not in command(["bicep", "--version"]):
         raise RuntimeError("Unexpected Bicep version")
     command(["systemctl", "is-active", "target-runner-dns"])

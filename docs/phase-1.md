@@ -25,6 +25,12 @@ package and verifies the `python` launcher before registration. Real package CI
 imports the private job's pre-install authorization/template modules without
 pip dependencies or `setup-python`; it does not forge deployment authorization
 or claim actual private endpoint acceptance.
+The same listener check supports both root guest-agent execution and the
+unprivileged private job, without nested `runuser` or additional sudo grants.
+Image publication uses the existing protected preparation gate while private
+backup equality is still pending; otherwise publication would deadlock before
+the stopped intended-identity VMs exist. It does not mark backup verification
+complete, grant runner secret reads or permit utility activation.
 
 ## Authoritative scope
 

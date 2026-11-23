@@ -2,7 +2,7 @@
 import argparse
 import json
 
-from lifecycle import ROOT, SUBSCRIPTION, context, gates, load_manifest, outputs, run
+from lifecycle import ROOT, SUBSCRIPTION, context, preparation_gates, load_manifest, outputs, run
 
 
 def main():
@@ -23,7 +23,7 @@ def main():
     else:
         if not args.manifest:
             parser.error("--manifest is required")
-        gates(load_manifest(args.manifest))
+        preparation_gates(load_manifest(args.manifest))
         context()
         registry = outputs()["foundation"]["registry"]
         run(["az", "acr", "login", "--name", registry.split(".")[0], "--subscription", SUBSCRIPTION,

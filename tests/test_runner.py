@@ -122,6 +122,8 @@ def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch
             return runner_guest.RUNNER_VERSION
         return ""
     monkeypatch.setattr(runner_guest, "command", command)
+    monkeypatch.setattr(runner_guest, "service_command",
+                        lambda args: command(["runuser", "-u", runner_guest.USER, "--", *args]))
     runner_guest.ready()
     assert ["python", "--version"] in calls
     agent_calls = [args for args in calls if any(str(runner_guest.AGENT) in value for value in args)]
@@ -130,6 +132,24 @@ def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch
          str(runner_guest.AGENT / "bin" / "Runner.Listener"), "--version"],
         ["runuser", "-u", runner_guest.USER, "--", str(runner_guest.AGENT / "config.sh"), "--help"],
     ]
+
+
+@pytest.mark.parametrize("uid,user,allowed", [(0, "root", True), (1001, "targetagent", True),
+                                            (1002, "another-user", False)])
+def test_service_startup_does_not_require_nested_runuser_for_private_job(monkeypatch, uid, user, allowed):
+    monkeypatch.setattr(runner_guest.os, "geteuid", lambda: uid, raising=False)
+    monkeypatch.setitem(sys.modules, "pwd", SimpleNamespace(
+        getpwuid=lambda value: SimpleNamespace(pw_name=user)))
+    calls = []
+    monkeypatch.setattr(runner_guest, "command", lambda args: calls.append(args) or "ok")
+    if allowed:
+        assert runner_guest.service_command(["listener", "--version"]) == "ok"
+        assert calls == ([["runuser", "-u", "targetagent", "--", "listener", "--version"]]
+                         if uid == 0 else [["listener", "--version"]])
+    else:
+        with pytest.raises(RuntimeError, match="exact runner service account"):
+            runner_guest.service_command(["listener", "--version"])
+        assert not calls
 
 
 @pytest.mark.parametrize("limit,used,eligible,passes", [

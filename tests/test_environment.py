@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,46 @@ def test_complete_provision_preserves_unapproved_budget_gate(tmp_path, monkeypat
     monkeypatch.setattr(lifecycle, "run", lambda *args, **kwargs: pytest.fail("No deployment commands allowed"))
     with pytest.raises(ValueError, match="deployment approval"):
         environment.provision(path, tmp_path / "unneeded-context.json")
+
+
+@pytest.mark.parametrize("recovery_valid", [True, False])
+def test_image_publication_uses_protected_preparation_gate_without_faking_private_equality(
+        tmp_path, monkeypatch, recovery_valid):
+    import images
+    data = {"fullDeployment": {"workspaceGeneration": "12345-1"},
+            "prerequisites": {"externalSecretBackupVerified": False}}
+    path = tmp_path / "manifest.json"
+    environment.write_json(path, data)
+    monkeypatch.setattr(images, "ROOT", tmp_path)
+    monkeypatch.setattr(images, "load_manifest", lambda value: json.loads(Path(value).read_text()))
+    calls = []
+    def gate(manifest):
+        assert manifest["prerequisites"]["externalSecretBackupVerified"] is False
+        calls.append("protected-preparation")
+        if not recovery_valid:
+            raise ValueError("Invalid protected recovery")
+    monkeypatch.setattr(images, "preparation_gates", gate)
+    monkeypatch.setattr(images, "context", lambda: calls.append("context"))
+    monkeypatch.setattr(images, "outputs", lambda: {"foundation": {"registry": "owned.azurecr.io"}})
+    def run(args, **kwargs):
+        calls.append(args)
+        if args[:3] == ["docker", "image", "inspect"]:
+            target = args[-1].removesuffix(":reviewed")
+            return json.dumps([target + "@sha256:" + "a" * 64])
+        return ""
+    monkeypatch.setattr(images, "run", run)
+    monkeypatch.setattr(sys, "argv",
+                        ["images.py", "publish", "--manifest", str(path)])
+    if recovery_valid:
+        images.main()
+        assert calls[:2] == ["protected-preparation", "context"]
+        assert set(json.loads((tmp_path / ".local" / "images.json").read_text())) == {
+            "runtimeImage", "openplcImage"}
+    else:
+        with pytest.raises(ValueError, match="protected recovery"):
+            images.main()
+        assert calls == ["protected-preparation"]
+    assert json.loads(path.read_text()) == data
 
 
 def test_actions_teardown_needs_no_runtime_secret_values(tmp_path, monkeypatch, owner_dispatch):
