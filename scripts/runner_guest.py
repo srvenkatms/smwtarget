@@ -20,6 +20,7 @@ HOME = Path("/opt/target-runner")
 AGENT = HOME / "agent"
 USER = "targetagent"
 RUNNER_VERSION = "2.338.2"
+GITHUB_CLI_VERSION = "2.105.0"
 PACKAGES = {
     "runner": (
         f"https://github.com/actions/runner/releases/download/v{RUNNER_VERSION}/actions-runner-linux-x64-{RUNNER_VERSION}.tar.gz",
@@ -33,6 +34,9 @@ PACKAGES = {
     "docker.deb": (
         "https://azure.archive.ubuntu.com/ubuntu/pool/universe/d/docker.io-app/docker.io_29.1.3-0ubuntu3~24.04.2_amd64.deb",
         "bd5c22d42d4ce3021958b7a8d627701597f61a1a9867ba83fe3c841f04991e3a"),
+    "github-cli.deb": (
+        f"https://github.com/cli/cli/releases/download/v{GITHUB_CLI_VERSION}/gh_{GITHUB_CLI_VERSION}_linux_amd64.deb",
+        "1dac939af3e84fb3861927c984b357531341be9403b889e4aa86e8822145a09d"),
 }
 
 
@@ -90,7 +94,8 @@ def install_tools():
              "libunwind8", "zlib1g"], env)
     docker = download("docker.deb")
     cli = download("azure-cli.deb")
-    command(["apt-get", "install", "-y", str(docker), str(cli)], env)
+    github_cli = download("github-cli.deb")
+    command(["apt-get", "install", "-y", str(docker), str(cli), str(github_cli)], env)
     binary = download("bicep")
     binary.chmod(0o755)
     shutil.copy2(binary, "/usr/local/bin/bicep")
@@ -98,7 +103,7 @@ def install_tools():
     archive = download("runner")
     with tarfile.open(archive, "r:gz") as package:
         package.extractall(AGENT, filter="data")
-    for path in (docker, cli, archive, binary):
+    for path in (docker, cli, github_cli, archive, binary):
         path.unlink()
 
 
@@ -151,6 +156,8 @@ def ready():
     command(["docker", "info"])
     if json.loads(command(["az", "version"]))["azure-cli"] != "2.88.0":
         raise RuntimeError("Unexpected Azure CLI version")
+    if command(["gh", "--version"]).split()[:3] != ["gh", "version", GITHUB_CLI_VERSION]:
+        raise RuntimeError("Unexpected GitHub CLI version")
     if service_command([str(AGENT / "bin" / "Runner.Listener"), "--version"]).strip() != RUNNER_VERSION:
         raise RuntimeError("Unexpected Actions runner version; review package pins before use")
     service_command([str(AGENT / "config.sh"), "--help"])

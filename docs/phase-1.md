@@ -106,6 +106,12 @@ foreign or replaced sites fail closed. Normal provision still refuses existing
 VMs; foundation recovery still requires zero VMs. Human and fault/lifecycle
 acceptance remain separate.
 
+The temporary private runner includes checksum-pinned GitHub CLI 2.105.0 and
+checks it during readiness, before registration. Existing-site finalization
+revalidates the original Actions run using the workflow's separate read-only
+metadata token; that check requires `gh` on the private runner as well as on
+hosted preflight. The real Ubuntu prerequisite CI exercises that installed CLI.
+
 Provision/finalization also performs read-only Linux guest inspections through
 the existing declarative managed Run Command: active bootstrap/Docker/syslog/AMA,
 exact pinned running containers, OpenPLC health, actual FC3 reads through the

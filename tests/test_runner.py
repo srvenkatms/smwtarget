@@ -106,7 +106,8 @@ def test_registration_uses_only_protected_environment_not_arguments_or_reusable_
         runner_guest.register()
 
 
-def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch):
+@pytest.mark.parametrize("github_cli", ["expected", "missing", "unreviewed"])
+def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch, github_cli):
     monkeypatch.setattr(runner_guest.sys, "version_info", (3, 12))
     monkeypatch.setattr(runner_guest.shutil, "disk_usage", lambda path: SimpleNamespace(free=64 * 1024 ** 3))
     calls = []
@@ -116,6 +117,10 @@ def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch
             return "Python 3.12.3"
         if args == ["az", "version"]:
             return '{"azure-cli":"2.88.0"}'
+        if args == ["gh", "--version"]:
+            if github_cli == "missing":
+                raise FileNotFoundError("gh")
+            return f"gh version {runner_guest.GITHUB_CLI_VERSION if github_cli == 'expected' else '0.0.0'} (date)"
         if args == ["bicep", "--version"]:
             return "Bicep CLI version 0.49.2"
         if args[-1] == "--version":
@@ -124,8 +129,13 @@ def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch
     monkeypatch.setattr(runner_guest, "command", command)
     monkeypatch.setattr(runner_guest, "service_command",
                         lambda args: command(["runuser", "-u", runner_guest.USER, "--", *args]))
+    if github_cli != "expected":
+        with pytest.raises((RuntimeError, FileNotFoundError), match="GitHub CLI|gh"):
+            runner_guest.ready()
+        return
     runner_guest.ready()
     assert ["python", "--version"] in calls
+    assert ["gh", "--version"] in calls
     agent_calls = [args for args in calls if any(str(runner_guest.AGENT) in value for value in args)]
     assert agent_calls == [
         ["runuser", "-u", runner_guest.USER, "--",
