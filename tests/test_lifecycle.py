@@ -9,9 +9,125 @@ import pytest
 
 import bootstrap
 import lifecycle
+import site_power
 from publish_context import validate
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def power_site(monkeypatch, tmp_path):
+    data = manifest()
+    data["approvalReference"] = "test-only-power-mode"
+    tags = {"managedBy": "smwtarget", "environment": lifecycle.CONFIG["environment"],
+            "approval": data["approvalReference"]}
+    prefix = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[0]}"
+              "/providers/Microsoft.Compute/virtualMachines/")
+    vms = [{"name": "vm-tgt-" + role, "id": prefix + "vm-tgt-" + role,
+            "tags": tags.copy(), "identity": {"principalId": str(uuid.uuid4())}}
+           for role in site_power.ROLES]
+    states = {vm["id"]: "PowerState/running" for vm in vms}
+    states[prefix + "vm-tgt-operator"] = "PowerState/stopped"
+    changes = []
+    control = {"failOnce": False, "ignoreChange": False}
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    monkeypatch.setattr(lifecycle, "context", lambda: {"user": {"type": "user"}})
+    def azure(*args):
+        if args[:2] == ("group", "show"):
+            return {"name": lifecycle.GROUPS[0], "tags": tags}
+        if args[:2] == ("vm", "list"):
+            return vms
+        identifier = args[args.index("--ids") + 1]
+        if args[:2] == ("vm", "get-instance-view"):
+            return {"statuses": [{"code": states[identifier]}]}
+        assert args[:2] in (("vm", "start"), ("vm", "deallocate"))
+        if control["failOnce"] and identifier.endswith("vm-tgt-hmi"):
+            control["failOnce"] = False
+            raise RuntimeError("Test interrupted power operation")
+        changes.append((args[1], identifier))
+        if not control["ignoreChange"]:
+            states[identifier] = "PowerState/running" if args[1] == "start" else "PowerState/deallocated"
+    monkeypatch.setattr(lifecycle, "az", azure)
+    return data, vms, states, changes, control, tmp_path / ".local" / "site-power.json"
+
+
+def test_vm_only_pause_resume_retains_resources_and_does_not_start_previously_stopped_vm(power_site):
+    data, vms, states, changes, _, path = power_site
+    site_power.operate("pause", data)
+    assert set(states.values()) == {"PowerState/deallocated"}
+    assert json.loads(path.read_text())["status"] == "paused"
+    site_power.operate("resume", data)
+    assert [identifier for action, identifier in changes if action == "start"] == [
+        vm["id"] for vm in vms if vm["name"] != "vm-tgt-operator"]
+    assert states[next(vm["id"] for vm in vms if vm["name"] == "vm-tgt-operator")] == "PowerState/deallocated"
+    assert json.loads(path.read_text())["status"] == "resumed"
+
+
+def test_interrupted_pause_retry_preserves_original_running_intent(power_site):
+    data, vms, states, changes, control, path = power_site
+    control["failOnce"] = True
+    with pytest.raises(RuntimeError, match="interrupted"):
+        site_power.operate("pause", data)
+    assert json.loads(path.read_text())["status"] == "pausing"
+    site_power.operate("pause", data)
+    site_power.operate("resume", data)
+    assert states[vms[0]["id"]] == "PowerState/running"
+    assert sum(action == "deallocate" and identifier == vms[0]["id"] for action, identifier in changes) == 1
+
+
+def test_resume_rejects_recreated_identity_before_any_start(power_site):
+    data, vms, _, changes, _, path = power_site
+    site_power.operate("pause", data)
+    before = path.read_text()
+    vms[0]["identity"]["principalId"] = str(uuid.uuid4())
+    with pytest.raises(ValueError, match="unchanged VM identities"):
+        site_power.operate("resume", data)
+    assert not any(action == "start" for action, _ in changes)
+    assert path.read_text() == before
+
+
+def test_interrupted_resume_retries_without_restarting_completed_vm(power_site):
+    data, vms, _, changes, control, path = power_site
+    site_power.operate("pause", data)
+    control["failOnce"] = True
+    with pytest.raises(RuntimeError, match="interrupted"):
+        site_power.operate("resume", data)
+    assert json.loads(path.read_text())["status"] == "resuming"
+    site_power.operate("resume", data)
+    assert json.loads(path.read_text())["status"] == "resumed"
+    assert sum(action == "start" and identifier == vms[0]["id"] for action, identifier in changes) == 1
+
+
+@pytest.mark.parametrize("problem", ["missing-vm", "foreign-vm", "no-receipt", "transitional", "no-change"])
+def test_power_mode_blocks_partial_or_unverified_success(power_site, problem):
+    data, vms, states, changes, control, path = power_site
+    operation = "pause"
+    if problem == "missing-vm":
+        vms.pop()
+    elif problem == "foreign-vm":
+        vms[0]["tags"]["managedBy"] = "not-target"
+    elif problem == "no-receipt":
+        operation = "resume"
+    elif problem == "transitional":
+        states[vms[0]["id"]] = "PowerState/starting"
+    else:
+        control["ignoreChange"] = True
+    with pytest.raises((ValueError, RuntimeError)):
+        site_power.operate(operation, data)
+    if problem == "no-change":
+        assert json.loads(path.read_text())["status"] == "pausing"
+    else:
+        assert not changes and not path.exists()
+
+
+@pytest.mark.parametrize("arguments", [
+    ["--name", "vm-tgt-plant"], ["--ids"],
+    ["--ids", f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[2]}"
+     "/providers/Microsoft.Compute/virtualMachines/vm-tgt-runner-12345-1"],
+])
+def test_power_command_guard_rejects_nonutility_or_unbounded_targets(arguments):
+    with pytest.raises(ValueError, match="VM power operations"):
+        lifecycle.guard_azure_command(["az", "vm", "deallocate", *arguments])
 
 
 def test_defender_cyber_data_is_exact_https_and_utility_hosts_only():

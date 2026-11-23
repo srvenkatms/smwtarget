@@ -1,0 +1,120 @@
+"""VM-only cost pause; preserves resources and never changes software activation."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import uuid
+
+import lifecycle
+
+ROLES = ("plant", "hmi", "operator", "gateway")
+
+
+def inventory(manifest):
+    lifecycle.validate_approval_reference(manifest)
+    account = lifecycle.context()
+    if account["user"]["type"] != "user":
+        raise ValueError("VM-only pause/resume requires existing authorized human access; no Actions grant inferred")
+    group = lifecycle.az("group", "show", "--name", lifecycle.GROUPS[0])
+    lifecycle.assert_owned(group)
+    if group.get("tags", {}).get("approval") != manifest["approvalReference"]:
+        raise ValueError("Utility group must match this deployment approval")
+    vms = lifecycle.az("vm", "list", "--resource-group", lifecycle.GROUPS[0])
+    if len(vms) != 4 or {vm["name"] for vm in vms} != {"vm-tgt-" + role for role in ROLES}:
+        raise ValueError("All four utility VMs must exist; no foundation, partial site or extra VM can be paused")
+    result = []
+    for role in ROLES:
+        vm = next(vm for vm in vms if vm["name"] == "vm-tgt-" + role)
+        identifier = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[0]}"
+                      f"/providers/Microsoft.Compute/virtualMachines/{vm['name']}")
+        expected = {"managedBy": "smwtarget", "environment": lifecycle.CONFIG["environment"],
+                    "approval": manifest["approvalReference"]}
+        if vm["id"].casefold() != identifier.casefold() or any(
+                vm.get("tags", {}).get(key) != value for key, value in expected.items()):
+            raise ValueError("Utility VM scope/ownership does not match the approved site")
+        principal = vm.get("identity", {}).get("principalId")
+        if not isinstance(principal, str):
+            raise ValueError("Utility VM managed identity is required")
+        principal = str(uuid.UUID(principal))
+        result.append({"id": identifier, "principalId": principal})
+    return result
+
+
+def state(vm):
+    details = lifecycle.az("vm", "get-instance-view", "--ids", vm["id"])
+    states = [item["code"] for item in details.get("statuses", [])
+              if item.get("code", "").startswith("PowerState/")]
+    if len(states) != 1 or states[0] not in ("PowerState/running", "PowerState/stopped", "PowerState/deallocated"):
+        raise ValueError("VM power state is missing or transitional; retry when stable")
+    return states[0]
+
+
+def save(path, receipt):
+    if path.is_symlink():
+        raise ValueError("Power receipt must not be a symbolic link")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(receipt, file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def operate(operation, manifest):
+    if operation not in ("pause", "resume"):
+        raise ValueError("Expected VM-only pause or resume")
+    vms = inventory(manifest)
+    path = lifecycle.ROOT / ".local" / "site-power.json"
+    if path.is_symlink():
+        raise ValueError("Power receipt must not be a symbolic link")
+    receipt = json.loads(path.read_text()) if path.exists() else None
+    if operation == "pause" and (
+            receipt is None or isinstance(receipt, dict) and receipt.get("status") == "resumed"):
+        receipt = {"version": 1, "approvalReference": manifest["approvalReference"], "status": "pausing",
+                   "vms": [{**vm, "wasRunning": state(vm) == "PowerState/running"} for vm in vms]}
+    if (not isinstance(receipt, dict) or receipt.get("version") != 1
+            or receipt.get("approvalReference") != manifest["approvalReference"]
+            or not isinstance(receipt.get("vms"), list)
+            or not all(isinstance(vm, dict) for vm in receipt["vms"])
+            or [{key: vm.get(key) for key in ("id", "principalId")} for vm in receipt["vms"]] != vms
+            or any(type(vm.get("wasRunning")) is not bool for vm in receipt["vms"])
+            or receipt.get("status") not in (
+                ("pausing", "paused") if operation == "pause" else ("pausing", "paused", "resuming", "resumed"))):
+        raise ValueError("Matching power receipt and unchanged VM identities required; no power operation attempted")
+    receipt["status"] = "pausing" if operation == "pause" else "resuming"
+    save(path, receipt)
+    for vm in receipt["vms"]:
+        current = state(vm)
+        if operation == "pause" and current != "PowerState/deallocated":
+            lifecycle.az("vm", "deallocate", "--ids", vm["id"])
+        elif operation == "resume" and vm["wasRunning"] and current != "PowerState/running":
+            lifecycle.az("vm", "start", "--ids", vm["id"])
+        expected = "PowerState/deallocated" if operation == "pause" else "PowerState/running"
+        if (operation == "pause" or vm["wasRunning"]) and state(vm) != expected:
+            raise RuntimeError("VM power operation did not reach its requested state; receipt remains incomplete")
+    receipt["status"] = "paused" if operation == "pause" else "resumed"
+    save(path, receipt)
+    print("VM power state verified. Networking, disks and evidence remain billable; no software activation or live health claimed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("pause", "resume"))
+    parser.add_argument("--manifest", required=True)
+    args = parser.parse_args()
+    try:
+        operate(args.operation, lifecycle.load_manifest(args.manifest))
+    except (ValueError, KeyError, OSError, RuntimeError) as error:
+        print(f"BLOCKED: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    main()

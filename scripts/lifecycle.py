@@ -58,6 +58,18 @@ def guard_azure_command(args):
                            ("group", "delete"), ("consumption", "budget", "delete"),
                            ("resource", "delete"), ("account", "get-access-token")):
         return
+    if tuple(command) in (("vm", "deallocate"), ("vm", "start"), ("vm", "get-instance-view")):
+        if args.count("--ids") != 1:
+            raise ValueError("VM power operations require one exact utility VM ID")
+        index = args.index("--ids") + 1
+        if index >= len(args):
+            raise ValueError("VM power operations require one exact utility VM ID")
+        identifier = args[index]
+        prefix = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{GROUPS[0]}/providers/Microsoft.Compute/virtualMachines/"
+        if identifier.casefold() not in {
+                (prefix + "vm-tgt-" + role).casefold() for role in ("plant", "hmi", "operator", "gateway")}:
+            raise ValueError("VM power operations are limited to the four Target utility VMs")
+        return
     if command and command[-1] in {
             "show", "list", "exists", "list-skus", "list-usage", "list-effective-nsg",
             "show-effective-route-table", "version"}:

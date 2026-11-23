@@ -64,11 +64,15 @@ Building requires no Azure credentials and creates no Azure resources.
 Compiled-template artifact publication was subsequently verified by actual
 Actions runs. Publication of the much larger container-image archive remains
 unverified; the foundation-only trial does not build or publish that archive.
-The intended operating model is **provision the complete lab, tear it down,
-then rebuild from IaC when needed**, not leave services paused. The manual
+The selected routine shutdown mode is **deallocate only the four utility VMs,
+then resume them without rebuilding the network**. Firewall, both VPN gateways,
+disks and evidence stores remain and continue billing. See
+[VM-only pause/resume](docs/phase-1.md#vm-only-pause-and-resume).
+Full teardown/recreation from IaC remains available. The manual
 `.github\workflows\environment.yml` entry point orchestrates provision/teardown,
 but requires owner-authorized OIDC/private-runner setup and all deployment
-gates; it has not deployed or torn down Azure resources.
+gates. Foundation creation and teardown have run; the complete four-VM site
+has not yet passed live acceptance.
 See [disposable lab operation](docs/phase-1.md#disposable-lab-operation).
 Fresh rebuild preflight blocks soft-deleted Log Analytics workspaces instead
 of silently recovering old logs. Same-name recreation can require the 14-day
@@ -81,8 +85,10 @@ the same-region modest-usage scenario is **$2,032.54/month** before
 security add-ons and other unresolved costs.
 [On-demand scenarios for the selected VM plan](docs/phase-1.md#selected-vm-plan-disposable-lab-cost-scenarios-2026-11-19)
 price full teardown/rebuild with D2s_v4 VMs, billing-granularity
-reserves and explicit outstanding external/license costs. Full cost approval
-remains outstanding. The user selected four D2s_v4 VMs and subsequently requested
+reserves and explicit outstanding external/license costs. Those historical
+estimates do not account for the newly selected retained-infrastructure pause
+mode; the user's disposable cost-ceiling waiver is not a hard cap.
+The user selected four D2s_v4 VMs and subsequently requested
 deployment with owner-triggered manual authorization instead of independent
 GitHub Environment review. This does not mark unverified cost/security prerequisites
 as complete; their manifest flags remain unchanged.
