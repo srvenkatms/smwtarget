@@ -284,6 +284,7 @@ def test_full_bootstrap_waits_for_workspace_authorization_before_foundation(
         "workspaceGeneration": "12345-1",
         "workspaceAccessApprovalReference": "test-only-full-workspace-approval",
         "workspaceNamingApprovalReference": "test-only-full-generation-approval",
+        "sentinelAccessApprovalReference": "test-only-data-group-sentinel-approval",
     }
     manifest["enableSentinel"] = True
     key = tmp_path / "test.pub"
@@ -300,13 +301,20 @@ def test_full_bootstrap_waits_for_workspace_authorization_before_foundation(
         payloads.append(json.loads(Path(args[args.index("--parameters") + 1][1:]).read_text()))
         sequence.append("workspace")
     monkeypatch.setattr(lifecycle, "az", azure)
-    attempts = iter([False, True])
+    attempts = iter([False, True, True])
     def authorization(*args, **kwargs):
         assert kwargs == {"effective": True}
         ready = next(attempts)
         sequence.append("authorized" if ready else "waiting")
         return ready
     monkeypatch.setattr(trial, "workspace_access_ready", authorization)
+    sentinel_attempts = iter([False, True])
+    def sentinel_authorization(**kwargs):
+        assert kwargs == {"effective": True}
+        ready = next(sentinel_attempts)
+        sequence.append("sentinel-authorized" if ready else "sentinel-waiting")
+        return ready
+    monkeypatch.setattr(trial, "sentinel_access_ready", sentinel_authorization)
     monkeypatch.setattr(trial.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(lifecycle, "deploy", lambda data, action: sequence.append(action))
     monkeypatch.setattr(lifecycle, "outputs", lambda: {"foundation": {}})
@@ -315,6 +323,7 @@ def test_full_bootstrap_waits_for_workspace_authorization_before_foundation(
     monkeypatch.setattr(runner, "command_deployment", lambda *args: sequence.append("ready"))
     runner.create(tmp_path / "manifest.json", tmp_path / "context.json")
     assert sequence == ["full-gates", "workspace", "waiting", "full-gates", "authorized",
+                        "sentinel-waiting", "full-gates", "authorized", "sentinel-authorized",
                         "foundation", "runner", "ready"]
     values = payloads[0]["parameters"]
     assert values["fullDeploymentReference"]["value"] == "12345-1"
@@ -380,6 +389,49 @@ def test_assignment_metadata_alone_cannot_pass_effective_access_gate(monkeypatch
     inventories = [call for call in calls if call[:3] == ("role", "assignment", "list")]
     assert inventories and all(call[-4:] == (
         "--fill-principal-name", "false", "--fill-role-definition-name", "false") for call in inventories)
+
+
+@pytest.mark.parametrize("scope", ["data", "subscription", "site"])
+def test_sentinel_solution_gate_rejects_wrong_scope_broad_roles_and_ineffective_access(monkeypatch, scope):
+    subscription = f"/subscriptions/{lifecycle.SUBSCRIPTION}"
+    data = f"{subscription}/resourceGroups/{lifecycle.GROUPS[1]}"
+    grant = {"scope": {"data": data, "subscription": subscription,
+                       "site": f"{subscription}/resourceGroups/{lifecycle.GROUPS[0]}"}[scope],
+             "principalId": "6892a1c3-916a-4ea4-8b2c-8950f8980bac",
+             "roleDefinitionId": trial.sentinel_role_id()}
+    permissions = [{"actions": ["Microsoft.OperationsManagement/solutions/write"],
+                    "notActions": [], "dataActions": [], "notDataActions": []}]
+    effective = {"value": []}
+    def azure(*args):
+        if args[0] == "rest":
+            assert args[args.index("--url") + 1].startswith(f"https://management.azure.com{data}/")
+            return effective
+        if args[:3] == ("role", "definition", "list"):
+            return [{"permissions": permissions}]
+        assert args[args.index("--scope") + 1] == data
+        return [grant]
+    monkeypatch.setattr(lifecycle, "az", azure)
+    assert trial.sentinel_access_ready() == (scope == "data")
+    assert trial.sentinel_access_ready(effective=True) is False
+    if scope == "data":
+        effective["value"] = copy.deepcopy(permissions)
+        assert trial.sentinel_access_ready(effective=True) is True
+        permissions[0]["actions"].append("Microsoft.OperationsManagement/solutions/delete")
+        with pytest.raises(ValueError, match="only the approved single action"):
+            trial.sentinel_access_ready()
+
+
+def test_sentinel_grant_requires_its_own_explicit_scope_approval(manifest, monkeypatch):
+    manifest.pop("foundationTrial")
+    manifest["enableSentinel"] = True
+    manifest["fullDeployment"] = {
+        "workspaceGeneration": "12345-1",
+        "workspaceAccessApprovalReference": "test-only-workspace-approval",
+        "workspaceNamingApprovalReference": "test-only-naming-approval",
+    }
+    monkeypatch.setattr(lifecycle, "az", lambda *args: pytest.fail("No Azure before scope approval"))
+    with pytest.raises(ValueError, match="data-group-only Sentinel"):
+        trial.bootstrap_workspace(manifest)
 
 
 def test_workspace_grant_needs_separate_key_action_approval(manifest, monkeypatch):

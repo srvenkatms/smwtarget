@@ -87,17 +87,36 @@ def workspace_role_id():
 
 
 def workspace_access_ready(workspace_id, *, effective=False):
+    return scoped_access_ready(workspace_id, workspace_role_id(),
+                               "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
+                               effective=effective)
+
+
+def sentinel_role_id():
+    subscription = f"/subscriptions/{lifecycle.SUBSCRIPTION}"
+    role = uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+                     subscription + "-smwtarget-sentinel-solution-authorization-v1")
+    return f"{subscription}/providers/Microsoft.Authorization/roleDefinitions/{role}"
+
+
+def sentinel_access_ready(*, effective=False):
+    scope = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+    return scoped_access_ready(scope, sentinel_role_id(), "Microsoft.OperationsManagement/solutions/write",
+                               effective=effective)
+
+
+def scoped_access_ready(scope, role_id, action, *, effective=False):
     principal = "6892a1c3-916a-4ea4-8b2c-8950f8980bac"
-    grants = lifecycle.az("role", "assignment", "list", "--scope", workspace_id,
+    grants = lifecycle.az("role", "assignment", "list", "--scope", scope,
                           "--fill-principal-name", "false", "--fill-role-definition-name", "false")
     found = [grant for grant in grants
-             if grant.get("scope", "").casefold() == workspace_id.casefold()
+             if grant.get("scope", "").casefold() == scope.casefold()
              and grant.get("principalId") == principal
-             and grant.get("roleDefinitionId", "").casefold() == workspace_role_id().casefold()]
+             and grant.get("roleDefinitionId", "").casefold() == role_id.casefold()]
     if not found:
         return False
-    definitions = lifecycle.az("role", "definition", "list", "--name", workspace_role_id().rsplit("/", 1)[1])
-    expected = [{"actions": ["Microsoft.OperationalInsights/workspaces/sharedKeys/action"],
+    definitions = lifecycle.az("role", "definition", "list", "--name", role_id.rsplit("/", 1)[1])
+    expected = [{"actions": [action],
                  "notActions": [], "dataActions": [], "notDataActions": []}]
     permissions = definitions[0].get("permissions") if len(definitions) == 1 else None
     if isinstance(permissions, list) and all(isinstance(item, dict) for item in permissions):
@@ -105,12 +124,11 @@ def workspace_access_ready(workspace_id, *, effective=False):
                         if key not in ("condition", "conditionVersion") or value is not None}
                        for permission in permissions]
     if permissions != expected:
-        raise ValueError("Workspace link role must contain only the approved single action")
+        raise ValueError("Scoped authorization role must contain only the approved single action")
     if effective:
         permissions = lifecycle.az(
             "rest", "--method", "get", "--url",
-            f"https://management.azure.com{workspace_id}/providers/Microsoft.Authorization/permissions?api-version=2015-07-01")
-        action = expected[0]["actions"][0]
+            f"https://management.azure.com{scope}/providers/Microsoft.Authorization/permissions?api-version=2015-07-01")
         return any(action in item.get("actions", []) and not item.get("notActions")
                    for item in permissions.get("value", []))
     return True
@@ -139,13 +157,14 @@ def bootstrap_workspace(manifest):
                      "--template-file", str(lifecycle.bicep_template("workspace-bootstrap")),
                      "--parameters", f"@{path}")
     workspace_id = assert_fresh(manifest, workspace_bootstrapped=True)
-    print("Workspace bootstrapped; waiting up to 20 minutes for the approved administrator workspace-only grant.",
+    print("Workspace bootstrapped; waiting up to 20 minutes for approved scoped administrator grants.",
           flush=True)
     deadline = time.monotonic() + 1200
-    while not workspace_access_ready(workspace_id, effective=True):
+    while (not workspace_access_ready(workspace_id, effective=True)
+           or (manifest.get("enableSentinel") and not sentinel_access_ready(effective=True))):
         lifecycle.preparation_gates(manifest) if full else gates(manifest)
         if time.monotonic() >= deadline:
-            raise RuntimeError("Administrator workspace-only DCR grant not observed; no foundation continuation")
+            raise RuntimeError("Approved scoped administrator grants not effective; no foundation continuation")
         time.sleep(15)
 
 
@@ -172,13 +191,15 @@ def grant_workspace_access(manifest, run_reference):
                  "--template-file", str(lifecycle.bicep_template("workspace-access")),
                  "--parameters", f"allowedTenantId={lifecycle.TENANT}",
                  f"allowedSubscriptionId={lifecycle.SUBSCRIPTION}", "grantAccess=true",
+                 f"enableSentinel={str(manifest.get('enableSentinel', False)).lower()}",
                  f"workspaceName={workspace_name(manifest)}")
     deadline = time.monotonic() + 180
-    while not workspace_access_ready(workspace_id):
+    while (not workspace_access_ready(workspace_id)
+           or (manifest.get("enableSentinel") and not sentinel_access_ready())):
         if time.monotonic() >= deadline:
-            raise RuntimeError("Workspace-only assignment was not independently observed after administrator Bicep")
+            raise RuntimeError("Scoped assignments were not independently observed after administrator Bicep")
         time.sleep(10)
-    print("Approved single-action role verified at the exact staged workspace; no workspace keys retrieved.")
+    print("Approved single-action grants verified at their exact scopes; no workspace keys retrieved.")
 
 
 def require_workspace_access_approval(manifest):
@@ -196,6 +217,10 @@ def require_workspace_access_approval(manifest):
         raise ValueError("Explicit trial-specific workspace naming approval reference required")
     if full and not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", policy.get("workspaceGeneration", "")):
         raise ValueError("Full deployment requires an explicit immutable workspaceGeneration")
+    if manifest.get("enableSentinel") and (
+            not full or not isinstance(policy.get("sentinelAccessApprovalReference"), str)
+            or not policy["sentinelAccessApprovalReference"].strip()):
+        raise ValueError("Explicit data-group-only Sentinel solution-write approval reference required")
 
 
 def gates(manifest, *, cleanup=False):

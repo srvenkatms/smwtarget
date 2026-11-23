@@ -456,14 +456,23 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    Sentinel's `onboardingStates` PUT attempts
    `Microsoft.OperationsManagement/solutions/write` for the exact
    `SecurityInsights(<generation-workspace>)` solution. The approved Actions
-   role does not contain that action, and `Microsoft.OperationsManagement`
-   remains unregistered. Template-visible permissions alone did not prove this
-   service-side dependency. The prerequisite gate is false again until an
-   authorized administrator explicitly approves the registration and onboarding
-   ownership/scope. No additional grant or Sentinel downgrade was performed.
-   A dedicated administrator-owned onboarding stage could avoid expanding
-   Actions, but requires a verified same-generation state and removing repeated
-   Actions onboarding PUTs; it is not an implemented bypass in the current flow.
+   subscription-wide management role does not contain that action.
+   Template-visible permissions alone did not prove this service-side dependency.
+   The user subsequently explicitly approved registration of
+   `Microsoft.OperationsManagement` and a dedicated role containing only
+   `solutions/write`, assigned only on `rg-swutgt-u001-data`. Registration has
+   been independently verified. Both namespaces are now preflight requirements.
+   The existing administrator `infra/workspace-access.bicep` entry point defines
+   the dedicated role with `enableSentinel=true`; its `grantAccess=true` stage
+   recreates the group-scoped assignment alongside the exact-workspace DCR
+   grant after the owned generation workspace is created. It does not expand
+   the subscription-wide management/delegation roles or allow Actions to grant
+   itself this new role. `fullDeployment.sentinelAccessApprovalReference` is
+   mandatory when Sentinel is selected. Bootstrap verifies the actual role's
+   sole action, exact principal/scope and effective Actions permission before
+   paid foundation continuation. Teardown removes the grant with its data group;
+   the unassigned role definition remains for the next administrator stage.
+   This is not proof of successful onboarding or native security ingestion.
 2. Full cost estimate within the confirmed **$1,500 monthly** budget and explicit
    deployment approval, unless the manifest records the user's separately
    approved disposable cost-ceiling waiver. Period confirmation alone does not
@@ -599,6 +608,7 @@ estimate or unverified security flag into a success:
   "fullDeployment": {
     "workspaceGeneration": "workflow-run",
     "workspaceAccessApprovalReference": "<workspace-only DCR grant approval>",
+    "sentinelAccessApprovalReference": "<data-group-only solution-write approval when Sentinel is enabled>",
     "workspaceNamingApprovalReference": "<generation-specific naming approval>"
   },
   "vpnApplicationApprovalReference": "<custom VPN app and approved-group assignment approval>"
