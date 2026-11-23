@@ -84,7 +84,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--guest-bootstrap", required=True)
     args = parser.parse_args()
-    print(json.dumps(repair(base64.b64decode(args.guest_bootstrap, validate=True))))
+    source = base64.b64decode(args.guest_bootstrap, validate=True).replace(b"\r\n", b"\n")
+    print(json.dumps(repair(source)))
 
 
 if __name__ == "__main__":

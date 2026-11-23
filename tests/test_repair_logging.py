@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -69,3 +70,13 @@ def test_corrected_file_without_successful_bootstrap_is_not_acceptance(failed_bo
     with pytest.raises(RuntimeError, match="not complete"):
         repair_logging.repair(corrected)
     assert not any(args[:2] == ("systemctl", "start") for args in calls)
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_cli_normalizes_checkout_line_endings_before_exact_source_guard(failed_bootstrap, monkeypatch, capsys, newline):
+    root, corrected, _, _ = failed_bootstrap
+    encoded = base64.b64encode(corrected.replace(b"\n", newline)).decode()
+    monkeypatch.setattr("sys.argv", ["repair_logging.py", "--guest-bootstrap", encoded])
+    repair_logging.main()
+    assert json.loads(capsys.readouterr().out)["bootstrapCompleted"] is True
+    assert (root / "bootstrap.py").read_bytes() == corrected
