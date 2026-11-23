@@ -1,19 +1,24 @@
 # Phase 1 implementation and lifecycle
 
-**Status: implementation baseline; not deployed or live-accepted.** The current
-deployment example is deliberately blocked. West US 3 is the preferred candidate;
-the user confirmed **$1,500 per month** on 2026-11-19. Period confirmation is not
-authorization to spend, exceed the budget or downgrade security. Full cost
-approval remains unapproved. User-owned login to the configured tenant and
-subscription was verified on 2026-11-19 using an isolated local Azure profile;
-this does not configure GitHub's separate OIDC identity. The user separately
-approved required-provider registration only; all nine required namespaces
-were confirmed Registered. This enables APIs, not the lab. Full prerequisite/
-cost approval flags remain false. Bounded foundation trials have created and
-then removed managed lab resources; latest recovery cleanup was independently
-verified on 2026-11-22 at 19:06:52 UTC. No lab resources remain from that trial.
-The four-VM site and its live acceptance have not been completed; no security
-licensing or full-site acceptance is implied by foundation deployment.
+**Status: implementation exists; the four-VM site is not live-accepted.**
+The user approved full deployment in West US 3, confirmed the **$1,500 monthly**
+alert budget, and separately waived the disposable cost ceiling. Alerts are not
+a hard spend cap, and these approvals do not authorize security reductions.
+Provider registration, scoped permissions and exact-source Actions trust have
+been staged explicitly; none substitutes for live acceptance.
+Full run `45108270396` completed the actual foundation, including the Sentinel
+onboarding resource, but temporary-runner registration failed before any utility
+VM was created. Ownership-verified failed-foundation cleanup is underway.
+The example manifest remains deliberately blocked; protected approved inputs
+are separate. Successful utility activation, native security ingestion, human
+VPN/RDP sign-in and full teardown/recreation acceptance remain unproven.
+
+Runner readiness executes the pinned listener's version and configuration help
+as `targetagent`, the same account used for registration and service execution.
+Root startup can create root-owned `_diag` files after installation ownership
+was established and prevent the unprivileged listener from starting. Real Ubuntu
+CI exercises the secret-free configuration path and repeated startup under the
+service account, not just a successful root version check.
 
 ## Authoritative scope
 

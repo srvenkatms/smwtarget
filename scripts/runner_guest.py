@@ -140,8 +140,10 @@ def ready():
     command(["docker", "info"])
     if json.loads(command(["az", "version"]))["azure-cli"] != "2.88.0":
         raise RuntimeError("Unexpected Azure CLI version")
-    if command([str(AGENT / "bin" / "Runner.Listener"), "--version"]).strip() != RUNNER_VERSION:
+    if command(["runuser", "-u", USER, "--", str(AGENT / "bin" / "Runner.Listener"),
+                "--version"]).strip() != RUNNER_VERSION:
         raise RuntimeError("Unexpected Actions runner version; review package pins before use")
+    command(["runuser", "-u", USER, "--", str(AGENT / "config.sh"), "--help"])
     if "0.49.2" not in command(["bicep", "--version"]):
         raise RuntimeError("Unexpected Bicep version")
     command(["systemctl", "is-active", "target-runner-dns"])

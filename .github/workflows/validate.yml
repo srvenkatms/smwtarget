@@ -52,7 +52,22 @@ jobs:
             apt-get update -qq
             apt-get install -y -qq python3 ca-certificates
             PYTHONPATH=/src/scripts python3 -c "import runner_guest; runner_guest.install_tools()"
+            useradd --create-home --shell /bin/bash --user-group targetagent
+            chown -R targetagent:targetagent /opt/target-runner/agent
+            ulimit -c 0
             /opt/target-runner/agent/bin/Runner.Listener --version
+            set +e
+            runuser -u targetagent -- /opt/target-runner/agent/config.sh --help >/tmp/root-readiness-failure.log 2>&1
+            failed_status=$?
+            set -e
+            test "$failed_status" -eq 134
+            grep -E "UnauthorizedAccessException|Permission denied|Access to the path" /tmp/root-readiness-failure.log
+            chown -R targetagent:targetagent /opt/target-runner/agent
+            runuser -u targetagent -- /opt/target-runner/agent/bin/Runner.Listener --version
+            runuser -u targetagent -- /opt/target-runner/agent/config.sh --help
+            runuser -u targetagent -- /opt/target-runner/agent/bin/Runner.Listener --version
+            runuser -u targetagent -- /opt/target-runner/agent/config.sh --help
+            test "$(stat -c %U /opt/target-runner/agent/_diag)" = targetagent
             az version
             bicep --version
             docker info --format "{{.ServerVersion}}"

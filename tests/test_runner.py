@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -103,6 +104,29 @@ def test_registration_uses_only_protected_environment_not_arguments_or_reusable_
     (tmp_path / "agent" / ".runner").touch()
     with pytest.raises(RuntimeError, match="never previously"):
         runner_guest.register()
+
+
+def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch):
+    monkeypatch.setattr(runner_guest.sys, "version_info", (3, 12))
+    monkeypatch.setattr(runner_guest.shutil, "disk_usage", lambda path: SimpleNamespace(free=64 * 1024 ** 3))
+    calls = []
+    def command(args):
+        calls.append(args)
+        if args == ["az", "version"]:
+            return '{"azure-cli":"2.88.0"}'
+        if args == ["bicep", "--version"]:
+            return "Bicep CLI version 0.49.2"
+        if args[-1] == "--version":
+            return runner_guest.RUNNER_VERSION
+        return ""
+    monkeypatch.setattr(runner_guest, "command", command)
+    runner_guest.ready()
+    agent_calls = [args for args in calls if any(str(runner_guest.AGENT) in value for value in args)]
+    assert agent_calls == [
+        ["runuser", "-u", runner_guest.USER, "--",
+         str(runner_guest.AGENT / "bin" / "Runner.Listener"), "--version"],
+        ["runuser", "-u", runner_guest.USER, "--", str(runner_guest.AGENT / "config.sh"), "--help"],
+    ]
 
 
 @pytest.mark.parametrize("limit,used,eligible,passes", [
