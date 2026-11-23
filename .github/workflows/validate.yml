@@ -74,7 +74,7 @@ jobs:
             test "$(stat -c %U /opt/target-runner/agent/_diag)" = targetagent
             runuser -u targetagent -- env PYTHONPATH=/src/scripts python -c "import runner_guest; assert runner_guest.service_command([str(runner_guest.AGENT / \"bin\" / \"Runner.Listener\"), \"--version\"]).strip() == runner_guest.RUNNER_VERSION; runner_guest.service_command([str(runner_guest.AGENT / \"config.sh\"), \"--help\"])"
             az version
-            env AZURE_CONFIG_DIR=/tmp/target-cli-scope-test AZURE_ACR_AUDIENCE_RESOURCE=https://management.azure.com/ /opt/az/bin/python3 -c "from azure.cli.core import get_default_cli; from azure.cli.command_modules.acr._docker_utils import _resolve_acr_scope; assert _resolve_acr_scope(get_default_cli()) == \"https://management.azure.com/\""
+            env AZURE_CONFIG_DIR=/tmp/target-cli-scope-test AZURE_ACR_AUDIENCE_RESOURCE=https://management.core.windows.net/ /opt/az/bin/python3 -c "from azure.cli.core import get_default_cli; from azure.cli.core._profile import Profile; from azure.cli.core.auth.util import resource_to_scopes; from azure.cli.command_modules.acr._docker_utils import _resolve_acr_scope; cli = get_default_cli(); audience = _resolve_acr_scope(cli); assert audience == cli.cloud.endpoints.active_directory_resource_id; assert resource_to_scopes(audience) == Profile(cli_ctx=cli)._arm_scope"
             bicep --version
             docker info --format "{{.ServerVersion}}"
           '

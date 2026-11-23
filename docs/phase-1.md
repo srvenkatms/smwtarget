@@ -66,12 +66,17 @@ The publisher's actual group membership and registry-scoped AcrPush were
 verified; no extra role was granted. Pinned Azure CLI 2.88 requests a separate
 ACR token audience by default, which can require a new exchange after the
 short-lived GitHub federation assertion expires. Publication now selects the
-already-cached ARM audience for that child process only, matching the existing
-VM bootstrap authentication path and the registry's already-enabled policy
-(now explicit in Bicep). No shared CLI config, secret arguments, registry admin
+exact public-cloud ARM login audience, `https://management.core.windows.net/`,
+for that child process only. The valid ARM alias `https://management.azure.com/`
+is not the same MSAL cache scope and must not be used to claim cached-token
+reuse. VM managed identity can mint a fresh token for that alias; the
+short-lived Actions federation assertion cannot necessarily do so later.
+The registry's already-enabled ARM authentication policy is explicit in Bicep.
+No shared CLI config, secret arguments, registry admin
 credentials or public endpoint are used. Native CLI warnings remain visible
 instead of suppressing the explanation behind its generic login error.
-Real pinned-CLI CI verifies audience resolution; live publication remains
+Real pinned-CLI CI compares the resolved ACR scope with the actual public-cloud
+login scope, rather than only checking an override string. Live publication remains
 unproven until an actual push succeeds.
 
 ## Authoritative scope

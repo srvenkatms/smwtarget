@@ -91,7 +91,7 @@ def test_image_publication_uses_protected_preparation_gate_without_faking_privat
     def run(args, **kwargs):
         calls.append(args)
         if args[:3] == ["az", "acr", "login"]:
-            assert kwargs["env"]["AZURE_ACR_AUDIENCE_RESOURCE"] == "https://management.azure.com/"
+            assert kwargs["env"]["AZURE_ACR_AUDIENCE_RESOURCE"] == "https://management.core.windows.net/"
             assert "--only-show-errors" not in args
             assert args[args.index("--subscription") + 1] == lifecycle.SUBSCRIPTION
         if args[:3] == ["docker", "image", "inspect"]:

@@ -27,10 +27,10 @@ def main():
         preparation_gates(load_manifest(args.manifest))
         context()
         registry = outputs()["foundation"]["registry"]
-        # Reuse the ARM token already acquired by azure/login. A fresh audience
-        # exchange can outlive the short-lived GitHub federation assertion.
+        # Match azure/login's exact public-cloud ARM scope, not its resource
+        # manager URL alias: MSAL caches tokens by scope.
         run(["az", "acr", "login", "--name", registry.split(".")[0], "--subscription", SUBSCRIPTION],
-            capture=False, env={**os.environ, "AZURE_ACR_AUDIENCE_RESOURCE": "https://management.azure.com/"})
+            capture=False, env={**os.environ, "AZURE_ACR_AUDIENCE_RESOURCE": "https://management.core.windows.net/"})
         digests = {}
         for kind, image in images.items():
             target = f"{registry}/target-{kind}:reviewed"
