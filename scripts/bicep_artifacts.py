@@ -44,6 +44,8 @@ def validate_workspace_writes(value):
     if not isinstance(value, dict):
         return
     resources = value.get("resources", [])
+    if isinstance(resources, dict):
+        resources = list(resources.values())
     sentinel = any(r.get("type") == "Microsoft.SecurityInsights/onboardingStates" for r in resources)
     for resource in resources:
         kind = resource.get("type")

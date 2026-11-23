@@ -10,7 +10,8 @@ import runner
 
 
 @pytest.mark.parametrize("missing", [None, "table", "sentinel"])
-def test_workspace_metadata_writes_require_serialized_arm_dependencies(missing):
+@pytest.mark.parametrize("symbolic", [False, True])
+def test_workspace_metadata_writes_require_serialized_arm_dependencies(missing, symbolic):
     table = "[resourceId('Microsoft.OperationalInsights/workspaces/tables', 'owned', 'TargetEvidence_CL')]"
     sentinel = "[extensionResourceId('owned', 'Microsoft.SecurityInsights/onboardingStates', 'default')]"
     template = {"resources": [
@@ -24,6 +25,8 @@ def test_workspace_metadata_writes_require_serialized_arm_dependencies(missing):
     nested = {"resources": [
         {"type": "Microsoft.Authorization/roleDefinitions", "properties": "[variables('role')]"},
         {"type": "Microsoft.Resources/deployments", "properties": {"template": copy.deepcopy(template)}}]}
+    if symbolic:
+        nested["resources"] = {f"resource{i}": value for i, value in enumerate(nested["resources"])}
     if missing:
         with pytest.raises(ValueError, match="Workspace"):
             bicep_artifacts.validate_workspace_writes(nested)
