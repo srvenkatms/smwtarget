@@ -491,7 +491,9 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    Windows device hostname; an IP address is not supported for this mode.
    `operator-dns.bicep` therefore declares a private `site.swutgt.internal` zone,
    automatic site-VM registration and cloud-VNet resolution through the existing
-   DNS resolver. The Windows computer name is aligned with its VM resource name
+   DNS resolver. The zone and both links live in the data group so the existing
+   data→platform→site teardown removes cross-VNet DNS references before deleting
+   either VNet. The Windows computer name is aligned with its VM resource name
    (`vm-tgt-operator`, 15 characters) so registration and device naming agree.
    Private verification checks that actual
    computer name and its exclusive `10.50.2.5` DNS answer before reporting success.

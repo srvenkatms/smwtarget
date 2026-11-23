@@ -153,7 +153,7 @@ module machines 'compute.bicep' = if (deploySite) {
 }
 module operatorDns 'operator-dns.bicep' = if (enableHumanVpn) {
   name: 'operator-private-hostnames'
-  scope: site
+  scope: data
   params: {
     siteVnetId: siteNetwork.outputs.vnetId
     cloudVnetId: cloudNetwork.outputs.vnetId
