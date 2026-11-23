@@ -37,7 +37,8 @@ def activated_site(tmp_path, monkeypatch):
     principal_ids = ["principal-" + name for name in post_deploy.VM_NAMES]
     prior = dict(provisioningState="Succeeded", timestamp="2026-01-01T11:00:00Z",
                  parameters=parameters, outputs={"foundation": {"value": foundation}})
-    machines = dict(provisioningState="Succeeded", outputs={"principalIds": {"value": principal_ids}})
+    machines = dict(provisioningState="Succeeded", timestamp="2026-01-01T10:59:00Z",
+                    outputs={"principalIds": {"value": principal_ids}})
     vms = [dict(name=name, id=(
         f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[0]}"
         f"/providers/Microsoft.Compute/virtualMachines/{name}"),
@@ -100,7 +101,8 @@ def test_finalization_reuses_only_verified_existing_identities_images_and_activa
 
 @pytest.mark.parametrize("mutation", [
     "running", "other-run-time", "foundation-only", "changed-parameters",
-    "missing-vm", "replaced-identity", "failed-verification", "wrong-activation", "changed-command",
+    "missing-vm", "replaced-identity", "later-machine-deployment",
+    "failed-verification", "wrong-activation", "changed-command",
 ])
 def test_finalization_rejects_partial_or_changed_site_without_mutation(activated_site, mutation):
     manifest, prior, machines, vms, commands, calls = activated_site
@@ -116,6 +118,8 @@ def test_finalization_rejects_partial_or_changed_site_without_mutation(activated
         vms.pop()
     elif mutation == "replaced-identity":
         vms[1]["identity"]["principalId"] = "replacement"
+    elif mutation == "later-machine-deployment":
+        machines["timestamp"] = "2026-01-02T11:00:00Z"
     elif mutation == "failed-verification":
         commands["verify-secret", "edge"]["instanceView"]["exitCode"] = 1
     elif mutation == "wrong-activation":

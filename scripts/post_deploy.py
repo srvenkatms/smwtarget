@@ -16,10 +16,11 @@ def checked_site(manifest):
     run = foundation_trial.completed_failed_run(reference)
     lifecycle.context()
     prior = lifecycle.az("deployment", "sub", "show", "--name", "smwtarget-phase1")["properties"]
+    started = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+    completed = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
     timestamp = datetime.fromisoformat(prior["timestamp"].replace("Z", "+00:00"))
     if (prior.get("provisioningState") != "Succeeded"
-            or not datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")) <= timestamp
-            <= datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))):
+            or not started <= timestamp <= completed):
         raise ValueError("Finalization requires a succeeded site deployment from the specified failed run")
     parameters = prior["parameters"]
     foundation = prior["outputs"]["foundation"]["value"]
@@ -42,7 +43,9 @@ def checked_site(manifest):
     machines = lifecycle.az("deployment", "group", "show", "--resource-group", lifecycle.GROUPS[0],
                             "--name", "four-site-machines")["properties"]
     principals = machines.get("outputs", {}).get("principalIds", {}).get("value")
-    if machines.get("provisioningState") != "Succeeded" or not isinstance(principals, list) or len(principals) != 4:
+    if (machines.get("provisioningState") != "Succeeded"
+            or not started <= datetime.fromisoformat(machines["timestamp"].replace("Z", "+00:00")) <= completed
+            or not isinstance(principals, list) or len(principals) != 4):
         raise ValueError("Finalization requires the original four successful VM identities")
     vms = lifecycle.az("vm", "list", "--resource-group", lifecycle.GROUPS[0])
     if {vm["name"] for vm in vms} != set(VM_NAMES):
