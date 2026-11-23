@@ -202,6 +202,7 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
     networkRuleSet: { defaultAction: 'Deny' }
     networkRuleBypassOptions: 'None'
     dataEndpointEnabled: true
+    policies: { azureADAuthenticationAsArmPolicy: { status: 'enabled' } }
   }
 }
 var targets = [

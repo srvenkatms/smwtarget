@@ -62,10 +62,11 @@ def test_trial_does_not_claim_full_lab_acceptance_or_relax_normal_gates(manifest
 
 
 @pytest.mark.parametrize("damage", [None, "active-run", "other-attempt", "foreign-bootstrap",
-                                  "successful-foundation", "site-deployed", "foreign-approval",
+                                  "active-foundation", "site-deployed", "foreign-approval",
                                   "existing-vm", "other-workspace", "missing-grant", "missing-token"])
+@pytest.mark.parametrize("foundation_state", ["Failed", "Succeeded"])
 def test_recovery_adopts_only_original_failed_foundation_without_vms_or_new_grants(
-        manifest, operation, monkeypatch, damage):
+        manifest, operation, monkeypatch, damage, foundation_state):
     manifest.pop("foundationTrial")
     manifest["fullDeployment"] = {
         "workspaceGeneration": "12345-1", "resumeFoundationReference": "11111-1",
@@ -73,7 +74,7 @@ def test_recovery_adopts_only_original_failed_foundation_without_vms_or_new_gran
     name = trial.workspace_name(manifest)
     workspace_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
                     f"/providers/Microsoft.OperationalInsights/workspaces/{name}")
-    prior = {"provisioningState": "Failed", "parameters": {k: {"value": v} for k, v in {
+    prior = {"provisioningState": foundation_state, "parameters": {k: {"value": v} for k, v in {
         "deploySite": False, "foundationWorkspaceName": name,
         "approvalReference": manifest["approvalReference"],
         "runtimeVaultResourceId": lifecycle.runtime_vault(manifest), "enableSentinel": False}.items()}}
@@ -90,8 +91,8 @@ def test_recovery_adopts_only_original_failed_foundation_without_vms_or_new_gran
         run["run_attempt"] = 2
     elif damage == "foreign-bootstrap":
         bootstrap["properties"]["outputs"]["runReference"]["value"] = "22222-1"
-    elif damage == "successful-foundation":
-        prior["provisioningState"] = "Succeeded"
+    elif damage == "active-foundation":
+        prior["provisioningState"] = "Running"
     elif damage == "site-deployed":
         prior["parameters"]["deploySite"]["value"] = True
     monkeypatch.setenv("TARGET_RUN_READ_TOKEN", "test-only-read-token")

@@ -1,6 +1,7 @@
 """Reproducible local image build and approval-gated private-registry publication."""
 import argparse
 import json
+import os
 
 from lifecycle import ROOT, SUBSCRIPTION, context, preparation_gates, load_manifest, outputs, run
 
@@ -26,8 +27,10 @@ def main():
         preparation_gates(load_manifest(args.manifest))
         context()
         registry = outputs()["foundation"]["registry"]
-        run(["az", "acr", "login", "--name", registry.split(".")[0], "--subscription", SUBSCRIPTION,
-             "--only-show-errors"], capture=False)
+        # Reuse the ARM token already acquired by azure/login. A fresh audience
+        # exchange can outlive the short-lived GitHub federation assertion.
+        run(["az", "acr", "login", "--name", registry.split(".")[0], "--subscription", SUBSCRIPTION],
+            capture=False, env={**os.environ, "AZURE_ACR_AUDIENCE_RESOURCE": "https://management.azure.com/"})
         digests = {}
         for kind, image in images.items():
             target = f"{registry}/target-{kind}:reviewed"

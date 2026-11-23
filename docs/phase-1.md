@@ -54,6 +54,25 @@ foundation generation. All normal approval and private-identity gates remain.
 Original-run inspection uses the bootstrap job's ephemeral repository
 `GITHUB_TOKEN` with `actions: read`. It does not add Actions permission to the
 runner-registration App, grant a human token to CI, or expand Azure roles.
+The original owner-dispatched run must have failed, but its same VM-free
+foundation may now be `Succeeded` after an earlier repair. An active ARM
+operation, `deploySite=true`, any existing VM, or a successful full site still
+blocks adoption. This permits repairing a later image-publication failure
+without destroying a successfully repaired foundation.
+
+The private runner subsequently passed real DNS/TLS/firewall/OT-isolation
+checks and all three OpenPLC tests, but image publication failed at ACR login.
+The publisher's actual group membership and registry-scoped AcrPush were
+verified; no extra role was granted. Pinned Azure CLI 2.88 requests a separate
+ACR token audience by default, which can require a new exchange after the
+short-lived GitHub federation assertion expires. Publication now selects the
+already-cached ARM audience for that child process only, matching the existing
+VM bootstrap authentication path and the registry's already-enabled policy
+(now explicit in Bicep). No shared CLI config, secret arguments, registry admin
+credentials or public endpoint are used. Native CLI warnings remain visible
+instead of suppressing the explanation behind its generic login error.
+Real pinned-CLI CI verifies audience resolution; live publication remains
+unproven until an actual push succeeds.
 
 ## Authoritative scope
 

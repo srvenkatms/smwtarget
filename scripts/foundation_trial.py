@@ -85,9 +85,9 @@ def assert_resumable_foundation(manifest):
                 "approvalReference": manifest["approvalReference"],
                 "runtimeVaultResourceId": lifecycle.runtime_vault(manifest),
                 "enableSentinel": manifest.get("enableSentinel", False)}
-    if (prior.get("provisioningState") != "Failed" or any(
+    if (prior.get("provisioningState") not in ("Failed", "Succeeded") or any(
             prior.get("parameters", {}).get(key, {}).get("value") != value for key, value in expected.items())):
-        raise ValueError("Foundation recovery requires the same failed foundation-only ARM deployment")
+        raise ValueError("Foundation recovery requires the original failed run's settled foundation-only ARM deployment")
     for group in lifecycle.GROUPS:
         details = lifecycle.az("group", "show", "--name", group)
         lifecycle.assert_owned(details)

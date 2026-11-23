@@ -72,6 +72,7 @@ def test_complete_provision_preserves_unapproved_budget_gate(tmp_path, monkeypat
 def test_image_publication_uses_protected_preparation_gate_without_faking_private_equality(
         tmp_path, monkeypatch, recovery_valid):
     import images
+    monkeypatch.setenv("AZURE_ACR_AUDIENCE_RESOURCE", "https://unchanged.example.invalid/")
     data = {"fullDeployment": {"workspaceGeneration": "12345-1"},
             "prerequisites": {"externalSecretBackupVerified": False}}
     path = tmp_path / "manifest.json"
@@ -89,6 +90,10 @@ def test_image_publication_uses_protected_preparation_gate_without_faking_privat
     monkeypatch.setattr(images, "outputs", lambda: {"foundation": {"registry": "owned.azurecr.io"}})
     def run(args, **kwargs):
         calls.append(args)
+        if args[:3] == ["az", "acr", "login"]:
+            assert kwargs["env"]["AZURE_ACR_AUDIENCE_RESOURCE"] == "https://management.azure.com/"
+            assert "--only-show-errors" not in args
+            assert args[args.index("--subscription") + 1] == lifecycle.SUBSCRIPTION
         if args[:3] == ["docker", "image", "inspect"]:
             target = args[-1].removesuffix(":reviewed")
             return json.dumps([target + "@sha256:" + "a" * 64])
@@ -106,6 +111,7 @@ def test_image_publication_uses_protected_preparation_gate_without_faking_privat
             images.main()
         assert calls == ["protected-preparation"]
     assert json.loads(path.read_text()) == data
+    assert os.environ["AZURE_ACR_AUDIENCE_RESOURCE"] == "https://unchanged.example.invalid/"
 
 
 def test_actions_teardown_needs_no_runtime_secret_values(tmp_path, monkeypatch, owner_dispatch):
