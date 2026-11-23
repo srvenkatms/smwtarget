@@ -14,12 +14,14 @@ Finalizer `45277096215` actually initialized the Search schema, published the
 immutable reviewed Blob/Cosmos context, and passed inventory/private DNS/TLS and
 operator hostname checks. All three exact syslog transport repairs subsequently
 completed, and the edge collector/relay passed actual health inspection.
-The boundary and HMI restart with errno 13 on hosts whose privileged-port
-threshold remains 1024. The ambient binding-capability correction is being
-validated; the UI and cloud ingestion are not accepted. The site remains
-deployed; bootstrap activation is not service-health or ingestion acceptance.
+The boundary and HMI errno 13 failures were subsequently repaired without
+changing the hosts' privileged-port threshold of 1024. Actual 23:35Z inspections
+returned fresh OpenPLC readings, certificate-verified HMI HTTPS, healthy edge
+processes, and PID1 UID/GID 10001 with only NET_BIND_SERVICE and no-new-privileges
+on both listeners. Independent cloud records and human operator acceptance
+remain pending. Bootstrap activation alone is not service-health or ingestion acceptance.
 The example manifest remains deliberately blocked; protected approved inputs
-are separate. Actual runtime health, native security ingestion, human
+are separate. Native host/security ingestion, human
 VPN/RDP sign-in and full teardown/recreation acceptance remain unproven.
 
 Runner readiness executes the pinned listener's version and configuration help
@@ -167,6 +169,8 @@ and reviewed listener-fixed source hashes, and requires the observed restarting
 listener permission fault before replacing source and restarting its bootstrap.
 It preserves the previous script, VM identity, secrets and persistent data.
 It is not automatic finalization and does not replace runtime or cloud acceptance.
+The observed-fault binding repairs completed on both affected hosts at 23:33Z;
+subsequent read-only inspections passed on all three Linux roles at 23:35Z.
 
 The private runner also forwards only the exact Log Analytics query hostname
 `api.loganalytics.azure.com` to the owned resolver. `verify_ingestion.py` requires
@@ -180,6 +184,13 @@ empty edge queue nor a running agent substitutes for records. It prints only
 source/count/time summaries, not payloads, and does not fabricate operator audit
 events or automatically grant query access. Actual human HMI action/audit,
 VPN/MFA and fault/replay/lifecycle acceptance remain outstanding until performed.
+Run `45290270466` repeated all three actual Linux health checks successfully
+but stopped before querying: the verifier incorrectly requested the query
+hostname as an Entra resource (`AADSTS500011`). Authentication now uses the
+registered `https://api.loganalytics.io/.default` scope, while the actual query
+still uses private TLS at `https://api.loganalytics.azure.com`. These are
+deliberately different; no consent, role grant or public-network fallback is
+added. Cloud acceptance remains unproven until an actual query succeeds.
 
 ## Authoritative scope
 

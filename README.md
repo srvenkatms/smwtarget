@@ -2,8 +2,9 @@
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
-are deployed and bootstrap-activated; Search schema and reviewed context are
-initialized, but runtime health and live acceptance are incomplete.** Deployment is intentionally gated on
+are deployed; Search schema and reviewed context are initialized, and actual
+Linux application-health checks passed. Cloud and human acceptance remain
+incomplete.** Deployment is intentionally gated on
 region/quota review, tenant access and actual identity/security prerequisites.
 The user has approved full deployment and waived the cost ceiling for a
 disposable lab; the $1,500/month budget remains an alert, not a hard cap.
@@ -21,9 +22,10 @@ was fixed: finalizer `45277096215` initialized the Search schema, published the
 reviewed immutable Blob/Cosmos context, and passed inventory/private DNS/TLS
 checks. The exact syslog transport repair subsequently completed on all three
 Linux VMs. The edge collector/relay passed actual service health. The plant
-boundary and HMI still restart with port-binding permission errors; a narrow
-ambient-capability correction is being validated. The UI and cloud ingestion
-are not live-accepted.
+boundary and HMI port-binding errors were then repaired with confined ambient
+capabilities. Actual checks returned fresh OpenPLC readings, verified HMI HTTPS,
+and healthy collector/relay processes. Independent cloud records and human
+operator sign-in/action acceptance remain outstanding.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
@@ -35,6 +37,12 @@ Bicep declares the firewall, two VPN gateways, private networking/ingestion,
 scoped identities, host/resource diagnostics, evidence/context stores and
 deterministic monitoring. Business PC is real-site context, not another VM.
 Cloud collection cannot issue equipment commands; local operators control the PLC.
+
+The operator path is **approved Entra/MFA VPN -> private Windows desktop
+`vm-tgt-operator` -> `https://10.50.2.4/`**. The HMI uses separate local operator
+credentials, not the Entra password. VPN/RDP authorization, browser certificate
+trust, HMI login and an audited operator action still require end-to-end human
+verification; a successful service probe does not establish those.
 
 Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
 and [the scope image](docs/reference/phase-1-scope.png).

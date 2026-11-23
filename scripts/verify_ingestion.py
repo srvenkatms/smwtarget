@@ -11,6 +11,8 @@ import lifecycle
 import verify
 
 API = "https://api.loganalytics.azure.com"
+# The query hostname is not the registered Entra resource audience.
+TOKEN_SCOPE = "https://api.loganalytics.io/.default"
 EVIDENCE_QUERY = """
 TargetEvidence_CL
 | where TimeGenerated > ago(15m) and ObservedAt > ago(5m) and ObservedAt < now() + 1m
@@ -43,7 +45,7 @@ class NoRedirect(HTTPRedirectHandler):
 def query(identity, workspace, text):
     endpoint = API + f"/v1/workspaces/{uuid.UUID(workspace)}/query"
     verify.private_endpoint(API)
-    token = identity.get_token(API + "/.default").token
+    token = identity.get_token(TOKEN_SCOPE).token
     request = Request(endpoint, data=json.dumps({"query": text, "timespan": "P1D"}).encode(),
                       headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     opener = build_opener(ProxyHandler({}), HTTPSHandler(), NoRedirect())

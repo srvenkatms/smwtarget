@@ -41,12 +41,12 @@ def test_missing_invalid_or_duplicate_records_cannot_prove_ingestion(rows):
 def private_query(monkeypatch):
     events = []
     def private(url):
-        assert url == ingestion.API
+        assert url == "https://api.loganalytics.azure.com"
         events.append("private-tls")
     monkeypatch.setattr(ingestion.verify, "private_endpoint", private)
     identity = MagicMock()
     def token(scope):
-        assert scope == ingestion.API + "/.default" and events == ["private-tls"]
+        assert scope == "https://api.loganalytics.io/.default" and events == ["private-tls"]
         events.append("token")
         return SimpleNamespace(token="dummy-test-token")
     identity.get_token.side_effect = token
@@ -67,7 +67,7 @@ def test_query_uses_original_workspace_private_tls_before_token_and_summarized_r
     opener.open.return_value = io.BytesIO(json.dumps(payload).encode())
     assert ingestion.query(identity, WORKSPACE, ingestion.EVIDENCE_QUERY) == payload["tables"][0]["rows"]
     request = opener.open.call_args.args[0]
-    assert request.full_url == ingestion.API + f"/v1/workspaces/{WORKSPACE}/query"
+    assert request.full_url == f"https://api.loganalytics.azure.com/v1/workspaces/{WORKSPACE}/query"
     assert json.loads(request.data) == {"query": ingestion.EVIDENCE_QUERY, "timespan": "P1D"}
     assert request.get_header("Authorization") == "Bearer dummy-test-token"
 
