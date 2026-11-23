@@ -1,4 +1,5 @@
 import hashlib
+import copy
 import json
 
 import pytest
@@ -7,6 +8,30 @@ import bicep_artifacts
 import lifecycle
 import runner
 
+
+@pytest.mark.parametrize("missing", [None, "table", "sentinel"])
+def test_workspace_metadata_writes_require_serialized_arm_dependencies(missing):
+    table = "[resourceId('Microsoft.OperationalInsights/workspaces/tables', 'owned', 'TargetEvidence_CL')]"
+    sentinel = "[extensionResourceId('owned', 'Microsoft.SecurityInsights/onboardingStates', 'default')]"
+    template = {"resources": [
+        {"type": "Microsoft.SecurityInsights/onboardingStates", "name": "default", "dependsOn": [table]},
+        {"type": "Microsoft.Insights/privateLinkScopes/scopedResources",
+         "name": "[format('{0}/{1}', 'owned', 'workspace')]", "dependsOn": [table, sentinel]}]}
+    if missing == "table":
+        template["resources"][0]["dependsOn"] = []
+    elif missing == "sentinel":
+        template["resources"][1]["dependsOn"] = [table]
+    nested = {"resources": [
+        {"type": "Microsoft.Authorization/roleDefinitions", "properties": "[variables('role')]"},
+        {"type": "Microsoft.Resources/deployments", "properties": {"template": copy.deepcopy(template)}}]}
+    if missing:
+        with pytest.raises(ValueError, match="Workspace"):
+            bicep_artifacts.validate_workspace_writes(nested)
+    else:
+        bicep_artifacts.validate_workspace_writes(nested)
+        template["resources"].pop(0)
+        template["resources"][0]["dependsOn"] = [table]
+        bicep_artifacts.validate_workspace_writes(template)
 
 @pytest.fixture
 def build(tmp_path):

@@ -108,6 +108,8 @@ resource scopedWorkspace 'Microsoft.Insights/privateLinkScopes/scopedResources@2
   parent: ampls
   name: 'workspace'
   properties: { linkedResourceId: workspaceDefinition.outputs.id }
+  // These operations also update workspace metadata; parallel writes can conflict.
+  dependsOn: [table, sentinel]
 }
 resource scopedDce 'Microsoft.Insights/privateLinkScopes/scopedResources@2021-07-01-preview' = {
   parent: ampls
@@ -270,7 +272,7 @@ resource sentinel 'Microsoft.SecurityInsights/onboardingStates@2024-03-01' = if 
   name: 'default'
   scope: workspace
   properties: { customerManagedKey: false }
-  dependsOn: [workspaceDefinition]
+  dependsOn: [table]
 }
 resource blobPublisher 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for i in [1, 2]: {
   name: guid(containers[i].id, publisherObjectId, 'blob-publisher')

@@ -61,6 +61,64 @@ def test_trial_does_not_claim_full_lab_acceptance_or_relax_normal_gates(manifest
         lifecycle.preflight(manifest)
 
 
+@pytest.mark.parametrize("damage", [None, "active-run", "other-attempt", "foreign-bootstrap",
+                                  "successful-foundation", "site-deployed", "foreign-approval",
+                                  "existing-vm", "other-workspace", "missing-grant"])
+def test_recovery_adopts_only_original_failed_foundation_without_vms_or_new_grants(
+        manifest, operation, monkeypatch, damage):
+    manifest.pop("foundationTrial")
+    manifest["fullDeployment"] = {
+        "workspaceGeneration": "12345-1", "resumeFoundationReference": "11111-1",
+        "workspaceAccessApprovalReference": "test-only", "workspaceNamingApprovalReference": "test-only"}
+    name = trial.workspace_name(manifest)
+    workspace_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+                    f"/providers/Microsoft.OperationalInsights/workspaces/{name}")
+    prior = {"provisioningState": "Failed", "parameters": {k: {"value": v} for k, v in {
+        "deploySite": False, "foundationWorkspaceName": name,
+        "approvalReference": manifest["approvalReference"],
+        "runtimeVaultResourceId": lifecycle.runtime_vault(manifest), "enableSentinel": False}.items()}}
+    bootstrap = {"properties": {"provisioningState": "Succeeded", "outputs": {
+        "workspaceId": {"value": workspace_id}, "runReference": {"value": "11111-1"},
+        "approvalReference": {"value": manifest["approvalReference"]}}}}
+    run = {"event": "workflow_dispatch", "head_branch": "main",
+           "path": ".github/workflows/environment.yml", "status": "completed", "conclusion": "failure",
+           "run_attempt": 1, "actor": {"id": 66653353}, "triggering_actor": {"id": 66653353},
+           "repository": {"full_name": runner.REPO, "private": True}}
+    if damage == "active-run":
+        run["status"] = "in_progress"
+    elif damage == "other-attempt":
+        run["run_attempt"] = 2
+    elif damage == "foreign-bootstrap":
+        bootstrap["properties"]["outputs"]["runReference"]["value"] = "22222-1"
+    elif damage == "successful-foundation":
+        prior["provisioningState"] = "Succeeded"
+    elif damage == "site-deployed":
+        prior["parameters"]["deploySite"]["value"] = True
+    monkeypatch.setattr(lifecycle, "run", lambda args: json.dumps(run))
+    calls = []
+    def azure(*args):
+        calls.append(args)
+        if args[:3] == ("deployment", "sub", "show"):
+            return {"properties": prior} if args[-1] == "smwtarget-phase1" else bootstrap
+        if args[:2] == ("group", "show"):
+            return {"name": args[-1], "tags": {
+                "managedBy": "smwtarget", "environment": "swutgt-phase1",
+                "approval": "foreign" if damage == "foreign-approval" else manifest["approvalReference"]}}
+        if args[:2] == ("vm", "list"):
+            return [{"name": "existing"}] if damage == "existing-vm" else []
+        if args[:3] == ("monitor", "log-analytics", "workspace"):
+            return [{"id": workspace_id + ("-foreign" if damage == "other-workspace" else "")}]
+        pytest.fail(f"No creation, mutation or permission changes allowed: {args}")
+    monkeypatch.setattr(lifecycle, "az", azure)
+    monkeypatch.setattr(trial, "workspace_access_ready", lambda scope: damage != "missing-grant")
+    before = copy.deepcopy(manifest)
+    if damage:
+        with pytest.raises(ValueError, match="recovery"):
+            trial.assert_resumable_foundation(manifest)
+    else:
+        assert trial.assert_resumable_foundation(manifest) == workspace_id
+    assert manifest == before
+
 @pytest.mark.parametrize("length,allowed", [(256, True), (257, False)])
 def test_trial_approval_tag_length_is_checked_before_creation(manifest, length, allowed):
     manifest["approvalReference"] = "a" * length

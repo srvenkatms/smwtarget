@@ -32,6 +32,26 @@ backup equality is still pending; otherwise publication would deadlock before
 the stopped intended-identity VMs exist. It does not mark backup verification
 complete, grant runner secret reads or permit utility activation.
 
+The next full attempt exposed concurrent Log Analytics metadata writers:
+Sentinel onboarding and the AMPLS workspace association ran in parallel, and
+Azure rejected the latter with `Conflict: newer data exists`. Evidence-table
+creation, Sentinel onboarding and workspace private-link association are now
+explicitly serialized in Bicep. Compiled-artifact validation rejects a missing
+ordering dependency before Azure login.
+
+For this class of **failed foundation before any VMs exist**, owner-dispatched
+provision supports `foundation_reference=<original-run-id>-<attempt>`. It
+preserves the original workspace rather than tearing down healthy networking.
+It verifies the original failed owner/main/private run, its successful
+approval-bound workspace bootstrap, the same failed foundation-only ARM
+parameters, all three owned approval-matching groups, zero VMs, the single
+original workspace, and the already-approved scoped grants. Successful
+environments, active/foreign runs, another attempt/workspace/approval, existing
+VMs or missing grants block recovery. No grant is expanded or workspace purged.
+New image artifacts, temporary runner, private-equality receipt and activation
+remain bound to the new dispatch; only workspace naming retains the original
+foundation generation. All normal approval and private-identity gates remain.
+
 ## Authoritative scope
 
 [The Phase 1 image](reference/phase-1-scope.png) and the Phase 1 assignment take

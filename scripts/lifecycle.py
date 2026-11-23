@@ -232,6 +232,7 @@ def compile_bicep():
         run(["bicep", "build", str(template), "--outfile", str(output)])
         compiled = json.loads(output.read_text(encoding="utf-8-sig"))
         bicep_artifacts.validate_copy_names(compiled)
+        bicep_artifacts.validate_workspace_writes(compiled)
         return compiled
 
 

@@ -40,6 +40,29 @@ def validate_copy_names(value):
             validate_copy_names(child)
 
 
+def validate_workspace_writes(value):
+    if not isinstance(value, dict):
+        return
+    resources = value.get("resources", [])
+    sentinel = any(r.get("type") == "Microsoft.SecurityInsights/onboardingStates" for r in resources)
+    for resource in resources:
+        kind = resource.get("type")
+        is_link = (kind == "Microsoft.Insights/privateLinkScopes/scopedResources"
+                   and "'workspace'" in resource.get("name", ""))
+        if kind == "Microsoft.SecurityInsights/onboardingStates" or is_link:
+            dependencies = resource.get("dependsOn", [])
+            if not any("'Microsoft.OperationalInsights/workspaces/tables'" in dependency
+                       and "'TargetEvidence_CL'" in dependency for dependency in dependencies):
+                raise ValueError("Workspace metadata writes must wait for the evidence table")
+            if is_link and sentinel and not any(
+                    "'Microsoft.SecurityInsights/onboardingStates'" in dependency
+                    for dependency in dependencies):
+                raise ValueError("Workspace private link must wait for Sentinel metadata updates")
+        properties = resource.get("properties", {})
+        if isinstance(properties, dict):
+            validate_workspace_writes(properties.get("template", {}))
+
+
 def template_bytes(directory, name):
     if name not in TEMPLATES:
         raise ValueError("Unknown Bicep deployment entry point")
@@ -51,6 +74,7 @@ def template_bytes(directory, name):
     if not isinstance(value, dict) or "$schema" not in value or "resources" not in value:
         raise ValueError(f"Invalid compiled ARM template: {name}")
     validate_copy_names(value)
+    validate_workspace_writes(value)
     return raw
 
 

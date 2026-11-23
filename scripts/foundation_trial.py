@@ -33,9 +33,72 @@ def workspace_bootstrap_name(manifest):
 
 def workspace_name(manifest):
     if "fullDeployment" in manifest:
-        return "law-target-full-" + deployment_name(manifest).rsplit("-", 1)[1][:13]
+        naming = manifest
+        if manifest["fullDeployment"].get("resumeFoundationReference"):
+            naming = original_foundation_manifest(manifest)
+        return "law-target-full-" + deployment_name(naming).rsplit("-", 1)[1][:13]
     return "law-target-trial-" + hashlib.sha256(
         manifest["foundationTrial"]["approvalReference"].encode()).hexdigest()[:13]
+
+
+def original_foundation_manifest(manifest):
+    policy = dict(manifest["fullDeployment"])
+    policy["workspaceGeneration"] = policy.pop("resumeFoundationReference")
+    return {**manifest, "fullDeployment": policy}
+
+
+def assert_resumable_foundation(manifest):
+    environment.authorize_github()
+    require_workspace_access_approval(manifest)
+    original = original_foundation_manifest(manifest)
+    reference = original["fullDeployment"]["workspaceGeneration"]
+    if reference == runner.reference():
+        raise ValueError("Foundation recovery requires a different, completed failed run")
+    run_id, attempt = reference.split("-")
+    run = json.loads(lifecycle.run(["gh", "api", f"repos/{runner.REPO}/actions/runs/{run_id}"]))
+    if (run.get("event") != "workflow_dispatch" or run.get("head_branch") != "main"
+            or run.get("path") != ".github/workflows/environment.yml"
+            or run.get("status") != "completed" or run.get("conclusion") != "failure"
+            or run.get("run_attempt") != int(attempt) or run.get("actor", {}).get("id") != 66653353
+            or run.get("triggering_actor", {}).get("id") != 66653353
+            or run.get("repository", {}).get("full_name") != runner.REPO
+            or run.get("repository", {}).get("private") is not True):
+        raise ValueError("Foundation recovery requires the exact completed failed owner/main/private run")
+    lifecycle.context()
+    name = workspace_name(original)
+    workspace_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+                    f"/providers/Microsoft.OperationalInsights/workspaces/{name}")
+    bootstrap = lifecycle.az("deployment", "sub", "show", "--name", workspace_bootstrap_name(original))
+    properties = bootstrap.get("properties", {})
+    outputs = properties.get("outputs", {})
+    if (properties.get("provisioningState") != "Succeeded"
+            or outputs.get("workspaceId", {}).get("value") != workspace_id
+            or outputs.get("runReference", {}).get("value") != reference
+            or outputs.get("approvalReference", {}).get("value") != manifest["approvalReference"]):
+        raise ValueError("Foundation recovery bootstrap does not match the failed generation and approval")
+    prior = lifecycle.az("deployment", "sub", "show", "--name", "smwtarget-phase1")["properties"]
+    expected = {"deploySite": False, "foundationWorkspaceName": name,
+                "approvalReference": manifest["approvalReference"],
+                "runtimeVaultResourceId": lifecycle.runtime_vault(manifest),
+                "enableSentinel": manifest.get("enableSentinel", False)}
+    if (prior.get("provisioningState") != "Failed" or any(
+            prior.get("parameters", {}).get(key, {}).get("value") != value for key, value in expected.items())):
+        raise ValueError("Foundation recovery requires the same failed foundation-only ARM deployment")
+    for group in lifecycle.GROUPS:
+        details = lifecycle.az("group", "show", "--name", group)
+        lifecycle.assert_owned(details)
+        if details.get("tags", {}).get("approval") != manifest["approvalReference"]:
+            raise ValueError("Foundation recovery group has another approval")
+        if lifecycle.az("vm", "list", "--resource-group", group):
+            raise ValueError("Foundation recovery cannot replace or adopt existing VMs")
+    workspaces = lifecycle.az("monitor", "log-analytics", "workspace", "list",
+                              "--resource-group", lifecycle.GROUPS[1])
+    if len(workspaces) != 1 or workspaces[0].get("id", "").casefold() != workspace_id.casefold():
+        raise ValueError("Foundation recovery requires only the original workspace; no purge or replacement")
+    if (not workspace_access_ready(workspace_id)
+            or (manifest.get("enableSentinel") and not sentinel_access_ready())):
+        raise ValueError("Foundation recovery requires the existing exact scoped grants; no automatic expansion")
+    return workspace_id
 
 
 def assert_fresh(manifest, *, workspace_bootstrapped=False, expected_reference=None):
@@ -137,6 +200,12 @@ def scoped_access_ready(scope, role_id, action, *, effective=False):
 def bootstrap_workspace(manifest):
     require_workspace_access_approval(manifest)
     full = "fullDeployment" in manifest
+    if full and manifest["fullDeployment"].get("resumeFoundationReference"):
+        lifecycle.preparation_gates(manifest)
+        assert_resumable_foundation(manifest)
+        print("Verified original failed foundation; preserving its workspace and existing scoped grants.",
+              flush=True)
+        return
     if full:
         lifecycle.preparation_gates(manifest)
         lifecycle.context()
@@ -217,6 +286,10 @@ def require_workspace_access_approval(manifest):
         raise ValueError("Explicit trial-specific workspace naming approval reference required")
     if full and not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", policy.get("workspaceGeneration", "")):
         raise ValueError("Full deployment requires an explicit immutable workspaceGeneration")
+    if full and "resumeFoundationReference" in policy and (
+            not isinstance(policy["resumeFoundationReference"], str) or not re.fullmatch(
+                r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", policy["resumeFoundationReference"])):
+        raise ValueError("Foundation recovery requires an exact failed full run reference")
     if manifest.get("enableSentinel") and (
             not full or not isinstance(policy.get("sentinelAccessApprovalReference"), str)
             or not policy["sentinelAccessApprovalReference"].strip()):

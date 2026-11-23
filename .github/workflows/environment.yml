@@ -21,6 +21,10 @@ on:
         description: For trial teardown, original trial run ID-attempt (for example 44846629574-1)
         type: string
         required: false
+      foundation_reference:
+        description: Optional completed failed full run ID-attempt; recover only its owned foundation with zero VMs
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -235,6 +239,7 @@ jobs:
       contents: read
       id-token: write
     env:
+      TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
       TARGET_BICEP_DIRECTORY: .local/bicep
       TARGET_BICEP_MANIFEST_SHA256: ${{ needs.bicep-build.outputs.manifest-sha256 }}
       TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
@@ -342,6 +347,7 @@ jobs:
       contents: read
       id-token: write
     env:
+      TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
       TARGET_BICEP_DIRECTORY: .local/bicep
       TARGET_BICEP_MANIFEST_SHA256: ${{ needs.bicep-build.outputs.manifest-sha256 }}
       TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}

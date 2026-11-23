@@ -47,6 +47,11 @@ def github_inputs(action, manifest_path, context_path):
         if isinstance(policy, dict) and policy.get("workspaceGeneration") == "workflow-run":
             from runner import reference
             policy["workspaceGeneration"] = reference()
+        resume = os.environ.get("TARGET_RESUME_FOUNDATION_REFERENCE", "")
+        if resume:
+            if not isinstance(policy, dict) or not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", resume):
+                raise ValueError("Foundation recovery requires an exact failed full run reference")
+            policy["resumeFoundationReference"] = resume
         ssh_path = manifest_path.with_suffix(".pub")
         ssh_path.parent.mkdir(parents=True, exist_ok=True)
         ssh_path.write_text(os.environ["TARGET_SSH_PUBLIC_KEY"].strip(), encoding="utf-8")

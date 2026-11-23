@@ -228,6 +228,9 @@ def prepare(manifest_path, context_path):
     environment.authorize_github()
     reference()
     manifest = environment.check_provision(manifest_path, context_path)
+    if manifest.get("fullDeployment", {}).get("resumeFoundationReference"):
+        from foundation_trial import assert_resumable_foundation
+        assert_resumable_foundation(manifest)
     check_quota(manifest)
     assert_no_legacy_site_links()
     if any((item.get("tags") or {}).get("component") == "temporary-runner"
