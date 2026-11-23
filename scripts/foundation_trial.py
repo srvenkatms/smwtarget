@@ -52,22 +52,7 @@ def assert_resumable_foundation(manifest):
     require_workspace_access_approval(manifest)
     original = original_foundation_manifest(manifest)
     reference = original["fullDeployment"]["workspaceGeneration"]
-    if reference == runner.reference():
-        raise ValueError("Foundation recovery requires a different, completed failed run")
-    run_id, attempt = reference.split("-")
-    read_token = os.environ.get("TARGET_RUN_READ_TOKEN")
-    if not read_token:
-        raise ValueError("Foundation recovery requires the workflow's read-only Actions metadata token")
-    run = json.loads(lifecycle.run(["gh", "api", f"repos/{runner.REPO}/actions/runs/{run_id}"],
-                                   env={**os.environ, "GH_TOKEN": read_token}))
-    if (run.get("event") != "workflow_dispatch" or run.get("head_branch") != "main"
-            or run.get("path") != ".github/workflows/environment.yml"
-            or run.get("status") != "completed" or run.get("conclusion") != "failure"
-            or run.get("run_attempt") != int(attempt) or run.get("actor", {}).get("id") != 66653353
-            or run.get("triggering_actor", {}).get("id") != 66653353
-            or run.get("repository", {}).get("full_name") != runner.REPO
-            or run.get("repository", {}).get("private") is not True):
-        raise ValueError("Foundation recovery requires the exact completed failed owner/main/private run")
+    completed_failed_run(reference)
     lifecycle.context()
     name = workspace_name(original)
     workspace_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
@@ -103,6 +88,27 @@ def assert_resumable_foundation(manifest):
             or (manifest.get("enableSentinel") and not sentinel_access_ready())):
         raise ValueError("Foundation recovery requires the existing exact scoped grants; no automatic expansion")
     return workspace_id
+
+
+def completed_failed_run(reference):
+    environment.authorize_github()
+    if not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", reference) or reference == runner.reference():
+        raise ValueError("Foundation recovery requires a different, completed failed run")
+    run_id, attempt = reference.split("-")
+    read_token = os.environ.get("TARGET_RUN_READ_TOKEN")
+    if not read_token:
+        raise ValueError("Foundation recovery requires the workflow's read-only Actions metadata token")
+    run = json.loads(lifecycle.run(["gh", "api", f"repos/{runner.REPO}/actions/runs/{run_id}"],
+                                   env={**os.environ, "GH_TOKEN": read_token}))
+    if (run.get("event") != "workflow_dispatch" or run.get("head_branch") != "main"
+            or run.get("path") != ".github/workflows/environment.yml"
+            or run.get("status") != "completed" or run.get("conclusion") != "failure"
+            or run.get("run_attempt") != int(attempt) or run.get("actor", {}).get("id") != 66653353
+            or run.get("triggering_actor", {}).get("id") != 66653353
+            or run.get("repository", {}).get("full_name") != runner.REPO
+            or run.get("repository", {}).get("private") is not True):
+        raise ValueError("Foundation recovery requires the exact completed failed owner/main/private run")
+    return run
 
 
 def assert_fresh(manifest, *, workspace_bootstrapped=False, expected_reference=None):

@@ -1,8 +1,9 @@
 # Small Water Utility Target
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
-Azure-emulated water plant and private evidence collection. **Not deployed or
-live-accepted.** Deployment is intentionally gated on
+Azure-emulated water plant and private evidence collection. **Four utility VMs
+are deployed and bootstrap-activated; final configuration and live acceptance
+are incomplete.** Deployment is intentionally gated on
 region/quota review, tenant access and actual identity/security prerequisites.
 The user has approved full deployment and waived the cost ceiling for a
 disposable lab; the $1,500/month budget remains an alert, not a hard cap.
@@ -13,31 +14,14 @@ is provided for an authorized Entra application administrator. After the user
 activated that role, the custom VPN app and its two approved human-group
 assignments were deployed and independently verified. Live VPN/MFA sign-in
 and full four-VM teardown/recreation acceptance remain unverified.
-An approved, separately gated [foundation-only trial](docs/phase-1.md#approved-foundation-only-trial)
-does not authorize the four utility VMs or mark those full-lab gates complete.
-The first trial was rejected by Azure template validation. A separately approved
-fresh trial reached partial networking creation but failed Azure prerequisites;
-recovery teardown verified the disposable groups/budget absent. Neither achieved
-live acceptance. A third approved trial progressed further but failed Cosmos
-assignment ordering, the site VPN ASN and DCR linked-workspace authorization.
-Automatic teardown and independent readback verified cleanup. Ordering/ASN
-fixes are now in source. The user subsequently approved workspace-only DCR
-authorization, staging, integration and one fresh bounded foundation trial.
-The staged implementation creates only the private workspace first and waits
-for an administrator's exact-workspace grant before continuing. It does not
-expand subscription-wide key access or enable the four utility VMs.
-That approved trial successfully applied the scoped grant but stopped at a
-role-metadata verification bug before full foundation creation. Automatic
-cleanup and independent readback verified removal; the source fix is published
-separately and another paid trial requires fresh approval.
-The next explicitly approved attempt failed before foundation creation because
-its approval tag exceeded Azure's length limit. Cleanup was verified; the
-preflight now checks that limit before spending.
-The following trial created the foundation successfully but stopped at a
-false human-VPN configuration check; cleanup also exposed a cross-group NIC
-dependency. Source fixes address both. Recovery cleanup verified all three
-managed groups and budget absent at 2026-11-22 19:06:52 UTC. Private foundation
-acceptance and the four-VM live site remain unverified.
+Run `45258059966` published both real tested images privately, provisioned all
+four utility VMs, verified private secret equality using the intended identities,
+and completed plant/HMI/edge bootstrap activation. It then stopped at an SDK
+credential error during Search initialization. The running site is retained.
+The guarded `finalize` operation completes only data configuration and verification
+without rebuilding or replacing site resources. See
+[current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
+and earlier [foundation trials](docs/phase-1.md#approved-foundation-only-trial).
 
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
@@ -56,14 +40,14 @@ are **not** implemented/enabled in Phase 1.
 `scripts\` provides guarded lifecycle, verification and reviewed seed/index
 publishing; `.github\workflows\validate.yml` checks offline code and real OpenPLC.
 The reusable **Bicep build** workflow (`.github\workflows\bicep-build.yml`) runs
-the checksum-pinned compiler in GitHub Actions for all ten deployment entry
+the checksum-pinned compiler in GitHub Actions for all twelve deployment entry
 points. CI invokes it on pushes; provisioning invokes it before Azure bootstrap
 with mandatory artifact publication, then deploys the same commit/hash-verified
 compiled ARM templates on both runners. Build-only CI does not upload artifacts.
 Building requires no Azure credentials and creates no Azure resources.
 Compiled-template artifact publication was subsequently verified by actual
-Actions runs. Publication of the much larger container-image archive remains
-unverified; the foundation-only trial does not build or publish that archive.
+Actions runs. The full provision also verified the container-image archive and
+actual private registry publication; foundation-only trials do not perform those steps.
 The selected routine shutdown mode is **deallocate only the four utility VMs,
 then resume them without rebuilding the network**. Firewall, both VPN gateways,
 disks and evidence stores remain and continue billing. See

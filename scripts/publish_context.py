@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from lifecycle import context, gates, load_manifest, outputs
+from lifecycle import gates, load_manifest, outputs
 
 
 def validate(document, approved=False):
@@ -45,25 +45,24 @@ def validate(document, approved=False):
 
 
 def publish(document, foundation):
-    from azure.identity import AzureCliCredential
+    from azure_credentials import credential
     from azure.storage.blob import BlobServiceClient
     from azure.cosmos import CosmosClient
     from azure.core.exceptions import ResourceExistsError
     from azure.cosmos.exceptions import CosmosResourceExistsError
-    from lifecycle import TENANT, SUBSCRIPTION
 
     validate(document, approved=True)
     body = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     digest = hashlib.sha256(body).hexdigest()
-    credential = AzureCliCredential(tenant_id=TENANT, subscription=SUBSCRIPTION)
-    blob = BlobServiceClient(foundation["storageUrl"], credential).get_blob_client(
+    scoped_credential = credential()
+    blob = BlobServiceClient(foundation["storageUrl"], scoped_credential).get_blob_client(
         "context-versions", f"{document['utilityId']}/{document['version']}.json")
     try:
         blob.upload_blob(body, overwrite=False, metadata={"sha256": digest})
     except ResourceExistsError:
         if blob.download_blob().readall() != body:
             raise ValueError("Version already exists with different content; create a new reviewed version")
-    container = CosmosClient(foundation["cosmosUrl"], credential).get_database_client("target").get_container_client("context")
+    container = CosmosClient(foundation["cosmosUrl"], scoped_credential).get_database_client("target").get_container_client("context")
     item = {"id": f"context-{document['version']}", **document, "sha256": digest}
     try:
         container.create_item(item)
@@ -85,7 +84,6 @@ def main():
         if not args.manifest:
             parser.error("--publish requires --manifest")
         gates(load_manifest(args.manifest))
-        context()
         publish(document, outputs()["foundation"])
     else:
         print("Context schema validated offline; review-required data was not published.")

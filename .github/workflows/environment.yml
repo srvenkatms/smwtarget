@@ -12,6 +12,7 @@ on:
           - foundation-trial
           - teardown-foundation-trial
           - provision
+          - finalize
           - teardown
       loss_confirmation:
         description: For teardown, type DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE
@@ -23,6 +24,10 @@ on:
         required: false
       foundation_reference:
         description: Optional completed failed full run ID-attempt; recover only its owned foundation with zero VMs
+        type: string
+        required: false
+      provision_reference:
+        description: For finalize only, failed original run ID-attempt whose four VMs and activation succeeded
         type: string
         required: false
 permissions:
@@ -45,7 +50,7 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
   bicep-build:
     needs: owner-authorization
-    if: inputs.operation == 'provision' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
     uses: ./.github/workflows/bicep-build.yml
     with:
       publish-artifact: true
@@ -228,7 +233,7 @@ jobs:
           PY
   bootstrap:
     needs: [owner-authorization, bicep-build]
-    if: inputs.operation == 'provision'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -240,6 +245,8 @@ jobs:
       actions: read
       id-token: write
     env:
+      TARGET_OPERATION: ${{ inputs.operation }}
+      TARGET_FINALIZE_PROVISION_REFERENCE: ${{ inputs.provision_reference }}
       TARGET_RUN_READ_TOKEN: ${{ github.token }}
       TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
       TARGET_BICEP_DIRECTORY: .local/bicep
@@ -281,7 +288,7 @@ jobs:
           from pathlib import Path
           import environment, lifecycle
           from publish_context import validate
-          environment.github_inputs("provision", Path(".local/actions-deployment.json"), Path(".local/actions-context.json"))
+          environment.github_inputs(__import__("os").environ["TARGET_OPERATION"], Path(".local/actions-deployment.json"), Path(".local/actions-context.json"))
           manifest = lifecycle.preparation_gates(lifecycle.load_manifest(".local/actions-deployment.json"))
           validate(__import__("json").loads(Path(".local/actions-context.json").read_text()), approved=True)
           lifecycle.parameters(manifest)
@@ -309,13 +316,16 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: python scripts/runner.py prepare --manifest .local/actions-deployment.json --context-file .local/actions-context.json
       - name: Build and exercise both real images BEFORE paid foundation creation
+        if: inputs.operation == 'provision'
         run: |
           PYTHONPATH=scripts python -c "from environment import prepare_images; prepare_images()"
           python scripts/images.py export --archive .local/target-images.tar
       - name: Bind bounded image archive to this operation
+        if: inputs.operation == 'provision'
         id: archive
         run: echo "sha256=$(python scripts/runner.py hash --archive .local/target-images.tar)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.operation == 'provision'
         with:
           name: target-images-${{ steps.metadata.outputs.run-ref }}
           path: .local/target-images.tar
@@ -342,13 +352,17 @@ jobs:
 
   provision:
     needs: [owner-authorization, bootstrap, bicep-build]
-    if: inputs.operation == 'provision' && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
+    if: (inputs.operation == 'provision' || inputs.operation == 'finalize') && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
     runs-on: ${{ needs.bootstrap.outputs.runner-label }}
     timeout-minutes: 180
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      TARGET_RUN_READ_TOKEN: ${{ github.token }}
+      TARGET_FINALIZE_PROVISION_REFERENCE: ${{ inputs.provision_reference }}
       TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
       TARGET_BICEP_DIRECTORY: .local/bicep
       TARGET_BICEP_MANIFEST_SHA256: ${{ needs.bicep-build.outputs.manifest-sha256 }}
@@ -389,16 +403,24 @@ jobs:
           subscription-id: cdc3a3af-3639-47eb-89d6-31497f8b169f
       - run: python scripts/runner.py verify-host
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.operation == 'provision'
         with:
           name: target-images-${{ needs.bootstrap.outputs.run-ref }}
           path: .local
       - name: Verify the exact hosted archive then provision through private endpoints
+        if: inputs.operation == 'provision'
         env:
           TARGET_IMAGE_SHA: ${{ needs.bootstrap.outputs.image-sha }}
         run: |
           python scripts/runner.py hash --archive .local/target-images.tar --sha256 "$TARGET_IMAGE_SHA"
           python scripts/environment.py provision --manifest .local/actions-deployment.json --github-inputs \
             --context-file .local/actions-context.json --image-archive .local/target-images.tar
+          python scripts/runner.py verify-host
+      - name: Finish only verified existing site data configuration without VM redeployment
+        if: inputs.operation == 'finalize'
+        run: |
+          python scripts/environment.py finalize --manifest .local/actions-deployment.json --github-inputs \
+            --context-file .local/actions-context.json
           python scripts/runner.py verify-host
 
   teardown:
@@ -433,7 +455,7 @@ jobs:
 
   cleanup:
     needs: [owner-authorization, bootstrap, provision]
-    if: always() && inputs.operation == 'provision' && needs.owner-authorization.result == 'success'
+    if: always() && (inputs.operation == 'provision' || inputs.operation == 'finalize') && needs.owner-authorization.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

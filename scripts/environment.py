@@ -42,7 +42,7 @@ def github_inputs(action, manifest_path, context_path):
     """Materialize owner-authorized repository inputs without logging secrets."""
     authorize_github()
     data = json.loads(os.environ["TARGET_MANIFEST_JSON"])
-    if action == "provision":
+    if action in ("provision", "finalize"):
         policy = data.get("fullDeployment")
         if isinstance(policy, dict) and policy.get("workspaceGeneration") == "workflow-run":
             from runner import reference
@@ -52,6 +52,16 @@ def github_inputs(action, manifest_path, context_path):
             if not isinstance(policy, dict) or not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", resume):
                 raise ValueError("Foundation recovery requires an exact failed full run reference")
             policy["resumeFoundationReference"] = resume
+        finalize = os.environ.get("TARGET_FINALIZE_PROVISION_REFERENCE", "")
+        if not finalize and isinstance(policy, dict) and "finalizeProvisionReference" in policy:
+            raise ValueError("Finalization must be selected by its explicit workflow input")
+        if finalize:
+            if not isinstance(policy, dict) or not re.fullmatch(r"[1-9][0-9]{0,17}-[1-9][0-9]{0,17}", finalize):
+                raise ValueError("Finalization requires an exact completed provision run reference")
+            policy["finalizeProvisionReference"] = finalize
+            policy.setdefault("resumeFoundationReference", finalize)
+        if (action == "finalize") != bool(finalize):
+            raise ValueError("Finalization requires its explicit operation and original provision reference")
         ssh_path = manifest_path.with_suffix(".pub")
         ssh_path.parent.mkdir(parents=True, exist_ok=True)
         ssh_path.write_text(os.environ["TARGET_SSH_PUBLIC_KEY"].strip(), encoding="utf-8")
@@ -71,7 +81,10 @@ def check_provision(manifest_path, context_path):
         lifecycle.preflight(manifest, private_access_pending=True)
     else:
         lifecycle.preflight(manifest)
-    if lifecycle.az("group", "exists", "--name", lifecycle.GROUPS[0]):
+    if manifest.get("fullDeployment", {}).get("finalizeProvisionReference"):
+        from post_deploy import checked_site
+        checked_site(manifest)
+    elif lifecycle.az("group", "exists", "--name", lifecycle.GROUPS[0]):
         if lifecycle.az("vm", "list", "--resource-group", lifecycle.GROUPS[0]):
             raise ValueError("Provision does not replace running VMs; explicitly tear down the lab first")
     return manifest
@@ -93,6 +106,8 @@ def prepare_images(image_archive=None):
 
 def provision(manifest_path, context_path, image_archive=None):
     manifest = check_provision(manifest_path, context_path)
+    if manifest.get("fullDeployment", {}).get("finalizeProvisionReference"):
+        raise ValueError("Use explicit finalization; provision cannot redeploy an existing activated site")
     prepare_images(image_archive)
     lifecycle.deploy(manifest, "foundation")
     foundation = lifecycle.outputs()["foundation"]
@@ -127,19 +142,35 @@ def provision(manifest_path, context_path, image_archive=None):
         write_json(environment_receipt, receipt)
     else:
         lifecycle.deploy(effective, "deploy")
+    finish_configuration(effective_path, context_path)
+    print("Provisioned from IaC, initialized reviewed seed/index and checked inventory/private DNS and TLS.")
+    print("This is not full live acceptance; complete docs/phase-1.md. Preserve the manifest for teardown.")
+
+
+def finish_configuration(effective_path, context_path):
     for script, args in (
         ("initialize_search.py", ["--manifest", str(effective_path)]),
         ("publish_context.py", [str(context_path), "--publish", "--manifest", str(effective_path)]),
         ("verify.py", ["--manifest", str(effective_path), "--private-network"]),
     ):
         lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / script), *args], capture=False)
-    print("Provisioned from IaC, initialized reviewed seed/index and checked inventory/private DNS and TLS.")
-    print("This is not full live acceptance; complete docs/phase-1.md. Preserve the manifest for teardown.")
+
+
+def finalize(manifest_path, context_path):
+    from post_deploy import checked_site
+    manifest = lifecycle.load_manifest(manifest_path)
+    validate(json.loads(context_path.read_text(encoding="utf-8")), approved=True)
+    effective = checked_site(manifest)
+    effective_path = manifest_path.with_name(manifest_path.stem + ".finalized.json")
+    write_json(effective_path, effective)
+    finish_configuration(effective_path, context_path)
+    print("Completed data configuration and private inventory checks without redeploying or restarting site VMs.")
+    print("This is not full live acceptance; complete docs/phase-1.md.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["provision", "teardown"])
+    parser.add_argument("action", choices=["provision", "finalize", "teardown"])
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--context-file", type=Path)
     parser.add_argument("--image-archive", type=Path, help="Independent docker-save archive with both :build tags")
@@ -148,12 +179,14 @@ def main():
                         action="store_true", help="Read owner-authorized GitHub repository inputs")
     args = parser.parse_args()
     try:
-        if args.action == "provision" and args.context_file is None:
+        if args.action in ("provision", "finalize") and args.context_file is None:
             raise ValueError("Provision requires a reviewed --context-file")
         if args.github_inputs:
             github_inputs(args.action, args.manifest, args.context_file)
         if args.action == "teardown":
             lifecycle.destroy(lifecycle.load_manifest(args.manifest), args.confirm)
+        elif args.action == "finalize":
+            finalize(args.manifest, args.context_file)
         else:
             provision(args.manifest, args.context_file, args.image_archive)
     except (ValueError, KeyError, OSError, RuntimeError) as error:

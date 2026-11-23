@@ -142,7 +142,10 @@ def check_quota(manifest):
                         "--resource-type", "virtualMachines", "--all")
     required = {}
     total = 0
-    for name, count in ((manifest["linuxVmSize"], 3), (manifest["windowsVmSize"], 1), ("Standard_D2s_v4", 1)):
+    requests = (("Standard_D2s_v4", 1),)
+    if not manifest.get("fullDeployment", {}).get("finalizeProvisionReference"):
+        requests = ((manifest["linuxVmSize"], 3), (manifest["windowsVmSize"], 1), *requests)
+    for name, count in requests:
         candidates = [sku for sku in skus if sku["name"] == name
                       and lifecycle.sku_supports_deployment(sku, manifest["location"])]
         if len(candidates) != 1:
@@ -231,7 +234,8 @@ def prepare(manifest_path, context_path):
     environment.authorize_github()
     reference()
     manifest = environment.check_provision(manifest_path, context_path)
-    if manifest.get("fullDeployment", {}).get("resumeFoundationReference"):
+    policy = manifest.get("fullDeployment", {})
+    if policy.get("resumeFoundationReference") and not policy.get("finalizeProvisionReference"):
         from foundation_trial import assert_resumable_foundation
         assert_resumable_foundation(manifest)
     check_quota(manifest)
@@ -249,10 +253,11 @@ def prepare(manifest_path, context_path):
 
 def create(manifest_path, context_path):
     manifest = prepare(manifest_path, context_path)
-    if "fullDeployment" in manifest:
-        from foundation_trial import bootstrap_workspace
-        bootstrap_workspace(manifest)
-    lifecycle.deploy(manifest, "foundation")
+    if not manifest.get("fullDeployment", {}).get("finalizeProvisionReference"):
+        if "fullDeployment" in manifest:
+            from foundation_trial import bootstrap_workspace
+            bootstrap_workspace(manifest)
+        lifecycle.deploy(manifest, "foundation")
     foundation = lifecycle.outputs()["foundation"]
     deploy_template("runner.bicep", f"runner-{reference()}", {
         "location": manifest["location"], "runReference": reference(),

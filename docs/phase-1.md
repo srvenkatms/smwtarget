@@ -6,12 +6,15 @@ alert budget, and separately waived the disposable cost ceiling. Alerts are not
 a hard spend cap, and these approvals do not authorize security reductions.
 Provider registration, scoped permissions and exact-source Actions trust have
 been staged explicitly; none substitutes for live acceptance.
-Full runs have completed the actual foundation, including Sentinel onboarding.
-Run `45121588433` also successfully registered its temporary runner and started
-the private job, but that job stopped before login because its first command
-required the absent `python` launcher. No utility VM was created.
+Run `45258059966` completed the actual foundation, including Sentinel onboarding,
+published both tested images privately, and deployed all four utility VMs.
+Both intended-identity private recovery checks and all three Linux software
+activation commands succeeded. Final configuration stopped at Search initialization
+because `AzureCliCredential` supplied mutually exclusive tenant/subscription
+arguments. The site remains deployed; bootstrap activation is not service-health
+or ingestion acceptance.
 The example manifest remains deliberately blocked; protected approved inputs
-are separate. Successful utility activation, native security ingestion, human
+are separate. Actual runtime health, native security ingestion, human
 VPN/RDP sign-in and full teardown/recreation acceptance remain unproven.
 
 Runner readiness executes the pinned listener's version and configuration help
@@ -78,6 +81,30 @@ instead of suppressing the explanation behind its generic login error.
 Real pinned-CLI CI compares the resolved ACR scope with the actual public-cloud
 login scope, rather than only checking an override string. Live publication remains
 unproven until an actual push succeeds.
+
+Run `45258059966` subsequently proved actual ACR login and both private pushes.
+SDK data configuration now validates the exact tenant/subscription first and,
+locally, supplies only the subscription to `AzureCliCredential`. In owner-bound
+Actions it uses `ClientAssertionCredential` with fresh assertions from that
+job's protected GitHub OIDC endpoint, using the same logged-in application and
+existing exact-source federation. Search, Blob and Cosmos no longer need to
+exchange an expired Azure CLI assertion for a new data audience. No access token
+is passed through command arguments, written to disk, or delivered to site VMs.
+
+For a failed run that already deployed and activated the site, dispatch
+`operation=finalize`, `provision_reference=<original-run-id>-<attempt>` and the
+same optional `foundation_reference` used by that original provision. This
+creates only a temporary private management runner; it does not rebuild images,
+redeploy foundation/site resources, replace VMs, restart software or rotate
+runtime secrets. Before spending, and again privately, it verifies the failed
+owner/main/private run, its successful ARM deployment interval and exact
+nonsecret parameters/customData, all four unchanged owned VM identities, and
+the original successful private-equality/activation command sources, arguments
+and recovery fingerprints. Only then can it initialize Search, publish the
+reviewed versioned context, and check inventory/private endpoints. Partial,
+foreign or replaced sites fail closed. Normal provision still refuses existing
+VMs; foundation recovery still requires zero VMs. Human and fault/lifecycle
+acceptance remain separate.
 
 ## Authoritative scope
 

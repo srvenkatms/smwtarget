@@ -170,6 +170,33 @@ def test_recovery_keeps_new_run_binding_separate_from_original_foundation(
     assert foundation_trial.workspace_name(effective) == foundation_trial.workspace_name(old)
     assert json.loads(os.environ["TARGET_MANIFEST_JSON"]) == data
 
+
+@pytest.mark.parametrize("action,reference,allowed", [
+    ("finalize", "12345-1", True), ("finalize", "", False), ("provision", "12345-1", False),
+])
+def test_finalization_requires_explicit_operation_and_original_run(
+        tmp_path, monkeypatch, owner_dispatch, action, reference, allowed):
+    data = json.loads((ROOT / "config" / "deployment.example.json").read_text())
+    data["fullDeployment"] = {"workspaceGeneration": "workflow-run"}
+    context = json.loads((ROOT / "seed" / "context.json").read_text())
+    context.update(status="approved", approvedBy="test-reviewer", approvalReference="test-only")
+    for key, value in {
+        "TARGET_MANIFEST_JSON": json.dumps(data), "TARGET_CONTEXT_JSON": json.dumps(context),
+        "TARGET_SSH_PUBLIC_KEY": "test-key", "GITHUB_RUN_ID": "99999", "GITHUB_RUN_ATTEMPT": "1",
+        "TARGET_FINALIZE_PROVISION_REFERENCE": reference,
+    }.items():
+        monkeypatch.setenv(key, value)
+    path = tmp_path / "manifest.json"
+    if allowed:
+        environment.github_inputs(action, path, tmp_path / "context.json")
+        policy = json.loads(path.read_text())["fullDeployment"]
+        assert policy == {"workspaceGeneration": "99999-1",
+                          "finalizeProvisionReference": reference, "resumeFoundationReference": reference}
+    else:
+        with pytest.raises(ValueError, match="Finalization"):
+            environment.github_inputs(action, path, tmp_path / "context.json")
+        assert not path.exists()
+
 @pytest.fixture
 def provision_inputs(tmp_path, monkeypatch):
     manifest = json.loads((ROOT / "config" / "deployment.example.json").read_text())

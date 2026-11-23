@@ -174,6 +174,31 @@ def test_runner_quota_includes_all_four_utility_vms_and_does_not_override_eligib
             runner.check_quota(manifest)
 
 
+def test_finalization_quota_counts_only_the_new_runner_not_existing_site(monkeypatch):
+    sku = dict(name="Standard_D2s_v4", family="standardDSv4Family",
+               capabilities=[dict(name="vCPUs", value="2")], restrictions=[])
+    usage = [dict(name=dict(value=name), limit=10, currentValue=8)
+             for name in ("cores", "standardDSv4Family")]
+    monkeypatch.setattr(lifecycle, "az", lambda *args: [sku] if args[1] == "list-skus" else usage)
+    runner.check_quota({"location": "westus3", "fullDeployment": {"finalizeProvisionReference": "123-1"}})
+
+
+def test_finalization_creates_only_temporary_runner_without_redeploying_site(
+        operation, foundation, tmp_path, monkeypatch):
+    key = tmp_path / "ssh.pub"
+    key.write_text("test-key")
+    manifest = {"location": "westus3", "linuxImageVersion": "1.2.3", "sshPublicKeyPath": str(key),
+                "approvalReference": "approved", "fullDeployment": {"finalizeProvisionReference": "123-1"}}
+    monkeypatch.setattr(runner, "prepare", lambda *args: manifest)
+    monkeypatch.setattr(lifecycle, "outputs", lambda: {"foundation": foundation})
+    monkeypatch.setattr(lifecycle, "deploy", lambda *a, **k: pytest.fail("No foundation or VM redeployment"))
+    calls = []
+    monkeypatch.setattr(runner, "deploy_template", lambda *args: calls.append(args))
+    monkeypatch.setattr(runner, "command_deployment", lambda *args: calls.append(args))
+    runner.create(tmp_path / "manifest.json", tmp_path / "context.json")
+    assert len(calls) == 2 and calls[0][0] == "runner.bicep" and calls[1] == (manifest, "ready")
+
+
 def resources():
     return [dict(name=name, type=kind, id=(
         f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{runner.GROUP}/providers/{kind}/{name}"),
