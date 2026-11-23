@@ -452,6 +452,18 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
 
    This registers the namespace; it does not itself onboard a workspace,
    configure security connectors or prove native security coverage.
+   Full run `45095668848` subsequently exposed an additional backend dependency:
+   Sentinel's `onboardingStates` PUT attempts
+   `Microsoft.OperationsManagement/solutions/write` for the exact
+   `SecurityInsights(<generation-workspace>)` solution. The approved Actions
+   role does not contain that action, and `Microsoft.OperationsManagement`
+   remains unregistered. Template-visible permissions alone did not prove this
+   service-side dependency. The prerequisite gate is false again until an
+   authorized administrator explicitly approves the registration and onboarding
+   ownership/scope. No additional grant or Sentinel downgrade was performed.
+   A dedicated administrator-owned onboarding stage could avoid expanding
+   Actions, but requires a verified same-generation state and removing repeated
+   Actions onboarding PUTs; it is not an implemented bypass in the current flow.
 2. Full cost estimate within the confirmed **$1,500 monthly** budget and explicit
    deployment approval, unless the manifest records the user's separately
    approved disposable cost-ceiling waiver. Period confirmation alone does not

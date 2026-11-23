@@ -295,7 +295,7 @@ def preflight(manifest, *, foundation_trial=False, workspace_bootstrapped=False,
                 "Microsoft.OperationalInsights", "Microsoft.DocumentDB", "Microsoft.Search",
                 "Microsoft.ContainerRegistry", "Microsoft.Consumption"}
     if manifest.get("enableSentinel"):
-        required.add("Microsoft.SecurityInsights")
+        required.update(("Microsoft.SecurityInsights", "Microsoft.OperationsManagement"))
     registered = {p["namespace"].casefold() for p in providers if p["registrationState"] == "Registered"}
     missing = {name for name in required if name.casefold() not in registered}
     if missing:
