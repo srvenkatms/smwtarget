@@ -22,6 +22,9 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq dnsmasq-base
       - run: python -m pytest
+        env:
+          TARGET_FINALIZE_PROVISION_REFERENCE: 11111-1
+          TARGET_RESUME_FOUNDATION_REFERENCE: 22222-1
       - run: python scripts/publish_context.py seed/context.json
   actual-openplc:
     runs-on: ubuntu-latest

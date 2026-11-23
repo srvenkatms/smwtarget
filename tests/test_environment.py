@@ -15,6 +15,8 @@ CONFIRMATION = "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE"
 
 @pytest.fixture
 def owner_dispatch(monkeypatch):
+    monkeypatch.delenv("TARGET_FINALIZE_PROVISION_REFERENCE", raising=False)
+    monkeypatch.delenv("TARGET_RESUME_FOUNDATION_REFERENCE", raising=False)
     values = {
         "GITHUB_EVENT_NAME": "workflow_dispatch",
         "GITHUB_REPOSITORY": "srvenkatms/smwtarget",
