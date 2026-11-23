@@ -25,6 +25,8 @@ def plant_host(monkeypatch):
             return json.dumps(states[args[-1]])
         if args[:2] == ("docker", "exec"):
             return '{"TankLevelPct": 50.0, "PumpState": 1.0}'
+        if args[0] == "journalctl":
+            return ""
         pytest.fail(f"Unexpected health probe: {args}")
     monkeypatch.setattr(site_health, "command", command)
     return config, states, services
@@ -62,6 +64,24 @@ def test_missing_services_are_named_without_dropping_the_health_requirement(plan
         site_health.guest_health(config)
     assert '"target-bootstrap": "inactive"' in str(error.value)
     assert '"azuremonitoragent": "failed"' in str(error.value)
+
+
+def test_stalled_bootstrap_diagnostic_never_emits_raw_journal_or_credentials(monkeypatch, tmp_path):
+    journal = ('sensitive-test-token must never be returned\n'
+               '  File "/opt/target/bootstrap.py", line 72, in main\n'
+               '  File "/opt/target/bootstrap.py", line 33, in run\n'
+               'RuntimeError: docker exited 1\n'
+               'urllib.error.HTTPError: HTTP Error 403: Forbidden sensitive-test-token\n'
+               'ERROR:root:docker failed: denied sensitive-test-token\n')
+    monkeypatch.setattr(site_health, "ROOT", tmp_path)
+    monkeypatch.setattr(site_health, "command", lambda *args: journal if args[0] == "journalctl"
+                        else "SubState=auto-restart\nMainPID=0\nNRestarts=2")
+    result = site_health.bootstrap_diagnostics()
+    assert result["service"]["NRestarts"] == "2"
+    assert result["httpErrorCodes"] == ["403"] and result["dockerExitCodes"] == ["1"]
+    assert result["recentCodeLocations"] == [{"line": 72, "function": "main"}, {"line": 33, "function": "run"}]
+    assert result["errorCategories"] == ["denied"]
+    assert "sensitive-test-token" not in json.dumps(result)
 
 
 def test_edge_reports_backlog_without_claiming_cloud_ingestion(tmp_path, monkeypatch):

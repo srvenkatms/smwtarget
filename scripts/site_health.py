@@ -3,6 +3,7 @@ import argparse
 from contextlib import closing
 import json
 from pathlib import Path
+import re
 import sqlite3
 import ssl
 import subprocess
@@ -34,6 +35,28 @@ def command(*args):
     return result.stdout.strip()
 
 
+def bootstrap_diagnostics():
+    properties = command("systemctl", "show",
+                         "--property=SubState,MainPID,NRestarts,ExecMainStatus,ExecMainStartTimestamp,ActiveEnterTimestamp",
+                         "--no-pager", "target-bootstrap")
+    journal = command("journalctl", "--unit=target-bootstrap", "--lines=60", "--no-pager", "--output=cat")
+    # Never emit journal text: extract only fixed error classifications and code locations.
+    frames = [{"line": int(line), "function": function} for line, function in re.findall(
+        r'File "/opt/target/bootstrap\.py", line ([0-9]+), in ([a-z_]+)', journal)]
+    failure_types = sorted(set(re.findall(
+        r"(?m)^(RuntimeError|TimeoutError|ConnectionError|urllib\.error\.HTTPError|urllib\.error\.URLError|"
+        r"ssl\.SSLError|json\.decoder\.JSONDecodeError):", journal)))
+    categories = [phrase for phrase in ("unauthorized", "denied", "timeout", "timed out",
+                                        "certificate", "no such file", "address already in use",
+                                        "connection refused", "no route to host", "network is unreachable")
+                  if phrase in journal.lower()]
+    return {"service": dict(line.split("=", 1) for line in properties.splitlines() if "=" in line),
+            "bootstrapCompleteMarker": (ROOT / "bootstrap-complete").exists(),
+            "recentCodeLocations": frames, "failureTypes": failure_types, "errorCategories": categories,
+            "httpErrorCodes": sorted(set(re.findall(r"HTTP Error ([1-5][0-9]{2})", journal))),
+            "dockerExitCodes": sorted(set(re.findall(r"docker exited ([0-9]+)", journal)))}
+
+
 def guest_health(config):
     role = config["role"]
     if role not in CONTAINERS:
@@ -41,7 +64,11 @@ def guest_health(config):
     services = {service: command("systemctl", "show", "--property=ActiveState", "--value", service)
                 for service in ("target-bootstrap", "docker", "rsyslog", "azuremonitoragent")}
     if any(state != "active" for state in services.values()):
-        raise RuntimeError("Required Linux services are not active: " + json.dumps(services, sort_keys=True))
+        diagnostic = {"services": services, "bootstrap": bootstrap_diagnostics()}
+        if services["docker"] == "active":
+            diagnostic["namedContainerStates"] = command(
+                "docker", "ps", "-a", "--filter", "name=target-", "--format", "{{.Names}}\t{{.Status}}\t{{.Image}}")
+        raise RuntimeError("Required Linux services are not active: " + json.dumps(diagnostic, sort_keys=True))
     actual = set(command("docker", "ps", "-a", "--filter", "name=target-", "--format", "{{.Names}}").splitlines())
     if actual != set(CONTAINERS[role]):
         raise RuntimeError("Named Target containers differ from the declared role")
