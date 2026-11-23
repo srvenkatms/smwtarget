@@ -128,7 +128,10 @@ def assert_no_legacy_site_links():
                              "--resource-group", lifecycle.GROUPS[1], "--zone-name", zone["name"])
         if not isinstance(links, list):
             raise RuntimeError("Cannot verify Site private-DNS link inventory")
-        if any(link["virtualNetwork"]["id"].casefold() == site_id for link in links):
+        if any(link["virtualNetwork"]["id"].casefold() == site_id and not (
+                zone["name"].casefold() == "site.swutgt.internal"
+                and link.get("name") == "site-registration"
+                and link.get("registrationEnabled") is True) for link in links):
             raise RuntimeError("Legacy Site private-DNS link blocks runner public dependency DNS. "
                                "Perform a separately confirmed full teardown before this topology; "
                                "incremental Bicep cannot remove old links. No link was deleted.")

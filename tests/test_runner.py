@@ -265,6 +265,32 @@ def test_legacy_site_dns_links_block_before_foundation_and_are_not_deleted(monke
     assert not any("delete" in call or "create" in call for call in calls)
 
 
+@pytest.mark.parametrize("zone,name,registration,allowed", [
+    ("site.swutgt.internal", "site-registration", True, True),
+    ("privatelink.blob.core.windows.net", "site-registration", True, False),
+    ("site.swutgt.internal", "unexpected-link", True, False),
+    ("site.swutgt.internal", "site-registration", False, False),
+])
+def test_required_device_registration_link_is_not_a_legacy_service_zone(
+        monkeypatch, zone, name, registration, allowed):
+    calls = []
+    def azure(*args):
+        calls.append(args)
+        if args[:2] == ("group", "exists"):
+            return True
+        if args[1:4] == ("private-dns", "zone", "list"):
+            return [{"name": zone}]
+        return [{"name": name, "registrationEnabled": registration, "virtualNetwork": {"id": (
+            f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[0]}"
+            "/providers/Microsoft.Network/virtualNetworks/vnet-site")}}]
+    monkeypatch.setattr(lifecycle, "az", azure)
+    if allowed:
+        runner.assert_no_legacy_site_links()
+    else:
+        with pytest.raises(RuntimeError, match="Legacy Site"):
+            runner.assert_no_legacy_site_links()
+    assert not any("delete" in call or "create" in call for call in calls)
+
 def test_archive_tampering_and_missing_build_artifacts_are_rejected(tmp_path):
     path = tmp_path / "images.tar"
     with pytest.raises(ValueError, match="nonempty"):

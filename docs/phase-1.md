@@ -1378,6 +1378,11 @@ a Bicep declaration cannot delete them in incremental mode. Perform a separate
 loss-confirmed full teardown/review before changing that legacy topology;
 no link is deleted implicitly. The Log Analytics recovery-window restriction
 still applies after that teardown.
+The exact `site.swutgt.internal` / `site-registration` link with registration
+enabled is the intended Windows device-registration path, not a legacy
+`privatelink.*` service override. The guard allows only that exact Site-linked
+exception; other Site links remain blocked. In-place foundation recovery
+exercised this distinction before any new infrastructure changes.
 
 The guest checksummed pins are Actions runner **2.338.2**, Bicep **0.49.2**,
 Azure CLI **2.88.0** and Docker **29.1.3** for Noble. Supporting Ubuntu packages
