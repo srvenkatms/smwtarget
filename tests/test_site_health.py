@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,6 +30,7 @@ def plant_host(monkeypatch):
             return ""
         pytest.fail(f"Unexpected health probe: {args}")
     monkeypatch.setattr(site_health, "command", command)
+    monkeypatch.setattr(site_health, "container_diagnostics", lambda name, state: {"state": state})
     return config, states, services
 
 
@@ -82,6 +84,20 @@ def test_stalled_bootstrap_diagnostic_never_emits_raw_journal_or_credentials(mon
     assert result["recentCodeLocations"] == [{"line": 72, "function": "main"}, {"line": 33, "function": "run"}]
     assert result["errorCategories"] == ["denied"]
     assert "sensitive-test-token" not in json.dumps(result)
+
+
+def test_container_diagnostic_classifies_stderr_without_emitting_runtime_secrets(monkeypatch):
+    def run(args, **kwargs):
+        assert args == ["docker", "logs", "--tail", "40", "target-hmi"]
+        return SimpleNamespace(returncode=0, stdout="sensitive-test-token",
+                               stderr="PermissionError: [Errno 13] Permission denied sensitive-test-token\n")
+    monkeypatch.setattr(site_health.subprocess, "run", run)
+    monkeypatch.setattr(site_health, "command", lambda *args: "1024")
+    report = site_health.container_diagnostics("target-hmi", {"Running": False, "ExitCode": 1})
+    assert report["failureTypes"] == ["PermissionError"] and report["errnoCodes"] == ["13"]
+    assert report["errorCategories"] == ["permission denied"]
+    assert report["unprivilegedPortStart"] == "1024" and report["state"]["ExitCode"] == 1
+    assert "sensitive-test-token" not in json.dumps(report)
 
 
 def test_edge_reports_backlog_without_claiming_cloud_ingestion(tmp_path, monkeypatch):

@@ -58,6 +58,23 @@ def bootstrap_diagnostics():
             "dockerExitCodes": sorted(set(re.findall(r"docker exited ([0-9]+)", journal)))}
 
 
+def container_diagnostics(name, state):
+    logs = subprocess.run(["docker", "logs", "--tail", "40", name],
+                          capture_output=True, text=True, timeout=30)
+    text = logs.stdout + "\n" + logs.stderr
+    return {"state": {key: state.get(key) for key in ("Status", "Running", "Restarting", "ExitCode", "OOMKilled")},
+            "logReadExitCode": logs.returncode,
+            "failureTypes": sorted(set(re.findall(
+                r"(?m)^(PermissionError|OSError|ConnectionRefusedError|FileNotFoundError|ModuleNotFoundError|"
+                r"ImportError|ValueError|RuntimeError|ssl\.SSLError|sqlite3\.OperationalError):", text))),
+            "errnoCodes": sorted(set(re.findall(r"\[Errno ([0-9]+)\]", text))),
+            "errorCategories": [phrase for phrase in ("permission denied", "address already in use",
+                                                      "connection refused", "certificate verify failed",
+                                                      "read-only file system", "no such file")
+                                if phrase in text.lower()],
+            "unprivilegedPortStart": command("sysctl", "-n", "net.ipv4.ip_unprivileged_port_start")}
+
+
 def guest_health(config):
     role = config["role"]
     if role not in CONTAINERS:
@@ -82,7 +99,8 @@ def guest_health(config):
         if (inspected["image"] != expected or state.get("Running") is not True
                 or state.get("Restarting") is not False
                 or name == "target-openplc" and state.get("Health", {}).get("Status") != "healthy"):
-            raise RuntimeError(f"Declared container is not healthy on its pinned image: {name}")
+            raise RuntimeError(f"Declared container is not healthy on its pinned image: {name}; "
+                               + json.dumps(container_diagnostics(name, state), sort_keys=True))
         report["containers"][name] = {"image": expected, "running": True}
     if role == "plant":
         report["readOnlyModbus"] = json.loads(command(
