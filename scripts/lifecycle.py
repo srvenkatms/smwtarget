@@ -392,7 +392,8 @@ def external_assignments(manifest, vms):
         # ARM guid() uses this documented RFC4122 v5 namespace and '-' argument separator.
         assignment = str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
                                    "-".join((secret_id, principal, "runtime-secret"))))
-        for existing in az("role", "assignment", "list", "--scope", secret_id):
+        for existing in az("role", "assignment", "list", "--scope", secret_id,
+                           "--fill-principal-name", "false", "--fill-role-definition-name", "false"):
             if (existing["name"] == assignment and existing["principalId"] == principal
                     and existing["roleDefinitionId"].endswith("/4633458b-17de-408a-b874-0445c86b69e6")):
                 roles.append(existing["id"])
@@ -502,7 +503,9 @@ def destroy(manifest, confirmation):
         raise RuntimeError("Teardown incomplete: managed budget still exists")
     for role_id in role_ids:
         scope = role_id.rsplit("/providers/Microsoft.Authorization/roleAssignments/", 1)[0]
-        if any(role["id"].lower() == role_id.lower() for role in az("role", "assignment", "list", "--scope", scope)):
+        if any(role["id"].lower() == role_id.lower() for role in az(
+                "role", "assignment", "list", "--scope", scope,
+                "--fill-principal-name", "false", "--fill-role-definition-name", "false")):
             raise RuntimeError("Teardown incomplete: managed external secret assignment still exists")
     print("Managed groups, budget and scoped secret assignments verified absent.")
     print("Log Analytics can remain soft-deleted for 14 days; no workspace purge/recovery was performed.")

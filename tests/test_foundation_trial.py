@@ -377,6 +377,9 @@ def test_assignment_metadata_alone_cannot_pass_effective_access_gate(monkeypatch
     effective["value"] = permissions
     assert trial.workspace_access_ready(workspace, effective=True) is True
     assert all("sharedKeys" not in " ".join(call) for call in calls)
+    inventories = [call for call in calls if call[:3] == ("role", "assignment", "list")]
+    assert inventories and all(call[-4:] == (
+        "--fill-principal-name", "false", "--fill-role-definition-name", "false") for call in inventories)
 
 
 def test_workspace_grant_needs_separate_key_action_approval(manifest, monkeypatch):

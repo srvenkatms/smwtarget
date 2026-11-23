@@ -88,7 +88,8 @@ def workspace_role_id():
 
 def workspace_access_ready(workspace_id, *, effective=False):
     principal = "6892a1c3-916a-4ea4-8b2c-8950f8980bac"
-    grants = lifecycle.az("role", "assignment", "list", "--scope", workspace_id)
+    grants = lifecycle.az("role", "assignment", "list", "--scope", workspace_id,
+                          "--fill-principal-name", "false", "--fill-role-definition-name", "false")
     found = [grant for grant in grants
              if grant.get("scope", "").casefold() == workspace_id.casefold()
              and grant.get("principalId") == principal

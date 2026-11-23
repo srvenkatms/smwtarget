@@ -302,7 +302,10 @@ The role definition is retained; deleting the workspace removes its scoped grant
 
 The admitted Actions trial waits at most 20 minutes for that exact scoped
 assignment and read-only effective-permissions verification. No keys are
-retrieved. From the existing approved human Azure context, after the active
+retrieved. Role-assignment inventory disables Azure CLI's optional Graph
+principal-name and role-name enrichment: verification uses immutable IDs and
+must not require a new Graph token after the short-lived OIDC assertion expires.
+From the existing approved human Azure context, after the active
 trial bootstrap is verified, run:
 
 ```powershell
