@@ -434,11 +434,13 @@ Do not turn receipt flags on speculatively. Record a review reference and prove:
    or incomplete deleted-workspace inventory blocks deployment, not an assumed
    empty recycle bin. Granting this permission is not automated or authorized here.
    When `enableSentinel` is true, `Microsoft.SecurityInsights` must also be
-   registered before any paid foundation creation. The current readback is
-   `NotRegistered`. Provider registration is a subscription prerequisite, not
+   registered before any paid foundation creation. Following the user's explicit
+   `register` instruction, registration completed and independent readback
+   confirmed `Registered` on 2026-11-23. Provider registration is a subscription prerequisite, not
    an ordinary deployable Bicep resource; the lifecycle does not bypass its
    declarative-only mutation guard. An authorized subscription administrator
-   must perform the explicit registration and verify completion:
+   must perform the explicit registration and verify completion if it is missing
+   in a future subscription:
 
    ```powershell
    az provider register --namespace Microsoft.SecurityInsights --subscription cdc3a3af-3639-47eb-89d6-31497f8b169f --wait
