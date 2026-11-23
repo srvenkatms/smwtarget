@@ -1,0 +1,117 @@
+"""Read-only guest service probes; never starts software or sends PLC writes."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import ssl
+import subprocess
+from urllib.request import urlopen
+
+ROOT = Path("/opt/target")
+DATA = Path("/var/lib/target")
+CONTAINERS = {
+    "plant": ("target-plant", "target-openplc", "target-boundary"),
+    "hmi": ("target-hmi", "target-audit"),
+    "gateway": ("target-collector", "target-relay"),
+}
+MODBUS_PROBE = """
+import json
+from pymodbus.client import ModbusTcpClient
+from target.registers import READ_START, READ_COUNT, from_block
+with ModbusTcpClient("127.0.0.1", port=502, timeout=5) as client:
+    response = client.read_holding_registers(READ_START, count=READ_COUNT, slave=1)
+    if response.isError():
+        raise RuntimeError("Read-only plant boundary returned a fault")
+    print(json.dumps(from_block(response.registers)))
+"""
+
+
+def command(*args):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError(f"Read-only health probe failed: {args[0]}")
+    return result.stdout.strip()
+
+
+def guest_health(config):
+    role = config["role"]
+    if role not in CONTAINERS:
+        raise ValueError("Unsupported site health role")
+    for service in ("target-bootstrap", "docker", "rsyslog", "azuremonitoragent"):
+        command("systemctl", "is-active", "--quiet", service)
+    actual = set(command("docker", "ps", "-a", "--filter", "name=target-", "--format", "{{.Names}}").splitlines())
+    if actual != set(CONTAINERS[role]):
+        raise RuntimeError("Named Target containers differ from the declared role")
+    report = {"role": role, "healthy": True, "containers": {}}
+    for name in CONTAINERS[role]:
+        inspected = json.loads(command(
+            "docker", "inspect", "--format", '{"image":{{json .Config.Image}},"state":{{json .State}}}', name))
+        state = inspected["state"]
+        expected = config["openplcImage"] if name == "target-openplc" else config["runtimeImage"]
+        if (inspected["image"] != expected or state.get("Running") is not True
+                or state.get("Restarting") is not False
+                or name == "target-openplc" and state.get("Health", {}).get("Status") != "healthy"):
+            raise RuntimeError(f"Declared container is not healthy on its pinned image: {name}")
+        report["containers"][name] = {"image": expected, "running": True}
+    if role == "plant":
+        report["readOnlyModbus"] = json.loads(command(
+            "docker", "exec", "target-boundary", "python", "-c", MODBUS_PROBE))
+    elif role == "hmi":
+        context = ssl.create_default_context(cafile=str(ROOT / "secrets" / "ca.pem"))
+        with urlopen("https://10.50.2.4/", context=context, timeout=10) as response:
+            if response.status != 200:
+                raise RuntimeError("HMI HTTPS page did not return success")
+        report["verifiedHttps"] = True
+    else:
+        with closing(sqlite3.connect((DATA / "outbox.db").as_uri() + "?mode=ro", uri=True)) as database:
+            report["pendingOutbox"] = database.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        report["ingestionAcceptance"] = "Requires independent cloud record verification"
+    return report
+
+
+def inspect_site(manifest):
+    import lifecycle
+    import runner
+    import site_activation
+    lifecycle.gates(manifest)
+    lifecycle.context()
+    reference = runner.reference()
+    reports = {}
+    for role in ("plant", "hmi", "edge"):
+        site_activation.intended_vm(manifest, role)
+        name = site_activation.VM_NAMES[role]
+        runner.deploy_template("site-command.bicep", f"site-inspect-{role}-{reference}", {
+            "location": manifest["location"], "vmName": name,
+            "operation": "inspect", "runReference": reference,
+        }, resource_group=lifecycle.GROUPS[0])
+        result = lifecycle.az("vm", "run-command", "show", "--resource-group", lifecycle.GROUPS[0],
+                              "--vm-name", name, "--name", f"target-inspect-{reference}", "--expand", "instanceView")
+        view = result.get("instanceView") or {}
+        if view.get("executionState") != "Succeeded" or view.get("exitCode") != 0:
+            raise RuntimeError(f"Actual {role} service health inspection failed")
+        report = json.loads(view.get("output", "null"))
+        if (not isinstance(report, dict) or report.get("healthy") is not True
+                or report.get("role") != ("gateway" if role == "edge" else role)):
+            raise ValueError("Guest did not return the expected role's actual health report")
+        reports[role] = report
+        print(json.dumps({"actualServiceHealth": {role: report}}), flush=True)
+    return reports
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--guest", action="store_true")
+    parser.add_argument("--manifest")
+    args = parser.parse_args()
+    if args.guest:
+        print(json.dumps(guest_health(json.loads((ROOT / "config.json").read_text()))))
+    elif args.manifest:
+        import lifecycle
+        inspect_site(lifecycle.load_manifest(args.manifest))
+    else:
+        parser.error("--manifest or --guest is required")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 param location string
 @allowed(['vm-tgt-plant', 'vm-tgt-hmi', 'vm-tgt-gateway'])
 param vmName string
-@allowed(['verify-secret', 'activate'])
+@allowed(['verify-secret', 'activate', 'inspect'])
 param operation string
 @minLength(3)
 @maxLength(30)
@@ -21,7 +21,9 @@ resource command 'Microsoft.Compute/virtualMachines/runCommands@2024-07-01' = {
     treatFailureAsDeploymentFailure: true
     timeoutInSeconds: 2400
     source: {
-      script: 'set -eu\ncloud-init status --wait >/dev/null\npython3 /opt/target/site_command.py ${operation}'
+      script: operation == 'inspect'
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/site_health.py'))} | base64 -d | python3 - --guest'
+        : 'set -eu\ncloud-init status --wait >/dev/null\npython3 /opt/target/site_command.py ${operation}'
     }
     parameters: [
       { name: 'TARGET_SECRET_URI', value: secretUri }

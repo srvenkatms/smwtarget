@@ -242,8 +242,8 @@ def test_provision_orders_full_rebuild_without_overwriting_approval_inputs(provi
     assert len([call for call in calls if isinstance(call, tuple) and call[0] == "private"]) == 6
     after_deploy = calls[calls.index("deploy") + 1:]
     assert [Path(call[1]).name for call in after_deploy] == [
-        "initialize_search.py", "publish_context.py", "verify.py"]
-    assert "--private-network" in after_deploy[-1]
+        "initialize_search.py", "publish_context.py", "verify.py", "site_health.py"]
+    assert "--private-network" in next(call for call in after_deploy if Path(call[1]).name == "verify.py")
     assert manifest_path.read_bytes() == before
     effective = json.loads(manifest_path.with_name("deployment.provisioned.json").read_text())
     for key, digest in digests.items():

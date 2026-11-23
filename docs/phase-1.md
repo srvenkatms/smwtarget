@@ -106,6 +106,16 @@ foreign or replaced sites fail closed. Normal provision still refuses existing
 VMs; foundation recovery still requires zero VMs. Human and fault/lifecycle
 acceptance remain separate.
 
+Provision/finalization also performs read-only Linux guest inspections through
+the existing declarative managed Run Command: active bootstrap/Docker/syslog/AMA,
+exact pinned running containers, OpenPLC health, actual FC3 reads through the
+freshness-enforcing plant boundary, certificate-verified HMI HTTPS, and edge
+outbox backlog. Inspections neither start/restart software nor issue PLC writes,
+read runtime secret values, or log container environment variables. A healthy
+edge process or empty outbox is explicitly not independent proof of cloud
+ingestion. Windows host evidence, actual cloud records, human sign-in/actions,
+outages/replay and the remaining acceptance matrix are still separate.
+
 ## Authoritative scope
 
 [The Phase 1 image](reference/phase-1-scope.png) and the Phase 1 assignment take

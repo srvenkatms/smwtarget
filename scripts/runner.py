@@ -208,12 +208,14 @@ def inventory():
     return result
 
 
-def deploy_template(template, name, values):
+def deploy_template(template, name, values, *, resource_group=GROUP):
+    if resource_group not in lifecycle.GROUPS:
+        raise ValueError("Declarative guest/runner deployment requires a managed resource group")
     payload = {"parameters": {key: {"value": value} for key, value in values.items()}}
     with tempfile.TemporaryDirectory(prefix="target-runner-") as directory:
         path = Path(directory) / "parameters.json"
         environment.write_json(path, payload)
-        lifecycle.az("deployment", "group", "create", "--resource-group", GROUP, "--name", name,
+        lifecycle.az("deployment", "group", "create", "--resource-group", resource_group, "--name", name,
                      "--template-file", str(lifecycle.bicep_template(Path(template).stem)), "--parameters", f"@{path}")
 
 

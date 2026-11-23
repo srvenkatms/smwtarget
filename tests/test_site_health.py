@@ -1,0 +1,106 @@
+import json
+import sqlite3
+
+import pytest
+
+import lifecycle
+import runner
+import site_activation
+import site_health
+
+
+@pytest.fixture
+def plant_host(monkeypatch):
+    config = {"role": "plant", "runtimeImage": "runtime@sha256:pinned", "openplcImage": "openplc@sha256:pinned"}
+    states = {name: {"image": config["openplcImage"] if name == "target-openplc" else config["runtimeImage"],
+                     "state": {"Running": True, "Restarting": False, "Health": {"Status": "healthy"}}}
+              for name in site_health.CONTAINERS["plant"]}
+    def command(*args):
+        if args[:2] == ("systemctl", "is-active"):
+            return ""
+        if args[:2] == ("docker", "ps"):
+            return "\n".join(states)
+        if args[:2] == ("docker", "inspect"):
+            return json.dumps(states[args[-1]])
+        if args[:2] == ("docker", "exec"):
+            return '{"TankLevelPct": 50.0, "PumpState": 1.0}'
+        pytest.fail(f"Unexpected health probe: {args}")
+    monkeypatch.setattr(site_health, "command", command)
+    return config, states
+
+
+def test_health_requires_pinned_running_containers_and_actual_read_only_modbus(plant_host):
+    report = site_health.guest_health(plant_host[0])
+    assert report["healthy"] is True
+    assert report["readOnlyModbus"]["TankLevelPct"] == 50.0
+    assert set(report["containers"]) == set(site_health.CONTAINERS["plant"])
+
+
+@pytest.mark.parametrize("mutation", ["wrong-image", "stopped", "restarting", "unhealthy-openplc", "extra-container"])
+def test_running_vm_does_not_imply_healthy_software(plant_host, mutation):
+    config, states = plant_host
+    if mutation == "wrong-image":
+        states["target-plant"]["image"] = "unreviewed:latest"
+    elif mutation == "stopped":
+        states["target-boundary"]["state"]["Running"] = False
+    elif mutation == "restarting":
+        states["target-plant"]["state"]["Restarting"] = True
+    elif mutation == "unhealthy-openplc":
+        states["target-openplc"]["state"]["Health"]["Status"] = "unhealthy"
+    else:
+        states["target-unexpected"] = {}
+    with pytest.raises(RuntimeError, match="healthy|differ"):
+        site_health.guest_health(config)
+
+
+def test_edge_reports_backlog_without_claiming_cloud_ingestion(tmp_path, monkeypatch):
+    monkeypatch.setattr(site_health, "DATA", tmp_path)
+    with sqlite3.connect(tmp_path / "outbox.db") as database:
+        database.execute("CREATE TABLE events (id TEXT)")
+        database.executemany("INSERT INTO events VALUES (?)", [("one",), ("two",)])
+    config = {"role": "gateway", "runtimeImage": "runtime@sha256:pinned"}
+    def command(*args):
+        if args[:2] == ("docker", "ps"):
+            return "\n".join(site_health.CONTAINERS["gateway"])
+        if args[:2] == ("docker", "inspect"):
+            return json.dumps({"image": config["runtimeImage"], "state": {"Running": True, "Restarting": False}})
+        return ""
+    monkeypatch.setattr(site_health, "command", command)
+    report = site_health.guest_health(config)
+    assert report["pendingOutbox"] == 2
+    assert report["ingestionAcceptance"] == "Requires independent cloud record verification"
+
+
+@pytest.mark.parametrize("guest_result", ["healthy", "failed", "wrong-role", "unhealthy"])
+def test_inspection_uses_only_owned_vm_checks_and_declarative_read_only_guest_commands(monkeypatch, guest_result):
+    monkeypatch.setattr(lifecycle, "gates", lambda value: value)
+    monkeypatch.setattr(lifecycle, "context", lambda: None)
+    monkeypatch.setattr(runner, "reference", lambda: "999-1")
+    checked = []
+    monkeypatch.setattr(site_activation, "intended_vm", lambda manifest, role: checked.append(role))
+    deployed = []
+    def deploy(template, name, values, *, resource_group):
+        assert template == "site-command.bicep" and values["operation"] == "inspect"
+        assert resource_group == lifecycle.GROUPS[0] != runner.GROUP
+        assert checked[-1] in name and "secretUri" not in values
+        deployed.append(values)
+    monkeypatch.setattr(runner, "deploy_template", deploy)
+    def az(*args):
+        assert args[:3] == ("vm", "run-command", "show")
+        role = checked[-1]
+        return {"instanceView": {"executionState": "Failed" if guest_result == "failed" else "Succeeded", "exitCode": 0,
+                                "output": json.dumps({"role": "unexpected" if guest_result == "wrong-role"
+                                                             else "gateway" if role == "edge" else role,
+                                                      "healthy": guest_result != "unhealthy"})}}
+    monkeypatch.setattr(lifecycle, "az", az)
+    if guest_result == "healthy":
+        assert set(site_health.inspect_site({"location": "westus3"})) == {"plant", "hmi", "edge"}
+        assert len(deployed) == 3
+    else:
+        with pytest.raises((RuntimeError, ValueError), match="health"):
+            site_health.inspect_site({"location": "westus3"})
+
+
+def test_guest_deployment_cannot_target_an_unmanaged_resource_group():
+    with pytest.raises(ValueError, match="managed resource group"):
+        runner.deploy_template("site-command.bicep", "inspect", {}, resource_group="unowned")
