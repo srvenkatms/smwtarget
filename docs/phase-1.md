@@ -51,6 +51,9 @@ VMs or missing grants block recovery. No grant is expanded or workspace purged.
 New image artifacts, temporary runner, private-equality receipt and activation
 remain bound to the new dispatch; only workspace naming retains the original
 foundation generation. All normal approval and private-identity gates remain.
+Original-run inspection uses the bootstrap job's ephemeral repository
+`GITHUB_TOKEN` with `actions: read`. It does not add Actions permission to the
+runner-registration App, grant a human token to CI, or expand Azure roles.
 
 ## Authoritative scope
 

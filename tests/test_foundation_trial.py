@@ -63,7 +63,7 @@ def test_trial_does_not_claim_full_lab_acceptance_or_relax_normal_gates(manifest
 
 @pytest.mark.parametrize("damage", [None, "active-run", "other-attempt", "foreign-bootstrap",
                                   "successful-foundation", "site-deployed", "foreign-approval",
-                                  "existing-vm", "other-workspace", "missing-grant"])
+                                  "existing-vm", "other-workspace", "missing-grant", "missing-token"])
 def test_recovery_adopts_only_original_failed_foundation_without_vms_or_new_grants(
         manifest, operation, monkeypatch, damage):
     manifest.pop("foundationTrial")
@@ -94,7 +94,14 @@ def test_recovery_adopts_only_original_failed_foundation_without_vms_or_new_gran
         prior["provisioningState"] = "Succeeded"
     elif damage == "site-deployed":
         prior["parameters"]["deploySite"]["value"] = True
-    monkeypatch.setattr(lifecycle, "run", lambda args: json.dumps(run))
+    monkeypatch.setenv("TARGET_RUN_READ_TOKEN", "test-only-read-token")
+    if damage == "missing-token":
+        monkeypatch.delenv("TARGET_RUN_READ_TOKEN")
+    monkeypatch.setenv("GH_TOKEN", "test-only-runner-admin-token")
+    def read_run(args, **kwargs):
+        assert kwargs["env"]["GH_TOKEN"] == "test-only-read-token"
+        return json.dumps(run)
+    monkeypatch.setattr(lifecycle, "run", read_run)
     calls = []
     def azure(*args):
         calls.append(args)

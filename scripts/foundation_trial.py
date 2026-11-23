@@ -55,7 +55,11 @@ def assert_resumable_foundation(manifest):
     if reference == runner.reference():
         raise ValueError("Foundation recovery requires a different, completed failed run")
     run_id, attempt = reference.split("-")
-    run = json.loads(lifecycle.run(["gh", "api", f"repos/{runner.REPO}/actions/runs/{run_id}"]))
+    read_token = os.environ.get("TARGET_RUN_READ_TOKEN")
+    if not read_token:
+        raise ValueError("Foundation recovery requires the workflow's read-only Actions metadata token")
+    run = json.loads(lifecycle.run(["gh", "api", f"repos/{runner.REPO}/actions/runs/{run_id}"],
+                                   env={**os.environ, "GH_TOKEN": read_token}))
     if (run.get("event") != "workflow_dispatch" or run.get("head_branch") != "main"
             or run.get("path") != ".github/workflows/environment.yml"
             or run.get("status") != "completed" or run.get("conclusion") != "failure"
