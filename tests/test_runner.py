@@ -112,6 +112,8 @@ def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch
     calls = []
     def command(args):
         calls.append(args)
+        if args == ["python", "--version"]:
+            return "Python 3.12.3"
         if args == ["az", "version"]:
             return '{"azure-cli":"2.88.0"}'
         if args == ["bicep", "--version"]:
@@ -121,6 +123,7 @@ def test_readiness_exercises_runner_startup_as_the_registration_user(monkeypatch
         return ""
     monkeypatch.setattr(runner_guest, "command", command)
     runner_guest.ready()
+    assert ["python", "--version"] in calls
     agent_calls = [args for args in calls if any(str(runner_guest.AGENT) in value for value in args)]
     assert agent_calls == [
         ["runuser", "-u", runner_guest.USER, "--",

@@ -6,9 +6,10 @@ alert budget, and separately waived the disposable cost ceiling. Alerts are not
 a hard spend cap, and these approvals do not authorize security reductions.
 Provider registration, scoped permissions and exact-source Actions trust have
 been staged explicitly; none substitutes for live acceptance.
-Full run `45108270396` completed the actual foundation, including the Sentinel
-onboarding resource, but temporary-runner registration failed before any utility
-VM was created. Ownership-verified failed-foundation cleanup is underway.
+Full runs have completed the actual foundation, including Sentinel onboarding.
+Run `45121588433` also successfully registered its temporary runner and started
+the private job, but that job stopped before login because its first command
+required the absent `python` launcher. No utility VM was created.
 The example manifest remains deliberately blocked; protected approved inputs
 are separate. Successful utility activation, native security ingestion, human
 VPN/RDP sign-in and full teardown/recreation acceptance remain unproven.
@@ -19,6 +20,11 @@ Root startup can create root-owned `_diag` files after installation ownership
 was established and prevent the unprivileged listener from starting. Real Ubuntu
 CI exercises the secret-free configuration path and repeated startup under the
 service account, not just a successful root version check.
+The minimal Ubuntu image also installs the distribution's `python-is-python3`
+package and verifies the `python` launcher before registration. Real package CI
+imports the private job's pre-install authorization/template modules without
+pip dependencies or `setup-python`; it does not forge deployment authorization
+or claim actual private endpoint acceptance.
 
 ## Authoritative scope
 

@@ -77,7 +77,7 @@ def install_tools():
     command(["apt-get", "update"])
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
     command(["apt-get", "install", "-y", "ca-certificates", "curl", "git", "dnsmasq-base",
-             "python3-venv", "libicu74", "libkrb5-3", "liblttng-ust1t64", "libssl3t64",
+             "python3-venv", "python-is-python3", "libicu74", "libkrb5-3", "liblttng-ust1t64", "libssl3t64",
              "libunwind8", "zlib1g"], env)
     docker = download("docker.deb")
     cli = download("azure-cli.deb")
@@ -137,6 +137,8 @@ Restart=no
 def ready():
     if sys.version_info[:2] != (3, 12):
         raise RuntimeError("Runner requires Ubuntu Python 3.12")
+    if not command(["python", "--version"]).strip().startswith("Python 3.12."):
+        raise RuntimeError("Private workflow requires a Python 3.12 python launcher before setup-python")
     command(["docker", "info"])
     if json.loads(command(["az", "version"]))["azure-cli"] != "2.88.0":
         raise RuntimeError("Unexpected Azure CLI version")

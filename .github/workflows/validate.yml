@@ -52,6 +52,10 @@ jobs:
             apt-get update -qq
             apt-get install -y -qq python3 ca-certificates
             PYTHONPATH=/src/scripts python3 -c "import runner_guest; runner_guest.install_tools()"
+            python --version
+            python -c "import sys; assert sys.version_info[:2] == (3, 12)"
+            PYTHONPATH=/src/scripts python -c "from environment import authorize_github; import bicep_artifacts"
+            python /src/scripts/bicep_artifacts.py --help
             useradd --create-home --shell /bin/bash --user-group targetagent
             chown -R targetagent:targetagent /opt/target-runner/agent
             ulimit -c 0
