@@ -122,6 +122,19 @@ edge process or empty outbox is explicitly not independent proof of cloud
 ingestion. Windows host evidence, actual cloud records, human sign-in/actions,
 outages/replay and the remaining acceptance matrix are still separate.
 
+The private runner also forwards only the exact Log Analytics query hostname
+`api.loganalytics.azure.com` to the owned resolver. `verify_ingestion.py` requires
+private endpoint-subnet DNS and verified TLS before sending any bearer token,
+disables proxy/redirect/public fallback, and queries the original workspace
+using renewable scoped credentials. It requires actual process and HMI
+collection-health records within five minutes, all four AMA heartbeats within
+15 minutes, and selected Linux/Windows native host records within 24 hours.
+Missing, partial, stale or future-dated evidence fails acceptance; neither an
+empty edge queue nor a running agent substitutes for records. It prints only
+source/count/time summaries, not payloads, and does not fabricate operator audit
+events or automatically grant query access. Actual human HMI action/audit,
+VPN/MFA and fault/replay/lifecycle acceptance remain outstanding until performed.
+
 ## Authoritative scope
 
 [The Phase 1 image](reference/phase-1-scope.png) and the Phase 1 assignment take

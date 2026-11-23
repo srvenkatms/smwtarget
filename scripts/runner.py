@@ -69,7 +69,7 @@ def matching_runners():
 
 
 def private_hosts(foundation):
-    hosts = set()
+    hosts = {"api.loganalytics.azure.com"}
     fields = {
         "registry": (".azurecr.io", [foundation.get("registry")]),
         "storageUrl": (".blob.core.windows.net", [foundation.get("storageUrl")]),

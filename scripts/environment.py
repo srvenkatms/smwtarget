@@ -153,6 +153,7 @@ def finish_configuration(effective_path, context_path):
         ("publish_context.py", [str(context_path), "--publish", "--manifest", str(effective_path)]),
         ("verify.py", ["--manifest", str(effective_path), "--private-network"]),
         ("site_health.py", ["--manifest", str(effective_path)]),
+        ("verify_ingestion.py", ["--manifest", str(effective_path)]),
     ):
         lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / script), *args], capture=False)
 

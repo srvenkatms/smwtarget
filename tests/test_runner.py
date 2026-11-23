@@ -43,6 +43,8 @@ def test_split_dns_only_forwards_owned_service_names_and_preserves_public_artifa
     assert "server=/owned.westus3.data.azurecr.io/10.60.3.4" in config
     assert "server=/owned-westus3.documents.azure.com/10.60.3.4" in config
     assert "server=/owned.vault.azure.net/10.60.3.4" in config
+    assert "server=/api.loganalytics.azure.com/10.60.3.4" in config
+    assert "server=/loganalytics.azure.com/" not in config
     assert "server=/blob.core.windows.net/" not in config
     assert "server=/privatelink.blob.core.windows.net/" not in config
     assert "server=168.63.129.16" in config
