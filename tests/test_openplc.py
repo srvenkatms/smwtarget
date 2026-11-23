@@ -142,3 +142,38 @@ def test_actual_bootstrap_logging_uses_native_unix_datagram_socket():
             "-c", "print('target-bootstrap-logging-probe')")
     finally:
         docker("rm", "-f", name)
+
+
+def test_deployed_low_port_listeners_remain_nonroot_with_only_binding_capability():
+    from unittest.mock import patch
+    import vm_bootstrap
+    image = os.environ.get("TARGET_RUNTIME_TEST_IMAGE", "target-runtime:test")
+    broken = subprocess.run(
+        ["docker", "run", "--rm", "--read-only", "--cap-drop", "ALL", "--cap-add", "NET_BIND_SERVICE",
+         "--security-opt", "no-new-privileges", "--user", "10001:10001",
+         "--sysctl", "net.ipv4.ip_unprivileged_port_start=1024", "--entrypoint", "python", image,
+         "-c", "import socket; socket.socket().bind(('127.0.0.1',443))"],
+        capture_output=True, text=True, timeout=30)
+    assert broken.returncode != 0 and "[Errno 13]" in broken.stderr
+    code = (
+        "import os,socket; from pathlib import Path; "
+        "assert os.getuid()==10001 and os.getgid()==10001; "
+        "s=dict(line.split(':',1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line); "
+        "assert all(int(s[k].strip(),16)==1024 for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')); "
+        "assert s['NoNewPrivs'].strip()=='1'; "
+        "a=socket.socket();a.bind(('127.0.0.1',443));b=socket.socket();b.bind(('127.0.0.1',502)); "
+        "print('nonroot-listener-probe')"
+    )
+    with patch.object(vm_bootstrap.subprocess, "run") as existing, patch.object(vm_bootstrap, "run") as launch:
+        existing.return_value.returncode = 1
+        vm_bootstrap.container("unused", image, "probe", "--cap-add", "NET_BIND_SERVICE")
+    deployed = list(launch.call_args.args)
+    deployed[deployed.index("--network") + 1] = "bridge"
+    deployed.remove("-d")
+    del deployed[deployed.index("--name"):deployed.index("--name") + 2]
+    del deployed[deployed.index("--restart"):deployed.index("--restart") + 2]
+    deployed.insert(2, "--rm")
+    index = deployed.index(image)
+    deployed[index:index] = ["--sysctl", "net.ipv4.ip_unprivileged_port_start=1024"]
+    deployed[-3:] = ["python", "-c", code]
+    assert "nonroot-listener-probe" in docker(*deployed[1:])

@@ -26,6 +26,17 @@ with ModbusTcpClient("127.0.0.1", port=502, timeout=5) as client:
         raise RuntimeError("Read-only plant boundary returned a fault")
     print(json.dumps(from_block(response.registers)))
 """
+LISTENER_PROBE = """
+import json
+from pathlib import Path
+status = dict(line.split(":", 1) for line in Path("/proc/1/status").read_text().splitlines() if ":" in line)
+if (any(status[key].split() != ["10001"] * 4 for key in ("Uid", "Gid"))
+        or any(int(status[key].strip(), 16) != 1024
+               for key in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"))
+        or status["NoNewPrivs"].strip() != "1"):
+    raise RuntimeError("Actual listener identity or capability confinement differs")
+print(json.dumps({"uid": 10001, "gid": 10001, "onlyCapability": "NET_BIND_SERVICE", "noNewPrivileges": True}))
+"""
 
 
 def command(*args):
@@ -102,6 +113,9 @@ def guest_health(config):
             raise RuntimeError(f"Declared container is not healthy on its pinned image: {name}; "
                                + json.dumps(container_diagnostics(name, state), sort_keys=True))
         report["containers"][name] = {"image": expected, "running": True}
+        if name in ("target-boundary", "target-hmi"):
+            report["containers"][name]["listenerIdentity"] = json.loads(command(
+                "docker", "exec", "--user", "10001:10001", name, "python", "-c", LISTENER_PROBE))
     if role == "plant":
         report["readOnlyModbus"] = json.loads(command(
             "docker", "exec", "target-boundary", "python", "-c", MODBUS_PROBE))

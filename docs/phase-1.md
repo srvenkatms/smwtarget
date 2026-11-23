@@ -12,9 +12,11 @@ Both intended-identity private recovery checks and all three Linux software
 activation commands succeeded. Its Search initialization error was repaired.
 Finalizer `45277096215` actually initialized the Search schema, published the
 immutable reviewed Blob/Cosmos context, and passed inventory/private DNS/TLS and
-operator hostname checks. Its first plant inspection failed because a required
-Linux service was not active. The inspector now reports every required service's
-named state instead of only a generic `systemctl` failure. The site remains
+operator hostname checks. All three exact syslog transport repairs subsequently
+completed, and the edge collector/relay passed actual health inspection.
+The boundary and HMI restart with errno 13 on hosts whose privileged-port
+threshold remains 1024. The ambient binding-capability correction is being
+validated; the UI and cloud ingestion are not accepted. The site remains
 deployed; bootstrap activation is not service-health or ingestion acceptance.
 The example manifest remains deliberately blocked; protected approved inputs
 are separate. Actual runtime health, native security ingestion, human
@@ -132,9 +134,10 @@ no credentials, arbitrary script, service restart or site replacement is
 submitted. Preserve failed run records rather than overwriting their commands.
 
 The original bootstrap configured `unix:///dev/log` (stream) for the native
-datagram syslog socket. The first container remains `Created` with Docker exit
-125 while all three bootstrap units auto-retry; completed activation commands
-were not proof of running applications. Fresh bootstrap uses `unixgram:///dev/log`.
+datagram syslog socket. The first containers originally remained `Created` with
+Docker exit 125 while all three bootstrap units auto-retried; completed activation
+commands were not proof of running applications. The exact transport repair
+completed on all three hosts. Fresh bootstrap uses `unixgram:///dev/log`.
 Real Docker CI reproduces rejection of the old transport and starts the runtime
 with the actual bootstrap's corrected option.
 The separate declarative `repair-logging` guest operation is **not read-only**
@@ -148,6 +151,22 @@ still requires separate runtime/cloud-record acceptance. Finalization recognizes
 only that exact legacy bootstrap source in the original cloud-init; every other
 parameter and cloud-init byte must still match. No arbitrary software change or
 replaced VM is adopted through that exception.
+
+The second observed fault is low-port binding by non-root containers: Docker's
+`--cap-add` does not provide the required ambient capability across non-root
+execution with `no-new-privileges`. The listener launcher uses the image's
+`setpriv` to drop to UID/GID 10001 before Python executes, retaining only
+`NET_BIND_SERVICE` in every capability set and keeping `no-new-privileges`.
+Only that trusted launcher starts with SETUID/SETGID/SETPCAP; those capabilities
+are removed before application execution. Real Docker CI checks both ports
+443/502 with the namespace threshold explicitly set to 1024, plus the actual
+application UID, capability sets and no-new-privileges flag. Host sysctls,
+network rules, image pins and application privileges are not relaxed.
+The separate `repair-binding` operation accepts only the exact logging-fixed
+and reviewed listener-fixed source hashes, and requires the observed restarting
+listener permission fault before replacing source and restarting its bootstrap.
+It preserves the previous script, VM identity, secrets and persistent data.
+It is not automatic finalization and does not replace runtime or cloud acceptance.
 
 The private runner also forwards only the exact Log Analytics query hostname
 `api.loganalytics.azure.com` to the owned resolver. `verify_ingestion.py` requires

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,7 +11,8 @@ import repair_logging
 
 @pytest.fixture
 def failed_bootstrap(tmp_path, monkeypatch):
-    corrected = Path(repair_logging.__file__).with_name("vm_bootstrap.py").read_text().encode()
+    corrected = repair_logging.logging_source(
+        Path(repair_logging.__file__).with_name("vm_bootstrap.py").read_text().encode())
     legacy = repair_logging.checked_source(corrected)
     monkeypatch.setattr(repair_logging, "ROOT", tmp_path)
     (tmp_path / "bootstrap.py").write_bytes(legacy)
@@ -80,3 +82,34 @@ def test_cli_normalizes_checkout_line_endings_before_exact_source_guard(failed_b
     repair_logging.main()
     assert json.loads(capsys.readouterr().out)["bootstrapCompleted"] is True
     assert (root / "bootstrap.py").read_bytes() == corrected
+
+
+@pytest.mark.parametrize("observed", [True, False])
+def test_binding_repair_requires_exact_previous_source_and_observed_permission_fault(
+        failed_bootstrap, monkeypatch, observed):
+    root, previous, _, calls = failed_bootstrap
+    corrected = Path(repair_logging.__file__).with_name("vm_bootstrap.py").read_text().encode()
+    (root / "bootstrap.py").write_bytes(previous)
+    def command(*args):
+        calls.append(args)
+        if args[:2] == ("docker", "inspect"):
+            return "true"
+        if args[0] == "sysctl":
+            return "1024"
+        if args == ("systemctl", "start", "target-bootstrap"):
+            (root / "bootstrap-complete").write_text("runtime@sha256:pinned")
+        return "active"
+    monkeypatch.setattr(repair_logging, "command", command)
+    monkeypatch.setattr(repair_logging.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(
+                            returncode=0, stdout="", stderr="Permission denied" if observed else "Other failure"))
+    if observed:
+        result = repair_logging.repair_binding(corrected)
+        assert result["operation"] == "repair-binding" and result["bootstrapCompleted"] is True
+        assert (root / "bootstrap.py").read_bytes() == corrected
+        assert (root / "bootstrap.before-binding-repair.py").read_bytes() == previous
+    else:
+        with pytest.raises(ValueError, match="nothing changed"):
+            repair_logging.repair_binding(corrected)
+        assert (root / "bootstrap.py").read_bytes() == previous
+        assert not any(args[:2] == ("systemctl", "stop") for args in calls)

@@ -39,6 +39,17 @@ def save(path, text, mode=0o600):
     path.chmod(mode)
 
 
+def bind_listener(command):
+    command = list(command)
+    command[command.index("--user") + 1] = "0:0"
+    image, module = command[-2:]
+    return [*command[:-2], "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SETPCAP",
+            "--entrypoint", "/usr/bin/setpriv", image,
+            "--reuid=10001", "--regid=10001", "--clear-groups",
+            "--bounding-set=-all,+net_bind_service", "--inh-caps=-all,+net_bind_service",
+            "--ambient-caps=-all,+net_bind_service", "python", "-m", module]
+
+
 def container(name, image, module, *args, env=None, user="10001:10001"):
     # Idempotently reconcile only our named containers, not other host workloads.
     existing = subprocess.run(["docker", "container", "inspect", name], capture_output=True)
@@ -54,7 +65,7 @@ def container(name, image, module, *args, env=None, user="10001:10001"):
     command += [image]
     if module:
         command += [module]
-    run(*command)
+    run(*(bind_listener(command) if "NET_BIND_SERVICE" in args else command))
 
 
 def main():

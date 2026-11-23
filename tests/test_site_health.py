@@ -25,6 +25,8 @@ def plant_host(monkeypatch):
         if args[:2] == ("docker", "inspect"):
             return json.dumps(states[args[-1]])
         if args[:2] == ("docker", "exec"):
+            if args[-1] == site_health.LISTENER_PROBE:
+                return '{"uid":10001,"gid":10001,"onlyCapability":"NET_BIND_SERVICE","noNewPrivileges":true}'
             return '{"TankLevelPct": 50.0, "PumpState": 1.0}'
         if args[0] == "journalctl":
             return ""

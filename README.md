@@ -19,8 +19,11 @@ four utility VMs, verified private secret equality using the intended identities
 and completed plant/HMI/edge bootstrap activation. Its Search credential error
 was fixed: finalizer `45277096215` initialized the Search schema, published the
 reviewed immutable Blob/Cosmos context, and passed inventory/private DNS/TLS
-checks. The first actual plant-health probe then found a required Linux service
-not active; diagnosis is ongoing. The site is retained, not claimed healthy.
+checks. The exact syslog transport repair subsequently completed on all three
+Linux VMs. The edge collector/relay passed actual service health. The plant
+boundary and HMI still restart with port-binding permission errors; a narrow
+ambient-capability correction is being validated. The UI and cloud ingestion
+are not live-accepted.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
@@ -88,7 +91,8 @@ GitHub App/OIDC configuration and generated bootstrap credentials are now
 established. User-authorized custom subscription deployment roles are also
 configured. Actual Actions token exchange is verified. Full reviewed inputs,
 effective private publisher access and tenant MFA acceptance remain outstanding.
-It is **not deployed or live-validated**. Earlier retained-runner proposals are
+Private runner readiness, registration, network checks and automatic cleanup
+have run successfully. Earlier retained-runner proposals are
 historical, unselected alternatives, not required always-on charges.
 
 The [authentication bootstrap](docs/phase-1.md#one-time-authentication-bootstrap)
