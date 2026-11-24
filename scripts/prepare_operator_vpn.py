@@ -1,6 +1,7 @@
 """Prepare the genuine exported Entra VPN profile without changing gateway/authentication."""
 import argparse
 from pathlib import Path
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -27,19 +28,31 @@ def prepare(content, settings):
     config = root.find(tag("clientconfig"))
     if config is None or root.find(tag("name")) is None:
         raise ValueError("Exported VPN profile is incomplete")
-    config.attrib.pop(f"{{{XSI}}}nil", None)
+    if (set(config.attrib) - {f"{{{XSI}}}nil"}
+            or any(child.tag not in {tag("dnsservers"), tag("dnssuffixes")} for child in config)):
+        raise ValueError("Other existing client settings are preserved; DNS-only preparation is unsupported")
     for parent, child, value in (("dnsservers", "dnsserver", DNS_SERVER),
                                  ("dnssuffixes", "dnssuffix", DNS_SUFFIX)):
         existing = config.find(tag(parent))
         if existing is not None:
             if [entry.text for entry in existing] != [value]:
                 raise ValueError("Different existing client DNS settings are preserved, not overridden")
-        else:
-            ET.SubElement(ET.SubElement(config, tag(parent)), tag(child)).text = value
-    root.find(tag("name")).text = "smwtarget swutgt Phase 1"
-    ET.register_namespace("", NS)
-    ET.register_namespace("i", XSI)
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    # Native import requires the original provider framing, not an XML reserialization.
+    replacement = (
+        "<clientconfig>\n"
+        f"    <dnsservers><dnsserver>{DNS_SERVER}</dnsserver></dnsservers>\n"
+        f"    <dnssuffixes><dnssuffix>{DNS_SUFFIX}</dnssuffix></dnssuffixes>\n"
+        "  </clientconfig>"
+    ).encode("utf-8")
+    updated, config_count = re.subn(
+        rb"<clientconfig\b[^>]*(?:/>|>.*?</clientconfig>)",
+        lambda match: replacement, content, flags=re.DOTALL)
+    updated, name_count = re.subn(rb"<name>[^<]*</name>",
+        b"<name>smwtarget swutgt Phase 1</name>", updated)
+    if config_count != 1 or name_count != 1:
+        raise ValueError("Unsupported export formatting; original VPN material preserved")
+    ET.fromstring(updated)
+    return updated
 
 
 def main():
@@ -59,7 +72,7 @@ def main():
         if info.file_size > 100000 or info.flag_bits & 1:
             raise ValueError("Unexpected exported VPN archive; nothing extracted")
         content = prepare(archive.read(info), settings)
-    output = lifecycle.ROOT / ".local" / "operator-vpn" / "azurevpnconfig.xml"
+    output = lifecycle.ROOT / ".local" / "operator-vpn" / "azurevpnconfig-preserved.xml"
     if output.is_symlink() or output.parent.is_symlink():
         raise ValueError("Prepared VPN path must not be a symbolic link")
     output.parent.mkdir(parents=True, exist_ok=True)

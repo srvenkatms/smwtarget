@@ -377,8 +377,9 @@ hashes. No native security-event ingestion is claimed.
 The deployed signed-out HMI was captured over verified private HTTPS on
 24 November 2026 at 03:15:53Z and rendered in the Browser panel. The capture
 disables scripts and inputs and is explicitly not live control. Azure VPN
-Client and RDP are installed on the operator's current desktop, but Target
-desktop DNS/RDP connectivity has not yet been established from it.
+Client and RDP are installed on the operator's current desktop. The corrected
+Target profile was imported and connected; short-name DNS resolved
+`vm-tgt-operator` to `10.50.2.5` and private TCP3389 connectivity passed.
 After connecting the approved VPN, `scripts\open_operator.ps1` checks the exact
 Target hostname/IP and opens Entra web-account RDP. Its optional
 `-ShowHmiCredentials` dialog first validates CurrentUser-DPAPI recovery and its
@@ -391,10 +392,30 @@ The owner-local `prepare_operator_vpn.py` consumes only the genuine
 tenant/audience/issuer against the owned gateway, and prepares a separate copy
 with private resolver `10.60.3.4` and suffix `.site.swutgt.internal`, matching the
 network declarations. It preserves authentication, transport and server
-validation, rejects conflicting client DNS settings and never prints the
-profile's provider material. Keep exported/prepared ZIP/XML outside Git.
-The supported Windows Azure VPN Client import has been requested without force;
-real connection and MFA still require the user.
+validation, rejects conflicting or unsupported existing client settings and
+never prints the profile's provider material. Its byte-preserving preparation
+retains the original XML declaration and namespace order: full reserialization
+produced blank fields in the native import dialog. Import the generated
+`.local\operator-vpn\azurevpnconfig-preserved.xml`, not an older serialized copy.
+Keep exported/prepared ZIP/XML outside Git.
+Actual Target VPN sign-in and its satisfied MFA claim were independently found
+in Entra logs. The two subsequent fresh RDP attempts each passed MFA/Conditional
+Access but failed token issuance with AADSTS50000 before the retry returned
+AADSTS54005. The exact VM hostname has one enabled AzureAd-joined device, a
+system-assigned identity and a successful AADLoginForWindows extension. This
+does not establish successful Windows/HMI sign-in or identify the remaining
+token-issuance cause. No password reset, MFA bypass, shared-account/token
+revocation or speculative tenant setting change was executed.
+
+Clean owner replay `45324789201-1` at source
+`78fd0b368b2ccf3146ec6a107e3bbad4f910f2b2` subsequently passed the actual
+960.0000769-second relay-only cloud fault with 27 rejected packets. Its original
+190 queued records (95 plant/process and 95 HMI/health), covering more than
+900 seconds, matched private cloud deduplicated UUID counts and SHA-256
+`28c005d95dca250bd3b2262e5f3f3b55f33b47736d27db3d402351653103dbfa`.
+The rule was removed and outbox drained; fresh native-health and independent
+cleanup jobs succeeded. Human control and full teardown/recreation are separate
+and remain unproven.
 
 ## Authoritative scope
 

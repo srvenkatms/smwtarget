@@ -1,3 +1,4 @@
+import re
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -37,3 +38,21 @@ def test_existing_different_dns_is_not_silently_replaced():
         b'<clientconfig><dnsservers><dnsserver>192.0.2.1</dnsserver></dnsservers></clientconfig>')
     with pytest.raises(ValueError, match="preserved"):
         vpn.prepare(different, SETTINGS)
+
+
+def test_export_declaration_namespace_order_and_provider_bytes_are_preserved():
+    original = b'<?xml version="1.0" encoding="utf-8"?>\r\n' + PROFILE.replace(
+        b'xmlns="http://schemas.datacontract.org/2004/07/" xmlns:i="http://www.w3.org/2001/XMLSchema-instance"',
+        b'xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.datacontract.org/2004/07/"')
+    result = vpn.prepare(original, SETTINGS)
+    assert result.split(b"<clientauth>", 1)[0] == original.split(b"<clientauth>", 1)[0]
+    for element in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{element}>.*?</{element}>".encode()
+        assert re.search(pattern, result, re.DOTALL).group() == re.search(pattern, original, re.DOTALL).group()
+
+
+def test_existing_non_dns_client_configuration_is_preserved_not_discarded():
+    original = PROFILE.replace(b'<clientconfig i:nil="true"/>',
+        b'<clientconfig><includeroutes><route>synthetic-existing-route</route></includeroutes></clientconfig>')
+    with pytest.raises(ValueError, match="Other existing client settings are preserved"):
+        vpn.prepare(original, SETTINGS)

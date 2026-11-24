@@ -13,8 +13,9 @@ Full rebuild staging now supports generation-specific private workspaces, avoidi
 silent recovery of old evidence. Declarative custom VPN application/group setup
 is provided for an authorized Entra application administrator. After the user
 activated that role, the custom VPN app and its two approved human-group
-assignments were deployed and independently verified. Live VPN/MFA sign-in
-and full four-VM teardown/recreation acceptance remain unverified.
+assignments were deployed and independently verified. Actual Target VPN sign-in,
+its Entra MFA claim, private desktop DNS and TCP connectivity are verified.
+Windows/HMI sign-in and full four-VM teardown/recreation remain unverified.
 Run `45258059966` published both real tested images privately, provisioned all
 four utility VMs, verified private secret equality using the intended identities,
 and completed plant/HMI/edge bootstrap activation. Its Search credential error
@@ -38,7 +39,10 @@ implemented. Owner run `45314605326` deployed the exact read-only collector
 correction and reboot hook. Run `45314991702` proved deployed relay write/raw-port
 denials and unauthenticated HMI denial; run `45316328160` proved real simulator
 and OpenPLC loss rejection and recovery without PLC writes. Clean cloud replay
-and full lifecycle/operator acceptance remain pending.
+`45324789201` passed the full sixteen-minute fault: all 190 original queued UUIDs
+(95 plant/process and 95 HMI/health) matched private cloud counts and digest.
+The fault rule was removed, the queue drained, and native/cleanup jobs succeeded.
+Full lifecycle/operator acceptance remains pending.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
@@ -75,8 +79,15 @@ validates the genuine exported Entra profile against the owned gateway and
 prepares a separate client copy with the declared private resolver and site DNS
 suffix. Authentication, transport and server validation are preserved. Treat
 the ZIP/XML as private client material: never commit or print their contents.
-The prepared Target profile import has been requested locally; successful
-human VPN connection is still not claimed.
+Preparation preserves the original XML declaration, namespace order and provider
+bytes rather than reserializing the export; unsupported existing client settings
+are rejected instead of discarded. Import the generated
+`.local\operator-vpn\azurevpnconfig-preserved.xml`, not an older serialized copy.
+The corrected profile was actually imported and connected: `vm-tgt-operator`
+resolved to `10.50.2.5` and private RDP connectivity passed. Entra logs confirm MFA
+succeeded, but both desktop attempts then failed token issuance with AADSTS50000,
+followed by AADSTS54005 on retry. Windows/HMI login is not claimed; no MFA bypass,
+password reset, shared-token revocation or speculative tenant change was used.
 
 Owner run `45322467357` configured and independently read actual real-time
 protection on all three licensed Linux hosts: healthy sensors, active antivirus,
