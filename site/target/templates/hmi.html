@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target local HMI</title>
+<style>
+:root{color-scheme:dark;--bg:#09131d;--panel:#10202c;--line:#263b49;--ink:#edf5fa;--muted:#9bb0bf;--teal:#62e1c4;--blue:#69c7f5;--purple:#b7a3ff;--amber:#f1c17d;--red:#ffa5af}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit}button,input,select,a{outline-offset:4px}button{cursor:pointer}button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.5}a{color:inherit;text-decoration:none}
+.sidebar{position:fixed;inset:0 auto 0 0;width:185px;padding:29px 20px;background:#0c1925;border-right:1px solid var(--line);display:flex;flex-direction:column}
+.brand{display:flex;gap:11px;align-items:center;font-size:23px;font-weight:650;letter-spacing:-.7px}.brand svg{width:28px;fill:var(--teal)}.brand small{display:block;color:var(--muted);font-size:9px;letter-spacing:1.8px;font-weight:500}
+.nav-label,.eyebrow{font-size:10px;font-weight:650;letter-spacing:1.8px}.nav-label{margin:49px 10px 15px;color:var(--muted)}nav a{display:block;padding:12px 11px;margin:6px 0;border-radius:7px;color:var(--muted);font-size:12px}nav a.active{background:#16322f;border:1px solid #28534a;color:var(--teal)}nav span{margin-right:11px;font-size:10px;opacity:.8}
+.sidebar-bottom{margin-top:auto;color:var(--muted);font-size:11px}.sidebar-bottom strong{display:block;color:#cad9e2;margin:8px 0}.sidebar-bottom p{font-size:10px;line-height:1.8;margin:0}
+main{margin-left:185px}.topbar{min-height:70px;padding:18px 30px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:15px;font-size:11px;color:var(--muted)}.topbar strong{color:var(--ink);font-weight:500}.slash{margin:0 12px;color:#577080}
+.badge{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:5px;padding:5px 9px;font-size:9px;letter-spacing:1px;white-space:nowrap}.dot{display:inline-block;width:6px;height:6px;background:var(--muted);border-radius:50%}
+.workspace{max-width:1600px;margin:auto;padding:28px 30px}.page-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:24px}.eyebrow{color:var(--teal)}h1{font-size:29px;letter-spacing:-.8px;margin:7px 0}h2{font-size:16px;margin:0;font-weight:600}p{color:var(--muted);margin:7px 0 0}.page-heading p{font-size:12px}
+.live-badge{color:var(--amber);border-color:#665237}.live-badge.fresh{color:var(--teal);border-color:#2b5b4b}.live-badge.fresh .dot{background:var(--teal)}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}.metric,.card{border:1px solid var(--line);background:var(--panel);border-radius:10px}.metric{padding:18px}.metric-label{color:var(--muted);font-size:10px;letter-spacing:1px}.metric strong{display:block;font-size:27px;font-weight:550;letter-spacing:-.7px;margin:8px 0 3px}.metric strong small{font-size:12px;letter-spacing:0;color:var(--muted);font-weight:400}.metric-note{font-size:10px;color:var(--muted)}.metric.teal strong{color:var(--teal)}.metric.blue strong{color:var(--blue)}.metric.purple strong{color:var(--purple)}
+.content-grid{display:grid;grid-template-columns:minmax(0,1fr) 286px;gap:20px}.content-grid>div{min-width:0}.card{padding:20px;margin-bottom:18px;min-width:0}.card-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px}.card-head p{font-size:11px}.section-index{color:var(--teal);font-size:10px;letter-spacing:1px;margin-bottom:8px}.small{font-size:11px;line-height:1.7}.preview-banner{background:#413522;border-bottom:1px solid #98763b;color:#ffe0a6;padding:12px 22px;text-align:center;font-size:12px}
+.process-svg{width:100%;height:auto;display:block;margin:12px 0 0}.process-svg text{font:11px "Segoe UI",sans-serif;fill:var(--muted);text-anchor:middle}.process-svg .device-title{fill:var(--ink);font-size:13px;font-weight:600}.process-svg .reading{fill:var(--ink);font-size:11px}.process-svg .big-reading{font-size:32px;font-weight:600;letter-spacing:-1px;fill:white}
+.equipment{fill:#152d39;stroke:#58788a;stroke-width:2}.tank-shell{fill:#0a1a26;stroke:#6f94a6;stroke-width:2}.water{fill:url(#water-gradient);transition:y 1.4s ease,height 1.4s ease}.pipe{fill:none;stroke:#294650;stroke-width:12;stroke-linejoin:round}.flow{fill:none;stroke:#6ed4f3;stroke-width:4;stroke-dasharray:6 13;animation:flow 1.2s linear infinite paused;opacity:.35}.dose-pipe{stroke:#433e60;stroke-width:7;fill:none}.dose-flow{stroke:var(--purple);stroke-width:2.5}
+.rotor{fill:none;stroke:#8da8b7;stroke-width:3;transform-box:fill-box;transform-origin:center;animation:spin 1.5s linear infinite paused}.shaft{stroke:#58788a;stroke-width:7}.signal{stroke:#546073;stroke-width:1.5;stroke-dasharray:4 6;fill:none}.threshold{stroke:var(--amber);stroke-width:1;stroke-dasharray:4 4}.process-svg .threshold-label{font-size:10px;fill:var(--amber)}.plc-led{fill:#657684}
+.observing .plc-led{fill:var(--teal)}.observing .signal{stroke:#8d82bb}.pump-running .inlet,.outlet-running .outlet,.dosing .dose-flow{animation-play-state:running;opacity:1}.pump-running .rotor{animation-play-state:running;stroke:var(--teal)}.stale .process-svg{opacity:.5}.stale .metric strong{color:var(--muted)}
+.modbus-link{fill:none;stroke:var(--teal);stroke-width:2;marker-end:url(#modbus-arrow)}.process-svg .protocol-label{fill:var(--teal);font-size:10px}.protocol-boundary{fill:#0b1a25;stroke:#385968;stroke-width:1;stroke-dasharray:5 5}
+.diagram-caption{font-size:10px;line-height:1.8;border-top:1px solid var(--line);padding-top:12px;margin-top:8px}.legend{display:flex;gap:17px;flex-wrap:wrap;font-size:10px;color:var(--muted)}.legend i{display:inline-block;width:13px;height:3px;vertical-align:middle;margin-right:6px;background:var(--blue)}.legend .purple{background:var(--purple)}.legend .amber{background:var(--amber)}
+.trend{width:100%;height:100px;display:block;background:#0b1a25;border:1px solid #263d4b;border-radius:6px;margin-top:15px}.trend-grid{stroke:#263d4b;stroke-width:1}.trend-line{fill:none;stroke:var(--teal);stroke-width:2;vector-effect:non-scaling-stroke}.trend-labels{display:flex;justify-content:space-between;color:var(--muted);font-size:10px;margin-top:6px}
+label{display:block;color:#ccdae3;font-size:11px;margin:14px 0 6px}input,select{width:100%;background:#0b1925;border:1px solid #38505e;border-radius:6px;color:var(--ink);padding:10px 11px;min-width:0}button{display:inline-flex;justify-content:center;align-items:center;gap:8px;border:1px solid #38505e;border-radius:6px;background:#162d39;color:#d9e7ee;padding:9px 13px;font-size:11px;min-height:37px}.primary{background:var(--teal);color:#08291e;border-color:var(--teal);font-weight:650}.wide{width:100%;margin-top:16px}
+.session-user{font-size:12px;color:var(--teal);overflow-wrap:anywhere;margin:15px 0}.bounds{font-size:10px;line-height:1.8;color:var(--muted);min-height:35px;margin-top:9px}.operation-result{font-size:11px;line-height:1.7;padding:11px 0 0;overflow-wrap:anywhere;color:var(--teal)}.operation-result.error{color:var(--red)}.status-line{font-size:11px;color:var(--amber);margin:12px 0}.status-line.good{color:var(--teal)}
+.tag-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}.tag-grid span{display:block;color:var(--muted);font-size:10px}.tag-grid strong{display:block;font-size:13px;font-weight:500;margin-top:4px}
+details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.8 Consolas,monospace;color:#a6c8d8}footer{display:flex;justify-content:space-between;gap:14px;color:var(--muted);font-size:10px;margin:6px 0 20px}.safety-note{border-left:2px solid var(--teal);padding-left:12px;margin-top:15px;font-size:10px;line-height:1.9}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes flow{to{stroke-dashoffset:-38}}
+@media(min-width:1500px){.workspace{padding:35px 38px}.content-grid{grid-template-columns:minmax(0,1fr) 310px}.card{padding:24px}}
+@media(max-width:1150px){.sidebar{width:155px;padding:25px 14px}main{margin-left:155px}.workspace{padding:24px 20px}.topbar{padding:16px 20px}.content-grid{grid-template-columns:1fr}.side-column{display:grid;grid-template-columns:1fr 1fr;gap:18px}.metric{padding:14px}.metric strong{font-size:24px}}
+@media(max-width:650px){.sidebar{position:static;width:auto;padding:15px 20px;display:block}.brand{font-size:21px}.sidebar nav,.nav-label,.sidebar-bottom{display:none}main{margin:0}.topbar{min-height:55px;padding:12px 18px;font-size:10px}.workspace{padding:23px 15px}.page-heading{align-items:flex-start}h1{font-size:25px}.page-heading p{font-size:11px}.metrics{grid-template-columns:1fr 1fr;gap:10px}.content-grid{gap:0}.side-column{display:block}.card{padding:16px}.process-svg{min-width:570px}.diagram-scroll{overflow:auto}.card-head{align-items:flex-start}footer{flex-direction:column}.legend{gap:10px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="stale" data-preview="{{ 'true' if preview else 'false' }}">
+{% if preview %}<div class="preview-banner">LOCAL DESIGN PREVIEW / FIXTURE READINGS / NOT THE DEPLOYED HMI / CONTROLS DISABLED</div>{% endif %}
+<aside class="sidebar">
+  <a class="brand" href="#process" aria-label="Target Water process overview"><svg viewBox="0 0 36 42" aria-hidden="true"><path d="M18 2C14 10 3 19 3 27a15 15 0 0 0 30 0C33 19 22 10 18 2Z"/></svg><span>Target<small>WATER UTILITY</small></span></a>
+  <div class="nav-label">LOCAL OPERATIONS</div>
+  <nav aria-label="HMI sections"><a class="active" href="#process"><span>01</span>Process overview</a><a href="#operator"><span>02</span>Operator controls</a><a href="#diagnostics"><span>03</span>Register readback</a></nav>
+  <div class="sidebar-bottom"><span class="badge">PHASE 1 / UTILITY 001</span><strong>Control stays local.</strong><p>External access via Target VPN.<br>Internal operator browser direct.<br>Cloud collection is read-only.</p></div>
+</aside>
+<main>
+<header class="topbar"><span>Small water utility <span class="slash">/</span><strong>Local operator HMI</strong></span><span class="badge">AZURE-EMULATED OT</span></header>
+<div class="workspace">
+  <div class="page-heading"><div><div class="eyebrow">ACTUAL OPENPLC / SIMULATED WATER PROCESS</div><h1>Water plant overview</h1><p>Local equipment readings. Operator-owned decisions.</p></div><span id="connection-badge" class="badge live-badge"><span class="dot"></span><span id="connection-label">SIGN IN TO OBSERVE</span></span></div>
+  <section class="metrics" aria-label="Latest PLC readings">
+    <div class="metric blue"><span class="metric-label">TANK LEVEL</span><strong><span id="level-value">--</span> <small>%</small></strong><span class="metric-note">Observed storage level</span></div>
+    <div class="metric teal"><span class="metric-label">PUMP OUTPUT</span><strong id="pump-value">--</strong><span id="pump-note" class="metric-note">Awaiting a register read</span></div>
+    <div class="metric purple"><span class="metric-label">CHLORINE RESIDUAL</span><strong><span id="chlorine-value">--</span> <small>mg/L</small></strong><span class="metric-note">Simulated sensor reading</span></div>
+    <div class="metric"><span class="metric-label">OUTLET FLOW</span><strong><span id="flow-value">--</span> <small>% / min</small></strong><span class="metric-note">Tank-volume consumption</span></div>
+  </section>
+  <div class="content-grid">
+    <div>
+      <section id="process" class="card">
+        <div class="card-head"><div><div class="section-index">01 / PROCESS MIMIC</div><h2>Tank, pump &amp; local control</h2><p>Animations follow fresh PLC observations only.</p></div><button id="refresh-button" type="button" disabled>Refresh readings</button></div>
+        <div id="reading-status" class="status-line" role="status" aria-live="polite">No readings yet. Sign in with your local HMI account.</div>
+        <div class="diagram-scroll">
+        <svg id="plant-diagram" class="process-svg" viewBox="0 0 920 670" role="img" aria-labelledby="process-title process-description">
+          <title id="process-title">Local water treatment process and Modbus TCP paths</title><desc id="process-description">No current observation. Sign in to read the PLC. Modbus paths below are a logical architecture, not packet capture.</desc>
+          <defs><linearGradient id="water-gradient" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#348ab5" stop-opacity=".85"/><stop offset="1" stop-color="#174d70"/></linearGradient><clipPath id="tank-clip"><rect x="547" y="137" width="196" height="206" rx="9"/></clipPath><marker id="modbus-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#62e1c4"/></marker></defs>
+          <path class="signal" d="M350 94V130H155V246M410 60H648V100"/>
+          <rect class="equipment" x="290" y="27" width="120" height="67" rx="7"/><circle class="plc-led" cx="306" cy="43" r="4"/><text class="device-title" x="351" y="55">OpenPLC</text><text id="plc-state" x="351" y="76">AWAITING READ</text>
+          <rect class="equipment" x="625" y="27" width="153" height="65" rx="10"/><text class="device-title" x="701" y="52">SENSORS</text><text id="sensor-reading" x="701" y="73">LEVEL -- / CL --</text>
+          <rect class="equipment" x="65" y="53" width="83" height="72" rx="10"/><path class="dose-pipe" d="M108 125V165H507V170H539"/><path class="flow dose-flow" d="M108 125V165H507V170H539"/><text class="device-title" x="107" y="79">DOSING</text><text id="dose-reading" class="reading" x="107" y="103">--</text><text x="109" y="37">PLC DOSE OUTPUT</text>
+          <path class="pipe" d="M36 285H239M321 285H433V195H540"/><path class="flow inlet" d="M36 285H239M321 285H433V195H540"/>
+          <path class="pipe" d="M750 315H871"/><path class="flow outlet" d="M750 315H871"/><path d="M863 304L879 315L863 326" fill="none" stroke="#688c9f" stroke-width="2"/>
+          <rect class="equipment" x="108" y="248" width="94" height="74" rx="13"/><path class="shaft" d="M202 285H240"/>
+          <g class="rotor"><circle cx="155" cy="285" r="22"/><path d="M133 285H177M155 263V307"/></g>
+          <circle class="equipment" cx="280" cy="285" r="41"/><g class="rotor"><circle cx="280" cy="285" r="23"/><path d="M280 261L288 280L304 285L284 293L280 309L272 289L256 285L275 277Z"/></g>
+          <text class="device-title" x="155" y="350">MOTOR</text><text x="155" y="370">FOLLOWS PLC OUTPUT</text><text class="device-title" x="280" y="350">PUMP</text><text id="diagram-pump-state" class="reading" x="280" y="370">NO CURRENT DATA</text>
+          <text x="64" y="259">SOURCE</text><text class="device-title" x="821" y="348">TO DISTRIBUTION</text><text id="diagram-flow" x="821" y="368">OUTLET -- % / MIN</text>
+          <rect class="tank-shell" x="540" y="130" width="210" height="220" rx="14"/><g clip-path="url(#tank-clip)"><rect id="tank-water" class="water" x="547" y="343" width="196" height="0"/></g>
+          <path id="high-line" class="threshold" d="M548 157H741"/><path id="low-line" class="threshold" d="M548 261H741"/>
+          <text id="high-label" class="threshold-label" x="795" y="160">HIGH --</text><text id="low-label" class="threshold-label" x="795" y="264">LOW --</text>
+          <text id="tank-label" class="big-reading" x="645" y="244">-- %</text><text x="645" y="269" style="fill:#cadde8">STORAGE TANK</text><text x="645" y="379">SIMULATED TANK &amp; SENSORS</text>
+          <path d="M25 405H892" stroke="#263b49"/>
+          <text class="device-title" x="460" y="433">MODBUS TCP / LOGICAL PATHS</text>
+          <rect class="protocol-boundary" x="390" y="451" width="502" height="172" rx="10"/><text x="641" y="471">PLANT VM / PRIVATE PROTOCOL BOUNDARY</text>
+          <rect class="equipment" x="25" y="475" width="182" height="59" rx="7"/><text class="device-title" x="116" y="499">HMI APPLICATION</text><text x="116" y="520">FC03 READ / FC06 WRITE*</text>
+          <text x="116" y="460">BROWSER ACCESS: HTTPS 443</text>
+          <rect class="equipment" x="25" y="564" width="182" height="59" rx="7"/><text class="device-title" x="116" y="588">DMZ COLLECTOR</text><text x="116" y="609">FC03 / READ ONLY</text>
+          <rect class="equipment" x="408" y="491" width="183" height="109" rx="7"/><text class="device-title" x="499" y="519">PROTOCOL FILTER</text><text x="499" y="543">HMI: SCOPED READ / WRITE</text><text x="499" y="565">COLLECTOR: READ ONLY</text><text x="499" y="586">WRITES OTHERWISE DENIED</text>
+          <rect class="equipment" x="723" y="491" width="152" height="109" rx="7"/><text class="device-title" x="799" y="529">OpenPLC</text><text x="799" y="552">LOCAL RUNTIME</text><text x="799" y="575">HOLDING REGISTERS</text>
+          <path class="modbus-link" d="M207 505H408"/><text class="protocol-label" x="307" y="496">MODBUS TCP 502</text>
+          <path class="modbus-link" d="M207 594H312V573H408"/><text class="protocol-label" x="304" y="619">MODBUS TCP 502</text>
+          <path class="modbus-link" d="M591 542H723"/><text class="protocol-label" x="657" y="529">LOCAL TCP 1502</text>
+          <text x="460" y="650">* HUMAN-CONFIRMED SETPOINTS ONLY / NO CLOUD PLC WRITES / NOT PACKET CAPTURE</text>
+        </svg>
+        </div>
+        <div class="legend"><span><i></i>Water path</span><span><i class="purple"></i>Dosing output</span><span><i class="amber"></i>PLC low / high setpoints</span></div>
+        <p class="diagram-caption">Tank height follows the observed level. Motor and pump animation follows PLC PumpState, not separate motor feedback. Outlet animation follows the flow register; consumption can continue with the pump off. The Modbus diagram shows request direction; responses return on the same connection. FC03 reads holding registers; the HMI uses FC06 for an explicitly confirmed setpoint write. Browser access is HTTPS, not direct Modbus. Lines are illustrative, not captured network packets.</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><div class="section-index">THIS BROWSER SESSION</div><h2>Tank level trend</h2></div><span class="badge">0-100% / SESSION READS</span></div>
+        <svg class="trend" viewBox="0 0 720 100" preserveAspectRatio="none" role="img" aria-label="Observed tank level in this browser session; gaps indicate missing readings"><path class="trend-grid" d="M0 25H720M0 50H720M0 75H720"/><path id="tank-trend" class="trend-line"/></svg>
+        <div class="trend-labels"><span id="trend-start">No observations</span><span id="trend-end">No generated history</span></div>
+      </section>
+      <details id="diagnostics" class="card"><summary>Register readback / diagnostics</summary><p class="small">Last successful response. Retained values are not current when marked stale.</p><pre id="values">No authenticated register read yet.</pre></details>
+    </div>
+    <div class="side-column">
+      <section class="card">
+        <div class="section-index">NAMED LOCAL SESSION</div><h2>Operator access</h2>
+        <form id="login-form"><p class="small">Use your HMI password, not your Microsoft password. Entra/MFA protects the external VPN, not this HMI form.</p>
+          <label for="u">HMI username</label><input id="u" name="username" autocomplete="username" required>
+          <label for="p">HMI password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+          <button id="login-button" class="primary wide" type="submit">Sign in to local HMI</button>
+        </form>
+        <div id="session-panel" hidden><div id="session-user" class="session-user"></div><p class="small">Local session, maximum 15 minutes. A successful read does not prove command execution.</p><button id="logout-button" class="wide" type="button">Sign out</button></div>
+        <div id="login-result" class="operation-result" role="status" aria-live="polite"></div>
+        <div class="safety-note">External operator: keep the Target VPN connected.<br>Internal operator PC: direct private HTTPS.</div>
+      </section>
+      <section id="operator" class="card">
+        <div class="section-index">02 / LOCAL CONTROL</div><h2>PLC setpoints</h2>
+        <div class="tag-grid"><div><span>LOW / HIGH</span><strong id="setpoint-band">-- / -- %</strong></div><div><span>MODE</span><strong id="mode-value">--</strong></div><div><span>DOSE SETPOINT</span><strong id="dose-setpoint">--</strong></div><div><span>PUMP OVERRIDE</span><strong id="override-value">--</strong></div></div>
+        <form id="command-form">
+          <label for="t">Tag</label><select id="t" disabled><option>PumpLowSetpoint</option><option>PumpHighSetpoint</option><option>ClDoseSetpoint</option><option>PumpOverride</option><option>Mode</option></select>
+          <label for="v">New value</label><input id="v" type="number" step=".01" min="5" max="95" required disabled>
+          <div id="bounds" class="bounds">Tank threshold: 5-95%. Enter an explicit value. Selecting a tag sends no command.</div>
+          <button id="apply-button" class="primary wide" type="submit" disabled>Review &amp; apply local command</button>
+        </form>
+        <div id="result" class="operation-result" role="status" aria-live="polite"></div>
+        <p class="small">Requires a fresh authenticated read and confirmation. Intent is durably audited before the PLC write. Commands are never retried automatically.</p>
+      </section>
+    </div>
+  </div>
+  <footer><span>Target / utility-demo-001 / Private local HMI</span><span id="last-read">Last successful read: none</span></footer>
+</div>
+</main>
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const preview = document.body.dataset.preview === "true";
+  const fields = ["TankLevelPct","ClResidual","FlowPctPerMin","PumpLowSetpoint","PumpHighSetpoint","ClDoseSetpoint","PumpOverride","Mode","PumpState","DoseRate"];
+  const history = [];
+  let csrf = "", authenticated = false, fresh = false, lastRead = 0, refreshing = false, commandPending = false, authPending = false, generation = 0;
+  const format = value => value.toLocaleString(undefined, {maximumFractionDigits:2});
+  const time = stamp => new Date(stamp).toISOString().slice(11,19) + " UTC";
+  function message(id, text, error = false) { $(id).textContent = text; $(id).classList.toggle("error", error); }
+  function controls() {
+    const disabled = !authenticated || !fresh || commandPending || authPending || preview;
+    for (const id of ["t","v"]) $(id).disabled = disabled;
+    $("apply-button").disabled = disabled || refreshing;
+    $("refresh-button").disabled = !authenticated || refreshing || commandPending || authPending;
+    $("logout-button").disabled = commandPending || authPending || preview;
+    $("login-button").disabled = authPending;
+  }
+  function stale(reason) {
+    fresh = false; document.body.classList.add("stale");
+    $("plant-diagram").classList.remove("observing","pump-running","outlet-running","dosing");
+    $("plc-state").textContent = "NO CURRENT READ";
+    $("process-description").textContent = "Stale or unavailable readings. Animations stopped; controls disabled.";
+    $("connection-badge").classList.remove("fresh"); $("connection-label").textContent = lastRead ? "STALE / NOT LIVE" : "NO CURRENT DATA";
+    $("reading-status").textContent = reason; $("reading-status").classList.remove("good");
+    if (history.length && history[history.length - 1] !== null) history.push(null);
+    controls();
+  }
+  function session(user) {
+    generation++; authenticated = typeof user === "string" && user.length > 0;
+    $("login-form").hidden = authenticated; $("session-panel").hidden = !authenticated;
+    $("session-user").textContent = authenticated ? user : "";
+    if (!authenticated) { csrf = ""; stale("Signed out. Sign in to read local equipment."); }
+    controls();
+  }
+  async function call(path, body) {
+    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(path, {method:body ? "POST" : "GET", credentials:"same-origin", cache:"no-store",
+        headers:{"Content-Type":"application/json","X-CSRF":csrf}, signal:controller.signal, body:body ? JSON.stringify(body) : undefined});
+      if (!response.ok) {
+        if (response.status === 401) session(null);
+        const error = new Error(response.status === 401 ? "Signed out or session expired. Sign in again." :
+          response.status === 403 ? "Request denied. Check your session; no command is retried." : `HMI request failed (HTTP ${response.status}).`);
+        error.status = response.status; throw error;
+      }
+      return await response.json();
+    } finally { clearTimeout(timeout); }
+  }
+  function validate(values) {
+    if (!values || fields.some(key => typeof values[key] !== "number" || !Number.isFinite(values[key])) ||
+        values.TankLevelPct < 0 || values.TankLevelPct > 100 ||
+        ["PumpState","PumpOverride","Mode"].some(key => ![0,1].includes(values[key]))) throw new Error("Invalid PLC readings. Last values are not current.");
+  }
+  function renderTelemetry(values) {
+    validate(values); lastRead = Date.now(); fresh = true; document.body.classList.remove("stale");
+    $("connection-badge").classList.add("fresh"); $("connection-label").textContent = preview ? "FIXTURE PREVIEW" : "LIVE PLC READ";
+    $("reading-status").textContent = `${preview ? "Fixture observation" : "PLC read succeeded"} at ${time(lastRead)}. Refreshing every 5 seconds.`;
+    $("reading-status").classList.add("good"); $("last-read").textContent = "Last successful read: " + time(lastRead);
+    $("level-value").textContent = format(values.TankLevelPct); $("pump-value").textContent = values.PumpState === 1 ? "RUNNING" : "OFF";
+    $("pump-note").textContent = "PLC output register / " + (values.Mode === 0 ? "automatic" : "manual");
+    $("chlorine-value").textContent = format(values.ClResidual); $("flow-value").textContent = format(values.FlowPctPerMin);
+    $("tank-water").setAttribute("height", String(206 * values.TankLevelPct / 100)); $("tank-water").setAttribute("y", String(343 - 206 * values.TankLevelPct / 100));
+    $("tank-label").textContent = format(values.TankLevelPct) + " %"; $("diagram-pump-state").textContent = values.PumpState === 1 ? "RUNNING" : "OFF";
+    $("diagram-flow").textContent = "OUTLET " + format(values.FlowPctPerMin) + " % / MIN";
+    $("sensor-reading").textContent = "LEVEL " + format(values.TankLevelPct) + "% / CL " + format(values.ClResidual); $("dose-reading").textContent = format(values.DoseRate);
+    $("plc-state").textContent = "REGISTER READ OK"; $("setpoint-band").textContent = `${format(values.PumpLowSetpoint)} / ${format(values.PumpHighSetpoint)} %`;
+    $("mode-value").textContent = values.Mode === 0 ? "Automatic (0)" : "Manual (1)"; $("dose-setpoint").textContent = format(values.ClDoseSetpoint); $("override-value").textContent = values.PumpOverride === 1 ? "Requested (1)" : "Off (0)";
+    for (const [prefix, value] of [["high",values.PumpHighSetpoint],["low",values.PumpLowSetpoint]]) {
+      const y = 343 - 206 * value / 100;
+      $(prefix + "-line").setAttribute("d", `M548 ${y}H741`); $(prefix + "-label").setAttribute("y", String(y + 4)); $(prefix + "-label").textContent = prefix.toUpperCase() + " " + format(value) + "%";
+    }
+    $("plant-diagram").classList.add("observing"); $("plant-diagram").classList.toggle("pump-running", values.PumpState === 1);
+    $("plant-diagram").classList.toggle("outlet-running", values.FlowPctPerMin > 0); $("plant-diagram").classList.toggle("dosing", values.DoseRate > 0);
+    $("process-description").textContent = `Observed tank ${format(values.TankLevelPct)} percent, pump ${values.PumpState ? "running" : "off"}, chlorine ${format(values.ClResidual)} mg/L. Modbus paths are logical architecture, not captured packets.`;
+    $("values").textContent = JSON.stringify(values, null, 2); history.push({level:values.TankLevelPct, at:lastRead});
+    if (history.length > 60) history.splice(0, history.length - 60);
+    let path = "", connected = false;
+    const first = history.find(point => point !== null), span = Math.max(1, lastRead - first.at);
+    history.forEach(point => { if (point === null) { connected = false; return; } path += `${connected ? "L" : "M"}${((point.at - first.at) * 720 / span).toFixed(2)} ${(96 - point.level * .92).toFixed(2)} `; connected = true; });
+    $("tank-trend").setAttribute("d", path); $("trend-start").textContent = time(first.at); $("trend-end").textContent = time(lastRead);
+    controls();
+  }
+  async function refresh() {
+    if (!authenticated || refreshing || commandPending || authPending || document.hidden) return;
+    refreshing = true; controls(); const requestGeneration = generation;
+    try { const values = await call("/values"); if (authenticated && generation === requestGeneration && !document.hidden) renderTelemetry(values); }
+    catch (error) { if (generation === requestGeneration) stale(error.name === "AbortError" ? "PLC read timed out. Last readings are stale." : error.message); }
+    finally { refreshing = false; controls(); }
+  }
+  $("login-form").addEventListener("submit", async event => {
+    event.preventDefault(); if (authPending || preview) return; authPending = true; controls();
+    try {
+      csrf = (await call("/session")).csrf;
+      const logged = await call("/login", {user:$("u").value, password:$("p").value});
+      csrf = logged.csrf; session(logged.user); message("login-result", "Local session established.");
+    } catch (error) { message("login-result", error.name === "AbortError" ? "Sign-in timed out. Check the connection before trying again." : error.message, true); }
+    finally { $("p").value = ""; authPending = false; controls(); await refresh(); }
+  });
+  $("logout-button").addEventListener("click", async () => {
+    if (authPending || commandPending || preview) return;
+    authPending = true; authenticated = false; generation++; stale("Signing out...");
+    try { await call("/logout", {}); message("login-result", "Signed out."); }
+    catch (error) { message("login-result", "Sign-out could not be confirmed. Close this browser session. " + error.message, true); }
+    finally { session(null); authPending = false; controls(); }
+  });
+  $("refresh-button").addEventListener("click", refresh);
+  $("t").addEventListener("change", () => {
+    const tag = $("t").value, binary = tag === "Mode" || tag === "PumpOverride";
+    $("v").value = ""; $("v").min = binary ? "0" : tag === "ClDoseSetpoint" ? "0" : "5"; $("v").max = binary ? "1" : tag === "ClDoseSetpoint" ? "5" : "95"; $("v").step = binary ? "1" : ".01";
+    $("bounds").textContent = tag === "Mode" ? "0 = automatic, 1 = manual. This is PLC mode, not internal/external access." :
+      tag === "PumpOverride" ? "0 = no override, 1 = pump override request. Follow site operating procedure." :
+      tag === "ClDoseSetpoint" ? "Dose setpoint: 0-5. A command changes the simulated dosing process." : "Tank threshold: 5-95%. Enter an explicit value.";
+  });
+  $("command-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!authenticated || !fresh || commandPending || authPending || refreshing || preview || Date.now() - lastRead > 12000 || !$("v").reportValidity()) {
+      if (!preview && Date.now() - lastRead > 12000) stale("A fresh PLC read is required before a command."); return;
+    }
+    const tag = $("t").value, value = Number($("v").value), commandGeneration = generation;
+    if (!Number.isFinite(value) || !window.confirm(`Apply ${tag} = ${value} to the local PLC? This is a process change and will be audited.`)) return;
+    if (!authenticated || generation !== commandGeneration || document.hidden || Date.now() - lastRead > 12000) {
+      stale("The observation expired during confirmation. Read the PLC again before a command."); return;
+    }
+    commandPending = true; controls(); message("result", "Submitting once. Do not retry until readback is checked.");
+    try {
+      const result = await call("/setpoint", {tag,value});
+      if (result.written !== true || typeof result.requestId !== "string") throw new Error("Invalid acknowledgement. Outcome is unconfirmed; do not retry automatically.");
+      message("result", `PLC write acknowledged: ${tag} = ${value}. Audit request ${result.requestId}. This is not a process-recovery acceptance.`);
+    } catch (error) { message("result", "Command outcome is not confirmed. Refresh and check before any retry. " + error.message, true); stale("Command did not return a confirmed response. Refresh before further operation."); }
+    finally { commandPending = false; controls(); await refresh(); }
+  });
+  setInterval(() => { if (fresh && Date.now() - lastRead > 12000) stale("No successful read for over 12 seconds. Last values are stale; controls disabled."); }, 1000);
+  setInterval(refresh, 5000);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stale("Readings paused while this tab is hidden."); else refresh(); });
+  window.addEventListener("offline", () => stale("Browser is offline. Last values are stale; controls disabled."));
+  (async () => { try { const existing = await call("/session"); csrf = existing.csrf; session(existing.user); if (authenticated) await refresh(); } catch (error) { stale("Cannot check the local session. " + error.message); } })();
+})();
+</script>
+</body>
+</html>

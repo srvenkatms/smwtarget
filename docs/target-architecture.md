@@ -69,6 +69,50 @@ enabled; do not build a duplicate generic cyber investigator. Initial case
 handoff is human-reviewed; automated external integration is preview-dependent.
 Neither Perception nor any Target resources are enabled by this document.
 
+### Operator and security UI responsibilities
+
+The requested graphical experience has two separate responsibilities. This is
+a UI design clarification, not a claim that the future cloud application exists
+or authorization to deploy additional services.
+
+| Surface | Intended content | Boundary |
+|---|---|---|
+| Local operator HMI | Animated tank level, pump/motor output, dosing, flow, sensor readings and explicit local commands | Direct authenticated PLC reads; named local HMI session and existing audited, human-confirmed control path |
+| Future private cloud security/activity UI | Who signed in, when, source address/network, successful/failed access, suspicious activity, alerts/incidents and supporting evidence; optional read-only process mimic for operational context | Authorized cloud evidence queries only; no HMI credentials, session reuse, command controls or PLC connection |
+
+The security view must keep **HMI application login, Entra sign-in/MFA, VPN
+session and Windows logon/RDP** as distinct event types. A failed HMI login can
+contain an attempted username, not a verified person's identity. Display source
+IP and known network/session context; a VPN-assigned address alone does not
+establish physical location or the originating device. Show geographic or
+device attribution only when the source provides it, with its limitations.
+
+Provide a filterable activity timeline and alert details with utility/host,
+actor or attempted username, event type, outcome, severity/status where supplied,
+original event time, ingestion time where available, source and durable evidence
+reference. Separate failed access and suspected intrusion from a confirmed
+incident. Correlation must cite its supporting records; do not relabel every
+failed password as a break-in or invent a detection from an animation.
+Native Defender and Sentinel remain the authoritative sources for their
+respective findings; exposing a supported finding does not implement Perception
+or another cyber-investigation agent.
+
+Show collection freshness and coverage per feed. Missing permissions,
+licensing/connectors, stale ingestion and an unqueried time range mean
+**unavailable/unknown**, not "zero attacks" or "no alerts." HMI/process collection
+and selected native evidence are Phase 1 capabilities; complete cross-source
+security UI coverage is not implied by their acceptance.
+
+The future cloud process view can reuse the graphical renderer and all ten
+collected register fields, not the entire control-bearing HMI page. Its adapter
+must preserve original `ObservedAt` and event identity, distinguish ingestion
+delay/replay from current equipment state, and stop live animation when evidence
+is stale for that feed. Current cloud collection is approximately every ten
+seconds plus ingestion delay, not a real-time PLC control channel. The local
+HMI's read-completion clock and twelve-second freshness rule are not a cloud
+freshness contract. Agent-generated explanations remain labelled advice linked
+to evidence, never verified events or executed remediation.
+
 ### Conceptual architecture: who reads, forwards, analyzes and controls
 
 **The operator controls; the collector reads; the relay forwards; Azure analyzes.**

@@ -8,7 +8,7 @@ import time
 import uuid
 from datetime import timedelta
 
-from flask import Flask, abort, g, jsonify, request, session
+from flask import Flask, abort, g, jsonify, render_template, request, session
 from pymodbus.client import ModbusTcpClient
 from pymodbus.exceptions import ModbusException
 from werkzeug.security import check_password_hash
@@ -168,25 +168,4 @@ def audits():
 
 @app.get("/")
 def index():
-    return """<!doctype html><title>Target local HMI</title><h1>Local operator HMI</h1>
-<label>User <input id=u></label><label>Password <input id=p type=password></label>
-<button onclick="login()">Sign in</button><button onclick="refresh()">Refresh</button>
-<pre id=values></pre><label>Tag <select id=t><option>PumpLowSetpoint</option>
-<option>PumpHighSetpoint</option><option>ClDoseSetpoint</option><option>PumpOverride</option>
-<option>Mode</option></select></label><input id=v type=number step=.01>
-<button onclick="setpoint()">Apply local command</button><pre id=result></pre>
-<script>
-let csrf;
-async function call(path, body) {
- const r=await fetch(path,{method:body?'POST':'GET',headers:{
- 'Content-Type':'application/json','X-CSRF':csrf||''},body:body?JSON.stringify(body):undefined});
- const text=await r.text(); if(!r.ok)throw Error(text); return JSON.parse(text);
-}
-async function login(){try{csrf=(await call('/session')).csrf;
- csrf=(await call('/login',{user:u.value,password:p.value})).csrf;p.value='';await refresh();}
- catch(e){result.textContent=e.message;}}
-async function refresh(){try{values.textContent=JSON.stringify(await call('/values'),null,2);}
- catch(e){result.textContent=e.message;}}
-async function setpoint(){try{result.textContent=JSON.stringify(await call('/setpoint',
- {tag:t.value,value:Number(v.value)}));await refresh();}catch(e){result.textContent=e.message;}}
-</script>"""
+    return render_template("hmi.html")

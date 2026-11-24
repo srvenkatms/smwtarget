@@ -1661,6 +1661,61 @@ The receipt distinguishes successful login audit from unverified operator
 control, preserves failure when matching records are missing, and verifies
 unchanged original VM identities.
 
+The private query subsequently succeeded in workflow `45498781028` using
+source `ded13ed661cd99bf8abe309964b0a82954450cd4`. The matching named operator
+login was observed at **2026-11-24T21:53:41.760089Z**, result HTTP200, source
+`10.250.0.2`, event `845171b8-4efe-48df-87b1-52784344e4d2`, request
+`d5cae8e1-7196-4408-b56b-b933be4ac70a`. This closes the successful human login
+audit gap, not control acceptance. Independent readback at 22:32:23Z found no
+temporary Azure runner resources or GitHub runner registrations, and unchanged
+original VM principals and HMI/network rules.
+
+For this operation both original references are required:
+`provision_reference=45258059966-1` and
+`foundation_reference=45224138126-1`. The earlier dispatch `45497580193`
+incorrectly derived a different workspace name and was rejected by the strict
+site-parameter check before runner creation. No foundation redeployment or
+weakening of that check was required.
+
+### Graphical local HMI source
+
+The graphical page in `site/target/templates/hmi.html` replaces only the plain
+register-page presentation. Tank height, pump/motor rotation, outlet flow,
+dosing and sensor labels follow authenticated `/values` observations. Outlet
+consumption can continue with the pump off; motor animation is inferred from
+the pump output register, not independent motor feedback. Missing or invalid
+readings never become default zeros. A browser-session trend shows actual
+observations and gaps, not generated historical data.
+
+The same picture labels Modbus TCP502 from the HMI application and the read-only
+DMZ collector to the plant protocol filter, then local TCP1502 to OpenPLC.
+FC03 reads holding registers; the HMI uses FC06 for confirmed setpoint writes.
+The browser uses HTTPS443, never direct Modbus. These are logical request paths,
+not observed packets or a claim that every shown connection is currently active.
+
+Reads poll every five seconds without overlap, with an eight-second request
+timeout. A failed/invalid read, session expiry, hidden tab, offline event or more
+than twelve seconds without a successful read stops animations and disables
+commands. Last values remain visibly stale. Reduced-motion preferences are
+respected. No CDN, new static/API listener, authentication mode, public route or
+cloud control path is introduced.
+
+Existing named local authentication, TLS, session/CSRF checks and durable
+intent-before-write audit remain authoritative. Tag selection, refresh and page
+load send no commands. An explicit valid value and confirmation are required;
+freshness is checked again after confirmation, and commands are never retried
+automatically. A write acknowledgement is not proof of process-recovery
+acceptance. Fixture tests use isolated fake transport, not real operator login
+or PLC writes.
+
+This source update is **not a live rollout receipt**. The existing deployed
+plain HMI and accepted login evidence remain valid until a separately bounded
+HMI application update is completed. Do not run full provision/finalize or
+redeploy the foundation merely to change graphics. The future cloud
+security/activity UI is a distinct, read-only application; its content and
+freshness boundaries are described in the
+[target UI responsibilities](target-architecture.md#operator-and-security-ui-responsibilities).
+
 ### Manual GitHub Actions provision/teardown
 
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`

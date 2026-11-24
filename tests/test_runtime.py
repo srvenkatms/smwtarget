@@ -145,6 +145,22 @@ def hmi(tmp_path, monkeypatch):
     return module
 
 
+def test_graphical_hmi_is_packaged_without_weakening_private_api_access(hmi, monkeypatch):
+    unavailable = Mock(side_effect=AssertionError("Rendering must not contact the PLC"))
+    monkeypatch.setattr(hmi, "plc", unavailable)
+    client = hmi.app.test_client()
+    assert client.get("/", base_url="http://hmi.local").status_code == 403
+    page = client.get("/", base_url="https://hmi.local")
+    assert page.status_code == 200 and page.headers["Cache-Control"] == "no-store"
+    html = page.get_data(as_text=True)
+    assert "<title>Target local HMI</title>" in html
+    assert 'id="plant-diagram"' in html and 'data-preview="false"' in html
+    assert 'id="v"' in html and "prefers-reduced-motion" in html
+    assert "https://" not in html and "<script src=" not in html
+    assert client.get("/values", base_url="https://hmi.local").status_code == 401
+    unavailable.assert_not_called()
+
+
 def test_hmi_auth_csrf_audit_and_no_gateway_control_api(hmi):
     client = hmi.app.test_client()
     assert client.get("/values", base_url="https://hmi.local").status_code == 401
