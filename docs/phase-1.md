@@ -1640,6 +1640,27 @@ and has not been performed. The network timeout is resolved on the Target VPN;
 normal browser trust, real HMI sign-in and an audited operator action remain
 unverified. Do not retry the same permission question or bypass the warning.
 
+At 21:47:44Z, after the user manually completed the certificate wizard, read-only
+checks found the exact public CA in Current User Root and verified the real HMI
+login page using normal Windows TLS validation, without a per-request CA or
+agent trust-store changes. This proves technical trust presence, not corporate
+policy permission. The live browser also loaded the actual login form.
+After the protected local credential handoff, the user supplied plant readings
+at 21:53:59Z (tank 56.78%, pump off, low/high 40%/90%). These are a human-reported
+read observation, not permission to change controls.
+
+The bounded `verify-hmi-login` workflow operation independently checks only
+successful `/login` POST audit events for the configured HMI operator, utility,
+and explicit `hmi_login_start`/`hmi_login_end` UTC window. The window must be at
+most one hour within the last day and is checked before a paid runner is created.
+Use the original `provision_reference`; the existing lifecycle creates one
+temporary private runner and independently cleans it up. It does not redeploy
+the foundation/site, log in for the operator, read session cookies/tokens,
+change DNS, or write PLC controls. Public client DNS is not a query fallback.
+The receipt distinguishes successful login audit from unverified operator
+control, preserves failure when matching records are missing, and verifies
+unchanged original VM identities.
+
 ### Manual GitHub Actions provision/teardown
 
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`
