@@ -29,7 +29,10 @@ def power_site(monkeypatch, tmp_path):
     states = {vm["id"]: "PowerState/running" for vm in vms}
     states[prefix + "vm-tgt-operator"] = "PowerState/stopped"
     changes = []
-    control = {"failOnce": False, "ignoreChange": False}
+    control = {"failOnce": False, "ignoreChange": False, "transitions": False, "observedTransitions": []}
+    ticks = iter(range(10000))
+    monkeypatch.setattr(site_power, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(site_power, "sleep", lambda _: None)
     monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
     monkeypatch.setattr(lifecycle, "context", lambda: {"user": {"type": "user"}})
     def azure(*args):
@@ -39,14 +42,23 @@ def power_site(monkeypatch, tmp_path):
             return vms
         identifier = args[args.index("--ids") + 1]
         if args[:2] == ("vm", "get-instance-view"):
-            return {"statuses": [{"code": states[identifier]}]}
+            current = states[identifier]
+            if control["transitions"] and current in ("PowerState/starting", "PowerState/deallocating"):
+                control["observedTransitions"].append(current)
+                states[identifier] = ("PowerState/running" if current == "PowerState/starting"
+                                      else "PowerState/deallocated")
+            return {"statuses": [{"code": current}]}
         assert args[:2] in (("vm", "start"), ("vm", "deallocate"))
+        assert "--no-wait" in args
         if control["failOnce"] and identifier.endswith("vm-tgt-hmi"):
             control["failOnce"] = False
             raise RuntimeError("Test interrupted power operation")
         changes.append((args[1], identifier))
         if not control["ignoreChange"]:
-            states[identifier] = "PowerState/running" if args[1] == "start" else "PowerState/deallocated"
+            if control["transitions"]:
+                states[identifier] = "PowerState/starting" if args[1] == "start" else "PowerState/deallocating"
+            else:
+                states[identifier] = "PowerState/running" if args[1] == "start" else "PowerState/deallocated"
     monkeypatch.setattr(lifecycle, "az", azure)
     return data, vms, states, changes, control, tmp_path / ".local" / "site-power.json"
 
@@ -96,6 +108,41 @@ def test_interrupted_resume_retries_without_restarting_completed_vm(power_site):
     site_power.operate("resume", data)
     assert json.loads(path.read_text())["status"] == "resumed"
     assert sum(action == "start" and identifier == vms[0]["id"] for action, identifier in changes) == 1
+
+
+def test_power_waits_for_async_transitions_before_marking_complete(power_site):
+    data, _, states, _, control, path = power_site
+    control["transitions"] = True
+    site_power.operate("pause", data)
+    assert set(states.values()) == {"PowerState/deallocated"}
+    assert json.loads(path.read_text())["status"] == "paused"
+    site_power.operate("resume", data)
+    assert set(control["observedTransitions"]) == {"PowerState/deallocating", "PowerState/starting"}
+    assert json.loads(path.read_text())["status"] == "resumed"
+
+
+def test_power_timeout_preserves_receipt_and_recovers_late_backend_completion(power_site):
+    data, vms, states, changes, control, path = power_site
+    control["ignoreChange"] = True
+    with pytest.raises(RuntimeError, match="Timed out observing"):
+        site_power.operate("pause", data)
+    receipt = json.loads(path.read_text())
+    assert receipt["status"] == "pausing"
+    assert receipt["vms"][0]["wasRunning"] is True
+    states[vms[0]["id"]] = "PowerState/deallocated"
+    control["ignoreChange"] = False
+    site_power.operate("resume", data)
+    assert states[vms[0]["id"]] == "PowerState/running"
+    assert [identifier for action, identifier in changes if action == "start"] == [vms[0]["id"]]
+    assert json.loads(path.read_text())["status"] == "resumed"
+
+
+def test_power_state_observed_after_deadline_is_not_claimed_within_wait_budget(monkeypatch):
+    ticks = iter((0, 301))
+    monkeypatch.setattr(site_power, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(site_power, "state", lambda vm, **kwargs: "PowerState/deallocated")
+    with pytest.raises(RuntimeError, match="Timed out observing"):
+        site_power.wait_state({"id": "test-only"}, "PowerState/deallocated")
 
 
 @pytest.mark.parametrize("problem", ["missing-vm", "foreign-vm", "no-receipt", "transitional", "no-change"])

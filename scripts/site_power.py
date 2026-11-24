@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from time import monotonic, sleep
 import uuid
 
 import lifecycle
@@ -42,13 +43,28 @@ def inventory(manifest):
     return result
 
 
-def state(vm):
+def state(vm, *, allow_transitional=False):
     details = lifecycle.az("vm", "get-instance-view", "--ids", vm["id"])
     states = [item["code"] for item in details.get("statuses", [])
               if item.get("code", "").startswith("PowerState/")]
-    if len(states) != 1 or states[0] not in ("PowerState/running", "PowerState/stopped", "PowerState/deallocated"):
+    allowed = {"PowerState/running", "PowerState/stopped", "PowerState/deallocated"}
+    if allow_transitional:
+        allowed.update({"PowerState/starting", "PowerState/stopping", "PowerState/deallocating"})
+    if len(states) != 1 or states[0] not in allowed:
         raise ValueError("VM power state is missing or transitional; retry when stable")
     return states[0]
+
+
+def wait_state(vm, expected):
+    deadline = monotonic() + 300
+    while True:
+        observed = state(vm, allow_transitional=True)
+        if monotonic() >= deadline:
+            raise RuntimeError("Timed out observing the requested VM power state; Azure may still be processing. "
+                               "The incomplete receipt is preserved; resume after the state stabilizes.")
+        if observed == expected:
+            return
+        sleep(5)
 
 
 def save(path, receipt):
@@ -93,12 +109,12 @@ def operate(operation, manifest):
     for vm in receipt["vms"]:
         current = state(vm)
         if operation == "pause" and current != "PowerState/deallocated":
-            lifecycle.az("vm", "deallocate", "--ids", vm["id"])
+            lifecycle.az("vm", "deallocate", "--ids", vm["id"], "--no-wait")
         elif operation == "resume" and vm["wasRunning"] and current != "PowerState/running":
-            lifecycle.az("vm", "start", "--ids", vm["id"])
+            lifecycle.az("vm", "start", "--ids", vm["id"], "--no-wait")
         expected = "PowerState/deallocated" if operation == "pause" else "PowerState/running"
-        if (operation == "pause" or vm["wasRunning"]) and state(vm) != expected:
-            raise RuntimeError("VM power operation did not reach its requested state; receipt remains incomplete")
+        if operation == "pause" or vm["wasRunning"]:
+            wait_state(vm, expected)
     receipt["status"] = "paused" if operation == "pause" else "resumed"
     save(path, receipt)
     print("VM power state verified. Networking, disks and evidence remain billable; no software activation or live health claimed.")

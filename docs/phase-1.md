@@ -477,6 +477,12 @@ only previously running VMs and refuses recreated identities or a missing
 receipt. It does not redeploy infrastructure, publish data, change services or
 bypass private-secret/software-activation checks.
 
+Power requests are submitted asynchronously. Each requested transition has a
+five-minute observation budget and accepts known transitional states only while
+waiting. A delayed ARM response or backend operation can exceed that budget;
+timeout preserves the incomplete receipt and does not cancel the Azure action.
+Resume after the state stabilizes, retaining the original running intent.
+
 Deallocation powers off the Azure-emulated plant, HMI, desktop and edge; this is
 **a complete emulated site outage**, not just cloud collection loss. RAM/process
 state is not preserved. Retained disk/data is not an independent backup.
