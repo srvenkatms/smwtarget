@@ -488,7 +488,7 @@ Deallocation powers off the Azure-emulated plant, HMI, desktop and edge; this is
 state is not preserved. Retained disk/data is not an independent backup.
 Collection-health alerts remain enabled and may fire during the expected outage.
 Resume verifies VM power only, not PLC/HMI/agent health; normal live verification
-is still required. No live VM pause/resume acceptance is claimed yet.
+is still required.
 
 The owner-dispatched `verify-recovery` operation checks only the existing
 activated generation: actual simulator/OpenPLC/Modbus reads, HMI HTTPS,
@@ -499,6 +499,22 @@ context or injecting faults. Its partial receipt retains completed findings
 and managed-identity principals if a later check fails. Compare those principals
 to the saved power receipt before accepting this particular pause/resume.
 Neither human control nor native security-event ingestion is inferred.
+
+Actual overnight pause and morning resume on 2026-11-24 preserved the four VM
+IDs and managed-identity principals. Recovery run `45410773840-1`, source
+`cbcefe06bfe98e70ab908329d10c3e729733f92f`, verified healthy simulator/OpenPLC,
+read-only Modbus values, HMI HTTPS/audit service, collector/relay and empty
+outbox. All four native protection reports were healthy with real-time
+protection enabled. Private cloud queries found 29 plant/process and 29 HMI
+health records last seen at 14:33:45Z, plus all four recent AMA heartbeats,
+Linux Syslog and Windows events. All four report principals matched the saved
+power receipt. Hosted cleanup succeeded, and an independent ARM/GitHub readback
+confirmed that run's management VM/NIC/disk and registration were absent.
+This accepts infrastructure/software/private-ingestion pause/resume recovery;
+it does not accept human HMI control, native security-event ingestion or
+full teardown/recreation. The fresh Windows sign-in at 14:36Z still returned
+54005; its exact correlation matched local AAD event 1098, but its prior
+token/MFA outcome has not been returned by the scoped Graph query.
 
 ## Approved foundation-only trial
 

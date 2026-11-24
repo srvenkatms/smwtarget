@@ -43,6 +43,17 @@ and OpenPLC loss rejection and recovery without PLC writes. Clean cloud replay
 (95 plant/process and 95 HMI/health) matched private cloud counts and digest.
 The fault rule was removed, the queue drained, and native/cleanup jobs succeeded.
 Full lifecycle/operator acceptance remains pending.
+The user-requested overnight deallocation and morning resume preserved all four
+VM identities. Recovery `45410773840-1` subsequently verified actual
+simulator/OpenPLC/Modbus reads, HMI HTTPS, collector/relay with an empty outbox,
+native protection on all four hosts and fresh private process/HMI/host records.
+Its identity principals matched the saved power receipt; temporary runner
+VM/NIC/disk and registration cleanup was independently verified. This closes
+infrastructure/software/private-ingestion pause/resume evidence, not human
+control, native security-event coverage or full teardown/recreation.
+The fresh Windows sign-in still returned AADSTS54005 on 2026-11-24 at 14:36Z.
+Its earlier token/MFA result is not yet available in the scoped Entra readback;
+the previously verified 50000-before-54005 chain must not be assumed for it.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
