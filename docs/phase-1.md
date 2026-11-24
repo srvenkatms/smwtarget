@@ -369,6 +369,10 @@ active before issuing a success receipt. Its policy persists on the VM disk;
 run this operation after a new full provision to reproduce that configuration.
 See [Microsoft's Linux managed configuration reference](https://learn.microsoft.com/en-us/defender-endpoint/linux-preferences).
 Native security-event coverage remains separate from installed-agent health.
+Actual owner run `45322467357-1` subsequently configured all three Linux hosts.
+The downloaded receipts independently report licensed healthy sensors, real-time
+protection enabled, passive mode disabled and matching actual/declared policy
+hashes. No native security-event ingestion is claimed.
 
 The deployed signed-out HMI was captured over verified private HTTPS on
 24 November 2026 at 03:15:53Z and rendered in the Browser panel. The capture
@@ -382,6 +386,15 @@ independent GitHub fingerprint; it does not log credentials or write them to
 plaintext files. Only a user click copies the lab password, and closure clears
 that clipboard value when possible. Actual MFA, desktop sign-in and an audited
 HMI action still require the user, never simulated success.
+The owner-local `prepare_operator_vpn.py` consumes only the genuine
+`AzureVPN/azurevpnconfig.xml` from the gateway export, verifies its Entra
+tenant/audience/issuer against the owned gateway, and prepares a separate copy
+with private resolver `10.60.3.4` and suffix `.site.swutgt.internal`, matching the
+network declarations. It preserves authentication, transport and server
+validation, rejects conflicting client DNS settings and never prints the
+profile's provider material. Keep exported/prepared ZIP/XML outside Git.
+The supported Windows Azure VPN Client import has been requested without force;
+real connection and MFA still require the user.
 
 ## Authoritative scope
 

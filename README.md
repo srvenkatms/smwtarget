@@ -70,6 +70,19 @@ Entra web-account authentication. Inside that desktop, open the HMI URL.
 `pwsh -File scripts\open_operator.ps1 -ShowHmiCredentials` displays the separate
 lab credentials only in a local protected-recovery dialog, never in logs or
 plaintext files. Password copying is an explicit user action.
+The owner-local `scripts\prepare_operator_vpn.py --zip <downloaded-package>`
+validates the genuine exported Entra profile against the owned gateway and
+prepares a separate client copy with the declared private resolver and site DNS
+suffix. Authentication, transport and server validation are preserved. Treat
+the ZIP/XML as private client material: never commit or print their contents.
+The prepared Target profile import has been requested locally; successful
+human VPN connection is still not claimed.
+
+Owner run `45322467357` configured and independently read actual real-time
+protection on all three licensed Linux hosts: healthy sensors, active antivirus,
+passive mode disabled and exact managed-policy receipt hashes. Windows native
+protection was already independently verified. This does not establish native
+security-event ingestion or replace remaining human/lifecycle acceptance.
 
 Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
 and [the scope image](docs/reference/phase-1-scope.png).
