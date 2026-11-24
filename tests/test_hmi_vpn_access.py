@@ -17,6 +17,18 @@ def test_readback_requires_exact_https_conduit_and_preserves_existing_rules():
         access.verify(before, after)
 
 
+def test_azure_readonly_metadata_does_not_hide_ipv6_or_destination_drift():
+    actual = deepcopy(access.CONDUIT_PROPERTIES)
+    actual.update(size="0.00158596 MB", provisioningState="Succeeded")
+    rule = actual["ruleCollections"][0]["rules"][0]
+    rule.update(ipv6Rule=False, destinationFqdns=[], sourceIpGroups=[], destinationIpGroups=[])
+    assert access.normalized(actual) == access.normalized(access.CONDUIT_PROPERTIES)
+    rule["ipv6Rule"] = True
+    assert access.normalized(actual) != access.normalized(access.CONDUIT_PROPERTIES)
+    rule["destinationFqdns"] = ["unexpected.example"]
+    assert "destinationFqdns" in access.normalized(actual)["ruleCollections"][0]["rules"][0]
+
+
 @pytest.mark.parametrize("kind", ["nsgRules", "firewallGroups"])
 def test_readback_rejects_missing_or_broader_access(kind):
     before = {"nsgRules": {}, "firewallGroups": {}}

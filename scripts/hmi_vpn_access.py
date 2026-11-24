@@ -36,7 +36,8 @@ CONDUIT_PROPERTIES = {
 def normalized(value):
     if isinstance(value, dict):
         return {key: normalized(item) for key, item in value.items()
-                if key not in ("etag", "provisioningState") and item not in (None, [], "")}
+                if key not in ("etag", "provisioningState", "size") and item not in (None, [], "")
+                and not (key == "ipv6Rule" and item is False)}
     if isinstance(value, list):
         return [normalized(item) for item in value]
     return value
@@ -110,6 +111,7 @@ def operate(manifest, approval, *, deploy=False):
         "approvalReference": approval, "utilityIdentitiesBefore": vms,
         "sourceCommit": lifecycle.run(["git", "rev-parse", "HEAD"]).strip(),
         "templateSourceSha256": hashlib.sha256(template.read_bytes()).hexdigest(),
+        "securityRulesBefore": before,
         "approvedResourceIds": [RULE_ID, CONDUIT_ID], "plan": plan,
         "deployed": False, "rulesVerified": False, "humanHmiControlVerified": False,
         "rdpFixed": False,
@@ -119,9 +121,12 @@ def operate(manifest, approval, *, deploy=False):
     if deploy:
         if snapshot() != before:
             raise RuntimeError("Security rules changed after planning; refusing deployment")
-        lifecycle.az("deployment", "group", "create", "--resource-group", lifecycle.GROUPS[0],
-                     "--name", NAME, "--template-file", str(template))
-        receipt["deployed"] = True
+        mutations = [change for change in plan["changes"]
+                     if change["changeType"] not in ("Ignore", "NoChange")]
+        if mutations:
+            lifecycle.az("deployment", "group", "create", "--resource-group", lifecycle.GROUPS[0],
+                         "--name", NAME, "--template-file", str(template))
+            receipt["deployed"] = True
         site_power.save(path, receipt)
         verify(before, snapshot())
         if site_power.inventory(manifest) != vms:
