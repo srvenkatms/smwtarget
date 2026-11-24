@@ -1,7 +1,7 @@
 param location string
 @allowed(['vm-tgt-plant', 'vm-tgt-hmi', 'vm-tgt-gateway', 'vm-tgt-operator'])
 param vmName string
-@allowed(['verify-secret', 'activate', 'inspect', 'repair-logging', 'repair-binding', 'trust-hmi-ca', 'accept-cloud-loss', 'native-health', 'verify-boundaries'])
+@allowed(['verify-secret', 'activate', 'inspect', 'repair-logging', 'repair-binding', 'trust-hmi-ca', 'accept-cloud-loss', 'native-health', 'verify-boundaries', 'accept-plant-loss', 'ensure-operator-idle'])
 param operation string
 @minLength(3)
 @maxLength(30)
@@ -23,7 +23,11 @@ resource command 'Microsoft.Compute/virtualMachines/runCommands@2024-07-01' = {
     treatFailureAsDeploymentFailure: true
     timeoutInSeconds: 2400
     source: {
-      script: operation == 'verify-boundaries'
+      script: operation == 'ensure-operator-idle'
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/site_boundaries.py'))} | base64 -d | python3 - --guest --ensure-idle'
+        : operation == 'accept-plant-loss'
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/plant_faults.py'))} | base64 -d | python3 - --guest --reference "$(echo ${base64(runReference)} | base64 -d)"'
+        : operation == 'verify-boundaries'
         ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/site_boundaries.py'))} | base64 -d | python3 - --guest'
         : operation == 'native-health'
         ? (vmName == 'vm-tgt-operator'

@@ -16,6 +16,7 @@ on:
           - configure-operator
           - accept-cloud-loss
           - verify-boundaries
+          - accept-plant-loss
           - teardown
       loss_confirmation:
         description: For teardown, type DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE
@@ -53,7 +54,7 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
   bicep-build:
     needs: owner-authorization
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-boundaries' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
     uses: ./.github/workflows/bicep-build.yml
     with:
       publish-artifact: true
@@ -204,7 +205,7 @@ jobs:
           if-no-files-found: error
   operator-access:
     needs: [owner-authorization, bicep-build]
-    if: inputs.operation == 'configure-operator' || inputs.operation == 'verify-boundaries'
+    if: inputs.operation == 'configure-operator' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -268,6 +269,17 @@ jobs:
         with:
           name: boundaries-${{ github.run_id }}-${{ github.run_attempt }}
           path: .local/boundary-receipt.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Prove genuine stale-simulator and stopped-PLC rejection and recovery
+        if: inputs.operation == 'accept-plant-loss'
+        run: python scripts/plant_faults.py --manifest .local/plant-fault-deployment.json --github-inputs
+      - name: Preserve bounded plant fault evidence
+        if: inputs.operation == 'accept-plant-loss'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: plant-faults-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/plant-fault-receipt.json
           retention-days: 7
           if-no-files-found: error
   authentication-preflight:

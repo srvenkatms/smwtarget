@@ -291,6 +291,25 @@ generate only actual unauthenticated access-denial audits, never a fabricated
 human login or successful operator action. This operation is implemented;
 live proof remains pending its actual owner dispatch.
 
+### Explicit simulator/PLC fault verification
+
+The separate owner-only `accept-plant-loss` operation first checks the real HMI
+audit for a successful login in the past sixteen minutes and refuses to inject
+a fault when one is present. This is a point-in-time safety check, not a session
+lock: do not begin an operator session while this explicit test is running.
+It then stops only the named simulator, waits past the five-second sensor
+freshness limit, and requires the actual protocol boundary to refuse a healthy
+snapshot. It restores the simulator and requires real FC3 reads to recover,
+then independently repeats the stopped-component check for OpenPLC.
+
+Each component has a pre-armed three-minute independent restart timer and
+`finally` restoration; a timer is disarmed only after actual boundary reads
+recover. No PLC write or successful human control action is generated. This
+is a software fault test in the Azure-emulated plant: simulator restart
+reinitializes modeled physics and PLC restart reloads the declared program/
+defaults. It is not a claim of physical-state continuity or retained operator
+setpoints across a PLC restart. Live component-loss proof remains pending.
+
 ## Authoritative scope
 
 [The Phase 1 image](reference/phase-1-scope.png) and the Phase 1 assignment take

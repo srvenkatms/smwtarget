@@ -1,4 +1,6 @@
 import json
+from datetime import datetime, timedelta, timezone
+import sqlite3
 from types import SimpleNamespace
 from urllib.error import HTTPError
 from unittest.mock import MagicMock
@@ -37,3 +39,20 @@ def test_edge_probes_as_relay_not_root_and_never_treats_network_failure_as_funct
         boundary.guest({"role": "gateway"})
     assert "sensitive raw output" not in str(error.value)
     assert observed[:5] == ["docker", "exec", "--user", "10002:10001", "target-relay"]
+
+
+@pytest.mark.parametrize("minutes,blocked", [(2, True), (17, False)])
+def test_real_recent_successful_operator_login_blocks_component_fault_gate(tmp_path, monkeypatch, minutes, blocked):
+    path = tmp_path / "audit.db"
+    original = sqlite3.connect
+    with original(path) as database:
+        database.execute("CREATE TABLE audit(body TEXT)")
+        database.execute("INSERT INTO audit VALUES (?)", (json.dumps({
+            "ObservedAt": (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(),
+            "Payload": json.dumps({"result": 200, "action": {"operation": "sign-in"}})}),))
+    monkeypatch.setattr(boundary.sqlite3, "connect", lambda *args, **kwargs: original(path))
+    if blocked:
+        with pytest.raises(RuntimeError, match="Recent successful operator login"):
+            boundary.guest({"role": "hmi"}, ensure_idle=True)
+    else:
+        assert boundary.guest({"role": "hmi"}, ensure_idle=True)["noRecentOperatorLogin"] is True

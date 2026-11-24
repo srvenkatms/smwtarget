@@ -1,8 +1,11 @@
 """Verify deployed read-only relay and unauthenticated HMI boundaries without control changes."""
 import argparse
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import ssl
+import sqlite3
 import subprocess
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
@@ -46,7 +49,19 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def guest(config):
+def guest(config, *, ensure_idle=False):
+    if ensure_idle:
+        if config["role"] != "hmi":
+            raise ValueError("Only the HMI has the authoritative local session audit")
+        since = datetime.now(timezone.utc) - timedelta(minutes=16)
+        with closing(sqlite3.connect("file:/var/lib/target/audit.db?mode=ro", uri=True)) as database:
+            for (body,) in database.execute("SELECT body FROM audit"):
+                event = json.loads(body)
+                payload = json.loads(event["Payload"])
+                if (datetime.fromisoformat(event["ObservedAt"]) >= since and payload.get("result") == 200
+                        and (payload.get("action") or {}).get("operation") == "sign-in"):
+                    raise RuntimeError("Recent successful operator login: postpone component faults until the operator is idle")
+        return {"role": "hmi", "noRecentOperatorLogin": True, "humanControlVerified": False}
     if config["role"] == "gateway":
         result = subprocess.run(["docker", "exec", "--user", "10002:10001", "target-relay",
                                  "python", "-c", EDGE_PROBE], capture_output=True, text=True, timeout=60)
@@ -117,11 +132,12 @@ def inspect(manifest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--guest", action="store_true")
+    parser.add_argument("--ensure-idle", action="store_true")
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--github-inputs", action="store_true")
     args = parser.parse_args()
     if args.guest:
-        print(json.dumps(guest(json.loads(Path("/opt/target/config.json").read_text()))))
+        print(json.dumps(guest(json.loads(Path("/opt/target/config.json").read_text()), ensure_idle=args.ensure_idle)))
     elif args.manifest:
         import environment
         import lifecycle
