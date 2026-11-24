@@ -273,6 +273,24 @@ receipts are preserved separately so a later security failure cannot erase an
 already completed replay proof. These new acceptance commands are implemented;
 live results must be recorded only after their actual owner workflow succeeds.
 
+### Explicit deployed boundary verification
+
+The owner-only hosted `verify-boundaries` operation adopts the same original
+site references and deploys only fixed guest probes; it needs no private runner
+or new network access. The actual relay UID 10002 must first read real FC3 data,
+then receive explicit Modbus IllegalFunction responses for same-value FC6/FC16
+setpoint attempts and forbidden FC1/FC4 reads. Control words must remain
+unchanged; loss of connectivity does not count as a protocol rejection. Raw
+PLC port 1502 and admin port 8080 must also be unreachable from the edge.
+
+The HMI probe uses verified private TLS with no operator credentials/session.
+Unauthenticated values, empty-body setpoint and audit requests must receive
+HTTP 401/403, not a redirect or successful response. A forged client-verification
+HTTP header must not replace the audit listener's real mTLS. These requests
+generate only actual unauthenticated access-denial audits, never a fabricated
+human login or successful operator action. This operation is implemented;
+live proof remains pending its actual owner dispatch.
+
 ## Authoritative scope
 
 [The Phase 1 image](reference/phase-1-scope.png) and the Phase 1 assignment take
