@@ -42,7 +42,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def query(identity, workspace, text):
+def query(identity, workspace, text, *, columns=("Source", "Kind", "Records", "LastSeen")):
     endpoint = API + f"/v1/workspaces/{uuid.UUID(workspace)}/query"
     verify.private_endpoint(API)
     token = identity.get_token(TOKEN_SCOPE).token
@@ -60,7 +60,7 @@ def query(identity, workspace, text):
         raise RuntimeError("Cloud-record query returned an error or partial result")
     tables = [table for table in payload.get("tables", []) if table.get("name") == "PrimaryResult"]
     if (len(tables) != 1
-            or [column["name"] for column in tables[0]["columns"]] != ["Source", "Kind", "Records", "LastSeen"]):
+            or [column["name"] for column in tables[0]["columns"]] != list(columns)):
         raise ValueError("Cloud-record query returned an unexpected result schema")
     return tables[0]["rows"]
 

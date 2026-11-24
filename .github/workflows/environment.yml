@@ -14,6 +14,7 @@ on:
           - provision
           - finalize
           - configure-operator
+          - accept-cloud-loss
           - teardown
       loss_confirmation:
         description: For teardown, type DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE
@@ -51,7 +52,7 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
   bicep-build:
     needs: owner-authorization
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
     uses: ./.github/workflows/bicep-build.yml
     with:
       publish-artifact: true
@@ -289,7 +290,7 @@ jobs:
           PY
   bootstrap:
     needs: [owner-authorization, bicep-build]
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -301,7 +302,7 @@ jobs:
       actions: read
       id-token: write
     env:
-      TARGET_OPERATION: ${{ inputs.operation }}
+      TARGET_OPERATION: ${{ inputs.operation == 'accept-cloud-loss' && 'finalize' || inputs.operation }}
       TARGET_FINALIZE_PROVISION_REFERENCE: ${{ inputs.provision_reference }}
       TARGET_RUN_READ_TOKEN: ${{ github.token }}
       TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
@@ -408,7 +409,7 @@ jobs:
 
   provision:
     needs: [owner-authorization, bootstrap, bicep-build]
-    if: (inputs.operation == 'provision' || inputs.operation == 'finalize') && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
+    if: (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss') && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
     runs-on: ${{ needs.bootstrap.outputs.runner-label }}
     timeout-minutes: 180
     permissions:
@@ -479,6 +480,34 @@ jobs:
             --context-file .local/actions-context.json
           python scripts/runner.py verify-host
 
+      - name: Prove bounded powered-site cloud loss and exact private replay
+        if: inputs.operation == 'accept-cloud-loss'
+        run: |
+          python scripts/cloud_acceptance.py --manifest .local/actions-deployment.json --github-inputs
+          python scripts/runner.py verify-host
+      - name: Preserve nonsecret cloud-loss acceptance evidence
+        if: inputs.operation == 'accept-cloud-loss'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cloud-loss-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/cloud-loss-receipt.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Verify actual installed native endpoint protection without changing security plans
+        id: native
+        if: inputs.operation == 'accept-cloud-loss'
+        run: |
+          python scripts/native_security.py --manifest .local/actions-deployment.json
+      - name: Preserve nonsecret native endpoint health evidence
+        if: always() && inputs.operation == 'accept-cloud-loss' && steps.native.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-health-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/native-health-receipt.json
+          retention-days: 7
+          if-no-files-found: error
+
   teardown:
     needs: owner-authorization
     if: inputs.operation == 'teardown'
@@ -511,7 +540,7 @@ jobs:
 
   cleanup:
     needs: [owner-authorization, bootstrap, provision]
-    if: always() && (inputs.operation == 'provision' || inputs.operation == 'finalize') && needs.owner-authorization.result == 'success'
+    if: always() && (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss') && needs.owner-authorization.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

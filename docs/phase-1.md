@@ -231,6 +231,48 @@ provision reference, source SHA, public-CA SHA-256, `changed=true`,
 Provision/bootstrap/cleanup jobs were skipped: no site rebuild or temporary
 runner was needed.
 
+### Explicit powered-site cloud-loss acceptance
+
+The owner-only `accept-cloud-loss` operation adopts the original
+`provision_reference` and `foundation_reference` without redeploying the site.
+It uses the guarded temporary private runner and independent cleanup. Normal
+provision/finalize never injects this fault automatically.
+
+The fixed guest check verifies the pinned, running collector and relay, their
+distinct nonroot users, host networking, private ingestion DNS and a draining
+outbox before changing anything. It temporarily rejects only relay UID **10002**
+TCP/443 to the declared private-endpoint subnet `10.60.2.0/24` for
+**960 real seconds**. Collector UID 10001, local Modbus/HMI traffic, host
+security/monitoring agents and VM management are not blocked or stopped.
+The exact rule is removed in `finally`; an independently armed systemd timer
+also removes that exact rule after twenty minutes if the command is terminated.
+Recovery verification precedes disarming that timer.
+
+Both real PLC process reads and authenticated HMI-health collection must span
+at least fifteen minutes, without collection errors, while original events
+remain in durable SQLite. Positive packet counters must prove an actual
+private-cloud delivery failure. After restoration, the outbox must drain.
+Independent private Log Analytics queries must match **every** queued process/
+HMI-health EventId by count, per-source counts and a SHA-256 over all sorted
+original IDs. Raw at-least-once copies are reported separately from deduplicated
+identities; exactly-once ingestion is not claimed. A drained outbox alone cannot
+pass. Pre/post service and native-host cloud checks also run.
+
+This is a bounded **relay cloud-data-path failure**, not an Azure region,
+whole-site or security-agent outage. These Azure-hosted utility VMs must remain
+powered. It does not simulate successful human control or prove that this
+emulated plant survives loss of its Azure compute.
+
+The same explicit operation subsequently reads actual Linux `mdatp health` and
+Windows Sense/onboarding/Defender status through fixed, declarative guest
+commands. No agent, subscription plan, threat file or security alert is created.
+Licensed, healthy active protection is required for native-host health success;
+the nonsecret receipt still explicitly declines native security-event ingestion
+acceptance. A missing/unhealthy agent fails visibly. Cloud-loss and native-health
+receipts are preserved separately so a later security failure cannot erase an
+already completed replay proof. These new acceptance commands are implemented;
+live results must be recorded only after their actual owner workflow succeeds.
+
 ## Authoritative scope
 
 [The Phase 1 image](reference/phase-1-scope.png) and the Phase 1 assignment take
