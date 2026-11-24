@@ -71,9 +71,10 @@ HMI `https://10.50.2.4/`**, and **internal operator -> browser on the local
 operator machine -> private HMI**, without a VPN for the internal site path.
 RDP is optional desktop administration, not a prerequisite for HMI access.
 The HMI uses separate local operator
-credentials, not the Entra password. VPN/RDP authorization, interactive browser
-use, HMI login and an audited operator action still require end-to-end human
-verification; service probes do not establish those.
+credentials, not the Entra password. Target VPN/MFA and direct private HTTPS
+are verified. Corporate/local permission for browser CA trust is unresolved;
+HMI login and an audited operator action still require end-to-end human
+verification. RDP authentication remains a separate unresolved issue.
 The declarative `configure-operator` operation installs only the reviewed public
 HMI CA on the owned Windows VM and verifies HTTPS from that desktop; it never
 copies private keys/passwords or bypasses certificate validation.

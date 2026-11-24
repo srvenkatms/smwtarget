@@ -1627,6 +1627,19 @@ The user's timeout/certificate question is **not** permission to install trust.
 No client trust store was modified; corporate/local permission and real
 TLS/login/audited-action acceptance remain pending.
 
+After the user connected the approved Target VPN, readback found
+`10.250.0.2` on `smwtarget swutgt Phase 1` with the correct `10.50.0.0/16`
+and `10.60.0.0/16` routes. TCP443 passed. At 2026-11-24T21:31:24Z, a direct
+HTTPS probe using the independently fingerprint-verified public CA validated
+the server certificate/IP and returned HTTP200 with the real signed-out HMI
+page. This probe used a process-local TLS trust context, **not** an OS/browser
+trust change or certificate-validation bypass.
+The user then said they were unsure whether corporate/local policy permits
+Current User CA installation. Trust installation is therefore **not approved**
+and has not been performed. The network timeout is resolved on the Target VPN;
+normal browser trust, real HMI sign-in and an audited operator action remain
+unverified. Do not retry the same permission question or bypass the warning.
+
 ### Manual GitHub Actions provision/teardown
 
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`
