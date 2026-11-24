@@ -1608,6 +1608,25 @@ Real operator sign-in and a deliberately chosen audited control action remain
 human acceptance steps. Local audit persistence, session/CSRF checks and the
 existing edge collection path are unchanged.
 
+**Live rule configuration:** targeted ARM deployment `vpn-hmi-https` succeeded
+at 2026-11-24T20:59:22Z. The first readback rejected Azure-added read-only
+`size`/`ipv6Rule=false` metadata; normalization was corrected without ignoring
+true IPv6 or actual address/port drift. Exact rules and unchanged existing
+supervisory/firewall rules and four managed identities were verified at
+21:27:39Z. This did not redeploy VMs, rotate main/federation, change tenant
+authentication, or establish human HMI acceptance.
+
+The current external client TCP443 check failed: source `100.75.192.28` on
+`MSFT-AzVPN-Manual`, with `10.50.0.0/15` and `10.60.0.0/16` routes on that
+interface and no Target `10.250.0.0/24` client address. The approved Target VPN
+must be connected and its actual route/source rechecked; do not broaden the
+firewall to that other VPN address. A certificate cannot fix a TCP timeout.
+The public-only CA was exported and attached to the user conversation with
+SHA-256 `9d181678729e340a20f8c9b43e2a013b2ecd47f45ac6fee313c0fdf2725fcf5e`.
+The user's timeout/certificate question is **not** permission to install trust.
+No client trust store was modified; corporate/local permission and real
+TLS/login/audited-action acceptance remain pending.
+
 ### Manual GitHub Actions provision/teardown
 
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`

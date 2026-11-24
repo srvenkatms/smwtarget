@@ -144,7 +144,8 @@ def main():
     parser.add_argument("--deploy", action="store_true")
     args = parser.parse_args()
     result = operate(lifecycle.load_manifest(args.manifest), args.approval_reference, deploy=args.deploy)
-    print(json.dumps({key: value for key, value in result.items() if key != "plan"}, indent=2))
+    print(json.dumps({key: value for key, value in result.items()
+                      if key not in ("plan", "securityRulesBefore")}, indent=2))
 
 
 if __name__ == "__main__":
