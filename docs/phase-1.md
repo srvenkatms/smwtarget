@@ -500,6 +500,18 @@ and managed-identity principals if a later check fails. Compare those principals
 to the saved power receipt before accepting this particular pause/resume.
 Neither human control nor native security-event ingestion is inferred.
 
+Entra tenant membership or a directory administrator role does not automatically
+authorize a Windows VM login. The normal operator/administrator groups receive
+their VM-scoped login roles in `compute.bicep`. For an explicitly approved
+additional existing user, `scripts\operator_user_access.py` uses
+`operator-user-access.bicep` to grant **VM User Login only** on `vm-tgt-operator`.
+It requires a human context, the complete owned four-VM inventory, an enabled
+same-tenant member and a separate approval reference; exact role/scope readback
+and unchanged VM identities are required. No directory role, administrator
+login, VPN assignment, Conditional Access change or successful sign-in is
+implied. Supply the username and approval externally and retain its access
+receipt; the VM-scoped assignment is removed when that VM is destroyed.
+
 Actual overnight pause and morning resume on 2026-11-24 preserved the four VM
 IDs and managed-identity principals. Recovery run `45410773840-1`, source
 `cbcefe06bfe98e70ab908329d10c3e729733f92f`, verified healthy simulator/OpenPLC,
