@@ -1,7 +1,7 @@
 param location string
 @allowed(['vm-tgt-plant', 'vm-tgt-hmi', 'vm-tgt-gateway', 'vm-tgt-operator'])
 param vmName string
-@allowed(['verify-secret', 'activate', 'inspect', 'repair-logging', 'repair-binding', 'trust-hmi-ca', 'accept-cloud-loss', 'native-health', 'verify-boundaries', 'accept-plant-loss', 'ensure-operator-idle', 'diagnose-collection', 'repair-collector', 'diagnose-native', 'preview-hmi', 'configure-native'])
+@allowed(['verify-secret', 'activate', 'inspect', 'repair-logging', 'repair-binding', 'trust-hmi-ca', 'accept-cloud-loss', 'native-health', 'verify-boundaries', 'accept-plant-loss', 'ensure-operator-idle', 'diagnose-collection', 'repair-collector', 'diagnose-native', 'preview-hmi', 'configure-native', 'diagnose-operator-login'])
 param operation string
 @minLength(3)
 @maxLength(30)
@@ -23,9 +23,11 @@ resource command 'Microsoft.Compute/virtualMachines/runCommands@2024-07-01' = {
   properties: {
     asyncExecution: false
     treatFailureAsDeploymentFailure: true
-    timeoutInSeconds: 2400
+    timeoutInSeconds: operation == 'diagnose-operator-login' ? 180 : 2400
     source: {
-      script: operation == 'configure-native'
+      script: operation == 'diagnose-operator-login'
+        ? loadTextContent('../scripts/operator_login_diagnostics.ps1')
+        : operation == 'configure-native'
         ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/configure_native.py'))} | base64 -d | python3 - --health-source ${base64(loadTextContent('../scripts/native_security.py'))}'
         : operation == 'preview-hmi'
         ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/operator_preview.py'))} | base64 -d | python3 - --guest'

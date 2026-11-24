@@ -20,6 +20,7 @@ on:
           - repair-collector
           - verify-native
           - verify-recovery
+          - diagnose-operator-login
           - configure-native
           - teardown
       loss_confirmation:
@@ -58,7 +59,7 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
   bicep-build:
     needs: owner-authorization
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'diagnose-operator-login' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
     uses: ./.github/workflows/bicep-build.yml
     with:
       publish-artifact: true
@@ -209,7 +210,7 @@ jobs:
           if-no-files-found: error
   operator-access:
     needs: [owner-authorization, bicep-build]
-    if: inputs.operation == 'configure-operator' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native'
+    if: inputs.operation == 'configure-operator' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'diagnose-operator-login'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -256,6 +257,17 @@ jobs:
       - name: Trust only the reviewed public HMI CA and verify Windows private HTTPS
         if: inputs.operation == 'configure-operator'
         run: python scripts/operator_access.py --manifest .local/operator-deployment.json --github-inputs
+      - name: Read Windows device-authentication state without registration or policy changes
+        if: inputs.operation == 'diagnose-operator-login'
+        run: python scripts/operator_login_diagnostics.py --manifest .local/operator-diagnostic-deployment.json --github-inputs
+      - name: Preserve nonsecret operator device-authentication readback
+        if: always() && inputs.operation == 'diagnose-operator-login'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: operator-login-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/operator-login-diagnostic.json
+          retention-days: 7
+          if-no-files-found: error
       - name: Repair only the exact legacy collector connection lifetime
         if: inputs.operation == 'repair-collector'
         run: python scripts/repair_collector.py --manifest .local/collector-deployment.json --github-inputs

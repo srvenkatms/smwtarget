@@ -512,6 +512,15 @@ login, VPN assignment, Conditional Access change or successful sign-in is
 implied. Supply the username and approval externally and retain its access
 receipt; the VM-scoped assignment is removed when that VM is destroyed.
 
+`diagnose-operator-login` reads the owned desktop's actual `dsregcmd /status`
+device join/authentication result, tenant binding and a hash of its device ID,
+along with RDP/NLA/service state. The hosted, exact-source Actions operation
+uses the existing declarative guest-command process; it creates no management
+VM, resets no registration and changes no service, account or policy.
+Raw registration output is withheld; an unavailable `DeviceAuthStatus` is
+reported as `NOT_REPORTED`, never assumed successful. Device authentication
+and a successful extension are distinct checks, neither proving human login.
+
 Actual overnight pause and morning resume on 2026-11-24 preserved the four VM
 IDs and managed-identity principals. Recovery run `45410773840-1`, source
 `cbcefe06bfe98e70ab908329d10c3e729733f92f`, verified healthy simulator/OpenPLC,
