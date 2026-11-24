@@ -28,20 +28,19 @@ def event(source, kind, payload, event_id=None):
 def main():
     logging.basicConfig(level=logging.INFO)
     outbox = Outbox("/data/outbox.db")
-    client = ModbusTcpClient(os.environ["PLC_HOST"], port=502, timeout=3, retries=0)
     context = ssl.create_default_context(cafile="/secrets/ca.pem")
     context.load_cert_chain("/secrets/client.pem", "/secrets/client.key")
     while True:
         try:
-            if not client.connect():
-                raise ConnectionError("PLC boundary unavailable")
-            response = client.read_holding_registers(0, count=READ_COUNT)
-            if response.isError():
-                raise ConnectionError(f"Read-only snapshot failed: {response}")
+            with ModbusTcpClient(os.environ["PLC_HOST"], port=502, timeout=3, retries=0) as client:
+                if not client.connect():
+                    raise ConnectionError("PLC boundary unavailable")
+                response = client.read_holding_registers(0, count=READ_COUNT)
+                if response.isError():
+                    raise ConnectionError(f"Read-only snapshot failed: {response}")
             outbox.append("Custom-TargetEvidence", event("plant", "process", from_block(response.registers)))
         except (OSError, ConnectionError, ModbusException):
             LOG.exception("Process collection failed")
-            client.close()
             outbox.append("Custom-TargetEvidence", event("edge", "collection-error", {"source": "plant"}))
         try:
             url = os.environ["HMI_AUDIT_URL"] + "?after=" + str(outbox.cursor("hmi"))

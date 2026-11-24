@@ -28,6 +28,13 @@ and healthy collector/relay processes. Finalizer `45293984649` proved fresh
 plant/HMI-health records, all four AMA heartbeats, three Linux Syslog sources
 and Windows events, then removed its temporary runner and registration.
 Human operator sign-in/action and fault/lifecycle acceptance remain outstanding.
+The first sixteen-minute cloud-loss test (`45303978946`) correctly failed:
+the collector reused TCP connections beyond the boundary's idle deadline,
+causing alternating PLC read failures while HMI collection continued. The
+temporary cloud block was removed, the queue drained, and the actual
+missing-data alert triggered and resolved. A fresh-per-sample connection
+correction and exact-source legacy-edge `repair-collector` operation are
+implemented; deploying that repair and proving clean replay remain pending.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance

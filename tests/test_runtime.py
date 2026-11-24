@@ -18,6 +18,38 @@ from target.relay import deliver
 from target.collector import event
 
 
+def test_collector_does_not_reuse_connection_past_boundary_idle_deadline(monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+    import target.collector as collector
+    monkeypatch.setenv("PLC_HOST", "127.0.0.1")
+    monkeypatch.setenv("HMI_AUDIT_URL", "https://hmi.local/audit")
+    monkeypatch.setattr(collector, "Outbox", lambda path: Outbox(tmp_path / "collector.db"))
+    monkeypatch.setattr(collector.ssl, "create_default_context", lambda **kwargs: Mock())
+    clients = []
+    def connect(*args, **kwargs):
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.connect.return_value = True
+        client.read_holding_registers.return_value.isError.return_value = False
+        client.read_holding_registers.return_value.registers = [0] * 22
+        clients.append(client)
+        return client
+    monkeypatch.setattr(collector, "ModbusTcpClient", connect)
+    audit = MagicMock()
+    audit.__enter__.return_value.read.return_value = b'{"events":[],"cursor":0}'
+    monkeypatch.setattr(collector.urllib.request, "urlopen", lambda *args, **kwargs: audit)
+    sleeps = []
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise StopIteration("Two real collector cycles complete")
+    monkeypatch.setattr(collector.time, "sleep", sleep)
+    with pytest.raises(StopIteration):
+        collector.main()
+    assert len(clients) == 2
+    assert all(client.read_holding_registers.call_count == 1 and client.__exit__.call_count == 1 for client in clients)
+
+
 def frame(function, address=10, value=4000):
     return struct.pack(">HHHBBHH", 7, 0, 6, 1, function, address, value)
 

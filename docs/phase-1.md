@@ -293,6 +293,35 @@ live proof remains pending its actual owner dispatch.
 
 ### Explicit simulator/PLC fault verification
 
+The first live cloud-loss attempt (`45303978946-1`, source `0f58c40`) held
+the relay fault from 01:36:35Z to 01:52:36Z on 24 November 2026, but correctly
+failed its local-source continuity requirement. A bounded diagnostic of that
+exact window found 48 process-collection failures and zero HMI collection
+failures: the collector retained a TCP connection across its ten-second sleep,
+while the boundary's ten-second idle deadline closed that connection.
+The source correction opens and closes one read-only connection per sample;
+the boundary's serialized upstream OpenPLC connection and timeout remain intact.
+No error tolerance or weakened acceptance condition is introduced.
+
+Independent edge readback confirmed the temporary cloud rule absent and outbox
+empty. The actual collection-freshness alert has a new start of 01:49:37Z
+within that outage and was resolved by the 02:05:37Z update. This proves an
+actual alert lifecycle, not email delivery, complete replay, or human control.
+
+For the already-deployed, immutable-image legacy edge only, explicit
+`repair-collector` applies the exact reviewed collector module as a read-only
+bind mount and installs a declarative bootstrap `ExecStartPost` hook to restore
+that mount after reboot. It does not rebuild the site, restart the relay or
+PLC/HMI, change the original image/configuration pins, or remove the SQLite
+outbox. The original module, correction, deployed image and bootstrap are
+hash-gated; unknown artifacts are preserved and rejected. Failure to recreate
+the corrected container attempts the canonical original collector before
+raising. New deployments build the correction directly into their image.
+For repaired legacy guests, image digest alone is not full code attestation:
+the repair receipt must additionally report collector override SHA-256
+`515ca7616966a90074d722d63041f4733a747672877d2c04fd723ac58cff1313`.
+Live repair and a subsequent clean sixteen-minute replay test remain pending.
+
 The separate owner-only `accept-plant-loss` operation first checks the real HMI
 audit for a successful login in the past sixteen minutes and refuses to inject
 a fault when one is present. This is a point-in-time safety check, not a session
