@@ -42,12 +42,15 @@ Cloud collection cannot issue equipment commands; local operators control the PL
 
 The operator path is **approved Entra/MFA VPN -> private Windows desktop
 `vm-tgt-operator` -> `https://10.50.2.4/`**. The HMI uses separate local operator
-credentials, not the Entra password. VPN/RDP authorization, browser certificate
-trust, HMI login and an audited operator action still require end-to-end human
-verification; a successful service probe does not establish those.
+credentials, not the Entra password. VPN/RDP authorization, interactive browser
+use, HMI login and an audited operator action still require end-to-end human
+verification; service probes do not establish those.
 The declarative `configure-operator` operation installs only the reviewed public
 HMI CA on the owned Windows VM and verifies HTTPS from that desktop; it never
 copies private keys/passwords or bypasses certificate validation.
+[Run 45298709946](https://github.com/srvenkatms/smwtarget/actions/runs/45298709946)
+installed that public CA and proved normal certificate-validated HTTPS from the
+Windows desktop itself. Human sign-in was explicitly not claimed.
 
 Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
 and [the scope image](docs/reference/phase-1-scope.png).

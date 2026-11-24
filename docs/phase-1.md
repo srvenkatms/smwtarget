@@ -23,6 +23,10 @@ cloud queries at 2026-11-24 00:21Z: recent plant/HMI-health records, all four
 heartbeats, all three Linux Syslog sources and Windows events. Its temporary
 VM/NIC/disk/registration cleanup succeeded. Human and fault/lifecycle acceptance
 remain pending. Bootstrap activation alone is not service-health or ingestion acceptance.
+Operator configuration `45298709946` subsequently installed only the reviewed
+public CA on Windows and passed a normal certificate-validated HTTPS request
+from that desktop to the HMI. No browser warning bypass or private-key/password
+transfer was used; human sign-in was explicitly false in its saved receipt.
 The example manifest remains deliberately blocked; protected approved inputs
 are separate. Native security coverage, human
 VPN/RDP sign-in and full teardown/recreation acceptance remain unproven.
@@ -218,7 +222,14 @@ integrity, original four VM identities and original private equality/activation
 proofs before configuring only the Windows public trust store. It creates no
 temporary runner, new VM, directory grant or new paid service. A successful
 Windows HTTPS probe is still not proof of VPN/MFA, RDP or HMI operator sign-in.
-This additional desktop step is implemented but not yet live-verified.
+**Live verified:** owner-dispatched
+[run 45298709946](https://github.com/srvenkatms/smwtarget/actions/runs/45298709946),
+source `6c640e0b5497e672eb18e355e83bdec93fcb25c6`, completed successfully.
+The nonsecret `operator-https-45298709946-1` artifact records the original
+provision reference, source SHA, public-CA SHA-256, `changed=true`,
+`trusted=true`, `verifiedHttps=true` and `humanSignInVerified=false`.
+Provision/bootstrap/cleanup jobs were skipped: no site rebuild or temporary
+runner was needed.
 
 ## Authoritative scope
 
@@ -792,6 +803,14 @@ The latest subscription readback found an already-enabled Defender for Servers
 Standard/P2 plan. This implementation did not enable or change that plan.
 Existing subscription entitlement is not evidence that each new site VM has
 successfully onboarded or produced native security events.
+Read-only inspection on 2026-11-24 found `MDE.Linux` extensions on the plant,
+HMI and edge, and `MDE.Windows` on the operations desktop, all with
+`provisioningState=Succeeded`. All four AMA extensions and the Windows Entra
+login extension also reported success. These were already present under the
+existing Standard/P2 subscription plan; this inspection did not install agents
+or change the plan. Extension success and the scoped assessment readback do not
+establish actual sensor health, protection mode or native security-event
+ingestion; those remain separate acceptance work.
 Existing WDATP integration and unified server solution settings are enabled;
 Linux exclusion is disabled. Regional quota for the four D2s_v4 VMs plus the
 temporary runner and the pinned Marketplace images were independently checked.
@@ -1165,8 +1184,10 @@ partial deployments: paid foundations can keep billing after a failed run.
 
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`
 operations, serialized so teardown cannot overlap another lifecycle run.
-It is **not configured or live-proven**. It runs only from the private repository's default
-branch; publishing this feature branch does not merge or activate it there.
+The owner/default-branch OIDC path and actual finalization are live-proven as
+summarized above; this is not full operator/fault/rebuild acceptance.
+It runs only from the private repository's default branch; publishing a feature
+branch alone does not merge or activate it there.
 The existing validation workflow still performs no Azure deployment.
 
 Run `preflight` first after default-branch integration and exact commit-trust
