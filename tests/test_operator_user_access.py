@@ -7,6 +7,8 @@ import operator_user_access as access
 
 @pytest.fixture
 def approved_user(monkeypatch):
+    monkeypatch.setattr(access.lifecycle, "bicep_template",
+                        lambda name: access.lifecycle.ROOT / "infra" / f"{name}.bicep")
     principal = str(uuid.uuid4())
     vm = {"id": f"/subscriptions/{access.lifecycle.SUBSCRIPTION}/resourceGroups/{access.lifecycle.GROUPS[0]}"
           "/providers/Microsoft.Compute/virtualMachines/vm-tgt-operator", "principalId": str(uuid.uuid4())}
