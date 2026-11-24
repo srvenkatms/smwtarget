@@ -18,13 +18,14 @@ def test_diagnostic_reports_real_local_failures_and_restoration_without_replay_c
         if args[:2] == ("docker", "inspect"):
             return json.dumps({"image": "runtime", "user": "10001:10001", "running": True})
         if args[:2] == ("docker", "logs"):
-            return "ERROR:Process collection failed\nTimeoutError: The read operation timed out\n"
+            return "ERROR:Process collection failed\nTimeoutError: The read operation timed out sensitive-test-token\n"
         return "-P OUTPUT ACCEPT\n"
     monkeypatch.setattr(diagnostics, "command", command)
     result = diagnostics.inspect({"role": "gateway", "runtimeImage": "runtime"},
                                  "2026-11-24T01:36:35Z", "2026-11-24T01:52:36Z")
     assert result["plantErrors"] == 1 and result["hmiErrors"] == 0
-    assert result["exceptionLines"] == ["TimeoutError: The read operation timed out"]
+    assert result["failureTypes"] == ["TimeoutError"] and result["errorCategories"] == ["timed out"]
+    assert "sensitive-test-token" not in json.dumps(result)
     assert result["pendingNow"] == 1 and result["cloudFaultRuleAbsent"] is True
     assert result["cloudReplayVerified"] is False
     assert all(call[:2] not in (("docker", "stop"), ("docker", "start")) for call in calls)

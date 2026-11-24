@@ -4,8 +4,20 @@ from contextlib import closing
 from datetime import datetime
 import json
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
+
+
+def classify(logs):
+    observed = set(re.findall(r"\b([A-Z][A-Za-z0-9_]*(?:Error|Exception)):", logs))
+    allowed = {"ConnectionError", "ConnectionException", "ModbusIOException", "TimeoutError",
+               "SSLError", "URLError", "HTTPError", "SSLCertVerificationError", "FileNotFoundError",
+               "PermissionError", "RuntimeError", "ValueError", "JSONDecodeError"}
+    return {"failureTypes": sorted(observed & allowed), "unclassifiedFailureTypes": bool(observed - allowed),
+            "errorCategories": [category for category in (
+                "connection unexpectedly closed", "timed out", "connection refused", "stale")
+                if category in logs.lower()]}
 
 
 def command(*args):
@@ -22,12 +34,13 @@ def inspect(config, start, end):
     if config["role"] == "plant":
         logs = command("docker", "logs", "--since", first.isoformat(), "--until", last.isoformat(),
                        "--tail", "5000", "target-boundary")
-        lines = sorted(set(line.strip()[:250] for line in logs.splitlines() if
-            'File "/app/target/modbus_proxy.py"' in line or "Error:" in line or "Exception:" in line))
+        locations = sorted(set(re.findall(
+            r'File "/app/target/modbus_proxy.py", line ([0-9]+), in (handle|forward|read_frame)\b', logs)))
         return {"role": "plant", "from": first.isoformat(), "through": last.isoformat(),
                 "boundaryTimeouts": logs.count("TimeoutError"),
                 "forwardTracebacks": logs.count("in forward"), "handleTracebacks": logs.count("in handle"),
-                "exceptionLocations": lines[:10], "additionalUniqueErrors": len(lines) > 10}
+                "codeLocations": [{"line": int(line), "function": name} for line, name in locations],
+                **classify(logs)}
     if config["role"] != "gateway":
         raise ValueError("Only the declared plant boundary and DMZ collector have this diagnostic")
     state = json.loads(command("docker", "inspect", "--format",
@@ -37,14 +50,12 @@ def inspect(config, start, end):
         raise ValueError("Collector image, actual identity or running state differs")
     logs = command("docker", "logs", "--since", first.isoformat(), "--until", last.isoformat(),
                    "--tail", "5000", "target-collector")
-    errors = sorted(set(line[:300] for line in logs.splitlines() if
-        "Error:" in line or "Exception:" in line or "No response received" in line))
     with closing(sqlite3.connect("file:/var/lib/target/outbox.db?mode=ro", uri=True)) as database:
         pending = database.execute("SELECT COUNT(*) FROM events").fetchone()[0]
     return {"role": "gateway", "from": first.isoformat(), "through": last.isoformat(),
         "plantErrors": logs.count("Process collection failed"),
         "hmiErrors": logs.count("HMI audit collection failed"),
-        "exceptionLines": errors[:6], "additionalUniqueErrors": len(errors) > 6,
+        **classify(logs),
         "pendingNow": pending, "cloudFaultRuleAbsent": "smwtarget-cloud-loss-" not in
         command("/usr/sbin/iptables", "-S", "OUTPUT"),
         "cloudReplayVerified": False, "nativeSecurityEventIngestionVerified": False}
