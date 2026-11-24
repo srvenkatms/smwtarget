@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
+import tempfile
 import time
 
 POLICY = Path("/etc/opt/microsoft/mdatp/managed/mdatp_managed.json")
@@ -39,16 +41,25 @@ def apply(config, normalizer):
     changed = not POLICY.exists()
     POLICY.parent.mkdir(parents=True, exist_ok=True)
     if changed:
-        with POLICY.open("xb") as file:
-            file.write(CONTENT)
-            file.flush()
-            os.fsync(file.fileno())
-        POLICY.chmod(0o644)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=POLICY.parent, prefix=".smwtarget-mdatp-", delete=False) as file:
+                temporary = Path(file.name)
+                file.write(CONTENT)
+                file.flush()
+                os.fsync(file.fileno())
+            temporary.chmod(0o644)
+            os.link(temporary, POLICY)
+        finally:
+            if temporary is not None:
+                temporary.unlink()
     for attempt in range(49):
         health = normalizer(config)
         if health["healthy"] is True:
             return {**health, "operation": "configure-native", "changed": changed,
-                    "policySha256": hashlib.sha256(CONTENT).hexdigest()}
+                    "declaredPolicySha256": hashlib.sha256(CONTENT).hexdigest(),
+                    "policySha256": hashlib.sha256(POLICY.read_bytes()).hexdigest(),
+                    "policyConfiguration": json.loads(POLICY.read_bytes())}
         if attempt < 48:
             time.sleep(5)
     raise RuntimeError("Declared Defender policy was preserved, but actual active protection was not verified within four minutes")
@@ -64,6 +75,8 @@ def inspect(manifest):
     reference = runner.reference()
     reports = {}
     for role in ("plant", "hmi", "edge"):
+        reports[role] = {"operation": "configure-native", "verificationCompleted": False}
+        environment.write_json(Path(".local/native-policy-receipt.json"), reports)
         site_activation.intended_vm(manifest, role)
         name = site_activation.VM_NAMES[role]
         runner.deploy_template("site-command.bicep", f"native-policy-{role}-{reference}", {
@@ -78,10 +91,12 @@ def inspect(manifest):
         report = json.loads(view.get("output", "null"))
         if (not isinstance(report, dict) or report.get("role") != ("gateway" if role == "edge" else role)
                 or report.get("operation") != "configure-native" or report.get("healthy") is not True
-                or report.get("policySha256") != hashlib.sha256(CONTENT).hexdigest()
+                or report.get("declaredPolicySha256") != hashlib.sha256(CONTENT).hexdigest()
+                or not re.fullmatch(r"[0-9a-f]{64}", str(report.get("policySha256", "")))
+                or report.get("policyConfiguration") != json.loads(CONTENT)
                 or report.get("nativeSecurityEventIngestionVerified") is not False):
             raise ValueError("Unexpected active-protection result")
-        reports[role] = report
+        reports[role] = {**report, "verificationCompleted": True}
         environment.write_json(Path(".local/native-policy-receipt.json"), reports)
         print(json.dumps({"actualNativeProtection": {role: report}}), flush=True)
 

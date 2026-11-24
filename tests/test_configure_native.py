@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -42,3 +43,48 @@ def test_declared_policy_requires_actual_active_protection_not_only_a_written_fi
         return {"healthy": len(reads) == 2, "sensorHealthy": True}
     result = configure.apply({"role": "gateway"}, normalize)
     assert len(reads) == 2 and result["healthy"] is True and result["changed"] is True
+
+
+def test_matching_external_format_is_preserved_and_actual_bytes_attested(host):
+    configure.POLICY.parent.mkdir()
+    original = b'{\n "antivirusEngine": {"enforcementLevel": "real_time"}\n}\n'
+    configure.POLICY.write_bytes(original)
+    result = configure.apply({"role": "hmi"}, lambda config: {"healthy": True})
+    assert result["changed"] is False
+    assert configure.POLICY.read_bytes() == original
+    assert result["policySha256"] == hashlib.sha256(original).hexdigest()
+    assert result["declaredPolicySha256"] == hashlib.sha256(configure.CONTENT).hexdigest()
+
+
+def test_policy_appearing_at_atomic_publish_is_never_overwritten(host, monkeypatch):
+    original = b'{"external":"preserve"}\n'
+    def competing_write(source, destination):
+        assert not configure.POLICY.exists()
+        assert source.read_bytes() == configure.CONTENT
+        destination.write_bytes(original)
+        raise FileExistsError("External policy appeared")
+    monkeypatch.setattr(configure.os, "link", competing_write)
+    with pytest.raises(FileExistsError):
+        configure.apply({"role": "plant"}, lambda config: pytest.fail("Must not proceed"))
+    assert configure.POLICY.read_bytes() == original
+    assert list(configure.POLICY.parent.iterdir()) == [configure.POLICY]
+
+
+def test_first_host_failure_still_publishes_an_explicit_incomplete_receipt(monkeypatch):
+    import environment
+    import lifecycle
+    import runner
+    import site_activation
+    writes = []
+    monkeypatch.setattr(lifecycle, "gates", lambda manifest: None)
+    monkeypatch.setattr(lifecycle, "context", lambda: None)
+    monkeypatch.setattr(runner, "reference", lambda: "test-reference")
+    monkeypatch.setattr(environment, "write_json",
+                        lambda path, value: writes.append(json.loads(json.dumps(value))))
+    def reject(manifest, role):
+        raise RuntimeError("Owned VM validation failed")
+    monkeypatch.setattr(site_activation, "intended_vm", reject)
+    with pytest.raises(RuntimeError, match="Owned VM"):
+        configure.inspect({"location": "westus3"})
+    assert writes[-1]["plant"]["verificationCompleted"] is False
+    assert "healthy" not in writes[-1]["plant"]
