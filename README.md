@@ -105,6 +105,14 @@ protection on all three licensed Linux hosts: healthy sensors, active antivirus,
 passive mode disabled and exact managed-policy receipt hashes. Windows native
 protection was already independently verified. This does not establish native
 security-event ingestion or replace remaining human/lifecycle acceptance.
+The user subsequently selected Target-only native evidence retained in Defender.
+On 2026-11-24, exported native hunting results verified all four exact ARM/MDE
+identity and VM-generation mappings, then 1,895 process, 580 file and 47 network
+events after the recovery baseline. Independent ARM readback still matched the
+original VM generations and managed identities. This accepts the selected
+[native endpoint evidence](docs/phase-1.md#selected-native-endpoint-evidence-verified),
+not Log Analytics export, Sentinel incidents or human control. No new connector,
+license, consent or role was enabled.
 
 Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
 and [the scope image](docs/reference/phase-1-scope.png).

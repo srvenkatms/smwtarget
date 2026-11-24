@@ -387,7 +387,7 @@ license, plan or endpoint policy change was made for this inspection.
 |---|---|
 | Selected Windows OS logs | AMA collects Security IDs 4624/4625/4634/4672/4688/1102 and selected System/Application severities into `Event`, not `SecurityEvent`. The existing cloud check proves recent owned-VM `Event` rows, not a particular Security audit event or successful human login. |
 | Selected Linux OS logs | AMA sends selected facilities/severities into `Syslog`; these are genuine host logs, not Defender process/file/network records. |
-| Native Defender evidence | Existing server entitlement and healthy onboarded sensors are proven separately. No Defender XDR connector or selected raw-event export is declared; native service records have not been read back for acceptance. |
+| Native Defender evidence | Existing server entitlement and healthy onboarded sensors are proven separately. No Defender XDR workspace connector or raw-event export is declared; the subsequently selected native-only event coverage is verified below. |
 | Native Entra evidence | Real VPN/RDP sign-in records were read through scoped Graph diagnostics, not exported into this workspace. No Entra data connector or tenant diagnostic export is declared. |
 | Sentinel foundation | `enableSentinel` creates `Microsoft.SecurityInsights/onboardingStates`, not data connectors. Security-table schemas and workspace onboarding do not prove records, detections or incidents. |
 
@@ -400,10 +400,10 @@ administration. Do not expand these rights implicitly.
 The Phase 1 image retains endpoint evidence in **Defender-native stores**, with
 only selected supported exports to Log Analytics. It does not require copying
 every raw Defender table into this workspace, onboarding the real-site business
-PC, adding Office/Identity products or inventing security alerts. The remaining
-work is to select and approve native coverage, verify real records for the
-owned endpoint(s), and implement any selected service-to-workspace integration
-declaratively with its actual prerequisites and source isolation.
+PC, adding Office/Identity products or inventing security alerts. The user
+subsequently selected native-only endpoint evidence, verified below. Any future
+service-to-workspace integration still requires separate selection/approval,
+actual prerequisites, declarative implementation and source isolation.
 
 Defender XDR integration requires qualifying existing entitlement, tenant
 Security Administrator or equivalent authorization, workspace read/write
@@ -420,9 +420,61 @@ from the ARM Sentinel onboarding state inspected here and has not been claimed.
 See [AMA Windows Event routing](https://learn.microsoft.com/azure/azure-monitor/vm/data-collection-windows-events),
 [Defender XDR integration prerequisites and event selection](https://learn.microsoft.com/azure/sentinel/connect-microsoft-365-defender),
 and [Entra connector prerequisites](https://learn.microsoft.com/azure/sentinel/connect-azure-active-directory).
-The separately approved connector/event selection and generation-bound native
-record proof remain missing. No correction requiring connector enablement,
-licensing, grants or public-query fallback falls within this read-only inspection.
+Connector/export selection remains unapproved; it is not implied by the
+native-only readback below. No correction requiring connector enablement,
+licensing, grants or public-query fallback was performed.
+
+### Selected native endpoint evidence verified
+
+The user selected **Target-only native endpoint evidence retained in Defender**,
+not a workspace export. Existing subscription server Standard/P2 entitlement
+and enabled tenant MTP/WINDEFATP plans were read back without changes. The
+existing authorized Global Reader successfully executed the native hunting
+queries in the Target tenant; the CLI token's absent hunting-read scope was
+not bypassed or expanded.
+
+The first four-row CSV verified `DeviceInfo` bindings using both exact ARM
+resource IDs and Azure VM generation IDs, with one distinct MDE device ID per
+VM. The second CSV verified actual native `DeviceProcessEvents`,
+`DeviceFileEvents` and `DeviceNetworkEvents` after 2026-11-24T14:33:45Z, the
+verified recovery baseline:
+
+| Owned VM | Process records | File records | Network records | Latest native event (UTC) |
+|---|---:|---:|---:|---|
+| Edge/gateway | 588 | 158 | 4 | 2026-11-24T18:20:04.0107830Z |
+| HMI | 632 | 165 | 3 | 2026-11-24T18:17:00.7479800Z |
+| Operator | 95 | 104 | 36 | 2026-11-24T18:13:29.9633713Z |
+| Plant | 580 | 153 | 4 | 2026-11-24T18:17:00.0249780Z |
+| **Total** | **1,895** | **580** | **47** | |
+
+At 2026-11-24T18:26:08Z, independent ARM readback still matched all four original
+VM generation GUIDs and managed principals from provision `45258059966-1`.
+The source CSV SHA-256 is
+`d1cdd90c6c4b2d7901dd316e5ad93689a2c252542fbaab701ebb7b33711e4ec6`;
+the identity CSV is
+`0ca9fa948f7fdfc9ed28503c1be4052492d6bb578aa869aedd54bfc1ea932990`.
+The corrected event-query SHA-256 is
+`ba64d98c50f25d4d0bdf7c01b08de52ea0caed0f1ff578e879fb9b51b790c8af`.
+The original failed timestamp-format query supplied no event acceptance;
+the successful query uses documented `tostring` on UTC native timestamps.
+The earlier identity CSV's localized timestamps remain unconverted because
+its display timezone was not supplied.
+
+This closes the selected native endpoint-event readback, not Sentinel
+connectors/detections/incidents, every possible endpoint event, or human HMI
+control. No threats were generated, and no connector, consent, grant, license
+or agent/tenant policy was changed. Raw evidence remains in the Microsoft-managed
+Defender service. Private operational receipts and the two four-row CSVs are
+retained outside Git; no command lines, account details or unrelated tenant
+records were collected.
+
+To repeat after recreation, generate a new expected inventory from the four
+owned ARM resource IDs and **new Azure VM generation GUIDs**. An existing
+authorized native reader must query `DeviceInfo`, reject missing/ambiguous
+bindings, and use the resulting unique MDE IDs with a new acceptance time window
+for the three native tables. Validate the filtered CSV schema, source IDs,
+positive counts and UTC timestamps, then recheck ARM generations/principals.
+Never reuse these generation-specific IDs or receipts for a recreated site.
 
 The deployed signed-out HMI was captured over verified private HTTPS on
 24 November 2026 at 03:15:53Z and rendered in the Browser panel. The capture
