@@ -10,7 +10,8 @@ import runner
 from restore_runtime_secrets import checked_record
 import runtime_recovery
 
-VM_NAMES = {"plant": "vm-tgt-plant", "hmi": "vm-tgt-hmi", "edge": "vm-tgt-gateway"}
+VM_NAMES = {"plant": "vm-tgt-plant", "hmi": "vm-tgt-hmi", "edge": "vm-tgt-gateway",
+            "operator": "vm-tgt-operator"}
 
 
 def intended_vm(manifest, role):

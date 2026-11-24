@@ -3,8 +3,8 @@
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
 are deployed; Search schema and reviewed context are initialized, and actual
-Linux application-health checks passed. Cloud and human acceptance remain
-incomplete.** Deployment is intentionally gated on
+Linux application-health and actual private cloud-record checks passed.
+Human and fault/lifecycle acceptance remain incomplete.** Deployment is intentionally gated on
 region/quota review, tenant access and actual identity/security prerequisites.
 The user has approved full deployment and waived the cost ceiling for a
 disposable lab; the $1,500/month budget remains an alert, not a hard cap.
@@ -24,8 +24,10 @@ checks. The exact syslog transport repair subsequently completed on all three
 Linux VMs. The edge collector/relay passed actual service health. The plant
 boundary and HMI port-binding errors were then repaired with confined ambient
 capabilities. Actual checks returned fresh OpenPLC readings, verified HMI HTTPS,
-and healthy collector/relay processes. Independent cloud records and human
-operator sign-in/action acceptance remain outstanding.
+and healthy collector/relay processes. Finalizer `45293984649` proved fresh
+plant/HMI-health records, all four AMA heartbeats, three Linux Syslog sources
+and Windows events, then removed its temporary runner and registration.
+Human operator sign-in/action and fault/lifecycle acceptance remain outstanding.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
@@ -43,6 +45,9 @@ The operator path is **approved Entra/MFA VPN -> private Windows desktop
 credentials, not the Entra password. VPN/RDP authorization, browser certificate
 trust, HMI login and an audited operator action still require end-to-end human
 verification; a successful service probe does not establish those.
+The declarative `configure-operator` operation installs only the reviewed public
+HMI CA on the owned Windows VM and verifies HTTPS from that desktop; it never
+copies private keys/passwords or bypasses certificate validation.
 
 Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
 and [the scope image](docs/reference/phase-1-scope.png).

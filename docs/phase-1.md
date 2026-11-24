@@ -18,10 +18,13 @@ The boundary and HMI errno 13 failures were subsequently repaired without
 changing the hosts' privileged-port threshold of 1024. Actual 23:35Z inspections
 returned fresh OpenPLC readings, certificate-verified HMI HTTPS, healthy edge
 processes, and PID1 UID/GID 10001 with only NET_BIND_SERVICE and no-new-privileges
-on both listeners. Independent cloud records and human operator acceptance
+on both listeners. Finalizer `45293984649` subsequently passed actual private
+cloud queries at 2026-11-24 00:21Z: recent plant/HMI-health records, all four
+heartbeats, all three Linux Syslog sources and Windows events. Its temporary
+VM/NIC/disk/registration cleanup succeeded. Human and fault/lifecycle acceptance
 remain pending. Bootstrap activation alone is not service-health or ingestion acceptance.
 The example manifest remains deliberately blocked; protected approved inputs
-are separate. Native host/security ingestion, human
+are separate. Native security coverage, human
 VPN/RDP sign-in and full teardown/recreation acceptance remain unproven.
 
 Runner readiness executes the pinned listener's version and configuration help
@@ -190,7 +193,32 @@ hostname as an Entra resource (`AADSTS500011`). Authentication now uses the
 registered `https://api.loganalytics.io/.default` scope, while the actual query
 still uses private TLS at `https://api.loganalytics.azure.com`. These are
 deliberately different; no consent, role grant or public-network fallback is
-added. Cloud acceptance remains unproven until an actual query succeeds.
+added. The actual private cloud query succeeded in `45293984649`; its summaries
+reported 15 recent plant/process and 29 HMI-health records, 15 heartbeats for
+each owned VM, and selected Linux/Windows host records. This is source-specific
+collection proof, not a human action audit or full Defender/security acceptance.
+
+### Windows operator HTTPS trust
+
+Full provision/finalization configures the owned Windows operations desktop
+through the same declarative managed Run Command. `operator_access.py` validates
+the protected recovery record and its independently recorded fingerprint, and
+exports only the public CA certificate as DER plus SHA-256. No CA/server/client
+private key, HMI password/session key, or retained-vault secret read permission
+is delivered to Windows or ARM parameters. The guest validates that exact
+fingerprint and a valid public CA, adds only that certificate to
+`LocalMachine\Root` idempotently, then checks the private HMI with normal Windows
+certificate/hostname validation and TLS 1.2. It never accepts arbitrary certificates,
+changes host-wide TLS policy, or simulates a human login.
+
+For an already-verified existing site, owner-dispatch `operation=configure-operator`
+with the same original `provision_reference` and `foundation_reference` used
+by finalization. The hosted job validates the immutable Bicep artifact, recovery
+integrity, original four VM identities and original private equality/activation
+proofs before configuring only the Windows public trust store. It creates no
+temporary runner, new VM, directory grant or new paid service. A successful
+Windows HTTPS probe is still not proof of VPN/MFA, RDP or HMI operator sign-in.
+This additional desktop step is implemented but not yet live-verified.
 
 ## Authoritative scope
 

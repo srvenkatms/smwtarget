@@ -156,6 +156,9 @@ def finish_configuration(effective_path, context_path):
         ("verify_ingestion.py", ["--manifest", str(effective_path)]),
     ):
         lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / script), *args], capture=False)
+    if "fullDeployment" in lifecycle.load_manifest(effective_path):
+        lifecycle.run([sys.executable, str(lifecycle.ROOT / "scripts" / "operator_access.py"),
+                       "--manifest", str(effective_path)], capture=False)
 
 
 def finalize(manifest_path, context_path):
