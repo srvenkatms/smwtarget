@@ -1565,6 +1565,10 @@ Fresh infrastructure/seed recreation with explicitly accepted unexported-data
 loss cannot close historical evidence restore acceptance. The exact inventory
 and bounded approval plan are preserved as private session deliverables.
 No deletion, purge, recovery, new grant or workflow dispatch follows implicitly.
+The user selected **defer destructive rebuild; preserve the current environment**
+on 2026-11-24. No teardown/export/backup operation is authorized by that decision;
+existing infrastructure continues billing and rebuild/restore acceptance stays
+unverified. RDP/profile/support decisions remain unchanged.
 
 ### Manual GitHub Actions provision/teardown
 
