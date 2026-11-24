@@ -1524,6 +1524,48 @@ there is no automatic export/restore implementation. Provisioning failures do
 not trigger automatic destructive rollback. Inspect and explicitly tear down
 partial deployments: paid foundations can keep billing after a failed run.
 
+### Read-only full rebuild/restore review
+
+Ownership inventory on 2026-11-24, starting at 18:33:45Z, found 107 ARM-listed
+entries in `rg-swutgt-u001-site`, 47 in `rg-swutgt-u001-data` and eight in
+`rg-swutgt-platform`. All three groups passed the existing exact ownership
+guard; no runner VM/NIC/disk remained. These counts are not counts of nested
+data objects. The four original VMs have three 30-GiB Linux OS disks and one
+127-GiB Windows OS disk; deletion loses their state, local audit and backlog.
+The owned data services are `sttgtyrdoxikwabeak`,
+`cosmos-target-yrdoxikwabeak`, `search-target-yrdoxikwabeak`,
+`acrtgtyrdoxikwabeak` and `law-target-full-d1fe7993eaa1c`.
+
+Read-only protection/permission metadata confirmed 14-day Blob/container soft
+delete and versioning, Cosmos periodic backups every 240 minutes with 24-hour
+retention, and 30-day private-only workspace retention. The current caller has
+blob read/write on `approved-knowledge` and `context-versions`, but no blob data
+actions on `evidence` or `case-files`. Source schema/approved seed recreation is
+supported; arbitrary historic evidence export/reimport is not implemented or
+accepted. No new evidence/backup/secret data was read during this review.
+Storage-account recovery is best effort and same-name recreation can preclude
+it; Cosmos periodic restore is support-assisted into a new account without
+restoring networking/RBAC. Neither is an implemented cross-service backup.
+
+The retained vault/authentication groups, secret values, sole reviewed
+federation, Entra application/groups and existing licensing remain exclusions.
+Only the two original HMI/edge secret-reader assignments are explicit
+out-of-group teardown targets. The supported full workflow uses a new
+workspace-generation name; it does not purge/recover old workspaces.
+Current reviewed execution remains main `3e20b99`; planning does not rotate trust.
+Routine VM-only pause/resume is unchanged; a destructive test is separate.
+
+A 2-4 hour infrastructure outage is a planning allowance, not a promise: the
+original roughly 55-minute provisioning attempt failed finalization and needed
+later repairs. The $1,950.05/month fixed planning floor is about $2.67/hour
+before usage/security and unresolved charges, not a test cost cap.
+The original 1.33-GB image artifact expires at 2026-11-24T20:28:27Z; no archive
+download or independent inner-tar verification was performed by this review.
+Fresh infrastructure/seed recreation with explicitly accepted unexported-data
+loss cannot close historical evidence restore acceptance. The exact inventory
+and bounded approval plan are preserved as private session deliverables.
+No deletion, purge, recovery, new grant or workflow dispatch follows implicitly.
+
 ### Manual GitHub Actions provision/teardown
 
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`
