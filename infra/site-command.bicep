@@ -1,7 +1,7 @@
 param location string
 @allowed(['vm-tgt-plant', 'vm-tgt-hmi', 'vm-tgt-gateway', 'vm-tgt-operator'])
 param vmName string
-@allowed(['verify-secret', 'activate', 'inspect', 'repair-logging', 'repair-binding', 'trust-hmi-ca', 'accept-cloud-loss', 'native-health', 'verify-boundaries', 'accept-plant-loss', 'ensure-operator-idle', 'diagnose-collection', 'repair-collector'])
+@allowed(['verify-secret', 'activate', 'inspect', 'repair-logging', 'repair-binding', 'trust-hmi-ca', 'accept-cloud-loss', 'native-health', 'verify-boundaries', 'accept-plant-loss', 'ensure-operator-idle', 'diagnose-collection', 'repair-collector', 'diagnose-native', 'preview-hmi', 'configure-native'])
 param operation string
 @minLength(3)
 @maxLength(30)
@@ -25,7 +25,13 @@ resource command 'Microsoft.Compute/virtualMachines/runCommands@2024-07-01' = {
     treatFailureAsDeploymentFailure: true
     timeoutInSeconds: 2400
     source: {
-      script: operation == 'repair-collector'
+      script: operation == 'configure-native'
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/configure_native.py'))} | base64 -d | python3 - --health-source ${base64(loadTextContent('../scripts/native_security.py'))}'
+        : operation == 'preview-hmi'
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/operator_preview.py'))} | base64 -d | python3 - --guest'
+        : operation == 'diagnose-native'
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/native_security.py'))} | base64 -d | python3 - --guest --schema-only'
+        : operation == 'repair-collector'
         ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/repair_collector.py'))} | base64 -d | python3 - --collector-source ${base64(loadTextContent('../site/target/collector.py'))} --self-source ${base64(loadTextContent('../scripts/repair_collector.py'))}'
         : operation == 'diagnose-collection'
         ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/collection_diagnostics.py'))} | base64 -d | python3 - --from "$(echo ${base64(diagnosticStart)} | base64 -d)" --through "$(echo ${base64(diagnosticEnd)} | base64 -d)"'

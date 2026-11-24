@@ -19,6 +19,7 @@ on:
           - accept-plant-loss
           - repair-collector
           - verify-native
+          - configure-native
           - teardown
       loss_confirmation:
         description: For teardown, type DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE
@@ -56,7 +57,7 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
   bicep-build:
     needs: owner-authorization
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
     uses: ./.github/workflows/bicep-build.yml
     with:
       publish-artifact: true
@@ -207,7 +208,7 @@ jobs:
           if-no-files-found: error
   operator-access:
     needs: [owner-authorization, bicep-build]
-    if: inputs.operation == 'configure-operator' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native'
+    if: inputs.operation == 'configure-operator' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -271,6 +272,18 @@ jobs:
         run: |
           python -c "import sys; sys.path.insert(0,'scripts'); import environment; from pathlib import Path; environment.github_inputs('finalize',Path('.local/native-deployment.json'),Path('.local/native-context.json'))"
           python scripts/native_security.py --manifest .local/native-deployment.json
+      - name: Declare active protection only on licensed healthy supported Linux endpoints
+        id: native_policy
+        if: inputs.operation == 'configure-native'
+        run: python scripts/configure_native.py --manifest .local/native-policy-deployment.json --github-inputs
+      - name: Preserve actual native-policy results without security-event claims
+        if: always() && inputs.operation == 'configure-native' && steps.native_policy.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-policy-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/native-policy-receipt.json
+          retention-days: 7
+          if-no-files-found: error
       - name: Preserve nonsecret native endpoint findings even when protection is unhealthy
         if: always() && inputs.operation == 'verify-native' && steps.native_endpoint_health.outcome != 'skipped'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

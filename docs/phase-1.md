@@ -320,7 +320,12 @@ raising. New deployments build the correction directly into their image.
 For repaired legacy guests, image digest alone is not full code attestation:
 the repair receipt must additionally report collector override SHA-256
 `515ca7616966a90074d722d63041f4733a747672877d2c04fd723ac58cff1313`.
-Live repair and a subsequent clean sixteen-minute replay test remain pending.
+Live repair `45314605326-1` succeeded and its exact-source receipt was downloaded.
+Deployed boundary verification `45314991702-1` independently confirmed actual
+read-only relay access, IllegalFunction replies to FC6/FC16/FC1/FC4, unchanged
+controls, inaccessible raw PLC/admin ports, verified TLS and unauthenticated
+HMI HTTP 401/403 denials. A subsequent clean sixteen-minute replay test remains
+pending.
 
 The separate owner-only `accept-plant-loss` operation first checks the real HMI
 audit for a successful login in the past sixteen minutes and refuses to inject
@@ -337,7 +342,46 @@ recover. No PLC write or successful human control action is generated. This
 is a software fault test in the Azure-emulated plant: simulator restart
 reinitializes modeled physics and PLC restart reloads the declared program/
 defaults. It is not a claim of physical-state continuity or retained operator
-setpoints across a PLC restart. Live component-loss proof remains pending.
+setpoints across a PLC restart. Live run `45316328160-1` proved both actual
+eight-second component stops, rejection of unavailable snapshots and real
+read recovery. Its downloaded receipt explicitly records no PLC writes and
+no human-control proof.
+
+### Actual native endpoint protection and operator access
+
+Independent read-only run `45315586836-1` verified Windows Sense, onboarding,
+normal antivirus mode and real-time protection. The Linux check initially
+expected older snake-case scalar JSON fields; the actual Microsoft binary
+returns camel-case fields with typed `value` wrappers. The parser now supports
+both exact formats, rejects missing/nonboolean/contradictory signals, and never
+mistakes the `displayValue` formatting flag for the protection state.
+An actual HMI-host diagnostic confirmed a healthy licensed sensor but passive
+antivirus and disabled real-time protection. This is not yet full protection.
+
+The explicit owner-only `configure-native` operation declares only
+`antivirusEngine.enforcementLevel=real_time` in the supported Linux managed
+configuration file. It requires the exact supported Ubuntu OS, already healthy
+licensed MDE, available real-time protection and no conflicting protection
+applications. It refuses to overwrite a different existing managed policy,
+does not install agents, enable subscription plans, change tenant permissions,
+add exclusions or generate threats, and requires actual protection to become
+active before issuing a success receipt. Its policy persists on the VM disk;
+run this operation after a new full provision to reproduce that configuration.
+See [Microsoft's Linux managed configuration reference](https://learn.microsoft.com/en-us/defender-endpoint/linux-preferences).
+Native security-event coverage remains separate from installed-agent health.
+
+The deployed signed-out HMI was captured over verified private HTTPS on
+24 November 2026 at 03:15:53Z and rendered in the Browser panel. The capture
+disables scripts and inputs and is explicitly not live control. Azure VPN
+Client and RDP are installed on the operator's current desktop, but Target
+desktop DNS/RDP connectivity has not yet been established from it.
+After connecting the approved VPN, `scripts\open_operator.ps1` checks the exact
+Target hostname/IP and opens Entra web-account RDP. Its optional
+`-ShowHmiCredentials` dialog first validates CurrentUser-DPAPI recovery and its
+independent GitHub fingerprint; it does not log credentials or write them to
+plaintext files. Only a user click copies the lab password, and closure clears
+that clipboard value when possible. Actual MFA, desktop sign-in and an audited
+HMI action still require the user, never simulated success.
 
 ## Authoritative scope
 

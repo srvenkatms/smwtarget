@@ -34,7 +34,11 @@ causing alternating PLC read failures while HMI collection continued. The
 temporary cloud block was removed, the queue drained, and the actual
 missing-data alert triggered and resolved. A fresh-per-sample connection
 correction and exact-source legacy-edge `repair-collector` operation are
-implemented; deploying that repair and proving clean replay remain pending.
+implemented. Owner run `45314605326` deployed the exact read-only collector
+correction and reboot hook. Run `45314991702` proved deployed relay write/raw-port
+denials and unauthenticated HMI denial; run `45316328160` proved real simulator
+and OpenPLC loss rejection and recovery without PLC writes. Clean cloud replay
+and full lifecycle/operator acceptance remain pending.
 The guarded `finalize` operation completes only data configuration and verification
 without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
@@ -58,6 +62,14 @@ copies private keys/passwords or bypasses certificate validation.
 [Run 45298709946](https://github.com/srvenkatms/smwtarget/actions/runs/45298709946)
 installed that public CA and proved normal certificate-validated HTTPS from the
 Windows desktop itself. Human sign-in was explicitly not claimed.
+`scripts\operator_preview.py` captures the deployed signed-out page with verified
+private TLS and disables scripts/inputs in the clearly labelled local preview.
+It is not a live operator session. Once the approved Azure VPN is connected,
+`pwsh -File scripts\open_operator.ps1` opens the private desktop using real
+Entra web-account authentication. Inside that desktop, open the HMI URL.
+`pwsh -File scripts\open_operator.ps1 -ShowHmiCredentials` displays the separate
+lab credentials only in a local protected-recovery dialog, never in logs or
+plaintext files. Password copying is an explicit user action.
 
 Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
 and [the scope image](docs/reference/phase-1-scope.png).
