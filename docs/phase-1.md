@@ -374,6 +374,56 @@ The downloaded receipts independently report licensed healthy sensors, real-time
 protection enabled, passive mode disabled and matching actual/declared policy
 hashes. No native security-event ingestion is claimed.
 
+### Native security-event routing: confirmed gap
+
+Read-only ARM inspection at 2026-11-24T16:52:22Z confirmed Sentinel onboarding
+`default` on `law-target-full-d1fe7993eaa1c`, **zero workspace data connectors**,
+and `dcr-target-hosts` associated with all four original utility VMs. Its actual
+streams are `Microsoft-Event` and `Microsoft-Syslog`, matching `infra/data.bicep`
+and `infra/compute.bicep`. No data-plane query, new runner, connector, grant,
+license, plan or endpoint policy change was made for this inspection.
+
+| Evidence path | Actual declaration and acceptance boundary |
+|---|---|
+| Selected Windows OS logs | AMA collects Security IDs 4624/4625/4634/4672/4688/1102 and selected System/Application severities into `Event`, not `SecurityEvent`. The existing cloud check proves recent owned-VM `Event` rows, not a particular Security audit event or successful human login. |
+| Selected Linux OS logs | AMA sends selected facilities/severities into `Syslog`; these are genuine host logs, not Defender process/file/network records. |
+| Native Defender evidence | Existing server entitlement and healthy onboarded sensors are proven separately. No Defender XDR connector or selected raw-event export is declared; native service records have not been read back for acceptance. |
+| Native Entra evidence | Real VPN/RDP sign-in records were read through scoped Graph diagnostics, not exported into this workspace. No Entra data connector or tenant diagnostic export is declared. |
+| Sentinel foundation | `enableSentinel` creates `Microsoft.SecurityInsights/onboardingStates`, not data connectors. Security-table schemas and workspace onboarding do not prove records, detections or incidents. |
+
+The empty connector inventory is consistent with the implementation's explicit
+separate-approval boundary, not evidence of a failed AMA installation. The
+deployment identity's declared management allowlist includes Sentinel onboarding
+but not `Microsoft.SecurityInsights/dataConnectors/write` or Entra diagnostic
+administration. Do not expand these rights implicitly.
+
+The Phase 1 image retains endpoint evidence in **Defender-native stores**, with
+only selected supported exports to Log Analytics. It does not require copying
+every raw Defender table into this workspace, onboarding the real-site business
+PC, adding Office/Identity products or inventing security alerts. The remaining
+work is to select and approve native coverage, verify real records for the
+owned endpoint(s), and implement any selected service-to-workspace integration
+declaratively with its actual prerequisites and source isolation.
+
+Defender XDR integration requires qualifying existing entitlement, tenant
+Security Administrator or equivalent authorization, workspace read/write
+permission and the supported solution/integration. Raw event-table selection
+is distinct from incident/alert synchronization. Entra sign-in export requires
+P1/P2 entitlement, approved categories and tenant diagnostic authorization.
+Existing server P2 and satisfied MFA are not proof of these integrations.
+Recheck existing privileges before proposing grants; no new license or
+tenant-wide role is assumed necessary or approved. Tenant-level exports must
+not mix comparison-lab/other-tenant evidence into the Target utility workspace.
+Defender-portal onboarding can enable integrations automatically; it is distinct
+from the ARM Sentinel onboarding state inspected here and has not been claimed.
+
+See [AMA Windows Event routing](https://learn.microsoft.com/azure/azure-monitor/vm/data-collection-windows-events),
+[Defender XDR integration prerequisites and event selection](https://learn.microsoft.com/azure/sentinel/connect-microsoft-365-defender),
+and [Entra connector prerequisites](https://learn.microsoft.com/azure/sentinel/connect-azure-active-directory).
+The separately approved connector/event selection and generation-bound native
+record proof remain missing. No correction requiring connector enablement,
+licensing, grants or public-query fallback falls within this read-only inspection.
+
 The deployed signed-out HMI was captured over verified private HTTPS on
 24 November 2026 at 03:15:53Z and rendered in the Browser panel. The capture
 disables scripts and inputs and is explicitly not live control. Azure VPN
