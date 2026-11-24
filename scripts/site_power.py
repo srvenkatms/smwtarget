@@ -45,7 +45,10 @@ def inventory(manifest):
 
 def state(vm, *, allow_transitional=False):
     details = lifecycle.az("vm", "get-instance-view", "--ids", vm["id"])
-    states = [item["code"] for item in details.get("statuses", [])
+    view = details.get("instanceView", details)
+    if not isinstance(view, dict):
+        raise ValueError("VM instance view is missing or malformed")
+    states = [item["code"] for item in view.get("statuses", [])
               if item.get("code", "").startswith("PowerState/")]
     allowed = {"PowerState/running", "PowerState/stopped", "PowerState/deallocated"}
     if allow_transitional:

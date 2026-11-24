@@ -29,7 +29,8 @@ def power_site(monkeypatch, tmp_path):
     states = {vm["id"]: "PowerState/running" for vm in vms}
     states[prefix + "vm-tgt-operator"] = "PowerState/stopped"
     changes = []
-    control = {"failOnce": False, "ignoreChange": False, "transitions": False, "observedTransitions": []}
+    control = {"failOnce": False, "ignoreChange": False, "transitions": False,
+               "observedTransitions": [], "nestedView": False}
     ticks = iter(range(10000))
     monkeypatch.setattr(site_power, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(site_power, "sleep", lambda _: None)
@@ -47,7 +48,8 @@ def power_site(monkeypatch, tmp_path):
                 control["observedTransitions"].append(current)
                 states[identifier] = ("PowerState/running" if current == "PowerState/starting"
                                       else "PowerState/deallocated")
-            return {"statuses": [{"code": current}]}
+            view = {"statuses": [{"code": current}]}
+            return {"instanceView": view} if control["nestedView"] else view
         assert args[:2] in (("vm", "start"), ("vm", "deallocate"))
         assert "--no-wait" in args
         if control["failOnce"] and identifier.endswith("vm-tgt-hmi"):
@@ -118,6 +120,16 @@ def test_power_waits_for_async_transitions_before_marking_complete(power_site):
     assert json.loads(path.read_text())["status"] == "paused"
     site_power.operate("resume", data)
     assert set(control["observedTransitions"]) == {"PowerState/deallocating", "PowerState/starting"}
+    assert json.loads(path.read_text())["status"] == "resumed"
+
+
+def test_power_reads_actual_cli_nested_instance_view(power_site):
+    data, _, states, _, control, path = power_site
+    control["nestedView"] = True
+    site_power.operate("pause", data)
+    assert set(states.values()) == {"PowerState/deallocated"}
+    assert json.loads(path.read_text())["status"] == "paused"
+    site_power.operate("resume", data)
     assert json.loads(path.read_text())["status"] == "resumed"
 
 
