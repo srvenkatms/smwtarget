@@ -62,6 +62,7 @@ jobs:
           bicep build infra/tenant-vpn.bicep --outfile "$RUNNER_TEMP/target-bicep-build/tenant-vpn.json"
           bicep build infra/site-command.bicep --outfile "$RUNNER_TEMP/target-bicep-build/site-command.json"
           bicep build infra/operator-user-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/operator-user-access.json"
+          bicep build infra/hmi-vpn-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/hmi-vpn-access.json"
       - name: Bind compiled templates to this immutable commit
         id: package
         run: |

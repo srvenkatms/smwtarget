@@ -1,3 +1,5 @@
+import { hmiVpnNsgRule } from 'hmi-vpn-access.bicep'
+
 param location string
 param site bool
 param tenantId string
@@ -66,7 +68,7 @@ resource nsgs 'Microsoft.Network/networkSecurityGroups@2023-11-01' = [for (zone,
           destinationPortRange: '*'
         }
       }
-    ], [])
+    ], i == 1 && enableHumanVpn ? [hmiVpnNsgRule] : [])
   }
 }]
 resource workloadRouteTables 'Microsoft.Network/routeTables@2023-11-01' = [for zone in zones: {
@@ -373,6 +375,10 @@ resource rules 'Microsoft.Network/firewallPolicies/ruleCollectionGroups@2023-11-
       }
     ]
   }
+}
+module vpnHmi 'hmi-vpn-access.bicep' = if (site && enableHumanVpn) {
+  name: 'vpn-hmi-https'
+  dependsOn: [nsgs, policy]
 }
 resource firewall 'Microsoft.Network/azureFirewalls@2023-11-01' = if (site) {
   name: 'fw-site'

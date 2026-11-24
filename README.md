@@ -66,8 +66,11 @@ scoped identities, host/resource diagnostics, evidence/context stores and
 deterministic monitoring. Business PC is real-site context, not another VM.
 Cloud collection cannot issue equipment commands; local operators control the PLC.
 
-The operator path is **approved Entra/MFA VPN -> private Windows desktop
-`vm-tgt-operator` -> `https://10.50.2.4/`**. The HMI uses separate local operator
+The approved operator paths are **external operator -> Entra/MFA VPN -> private
+HMI `https://10.50.2.4/`**, and **internal operator -> browser on the local
+operator machine -> private HMI**, without a VPN for the internal site path.
+RDP is optional desktop administration, not a prerequisite for HMI access.
+The HMI uses separate local operator
 credentials, not the Entra password. VPN/RDP authorization, interactive browser
 use, HMI login and an audited operator action still require end-to-end human
 verification; service probes do not establish those.
@@ -85,6 +88,12 @@ Entra web-account authentication. Inside that desktop, open the HMI URL.
 `pwsh -File scripts\open_operator.ps1 -ShowHmiCredentials` displays the separate
 lab credentials only in a local protected-recovery dialog, never in logs or
 plaintext files. Password copying is an explicit user action.
+For the approved direct route, `pwsh -File scripts\open_operator.ps1 -DirectHmi`
+requires normal TLS verification before opening the browser. The public-only CA
+can be exported with `-ExportHmiCa`; installing it into the client trust store
+requires corporate/local permission and is not automated. Never bypass a
+certificate warning. The VPN exception is only TCP443 to the HMI; it grants no
+VPN access to PLC port 502 or the edge-only audit listener on 8443.
 The owner-local `scripts\prepare_operator_vpn.py --zip <downloaded-package>`
 validates the genuine exported Entra profile against the owned gateway and
 prepares a separate client copy with the declared private resolver and site DNS

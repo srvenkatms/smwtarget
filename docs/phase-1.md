@@ -1570,6 +1570,44 @@ on 2026-11-24. No teardown/export/backup operation is authorized by that decisio
 existing infrastructure continues billing and rebuild/restore acceptance stays
 unverified. RDP/profile/support decisions remain unchanged.
 
+### Approved external VPN and internal operator HMI access
+
+On 2026-11-24, the user approved direct private HMI access and clarified the
+intended paths: **external operator -> Entra/MFA VPN -> HMI HTTPS**;
+**internal operator -> local operator machine/browser -> HMI HTTPS**, without
+VPN for that internal site path. RDP is not required for either HMI workflow.
+This does not claim the unresolved Windows RDP authentication issue is fixed
+or that the Azure-emulated desktop has been interactively accepted.
+
+`infra/hmi-vpn-access.bicep` adds exactly a supervisory NSG child rule and a
+separate firewall collection group. Both permit only VPN pool `10.250.0.0/24`
+to HMI `10.50.2.4`, TCP443. Existing internal operator `10.50.2.5` access is
+unchanged. No public HMI endpoint, VPN-to-PLC port 502, VPN audit port 8443,
+proxy, tunnel, new identity or weakened TLS/HMI authentication is added.
+The same module is included in normal site recreation; the supervisory parent
+NSG also imports the rule so later parent redeployment preserves it.
+
+`scripts/hmi_vpn_access.py --manifest <approved-manifest> --approval-reference
+<explicit-direct-access-approval>` performs ownership checks and ARM what-if
+only. `--deploy` requires committed tracked changes, rejects any what-if mutation
+outside the two exact child IDs, applies that Bicep entry point without
+redeploying the VMs/network foundation, and verifies all existing supervisory
+rules/firewall groups and four managed identities are unchanged. Drift,
+occupied priorities and incomplete inventories stop the operation. Receipts
+separately record rule deployment and **unverified** human control.
+
+An external client needs the approved VPN connected and trusted HMI public CA.
+Use `pwsh -File scripts\open_operator.ps1 -ExportHmiCa` to export only the
+validated public certificate. Corporate/local permission is required before
+manual trust installation; the helper changes no trust store. Then
+`pwsh -File scripts\open_operator.ps1 -DirectHmi` checks the real private
+signed-out page with normal TLS validation and opens the browser. The existing
+`-ShowHmiCredentials` protected local dialog supplies the separate HMI credentials;
+no credentials belong in query strings, logs or plaintext files.
+Real operator sign-in and a deliberately chosen audited control action remain
+human acceptance steps. Local audit persistence, session/CSRF checks and the
+existing edge collection path are unchanged.
+
 ### Manual GitHub Actions provision/teardown
 
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`

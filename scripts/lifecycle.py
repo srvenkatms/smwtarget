@@ -36,7 +36,7 @@ def guard_azure_command(args):
             break
         command.append(argument)
     if tuple(command) in (("deployment", "sub", "create"), ("deployment", "sub", "what-if"),
-                           ("deployment", "group", "create")):
+                           ("deployment", "group", "create"), ("deployment", "group", "what-if")):
         if [arg for arg in args if arg.startswith("--template-")] != ["--template-file"]:
             raise ValueError("Infrastructure deployment requires a repository Bicep template or verified build artifact")
         index = args.index("--template-file") + 1

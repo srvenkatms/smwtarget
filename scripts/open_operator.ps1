@@ -1,9 +1,11 @@
-param([switch]$ShowHmiCredentials)
+param([switch]$ShowHmiCredentials, [switch]$DirectHmi, [switch]$ExportHmiCa)
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows) { throw 'Operator access requires the Windows Azure VPN and RDP clients.' }
+if (-not $IsWindows) { throw 'This launcher requires Windows. External access also requires the approved Azure VPN.' }
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 
-if ($ShowHmiCredentials) {
+if ($ShowHmiCredentials -and $ExportHmiCa) { throw 'Choose credential display or public CA export, not both.' }
+if ($DirectHmi -and ($ShowHmiCredentials -or $ExportHmiCa)) { throw 'Open HMI separately from credential display/public CA export.' }
+if ($ShowHmiCredentials -or $ExportHmiCa) {
     Add-Type -AssemblyName System.Security
     Add-Type -AssemblyName System.Windows.Forms
     $backup = Join-Path $root '.local\authentication\runtime-recovery.dpapi'
@@ -34,13 +36,27 @@ if ($ShowHmiCredentials) {
     $expected = ($variables | Where-Object name -eq 'TARGET_RUNTIME_RECOVERY_SHA256').value
     if ($digest -ne $expected) { throw 'Protected HMI recovery fingerprint mismatch.' }
     $record = $json | ConvertFrom-Json
+    if ($ExportHmiCa) {
+        $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($record.hmi.'ca.pem')
+        try {
+            $path = Join-Path $root '.local\hmi-public-ca.cer'
+            [IO.File]::WriteAllBytes($path, $certificate.Export([Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+            Write-Output "Public-only HMI CA exported to $path"
+            Write-Output 'Import into Current User Trusted Root only with corporate/local permission. No trust store was changed.'
+        } finally {
+            $certificate.Dispose()
+            $record = $null
+            $json = $null
+        }
+        return
+    }
     $form = [Windows.Forms.Form]::new()
     $form.Text = 'Target HMI credentials - local protected recovery'
     $form.Width = 660
     $form.Height = 240
     $form.StartPosition = 'CenterScreen'
     $notice = [Windows.Forms.Label]::new()
-    $notice.Text = 'Use these only at https://10.50.2.4/ inside the Target Windows desktop. This is NOT your Entra password.'
+    $notice.Text = 'Use these only at https://10.50.2.4/ through the approved Target VPN or Windows desktop. This is NOT your Entra password.'
     $notice.SetBounds(15, 15, 610, 45)
     $user = [Windows.Forms.TextBox]::new()
     $user.Text = $record.operatorUsername
@@ -76,6 +92,29 @@ if ($ShowHmiCredentials) {
         $json = $null
         $record = $null
     }
+    return
+}
+
+if ($DirectHmi) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $handler.UseProxy = $false
+    $http = [Net.Http.HttpClient]::new($handler)
+    $http.Timeout = [TimeSpan]::FromSeconds(10)
+    try {
+        $response = $http.GetAsync('https://10.50.2.4/').GetAwaiter().GetResult()
+        try {
+            $page = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            if ([int]$response.StatusCode -ne 200 -or $page -notmatch '<title>Target local HMI</title>') {
+                throw 'Private HMI did not return its expected signed-out login page.'
+            }
+        } finally { $response.Dispose() }
+    } catch {
+        throw "Private HMI HTTPS check failed. Connect the approved Target VPN and verify permitted public-CA trust; do not bypass certificate warnings. $($_.Exception.Message)"
+    } finally { $http.Dispose() }
+    Start-Process 'https://10.50.2.4/'
+    Write-Output 'Private HMI opened after normal TLS verification. Real HMI login and an audited action remain to be verified.'
     return
 }
 
