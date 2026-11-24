@@ -520,6 +520,9 @@ VM, resets no registration and changes no service, account or policy.
 Raw registration output is withheld; an unavailable `DeviceAuthStatus` is
 reported as `NOT_REPORTED`, never assumed successful. Device authentication
 and a successful extension are distinct checks, neither proving human login.
+The same readback reports the actual device-key signing test and certificate
+validity, preserving missing results explicitly rather than inferring them
+from the enabled directory device.
 
 Actual overnight pause and morning resume on 2026-11-24 preserved the four VM
 IDs and managed-identity principals. Recovery run `45410773840-1`, source

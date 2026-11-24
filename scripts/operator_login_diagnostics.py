@@ -1,5 +1,6 @@
 """Read the owned Windows VM's actual Entra device-authentication and RDP state."""
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -16,14 +17,16 @@ import site_activation
 def validate(report):
     fields = {"role", "operation", "computerName", "azureAdJoined", "tenantId",
               "deviceIdSha256", "deviceAuthStatus", "termServiceRunning",
-              "remoteDesktopEnabled", "nlaRequired", "humanSignInVerified"}
+              "remoteDesktopEnabled", "nlaRequired", "humanSignInVerified",
+              "deviceKeySignTest", "deviceCertificateValidNow", "deviceCertificateValidThrough"}
     if (not isinstance(report, dict) or set(report) != fields
             or report["role"] != "operator" or report["operation"] != "diagnose-operator-login"
             or report["computerName"] != "vm-tgt-operator"
             or any(type(report[key]) is not bool for key in (
                 "azureAdJoined", "termServiceRunning", "remoteDesktopEnabled", "nlaRequired"))
             or report["humanSignInVerified"] is not False
-            or report["deviceAuthStatus"] not in ("SUCCESS", "FAILED", "NOT_REPORTED")):
+            or report["deviceAuthStatus"] not in ("SUCCESS", "FAILED", "NOT_REPORTED")
+            or report["deviceKeySignTest"] not in ("PASSED", "FAILED", "NOT_REPORTED")):
         raise ValueError("Unsupported operator diagnostic shape; output withheld")
     if report["azureAdJoined"]:
         if (not isinstance(report["tenantId"], str)
@@ -33,6 +36,13 @@ def validate(report):
             raise ValueError("Invalid joined-device diagnostic; output withheld")
     elif report["tenantId"] is not None or report["deviceIdSha256"] is not None:
         raise ValueError("Unjoined device cannot claim a tenant/device binding")
+    if report["deviceCertificateValidNow"] is None:
+        if report["deviceCertificateValidThrough"] is not None:
+            raise ValueError("Unreported certificate validity cannot claim an expiration")
+    elif (type(report["deviceCertificateValidNow"]) is not bool
+          or not isinstance(report["deviceCertificateValidThrough"], str)
+          or datetime.fromisoformat(report["deviceCertificateValidThrough"]).tzinfo is None):
+        raise ValueError("Invalid device-certificate diagnostic")
     return report
 
 
