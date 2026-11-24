@@ -19,6 +19,7 @@ on:
           - accept-plant-loss
           - repair-collector
           - verify-native
+          - verify-recovery
           - configure-native
           - teardown
       loss_confirmation:
@@ -57,7 +58,7 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
   bicep-build:
     needs: owner-authorization
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
     uses: ./.github/workflows/bicep-build.yml
     with:
       publish-artifact: true
@@ -356,7 +357,7 @@ jobs:
           PY
   bootstrap:
     needs: [owner-authorization, bicep-build]
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -368,7 +369,7 @@ jobs:
       actions: read
       id-token: write
     env:
-      TARGET_OPERATION: ${{ inputs.operation == 'accept-cloud-loss' && 'finalize' || inputs.operation }}
+      TARGET_OPERATION: ${{ (inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery') && 'finalize' || inputs.operation }}
       TARGET_FINALIZE_PROVISION_REFERENCE: ${{ inputs.provision_reference }}
       TARGET_RUN_READ_TOKEN: ${{ github.token }}
       TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
@@ -475,7 +476,7 @@ jobs:
 
   provision:
     needs: [owner-authorization, bootstrap, bicep-build]
-    if: (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss') && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
+    if: (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery') && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
     runs-on: ${{ needs.bootstrap.outputs.runner-label }}
     timeout-minutes: 180
     permissions:
@@ -560,6 +561,20 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Verify post-resume services and fresh private ingestion without faults or configuration changes
+        if: inputs.operation == 'verify-recovery'
+        run: |
+          python scripts/verify_recovery.py --manifest .local/actions-deployment.json --github-inputs
+          python scripts/runner.py verify-host
+      - name: Preserve partial or complete post-resume evidence
+        if: always() && inputs.operation == 'verify-recovery'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/recovery-receipt.json
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Verify actual installed native endpoint protection without changing security plans
         id: native
         if: inputs.operation == 'accept-cloud-loss'
@@ -606,7 +621,7 @@ jobs:
 
   cleanup:
     needs: [owner-authorization, bootstrap, provision]
-    if: always() && (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss') && needs.owner-authorization.result == 'success'
+    if: always() && (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery') && needs.owner-authorization.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

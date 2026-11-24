@@ -490,6 +490,16 @@ Collection-health alerts remain enabled and may fire during the expected outage.
 Resume verifies VM power only, not PLC/HMI/agent health; normal live verification
 is still required. No live VM pause/resume acceptance is claimed yet.
 
+The owner-dispatched `verify-recovery` operation checks only the existing
+activated generation: actual simulator/OpenPLC/Modbus reads, HMI HTTPS,
+collector/relay containers, all four native protection reports and fresh
+private cloud records. It uses the same temporary private-runner and independent
+cleanup as other private checks, without restarting services, republishing
+context or injecting faults. Its partial receipt retains completed findings
+and managed-identity principals if a later check fails. Compare those principals
+to the saved power receipt before accepting this particular pause/resume.
+Neither human control nor native security-event ingestion is inferred.
+
 ## Approved foundation-only trial
 
 The user approved **one foundation-only cycle** on 2026-11-20: planned
