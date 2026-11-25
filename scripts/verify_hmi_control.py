@@ -8,7 +8,7 @@ from runtime_recovery import USERNAME
 import verify_ingestion
 
 AUDIT_COLUMNS = ("EventId", "ObservedAt", "Actor", "Result", "SourceAddress", "RequestId", "Tag", "Value")
-PROCESS_COLUMNS = ("EventId", "ObservedAt", "Setpoint", "DoseRate", "Residual")
+PROCESS_COLUMNS = ("EventId", "ObservedAt", "Setpoint", "DoseRate", "Residual", "Mode")
 
 
 def timestamp(value, start, end):
@@ -63,9 +63,18 @@ def verify_rows(audits, processes, start, end):
         if record["EventId"] in event_ids:
             raise ValueError("Duplicate process evidence identity")
         event_ids.add(record["EventId"])
-        for field in ("Setpoint", "DoseRate", "Residual"):
+        for field in ("Setpoint", "DoseRate", "Residual", "Mode"):
             number(record[field])
+        if record["Mode"] != 0 or not 0 <= record["Residual"] <= 5:
+            raise ValueError("Simulated dosing demo requires unchanged automatic mode and valid sensor readings")
         observations.append(record)
+    first_intent = timestamp(commands[0]["intent"]["ObservedAt"], start, end)
+    baseline = [record for record in observations
+                if first_intent - timedelta(minutes=3) <= timestamp(record["ObservedAt"], start, end) < first_intent
+                and record["Setpoint"] == 1.2 and record["DoseRate"] == 1.2]
+    if not baseline:
+        raise RuntimeError("No recent baseline process evidence before the human dosing command")
+    baseline = max(baseline, key=lambda record: timestamp(record["ObservedAt"], start, end))
     for index, command in enumerate(commands):
         completed = timestamp(command["completion"]["ObservedAt"], start, end)
         until = min(completed + timedelta(minutes=3), end)
@@ -74,13 +83,23 @@ def verify_rows(audits, processes, start, end):
         target = command["completion"]["Value"]
         matches = [record for record in observations
                    if completed < timestamp(record["ObservedAt"], start, end) < until
-                   and record["Setpoint"] == target and record["DoseRate"] == target
-                   and abs(record["Residual"] - target) <= 0.05]
+                   and record["Setpoint"] == target and record["DoseRate"] == target]
         if not matches:
             raise RuntimeError("No matching timely simulated dosing response after the human command")
         command["processEvidence"] = min(matches, key=lambda record: record["ObservedAt"])
-    return {"simulation": True, "tag": "ClDoseSetpoint", "commands": commands,
+    first_completed = timestamp(commands[0]["completion"]["ObservedAt"], start, end)
+    trend_until = min(first_completed + timedelta(minutes=15),
+                      timestamp(commands[1]["intent"]["ObservedAt"], start, end))
+    rising = [record for record in observations
+              if first_completed < timestamp(record["ObservedAt"], start, end) < trend_until
+              and record["Setpoint"] == 1.3 and record["DoseRate"] == 1.3
+              and baseline["Residual"] < record["Residual"] <= 1.3]
+    if not rising:
+        raise RuntimeError("No observed rising chlorine sensor response while the human dose increase was active")
+    return {"simulation": True, "tag": "ClDoseSetpoint", "commands": commands, "baselineEvidence": baseline,
+            "risingChlorineEvidence": min(rising, key=lambda record: timestamp(record["ObservedAt"], start, end)),
             "restoredBaseline": 1.2, "operatorControlVerified": True,
+            "chlorineSettledVerified": False,
             "agentSignedIn": False, "agentControlPosted": False,
             "physicalEquipmentAcceptance": False}
 
@@ -106,7 +125,7 @@ def check(identity, workspace, start, end):
 | summarize arg_max(TimeGenerated, *) by EventId
 | extend p=parse_json(Payload)
 | project EventId, ObservedAt, Setpoint=toreal(p.ClDoseSetpoint),
-          DoseRate=toreal(p.DoseRate), Residual=toreal(p.ClResidual)
+          DoseRate=toreal(p.DoseRate), Residual=toreal(p.ClResidual), Mode=toreal(p.Mode)
 | take 1001
 """, columns=PROCESS_COLUMNS)
     if len(audits) > 100 or len(processes) > 1000:

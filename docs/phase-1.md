@@ -1806,8 +1806,13 @@ query option, not control authorization or a command sender. In the exact
 bounded login window it requires the named VPN operator's paired durable intent
 and successful completion for `ClDoseSetpoint=1.3`, followed by restoration to
 `1.2`. Each request needs its own matching simulated cloud process observation
-(setpoint, dose output and chlorine residual within 0.05 of target), after
-completion and before the next command, within three minutes. Hold each state
+(setpoint and dose output), after completion and before the next command, within
+three minutes. A recent 1.2 baseline, unchanged automatic mode, and an observed
+rising chlorine sensor reading while the 1.3 command is active (within 15 minutes)
+are also required. The simulator's chlorine response changes by 0.1% of the
+remaining difference each second; it does not settle to a new target in a minute.
+Chlorine settling is explicitly not claimed when the dose output is restored.
+Hold each state
 long enough for actual collection and process response; missing records, partial
 operations, unexpected commands or missing restoration fail acceptance.
 The operator must separately consent, confirm the baseline is 1.2, and submit
