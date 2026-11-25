@@ -143,6 +143,29 @@ def test_original_service_inspection_returns_no_environment_and_never_mutates(ro
     assert all(method == "GET" for method, path in engine.calls)
 
 
+def test_docker_canonical_capability_names_are_accepted_and_preserved_exactly(rollout):
+    spec, engine, _ = rollout
+    caps = ["CAP_NET_BIND_SERVICE", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID"]
+    engine.containers["original"]["HostConfig"]["CapAdd"] = caps
+    report = guest.replace(spec, SOURCE, engine)
+    assert report["status"] == "Succeeded"
+    assert engine.inspect("target-hmi")["HostConfig"]["CapAdd"] == caps
+
+
+@pytest.mark.parametrize("caps", [
+    ["CAP_NET_BIND_SERVICE", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_ADMIN"],
+    ["CAP_NET_BIND_SERVICE", "CAP_SETGID", "CAP_SETPCAP"],
+    ["CAP_CAP_NET_BIND_SERVICE", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID"],
+    ["net_bind_service", "setgid", "setpcap", "setuid"], None, [42],
+])
+def test_non_equivalent_capabilities_are_rejected_before_container_mutation(rollout, caps):
+    spec, engine, _ = rollout
+    engine.containers["original"]["HostConfig"]["CapAdd"] = caps
+    with pytest.raises(ValueError, match="confinement differs"):
+        guest.replace(spec, SOURCE, engine)
+    assert all(method == "GET" for method, path in engine.calls)
+
+
 @pytest.mark.parametrize("change", ["generation", "role", "image", "confinement", "helper"])
 def test_drift_is_rejected_before_any_service_replacement(rollout, monkeypatch, change):
     spec, engine, metadata = rollout

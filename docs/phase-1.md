@@ -1784,7 +1784,16 @@ replacement transaction. Its receipt reports unchanged four-VM/network
 snapshots; hosted cleanup succeeded, and independent Azure/GitHub reads found
 no temporary runner. No rollback was required by that pre-transaction failure,
 but the receipt correctly does not claim verified rollback without guest
-evidence. A scoped read-only confinement diagnosis is required before correction.
+evidence. The scoped read-only diagnosis confirmed Docker reports canonical
+`CAP_`-prefixed capability names. The guard accepts exactly equivalent prefixed
+or bare names without changing the cloned configuration; extra or missing
+capabilities still fail before replacement. The actual Docker CI fixture now
+includes those capabilities.
+After a successful HMI update, the same private runner performs existing
+read-only recovery checks: actual Linux services/process read, native protection,
+and independent private cloud ingestion. Their separate receipt is not human
+login/control acceptance; failure does not silently undo an otherwise verified
+HMI image or claim overall recovery success.
 Preview, offline tests and CI do not establish the deployed graphical page,
 human login/control acceptance, internal Windows access or deferred rebuild.
 Those existing restrictions remain unchanged.

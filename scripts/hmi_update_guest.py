@@ -238,7 +238,10 @@ def replace(spec, helper, engine=None):
             or host["NetworkMode"] != "host" or host["ReadonlyRootfs"] is not True
             or host["Privileged"] is not False or host["AutoRemove"] is not False
             or host["CapDrop"] != ["ALL"] or "no-new-privileges" not in host["SecurityOpt"]
-            or set(host["CapAdd"]) != {"NET_BIND_SERVICE", "SETUID", "SETGID", "SETPCAP"}
+            or not isinstance(host.get("CapAdd"), list)
+            or any(not isinstance(cap, str) for cap in host["CapAdd"])
+            or {cap.removeprefix("CAP_") for cap in host["CapAdd"]}
+               != {"NET_BIND_SERVICE", "SETUID", "SETGID", "SETPCAP"}
             or set(host["Binds"]) != {"/var/lib/target:/data", "/opt/target/secrets:/secrets:ro"}
             or conf["User"] != "0:0" or conf["Entrypoint"] != ["/usr/bin/setpriv"]
             or conf["Cmd"] != ["--reuid=10001", "--regid=10001", "--clear-groups",

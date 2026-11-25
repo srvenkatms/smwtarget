@@ -603,6 +603,19 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Verify actual post-update services and private ingestion without operator actions
+        if: inputs.operation == 'update-hmi'
+        run: |
+          python scripts/verify_recovery.py --manifest .local/hmi-update-deployment.json --github-inputs
+      - name: Preserve post-update service and ingestion evidence
+        if: always() && inputs.operation == 'update-hmi'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hmi-post-update-health-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/recovery-receipt.json
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Prove bounded powered-site cloud loss and exact private replay
         if: inputs.operation == 'accept-cloud-loss'
         run: |

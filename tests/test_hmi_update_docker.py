@@ -18,6 +18,8 @@ def test_actual_docker_api_clone_retains_environment_mount_policy_and_confinemen
     try:
         subprocess.run(["docker", "create", "--name", names[0], "--network", "none",
                         "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid", "--cap-drop", "ALL",
+                        "--cap-add", "NET_BIND_SERVICE", "--cap-add", "SETUID",
+                        "--cap-add", "SETGID", "--cap-add", "SETPCAP",
                         "--security-opt", "no-new-privileges", "-e", "FIXTURE_ONLY=not-a-secret",
                         "--entrypoint", "python", image, "-c", "print('isolated fixture')"], check=True,
                        capture_output=True)
