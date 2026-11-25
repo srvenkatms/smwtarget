@@ -1814,6 +1814,19 @@ The operator must separately consent, confirm the baseline is 1.2, and submit
 both commands manually. No agent signs in or writes PLC registers.
 Physical equipment acceptance is explicitly false.
 
+The bounded HMI updater reserves three Azure managed RunCommand slots for the
+update and its read-only service/native-health checks. Azure permits at most
+25 command resources per VM. Only when capacity is insufficient, it archives
+and releases the minimum required completed successful **read-only HMI
+inspection metadata**. Exact HMI generation/principal/configuration, child
+resource ID, reviewed script fingerprint, empty parameters, completed state
+and healthy HTTPS result are required. All selected records are saved and
+round-trip checked before any exact-ID deletion, then reread for concurrent
+changes. Archives and a partial/complete cleanup receipt accompany the HMI
+Actions artifact. Unknown, active, failed, mutation or other-VM commands are
+never pruned. This does not erase guest audit data, Azure logs, disks, service
+configuration or the original activation; insufficient safe history fails closed.
+
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`
 operations, serialized so teardown cannot overlap another lifecycle run.
 The owner/default-branch OIDC path and actual finalization are live-proven as

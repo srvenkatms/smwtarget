@@ -344,6 +344,7 @@ def host_update(tmp_path, monkeypatch):
     monkeypatch.setattr(hmi_update, "checked_site", lambda *args: {**config, "location": "westus3"})
     monkeypatch.setattr(hmi_update, "original_config", lambda: config)
     monkeypatch.setattr(hmi_update, "snapshot", lambda: copy.deepcopy(before))
+    monkeypatch.setattr(hmi_update.hmi_command_history, "reserve", lambda *args: {"releasedSlots": 0})
     monkeypatch.setattr(hmi_update.runner, "archive_hash", lambda *args: None)
     monkeypatch.setattr(hmi_update.runner, "reference", lambda: "12345-1")
     monkeypatch.setattr(hmi_update.lifecycle, "run", lambda *args, **kwargs: "")

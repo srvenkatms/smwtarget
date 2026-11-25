@@ -10,6 +10,7 @@ import subprocess
 
 import environment
 import hmi_vpn_access
+import hmi_command_history
 import lifecycle
 import runner
 from post_deploy import checked_site
@@ -106,6 +107,8 @@ def update(manifest_path, archive, archive_sha):
         runner.archive_hash(archive, archive_sha)
         lifecycle.run(["docker", "image", "load", "--input", str(archive)], capture=False)
         code = test_image()
+        receipt["commandHistory"] = hmi_command_history.reserve(hmi)
+        environment.write_json(receipt_path, receipt)
         from images import publish_hmi_runtime
         target = publish_hmi_runtime(config["registry"], source_sha)
         helper = (lifecycle.ROOT / "scripts" / "hmi_update_guest.py").read_text().encode()
