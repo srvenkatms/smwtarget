@@ -1800,6 +1800,20 @@ Those existing restrictions remain unchanged.
 
 ### Manual GitHub Actions provision/teardown
 
+For the specifically approved **human-operated simulated dosing demo**,
+`verify-hmi-login` additionally accepts `hmi_dose_demo=true`. This is a read-only
+query option, not control authorization or a command sender. In the exact
+bounded login window it requires the named VPN operator's paired durable intent
+and successful completion for `ClDoseSetpoint=1.3`, followed by restoration to
+`1.2`. Each request needs its own matching simulated cloud process observation
+(setpoint, dose output and chlorine residual within 0.05 of target), after
+completion and before the next command, within three minutes. Hold each state
+long enough for actual collection and process response; missing records, partial
+operations, unexpected commands or missing restoration fail acceptance.
+The operator must separately consent, confirm the baseline is 1.2, and submit
+both commands manually. No agent signs in or writes PLC registers.
+Physical equipment acceptance is explicitly false.
+
 `.github/workflows/environment.yml` supplies manual `preflight`, `provision` and `teardown`
 operations, serialized so teardown cannot overlap another lifecycle run.
 The owner/default-branch OIDC path and actual finalization are live-proven as

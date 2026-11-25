@@ -75,6 +75,28 @@ def test_private_login_record_does_not_accept_control(private_check):
     assert report["agentControlPosted"] is False
 
 
+def test_optional_control_proof_runs_inside_the_live_credential_context(private_check, monkeypatch):
+    from contextlib import contextmanager
+    import verify_hmi_control
+    manifest, _ = private_check
+    active = False
+    @contextmanager
+    def credential():
+        nonlocal active
+        active = True
+        try:
+            yield "identity"
+        finally:
+            active = False
+    def control(*args):
+        assert active is True
+        return {"operatorControlVerified": True}
+    monkeypatch.setattr(audit.azure_credentials, "credential", credential)
+    monkeypatch.setattr(verify_hmi_control, "check", control)
+    report = audit.check(manifest, START, END, dose_demo=True)
+    assert report["operatorControlVerified"] is True and active is False
+
+
 def test_missing_record_preserves_failed_receipt(private_check, monkeypatch, tmp_path):
     manifest, _ = private_check
     monkeypatch.setattr(audit.verify_ingestion, "query", lambda *args, **kwargs: [])

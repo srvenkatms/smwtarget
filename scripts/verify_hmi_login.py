@@ -71,7 +71,7 @@ def verified_records(rows, start, end):
     return records
 
 
-def check(manifest, start, end):
+def check(manifest, start, end, *, dose_demo=False):
     start, end = window(start, end)
     manifest = checked_site(manifest)
     before = identities(manifest)
@@ -88,11 +88,15 @@ def check(manifest, start, end):
     workspace = lifecycle.outputs()["foundation"]["workspaceCustomerId"]
     with azure_credentials.credential() as identity:
         rows = verify_ingestion.query(identity, workspace, query_text(start, end), columns=COLUMNS)
-    report["records"] = verified_records(rows, start, end)
+        report["records"] = verified_records(rows, start, end)
+        if dose_demo:
+            from verify_hmi_control import check as check_control
+            report["humanDoseDemo"] = check_control(identity, workspace, start, end)
     environment.write_json(path, report)
     if identities(manifest) != before:
         raise RuntimeError("VM identities changed during HMI audit verification; no acceptance")
     report["loginAuditVerified"] = True
+    report["operatorControlVerified"] = dose_demo
     report["verifiedAtUtc"] = datetime.now(timezone.utc).isoformat()
     environment.write_json(path, report)
     return report
@@ -104,8 +108,10 @@ if __name__ == "__main__":
     parser.add_argument("--github-inputs", action="store_true")
     parser.add_argument("--start", default=os.environ.get("TARGET_HMI_LOGIN_START"), required=False)
     parser.add_argument("--end", default=os.environ.get("TARGET_HMI_LOGIN_END"), required=False)
+    parser.add_argument("--verify-dose-demo", action="store_true",
+                        help="Also read-only verify human ClDoseSetpoint 1.3 then restored 1.2 and process response")
     args = parser.parse_args()
     window(args.start, args.end)
     if args.github_inputs:
         environment.github_inputs("finalize", args.manifest, Path(".local/hmi-login-context.json"))
-    check(lifecycle.load_manifest(args.manifest), args.start, args.end)
+    check(lifecycle.load_manifest(args.manifest), args.start, args.end, dose_demo=args.verify_dose_demo)

@@ -53,6 +53,11 @@ on:
         description: For update-hmi, REPLACE vm-tgt-hmi WEB UI followed by the exact reviewed workflow commit SHA; authorizes brief HTTPS interruption and rollback
         type: string
         required: false
+      hmi_dose_demo:
+        description: For verify-hmi-login, also read-only verify the human simulated dose change 1.3 then restored 1.2 with process response; never performs a control action
+        type: boolean
+        default: false
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -654,8 +659,11 @@ jobs:
         env:
           TARGET_HMI_LOGIN_START: ${{ inputs.hmi_login_start }}
           TARGET_HMI_LOGIN_END: ${{ inputs.hmi_login_end }}
+          TARGET_HMI_DOSE_DEMO: ${{ inputs.hmi_dose_demo }}
         run: |
-          python scripts/verify_hmi_login.py --manifest .local/actions-deployment.json --github-inputs
+          extra=()
+          if [[ "$TARGET_HMI_DOSE_DEMO" == "true" ]]; then extra+=(--verify-dose-demo); fi
+          python scripts/verify_hmi_login.py --manifest .local/actions-deployment.json --github-inputs "${extra[@]}"
           python scripts/runner.py verify-host
       - name: Preserve bounded human login audit evidence without credentials or control claims
         if: always() && inputs.operation == 'verify-hmi-login'
