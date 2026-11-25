@@ -86,7 +86,10 @@ def reserve(expected_vm, directory=Path(".local/hmi-command-history")):
     environment.write_json(directory / "receipt.json", journal)
     for command, digest in selected:
         current_vm = lifecycle.az("vm", "show", "--resource-group", lifecycle.GROUPS[0], "--name", "vm-tgt-hmi")
-        if hmi_vpn_access.normalized(current_vm) != expected_vm:
+        # VM show adds child-resource metadata that VM list deliberately omits.
+        current_vm.pop("resources", None)
+        if hmi_vpn_access.normalized(current_vm) != {key: value for key, value in expected_vm.items()
+                                                   if key != "resources"}:
             raise RuntimeError("Original HMI generation, principal or configuration changed; stop pruning")
         if fingerprint(read(command["name"]), prefix) != digest:
             raise RuntimeError("Completed HMI command changed after archival; stop pruning")

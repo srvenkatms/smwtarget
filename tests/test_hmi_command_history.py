@@ -32,7 +32,7 @@ def history_case(tmp_path, monkeypatch):
         if args[:3] == ("vm", "run-command", "show"):
             return copy.deepcopy(commands[args[args.index("--name") + 1]])
         if args[:2] == ("vm", "show"):
-            return copy.deepcopy(vm)
+            return {**copy.deepcopy(vm), "resources": list(commands)}
         assert args[:2] == ("resource", "delete")
         for index in range(3):
             assert (tmp_path / f"target-inspect-{10000 + index}-1.json").is_file()
