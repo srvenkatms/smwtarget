@@ -1711,9 +1711,9 @@ automatically. A write acknowledgement is not proof of process-recovery
 acceptance. Fixture tests use isolated fake transport, not real operator login
 or PLC writes.
 
-This source update is **not a live rollout receipt**. The existing deployed
-plain HMI and accepted login evidence remain valid until a separately bounded
-HMI application update is completed. Do not run full provision/finalize or
+The initial source update was **not a live rollout receipt**. The bounded
+25 November rollout and human demonstration below now provide separate live
+evidence. Do not run full provision/finalize or
 redeploy the foundation merely to change graphics. The future cloud
 security/activity UI is a distinct, read-only application; its content and
 freshness boundaries are described in the
@@ -1796,7 +1796,72 @@ login/control acceptance; failure does not silently undo an otherwise verified
 HMI image or claim overall recovery success.
 Preview, offline tests and CI do not establish the deployed graphical page,
 human login/control acceptance, internal Windows access or deferred rebuild.
-Those existing restrictions remain unchanged.
+The dated external HMI demonstration below closes only its explicitly verified
+login/control gaps; internal Windows access and deferred rebuild remain separate.
+
+### Verified external graphical HMI demonstration
+
+The first four working-demo steps were verified on **25 November 2026**:
+post-resume actual service/private-ingestion health, the deployed graphical
+HMI, external human sign-in, and a specifically approved human local command
+with matching Azure audit/process evidence.
+
+[HMI-only run `45677596292`](https://github.com/srvenkatms/smwtarget/actions/runs/45677596292)
+succeeded from source `5b901356fc856f52ec7938d092b29179d25597db`, after its
+four-job offline/Bicep/actual-Docker/OpenPLC CI passed. Only the original HMI web
+service changed image, to
+`acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:28bf4c3fe0dea1cd54b0813790f1c6d6eca58197dcf389b5664256fcb05f7a5d`.
+The original `6c7eae3e...` runtime remains cached for rollback; rollback was not
+needed. HTTPS, exact graphical template, settings, unchanged audit container
+and isolated boot hook were verified. All four original VM generations,
+principals and networking stayed unchanged. The post-update recovery receipt
+verified actual plant/HMI/collector/relay services, installed native protection,
+fresh process/HMI-health records, Linux syslog, Windows events and four
+heartbeats in private Log Analytics. This does not claim fresh native security
+event coverage or an actual boot-hook reboot test.
+
+An intervening attempt (`45671232204`) was rejected before guest-command
+creation because the HMI had reached Azure's 25 managed-command resource limit.
+The successful retry archived and released exactly three completed successful
+exact-source **read-only inspection records**, preserving their full receipts
+in the Actions artifact. No guest audit data, retained cloud evidence,
+activation/mutation command, other VM or security/network configuration was
+deleted.
+
+[Read-only audit run `45704129674`](https://github.com/srvenkatms/smwtarget/actions/runs/45704129674)
+succeeded from verifier source `441e9dd9e487842083fa1fcb21ec4df83c691470`
+and green exact CI `45702497930`, querying only the approved utility/operator
+window `20:50:32Z` through `21:14:23Z`. It matched:
+
+| Evidence | Actual UTC observation |
+|---|---|
+| Human `/login` success, VPN source `10.250.0.2` | `21:04:12.035549Z`; event `02122534-de1d-42ca-9619-413e4f06b80e` |
+| `ClDoseSetpoint=1.3` intent and successful completion | `21:05:06.673366Z` / `21:05:06.699897Z`; request `0ae09286-d517-40b2-88e5-08ac7cc175e1` |
+| Actual PLC setpoint and dosing output both 1.3 | `21:05:07.240511Z` |
+| Chlorine rose from the pre-command 1.2 baseline to 1.21 | `21:06:07.460672Z`, while setpoint/output were 1.3 |
+| Restoration to 1.2, paired intent and completion | `21:09:52.483406Z` / `21:09:52.519185Z`; request `dba79cfc-d6a1-4e25-a680-360897eae5ad` |
+| Actual restored PLC setpoint and dosing output both 1.2 | `21:09:58.233923Z`; chlorine remained 1.22 while settling |
+
+All process samples remained in automatic mode. The durable receipt reports
+`loginAuditVerified=true`, `operatorControlVerified=true`,
+`agentSignedIn=false`, `agentControlPosted=false`,
+`chlorineSettledVerified=false`, and `physicalEquipmentAcceptance=false`.
+The slow chemistry is intentional; a restored dosing output is not a claim
+that chlorine instantly settles or that physical equipment was tested.
+
+Both workflows' hosted cleanup passed. Independent Azure/GitHub inventories
+also found no temporary VM/NIC/disk or runner registrations after the rollout
+and after the audit run; the latter readback was saved at `23:39:56Z`.
+Receipts are retained locally and in bounded-retention Actions artifacts,
+not an off-site evidence backup/export/restore policy.
+The user can disconnect laptop Target VPN after the manual private-HMI session;
+private-runner Azure verification does not depend on that client VPN.
+
+This closes the four-step external working demonstration only. Whole-edge/local
+operator continuity, internal Windows/RDP sign-in, full teardown/recreation and
+retained-evidence export/restore remain separate outstanding acceptance.
+No cloud process/security UI, Perception integration, agent login/control,
+foundation/context redeployment or new role grant is implied.
 
 ### Manual GitHub Actions provision/teardown
 

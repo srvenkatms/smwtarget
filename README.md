@@ -4,7 +4,8 @@ Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
 are deployed; Search schema and reviewed context are initialized, and actual
 Linux application-health and actual private cloud-record checks passed.
-Human and fault/lifecycle acceptance remain incomplete.** Deployment is intentionally gated on
+External human HMI login/control is verified; full fault/lifecycle acceptance
+remains incomplete.** Deployment is intentionally gated on
 region/quota review, tenant access and actual identity/security prerequisites.
 The user has approved full deployment and waived the cost ceiling for a
 disposable lab; the $1,500/month budget remains an alert, not a hard cap.
@@ -15,7 +16,7 @@ is provided for an authorized Entra application administrator. After the user
 activated that role, the custom VPN app and its two approved human-group
 assignments were deployed and independently verified. Actual Target VPN sign-in,
 its Entra MFA claim, private desktop DNS and TCP connectivity are verified.
-Windows/HMI sign-in and full four-VM teardown/recreation remain unverified.
+Windows desktop sign-in and full four-VM teardown/recreation remain unverified.
 Run `45258059966` published both real tested images privately, provisioned all
 four utility VMs, verified private secret equality using the intended identities,
 and completed plant/HMI/edge bootstrap activation. Its Search credential error
@@ -28,7 +29,8 @@ capabilities. Actual checks returned fresh OpenPLC readings, verified HMI HTTPS,
 and healthy collector/relay processes. Finalizer `45293984649` proved fresh
 plant/HMI-health records, all four AMA heartbeats, three Linux Syslog sources
 and Windows events, then removed its temporary runner and registration.
-Human operator sign-in/action and fault/lifecycle acceptance remain outstanding.
+Human operator sign-in/action was still outstanding at that finalizer; the
+external HMI demonstration below subsequently closes that bounded gap.
 The first sixteen-minute cloud-loss test (`45303978946`) correctly failed:
 the collector reused TCP connections beyond the boundary's idle deadline,
 causing alternating PLC read failures while HMI collection continued. The
@@ -42,7 +44,7 @@ and OpenPLC loss rejection and recovery without PLC writes. Clean cloud replay
 `45324789201` passed the full sixteen-minute fault: all 190 original queued UUIDs
 (95 plant/process and 95 HMI/health) matched private cloud counts and digest.
 The fault rule was removed, the queue drained, and native/cleanup jobs succeeded.
-Full lifecycle/operator acceptance remains pending.
+Full lifecycle/internal-desktop acceptance remains pending.
 The user-requested overnight deallocation and morning resume preserved all four
 VM identities. Recovery `45410773840-1` subsequently verified actual
 simulator/OpenPLC/Modbus reads, HMI HTTPS, collector/relay with an empty outbox,
@@ -59,6 +61,19 @@ without rebuilding or replacing site resources. See
 [current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
 and earlier [foundation trials](docs/phase-1.md#approved-foundation-only-trial).
 
+**Working external HMI demonstration verified on 25 November 2026:** the
+[HMI-only rollout](https://github.com/srvenkatms/smwtarget/actions/runs/45677596292)
+installed the live tank/pump/sensor/Modbus graphics and verified actual service
+health and fresh private Azure process/host records. The operator manually
+signed in, changed the simulated dose setpoint from 1.2 to 1.3, observed the
+chlorine response, and restored it to 1.2.
+[Read-only Azure verification](https://github.com/srvenkatms/smwtarget/actions/runs/45704129674)
+matched the login, both intent/completion audit pairs and actual PLC process
+observations, including restored dosing output. Temporary-runner removal was
+independently verified. These are the first four working-demo steps, not full
+Phase 1, internal Windows/RDP, physical equipment or agentic-layer acceptance.
+See the [exact acceptance and boundaries](docs/phase-1.md#verified-external-graphical-hmi-demonstration).
+
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
 Bicep declares the firewall, two VPN gateways, private networking/ingestion,
@@ -72,9 +87,10 @@ operator machine -> private HMI**, without a VPN for the internal site path.
 RDP is optional desktop administration, not a prerequisite for HMI access.
 The HMI uses separate local operator
 credentials, not the Entra password. Target VPN/MFA and direct private HTTPS
-are verified. Corporate/local permission for browser CA trust is unresolved;
-HMI login and an audited operator action still require end-to-end human
-verification. RDP authentication remains a separate unresolved issue.
+are verified, including the actual external HMI sign-in and bounded simulated
+control/audit demonstration. Normal client TLS trust was observed after the
+user's manual CA import; corporate-use permission is not inferred.
+RDP authentication remains a separate unresolved issue.
 The declarative `configure-operator` operation installs only the reviewed public
 HMI CA on the owned Windows VM and verifies HTTPS from that desktop; it never
 copies private keys/passwords or bypasses certificate validation.
