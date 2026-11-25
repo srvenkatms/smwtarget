@@ -23,6 +23,7 @@ main{margin-left:185px}.topbar{min-height:70px;padding:18px 30px;border-bottom:1
 .rotor{fill:none;stroke:#8da8b7;stroke-width:3;transform-box:fill-box;transform-origin:center;animation:spin 1.5s linear infinite paused}.shaft{stroke:#58788a;stroke-width:7}.signal{stroke:#546073;stroke-width:1.5;stroke-dasharray:4 6;fill:none}.threshold{stroke:var(--amber);stroke-width:1;stroke-dasharray:4 4}.process-svg .threshold-label{font-size:10px;fill:var(--amber)}.plc-led{fill:#657684}
 .observing .plc-led{fill:var(--teal)}.observing .signal{stroke:#8d82bb}.pump-running .inlet,.outlet-running .outlet,.dosing .dose-flow{animation-play-state:running;opacity:1}.pump-running .rotor{animation-play-state:running;stroke:var(--teal)}.stale .process-svg{opacity:.5}.stale .metric strong{color:var(--muted)}
 .modbus-link{fill:none;stroke:var(--teal);stroke-width:2;marker-end:url(#modbus-arrow)}.process-svg .protocol-label{fill:var(--teal);font-size:10px}.protocol-boundary{fill:#0b1a25;stroke:#385968;stroke-width:1;stroke-dasharray:5 5}
+.measurement{fill:none;stroke:var(--blue);stroke-width:2;stroke-dasharray:5 4;marker-end:url(#measurement-arrow)}.process-svg .measurement-label{fill:var(--blue);font-size:10px}
 .diagram-caption{font-size:10px;line-height:1.8;border-top:1px solid var(--line);padding-top:12px;margin-top:8px}.legend{display:flex;gap:17px;flex-wrap:wrap;font-size:10px;color:var(--muted)}.legend i{display:inline-block;width:13px;height:3px;vertical-align:middle;margin-right:6px;background:var(--blue)}.legend .purple{background:var(--purple)}.legend .amber{background:var(--amber)}
 .trend{width:100%;height:100px;display:block;background:#0b1a25;border:1px solid #263d4b;border-radius:6px;margin-top:15px}.trend-grid{stroke:#263d4b;stroke-width:1}.trend-line{fill:none;stroke:var(--teal);stroke-width:2;vector-effect:non-scaling-stroke}.trend-labels{display:flex;justify-content:space-between;color:var(--muted);font-size:10px;margin-top:6px}
 label{display:block;color:#ccdae3;font-size:11px;margin:14px 0 6px}input,select{width:100%;background:#0b1925;border:1px solid #38505e;border-radius:6px;color:var(--ink);padding:10px 11px;min-width:0}button{display:inline-flex;justify-content:center;align-items:center;gap:8px;border:1px solid #38505e;border-radius:6px;background:#162d39;color:#d9e7ee;padding:9px 13px;font-size:11px;min-height:37px}.primary{background:var(--teal);color:#08291e;border-color:var(--teal);font-weight:650}.wide{width:100%;margin-top:16px}
@@ -61,11 +62,12 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
         <div id="reading-status" class="status-line" role="status" aria-live="polite">No readings yet. Sign in with your local HMI account.</div>
         <div class="diagram-scroll">
         <svg id="plant-diagram" class="process-svg" viewBox="0 0 920 670" role="img" aria-labelledby="process-title process-description">
-          <title id="process-title">Local water treatment process and Modbus TCP paths</title><desc id="process-description">No current observation. Sign in to read the PLC. Modbus paths below are a logical architecture, not packet capture.</desc>
-          <defs><linearGradient id="water-gradient" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#348ab5" stop-opacity=".85"/><stop offset="1" stop-color="#174d70"/></linearGradient><clipPath id="tank-clip"><rect x="547" y="137" width="196" height="206" rx="9"/></clipPath><marker id="modbus-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#62e1c4"/></marker></defs>
-          <path class="signal" d="M350 94V130H155V246M410 60H648V100"/>
-          <rect class="equipment" x="290" y="27" width="120" height="67" rx="7"/><circle class="plc-led" cx="306" cy="43" r="4"/><text class="device-title" x="351" y="55">OpenPLC</text><text id="plc-state" x="351" y="76">AWAITING READ</text>
-          <rect class="equipment" x="625" y="27" width="153" height="65" rx="10"/><text class="device-title" x="701" y="52">SENSORS</text><text id="sensor-reading" x="701" y="73">LEVEL -- / CL --</text>
+          <title id="process-title">Local water treatment process and Modbus TCP paths</title><desc id="process-description">Tank level measurement flows to the sensors, then to the PLC. No current observation. Sign in to read the PLC. Modbus paths below are a logical architecture, not packet capture.</desc>
+          <defs><linearGradient id="water-gradient" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#348ab5" stop-opacity=".85"/><stop offset="1" stop-color="#174d70"/></linearGradient><clipPath id="tank-clip"><rect x="547" y="137" width="196" height="206" rx="9"/></clipPath><marker id="modbus-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#62e1c4"/></marker><marker id="measurement-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#69c7f5"/></marker></defs>
+          <path class="signal" d="M350 94V130H155V246"/>
+          <path id="sensor-plc-signal" class="measurement" d="M625 60H410"/><text class="measurement-label" x="520" y="47">SENSOR FEEDBACK</text>
+          <rect id="local-plc" class="equipment" x="290" y="27" width="120" height="67" rx="7"/><circle class="plc-led" cx="306" cy="43" r="4"/><text class="device-title" x="351" y="55">OpenPLC</text><text id="plc-state" x="351" y="76">AWAITING READ</text>
+          <rect id="level-sensors" class="equipment" x="625" y="27" width="153" height="65" rx="10"/><text class="device-title" x="701" y="52">SENSORS</text><text id="sensor-reading" x="701" y="73">LEVEL -- / CL --</text>
           <rect class="equipment" x="65" y="53" width="83" height="72" rx="10"/><path class="dose-pipe" d="M108 125V165H507V170H539"/><path class="flow dose-flow" d="M108 125V165H507V170H539"/><text class="device-title" x="107" y="79">DOSING</text><text id="dose-reading" class="reading" x="107" y="103">--</text><text x="109" y="37">PLC DOSE OUTPUT</text>
           <path class="pipe" d="M36 285H239M321 285H433V195H540"/><path class="flow inlet" d="M36 285H239M321 285H433V195H540"/>
           <path class="pipe" d="M750 315H871"/><path class="flow outlet" d="M750 315H871"/><path d="M863 304L879 315L863 326" fill="none" stroke="#688c9f" stroke-width="2"/>
@@ -74,7 +76,8 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
           <circle class="equipment" cx="280" cy="285" r="41"/><g class="rotor"><circle cx="280" cy="285" r="23"/><path d="M280 261L288 280L304 285L284 293L280 309L272 289L256 285L275 277Z"/></g>
           <text class="device-title" x="155" y="350">MOTOR</text><text x="155" y="370">FOLLOWS PLC OUTPUT</text><text class="device-title" x="280" y="350">PUMP</text><text id="diagram-pump-state" class="reading" x="280" y="370">NO CURRENT DATA</text>
           <text x="64" y="259">SOURCE</text><text class="device-title" x="821" y="348">TO DISTRIBUTION</text><text id="diagram-flow" x="821" y="368">OUTLET -- % / MIN</text>
-          <rect class="tank-shell" x="540" y="130" width="210" height="220" rx="14"/><g clip-path="url(#tank-clip)"><rect id="tank-water" class="water" x="547" y="343" width="196" height="0"/></g>
+          <rect id="storage-tank" class="tank-shell" x="540" y="130" width="210" height="220" rx="14"/><g clip-path="url(#tank-clip)"><rect id="tank-water" class="water" x="547" y="343" width="196" height="0"/></g>
+          <path id="tank-level-signal" class="measurement" d="M701 130V92"/><circle cx="701" cy="130" r="4" fill="#0a1a26" stroke="#69c7f5" stroke-width="2"/><text class="measurement-label" x="789" y="113">TANK LEVEL SIGNAL</text>
           <path id="high-line" class="threshold" d="M548 157H741"/><path id="low-line" class="threshold" d="M548 261H741"/>
           <text id="high-label" class="threshold-label" x="795" y="160">HIGH --</text><text id="low-label" class="threshold-label" x="795" y="264">LOW --</text>
           <text id="tank-label" class="big-reading" x="645" y="244">-- %</text><text x="645" y="269" style="fill:#cadde8">STORAGE TANK</text><text x="645" y="379">SIMULATED TANK &amp; SENSORS</text>
@@ -92,8 +95,8 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
           <text x="460" y="650">* HUMAN-CONFIRMED SETPOINTS ONLY / NO CLOUD PLC WRITES / NOT PACKET CAPTURE</text>
         </svg>
         </div>
-        <div class="legend"><span><i></i>Water path</span><span><i class="purple"></i>Dosing output</span><span><i class="amber"></i>PLC low / high setpoints</span></div>
-        <p class="diagram-caption">Tank height follows the observed level. Motor and pump animation follows PLC PumpState, not separate motor feedback. Outlet animation follows the flow register; consumption can continue with the pump off. The Modbus diagram shows request direction; responses return on the same connection. FC03 reads holding registers; the HMI uses FC06 for an explicitly confirmed setpoint write. Browser access is HTTPS, not direct Modbus. Lines are illustrative, not captured network packets.</p>
+        <div class="legend"><span><i></i>Water path</span><span><i style="height:0;border-top:2px dashed var(--blue);background:none"></i>Simulated sensor measurement</span><span><i class="purple"></i>Dosing output</span><span><i class="amber"></i>PLC low / high setpoints</span></div>
+        <p class="diagram-caption">Tank height follows the observed level. Blue dashed arrows show tank level measurement to the sensors and sensor feedback to the PLC; they are illustrative simulated signals, not installed field wiring. Motor and pump animation follows PLC PumpState, not separate motor feedback. Outlet animation follows the flow register; consumption can continue with the pump off. The Modbus diagram shows request direction; responses return on the same connection. FC03 reads holding registers; the HMI uses FC06 for an explicitly confirmed setpoint write. Browser access is HTTPS, not direct Modbus. Lines are illustrative, not captured network packets.</p>
       </section>
       <section class="card">
         <div class="card-head"><div><div class="section-index">THIS BROWSER SESSION</div><h2>Tank level trend</h2></div><span class="badge">0-100% / SESSION READS</span></div>
@@ -154,7 +157,7 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
     fresh = false; document.body.classList.add("stale");
     $("plant-diagram").classList.remove("observing","pump-running","outlet-running","dosing");
     $("plc-state").textContent = "NO CURRENT READ";
-    $("process-description").textContent = "Stale or unavailable readings. Animations stopped; controls disabled.";
+    $("process-description").textContent = "Tank level measurement flows to the sensors, then to the PLC. Stale or unavailable readings. Animations stopped; controls disabled.";
     $("connection-badge").classList.remove("fresh"); $("connection-label").textContent = lastRead ? "STALE / NOT LIVE" : "NO CURRENT DATA";
     $("reading-status").textContent = reason; $("reading-status").classList.remove("good");
     if (history.length && history[history.length - 1] !== null) history.push(null);
@@ -206,7 +209,7 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
     }
     $("plant-diagram").classList.add("observing"); $("plant-diagram").classList.toggle("pump-running", values.PumpState === 1);
     $("plant-diagram").classList.toggle("outlet-running", values.FlowPctPerMin > 0); $("plant-diagram").classList.toggle("dosing", values.DoseRate > 0);
-    $("process-description").textContent = `Observed tank ${format(values.TankLevelPct)} percent, pump ${values.PumpState ? "running" : "off"}, chlorine ${format(values.ClResidual)} mg/L. Modbus paths are logical architecture, not captured packets.`;
+    $("process-description").textContent = `Tank level measurement flows to the sensors, then to the PLC. Observed tank ${format(values.TankLevelPct)} percent, pump ${values.PumpState ? "running" : "off"}, chlorine ${format(values.ClResidual)} mg/L. Modbus paths are logical architecture, not captured packets.`;
     $("values").textContent = JSON.stringify(values, null, 2); history.push({level:values.TankLevelPct, at:lastRead});
     if (history.length > 60) history.splice(0, history.length - 60);
     let path = "", connected = false;

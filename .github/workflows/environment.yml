@@ -21,6 +21,7 @@ on:
           - verify-native
           - verify-recovery
           - verify-hmi-login
+          - update-hmi
           - diagnose-operator-login
           - configure-native
           - teardown
@@ -48,6 +49,10 @@ on:
         description: For verify-hmi-login, inclusive UTC end (YYYY-MM-DDTHH:MM:SSZ), within the last day
         type: string
         required: false
+      hmi_update_approval:
+        description: For update-hmi, REPLACE vm-tgt-hmi WEB UI followed by the exact reviewed workflow commit SHA; authorizes brief HTTPS interruption and rollback
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -68,7 +73,7 @@ jobs:
           PYTHONPATH=scripts python -c "from environment import authorize_github; authorize_github()"
   bicep-build:
     needs: owner-authorization
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login' || inputs.operation == 'diagnose-operator-login' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'configure-operator' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login' || inputs.operation == 'update-hmi' || inputs.operation == 'diagnose-operator-login' || inputs.operation == 'verify-boundaries' || inputs.operation == 'accept-plant-loss' || inputs.operation == 'repair-collector' || inputs.operation == 'verify-native' || inputs.operation == 'configure-native' || inputs.operation == 'preflight' || inputs.operation == 'restore-runtime-secrets' || inputs.operation == 'foundation-trial'
     uses: ./.github/workflows/bicep-build.yml
     with:
       publish-artifact: true
@@ -378,7 +383,7 @@ jobs:
           PY
   bootstrap:
     needs: [owner-authorization, bicep-build]
-    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login'
+    if: inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login' || inputs.operation == 'update-hmi'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -394,6 +399,7 @@ jobs:
       TARGET_FINALIZE_PROVISION_REFERENCE: ${{ inputs.provision_reference }}
       TARGET_RUN_READ_TOKEN: ${{ github.token }}
       TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
+      TARGET_HMI_UPDATE_APPROVAL: ${{ inputs.hmi_update_approval }}
       TARGET_BICEP_DIRECTORY: .local/bicep
       TARGET_BICEP_MANIFEST_SHA256: ${{ needs.bicep-build.outputs.manifest-sha256 }}
       TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
@@ -438,6 +444,9 @@ jobs:
           validate(__import__("json").loads(Path(".local/actions-context.json").read_text()), approved=True)
           lifecycle.parameters(manifest)
           PY
+      - name: Require source-bound HMI interruption and rollback approval before any paid runner
+        if: inputs.operation == 'update-hmi'
+        run: python scripts/hmi_update.py --check
       - name: Reject an unbounded HMI login query before login or paid runner creation
         if: inputs.operation == 'verify-hmi-login'
         env:
@@ -468,16 +477,17 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: python scripts/runner.py prepare --manifest .local/actions-deployment.json --context-file .local/actions-context.json
       - name: Build and exercise both real images BEFORE paid foundation creation
-        if: inputs.operation == 'provision'
+        if: inputs.operation == 'provision' || inputs.operation == 'update-hmi'
         run: |
           PYTHONPATH=scripts python -c "from environment import prepare_images; prepare_images()"
+          python scripts/hmi_update.py --test-image
           python scripts/images.py export --archive .local/target-images.tar
       - name: Bind bounded image archive to this operation
-        if: inputs.operation == 'provision'
+        if: inputs.operation == 'provision' || inputs.operation == 'update-hmi'
         id: archive
         run: echo "sha256=$(python scripts/runner.py hash --archive .local/target-images.tar)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: inputs.operation == 'provision'
+        if: inputs.operation == 'provision' || inputs.operation == 'update-hmi'
         with:
           name: target-images-${{ steps.metadata.outputs.run-ref }}
           path: .local/target-images.tar
@@ -504,7 +514,7 @@ jobs:
 
   provision:
     needs: [owner-authorization, bootstrap, bicep-build]
-    if: (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login') && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
+    if: (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login' || inputs.operation == 'update-hmi') && needs.bootstrap.outputs.run-ref == format('{0}-{1}', github.run_id, github.run_attempt)
     runs-on: ${{ needs.bootstrap.outputs.runner-label }}
     timeout-minutes: 180
     permissions:
@@ -516,6 +526,7 @@ jobs:
       TARGET_RUN_READ_TOKEN: ${{ github.token }}
       TARGET_FINALIZE_PROVISION_REFERENCE: ${{ inputs.provision_reference }}
       TARGET_RESUME_FOUNDATION_REFERENCE: ${{ inputs.foundation_reference }}
+      TARGET_HMI_UPDATE_APPROVAL: ${{ inputs.hmi_update_approval }}
       TARGET_BICEP_DIRECTORY: .local/bicep
       TARGET_BICEP_MANIFEST_SHA256: ${{ needs.bicep-build.outputs.manifest-sha256 }}
       TARGET_MANIFEST_JSON: ${{ secrets.TARGET_MANIFEST_JSON }}
@@ -555,7 +566,7 @@ jobs:
           subscription-id: cdc3a3af-3639-47eb-89d6-31497f8b169f
       - run: python scripts/runner.py verify-host
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: inputs.operation == 'provision'
+        if: inputs.operation == 'provision' || inputs.operation == 'update-hmi'
         with:
           name: target-images-${{ needs.bootstrap.outputs.run-ref }}
           path: .local
@@ -574,6 +585,23 @@ jobs:
           python scripts/environment.py finalize --manifest .local/actions-deployment.json --github-inputs \
             --context-file .local/actions-context.json
           python scripts/runner.py verify-host
+
+      - name: Replace only the original HMI web image with verified failure rollback
+        if: inputs.operation == 'update-hmi'
+        env:
+          TARGET_IMAGE_SHA: ${{ needs.bootstrap.outputs.image-sha }}
+        run: |
+          python scripts/hmi_update.py --manifest .local/hmi-update-deployment.json \
+            --archive .local/target-images.tar --archive-sha256 "$TARGET_IMAGE_SHA"
+          python scripts/runner.py verify-host
+      - name: Preserve partial or complete HMI-only replacement evidence
+        if: always() && inputs.operation == 'update-hmi'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hmi-update-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .local/hmi-update-receipt.json
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Prove bounded powered-site cloud loss and exact private replay
         if: inputs.operation == 'accept-cloud-loss'
@@ -665,7 +693,7 @@ jobs:
 
   cleanup:
     needs: [owner-authorization, bootstrap, provision]
-    if: always() && (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login') && needs.owner-authorization.result == 'success'
+    if: always() && (inputs.operation == 'provision' || inputs.operation == 'finalize' || inputs.operation == 'accept-cloud-loss' || inputs.operation == 'verify-recovery' || inputs.operation == 'verify-hmi-login' || inputs.operation == 'update-hmi') && needs.owner-authorization.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

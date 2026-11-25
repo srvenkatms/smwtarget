@@ -39,6 +39,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: docker build -t target-runtime:test -f site/Dockerfile .
       - run: docker build -t target-openplc:test site/openplc
+      - name: Check the exact containerized HMI template and private API behavior
+        run: python scripts/hmi_update.py --test-image --image target-runtime:test
       - run: python -m pytest -m openplc --junitxml=actual-openplc.xml
       - name: Record actual runtime results
         if: always()

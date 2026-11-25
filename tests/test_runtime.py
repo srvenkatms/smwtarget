@@ -161,6 +161,29 @@ def test_graphical_hmi_is_packaged_without_weakening_private_api_access(hmi, mon
     unavailable.assert_not_called()
 
 
+def test_tank_level_signal_connects_the_tank_to_sensors_and_then_plc(hmi):
+    import re
+    from xml.etree import ElementTree
+
+    html = hmi.app.test_client().get("/", base_url="https://hmi.local").get_data(as_text=True)
+    start = html.index('<svg id="plant-diagram"')
+    diagram = ElementTree.fromstring(html[start:html.index("</svg>", start) + len("</svg>")])
+    nodes = {node.get("id"): node for node in diagram.iter() if node.get("id")}
+    tank, sensors, plc = (nodes[name] for name in ("storage-tank", "level-sensors", "local-plc"))
+    x, tank_y, sensor_y = map(float, re.fullmatch(
+        r"M(\d+) (\d+)V(\d+)", nodes["tank-level-signal"].get("d")).groups())
+    assert float(tank.get("x")) <= x <= float(tank.get("x")) + float(tank.get("width"))
+    assert tank_y == float(tank.get("y"))
+    assert float(sensors.get("x")) <= x <= float(sensors.get("x")) + float(sensors.get("width"))
+    assert sensor_y == float(sensors.get("y")) + float(sensors.get("height"))
+    sensor_x, y, plc_x = map(float, re.fullmatch(
+        r"M(\d+) (\d+)H(\d+)", nodes["sensor-plc-signal"].get("d")).groups())
+    assert sensor_x == float(sensors.get("x"))
+    assert plc_x == float(plc.get("x")) + float(plc.get("width"))
+    assert all(float(box.get("y")) <= y <= float(box.get("y")) + float(box.get("height"))
+               for box in (sensors, plc))
+
+
 def test_hmi_auth_csrf_audit_and_no_gateway_control_api(hmi):
     client = hmi.app.test_client()
     assert client.get("/values", base_url="https://hmi.local").status_code == 401

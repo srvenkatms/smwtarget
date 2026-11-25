@@ -1,5 +1,6 @@
 """Read-only guest service probes; never starts software or sends PLC writes."""
 import argparse
+import base64
 from contextlib import closing
 import json
 from pathlib import Path
@@ -86,10 +87,12 @@ def container_diagnostics(name, state):
             "unprivilegedPortStart": command("sysctl", "-n", "net.ipv4.ip_unprivileged_port_start")}
 
 
-def guest_health(config):
+def guest_health(config, hmi_image=None):
     role = config["role"]
     if role not in CONTAINERS:
         raise ValueError("Unsupported site health role")
+    if hmi_image is None and (ROOT / "hmi-ui-state.json").exists():
+        raise ValueError("HMI image override requires the declared maintenance source for verification")
     services = {service: command("systemctl", "show", "--property=ActiveState", "--value", service)
                 for service in ("target-bootstrap", "docker", "rsyslog", "azuremonitoragent")}
     if any(state != "active" for state in services.values()):
@@ -107,6 +110,8 @@ def guest_health(config):
             "docker", "inspect", "--format", '{"image":{{json .Config.Image}},"state":{{json .State}}}', name))
         state = inspected["state"]
         expected = config["openplcImage"] if name == "target-openplc" else config["runtimeImage"]
+        if name == "target-hmi" and hmi_image is not None:
+            expected = hmi_image
         if (inspected["image"] != expected or state.get("Running") is not True
                 or state.get("Restarting") is not False
                 or name == "target-openplc" and state.get("Health", {}).get("Status") != "healthy"):
@@ -164,10 +169,18 @@ def inspect_site(manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--guest", action="store_true")
+    parser.add_argument("--hmi-update-source")
     parser.add_argument("--manifest")
     args = parser.parse_args()
     if args.guest:
-        print(json.dumps(guest_health(json.loads((ROOT / "config.json").read_text()))))
+        config = json.loads((ROOT / "config.json").read_text())
+        hmi_image = None
+        if args.hmi_update_source:
+            source = base64.b64decode(args.hmi_update_source, validate=True).replace(b"\r\n", b"\n")
+            namespace = {"__name__": "declared_hmi_update"}
+            exec(compile(source, "declared-hmi-update", "exec"), namespace)
+            hmi_image = namespace["active_image"](config, source)
+        print(json.dumps(guest_health(config, hmi_image)))
     elif args.manifest:
         import lifecycle
         inspect_site(lifecycle.load_manifest(args.manifest))

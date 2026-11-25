@@ -6,6 +6,30 @@ import os
 from lifecycle import ROOT, SUBSCRIPTION, context, preparation_gates, load_manifest, outputs, run
 
 
+def publish_hmi_runtime(registry, source_sha):
+    import re
+    from verify import private_endpoint
+    if not re.fullmatch(r"[a-f0-9]{40}", source_sha):
+        raise ValueError("HMI image publication requires an immutable source commit")
+    private_endpoint("https://" + registry)
+    context()
+    image = "target-runtime:build"
+    original = run(["docker", "image", "inspect", "--format", "{{.Id}}", image]).strip()
+    target = f"{registry}/target-runtime:hmi-{source_sha}"
+    try:
+        run(["az", "acr", "login", "--name", registry.split(".")[0], "--subscription", SUBSCRIPTION],
+            capture=False, env={**os.environ, "AZURE_ACR_AUDIENCE_RESOURCE": "https://management.core.windows.net/"})
+        run(["docker", "tag", image, target])
+        run(["docker", "push", target], capture=False)
+        candidates = json.loads(run(["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", target]))
+        matches = [digest for digest in candidates if digest.startswith(f"{registry}/target-runtime@sha256:")]
+        if len(matches) != 1 or run(["docker", "image", "inspect", "--format", "{{.Id}}", target]).strip() != original:
+            raise RuntimeError("Published HMI image is not the exact tested archive image")
+        return matches[0]
+    finally:
+        run(["docker", "logout", registry])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["build", "publish", "export"])

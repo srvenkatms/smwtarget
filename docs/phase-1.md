@@ -1686,6 +1686,9 @@ consumption can continue with the pump off; motor animation is inferred from
 the pump output register, not independent motor feedback. Missing or invalid
 readings never become default zeros. A browser-session trend shows actual
 observations and gaps, not generated historical data.
+Blue dashed arrows explicitly connect tank level to the sensors and their
+feedback to the PLC. They illustrate the simulated measurement relationship,
+not installed field wiring or live packet capture.
 
 The same picture labels Modbus TCP502 from the HMI application and the read-only
 DMZ collector to the plant protocol filter, then local TCP1502 to OpenPLC.
@@ -1715,6 +1718,65 @@ redeploy the foundation merely to change graphics. The future cloud
 security/activity UI is a distinct, read-only application; its content and
 freshness boundaries are described in the
 [target UI responsibilities](target-architecture.md#operator-and-security-ui-responsibilities).
+
+### Bounded graphical HMI rollout
+
+The manual `update-hmi` operation is separate from full `provision`/`finalize`.
+It requires the original provision reference `45258059966-1`, foundation
+reference `45224138126-1`, and the exact approval
+`REPLACE vm-tgt-hmi WEB UI <reviewed workflow commit SHA>`. Obtain the human's
+explicit interruption/rollback consent before dispatch; coordination or generic
+completion instructions do not provide that consent.
+
+The hosted build tests the actual images and the isolated HMI template/private
+API, then hashes its image archive. One existing-policy temporary private runner
+verifies that archive and publishes only the runtime image under a source-specific
+tag, returning its immutable registry digest. The compiled
+`infra/hmi-update.bicep` declares only a managed command on the existing
+`vm-tgt-hmi`; it cannot select another VM. No foundation, full site deployment,
+context/Search publication, additional role, DNS/firewall change or control
+write is part of this operation.
+
+Before replacement, the guest checks original configuration, IMDS VM generation,
+current HMI/audit image and confinement, previous-image availability, and normal
+certificate-verified private HTTPS. It clones the existing HMI Docker
+configuration, changing only its image. Authentication/session keys, CSRF,
+TLS material, environment and audit/data mounts remain unchanged. The audit
+container must retain its identity, configuration and running process; retained
+audit row count and maximum ID must not decrease. No passwords, session tokens,
+audit bodies or operator login enter the receipt.
+
+Only the HMI web container is interrupted. On a checked failure, the guest
+restores the previous pinned service and verifies HTTPS/configuration/audit
+preservation before reporting verified rollback. The previous image stays
+cached. Docker/VM failure or unavailable readback can prevent verified rollback;
+the operation then remains failed/unverified and requires explicit recovery.
+Allow roughly ten minutes for bounded checks and rollback, not a guaranteed
+three-minute outage limit. Image pull occurs before interruption. Existing
+session keys are preserved, but the normal fifteen-minute session expiry still
+applies.
+
+Successful replacement installs an isolated `target-hmi-ui.service` ordered
+after the original bootstrap. Its failure does not trigger the original shared
+bootstrap's restart loop or repeatedly recreate the audit container. A failed
+later-boot replacement restores the original image where possible, records
+`/opt/target/hmi-ui-failed`, and blocks automatic retry/graphical acceptance.
+Foreign or different maintenance state is not overwritten; this bounded initial
+update does not authorize a subsequent update or recovery. Installing this
+mechanism is not proof of an actual reboot test.
+
+The host records success only with complete guest evidence and unchanged original
+four-VM generation/principal/network snapshots. Failed ARM commands receive an
+exact command readback; missing, still-running or mismatched-image rollback
+evidence is explicitly unverified. The independent hosted cleanup job runs even
+after failure and verifies removal of the exact temporary Azure runner resources
+and GitHub registration. Its absence must also be independently checked before
+claiming live completion.
+
+**Readiness, not live acceptance:** this operation has not yet been dispatched.
+Preview, offline tests and CI do not establish the deployed graphical page,
+human login/control acceptance, internal Windows access or deferred rebuild.
+Those existing restrictions remain unchanged.
 
 ### Manual GitHub Actions provision/teardown
 

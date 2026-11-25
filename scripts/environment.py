@@ -42,7 +42,7 @@ def github_inputs(action, manifest_path, context_path):
     """Materialize owner-authorized repository inputs without logging secrets."""
     authorize_github()
     data = json.loads(os.environ["TARGET_MANIFEST_JSON"])
-    if action in ("provision", "finalize"):
+    if action in ("provision", "finalize", "update-hmi"):
         policy = data.get("fullDeployment")
         if isinstance(policy, dict) and policy.get("workspaceGeneration") == "workflow-run":
             from runner import reference
@@ -60,8 +60,10 @@ def github_inputs(action, manifest_path, context_path):
                 raise ValueError("Finalization requires an exact completed provision run reference")
             policy["finalizeProvisionReference"] = finalize
             policy.setdefault("resumeFoundationReference", finalize)
-        if (action == "finalize") != bool(finalize):
+        if (action in ("finalize", "update-hmi")) != bool(finalize):
             raise ValueError("Finalization requires its explicit operation and original provision reference")
+        if action == "update-hmi" and not resume:
+            raise ValueError("HMI replacement requires the separate original foundation reference")
         ssh_path = manifest_path.with_suffix(".pub")
         ssh_path.parent.mkdir(parents=True, exist_ok=True)
         ssh_path.write_text(os.environ["TARGET_SSH_PUBLIC_KEY"].strip(), encoding="utf-8")

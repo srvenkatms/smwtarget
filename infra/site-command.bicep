@@ -52,7 +52,7 @@ resource command 'Microsoft.Compute/virtualMachines/runCommands@2024-07-01' = {
         : operation == 'trust-hmi-ca'
         ? loadTextContent('../scripts/operator_trust.ps1')
         : operation == 'inspect'
-        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/site_health.py'))} | base64 -d | python3 - --guest'
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/site_health.py'))} | base64 -d | python3 - --guest --hmi-update-source ${base64(loadTextContent('../scripts/hmi_update_guest.py'))}'
         : operation == 'repair-logging' || operation == 'repair-binding'
           ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/repair_logging.py'))} | base64 -d | python3 - --operation ${operation} --guest-bootstrap ${base64(loadTextContent('../scripts/vm_bootstrap.py'))}'
           : 'set -eu\ncloud-init status --wait >/dev/null\npython3 /opt/target/site_command.py ${operation}'
