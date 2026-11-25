@@ -196,6 +196,26 @@ def same_audit(before, after):
             and all(before["State"].get(key) == after["State"].get(key) for key in ("Pid", "StartedAt")))
 
 
+def inspect_original(spec, helper, engine=None):
+    engine = engine or Docker()
+    config = json.loads((ROOT / "config.json").read_text())
+    checked_spec(spec, config)
+    if sha(helper) != spec["helperSha256"]:
+        raise ValueError("HMI inspection helper differs from reviewed source")
+    observed = {}
+    for name in ("target-hmi", "target-audit"):
+        current = engine.inspect(name)
+        if current["Name"] != "/" + name or current["Config"]["Image"] != spec["previousImage"]:
+            raise ValueError("Read-only inspection requires the original named pinned services")
+        observed[name] = {
+            "name": current["Name"], "running": current["State"]["Running"],
+            "config": {key: current["Config"].get(key) for key in ("Image", "User", "Entrypoint", "Cmd")},
+            "host": {key: current["HostConfig"].get(key) for key in
+                     ("NetworkMode", "ReadonlyRootfs", "Privileged", "AutoRemove",
+                      "CapDrop", "CapAdd", "SecurityOpt", "Binds")}}
+    return {"operation": "inspect-original-hmi", "readOnly": True, "observed": observed}
+
+
 def replace(spec, helper, engine=None):
     engine = engine or Docker()
     config = json.loads((ROOT / "config.json").read_text())
@@ -312,6 +332,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spec")
     parser.add_argument("--self-source")
+    parser.add_argument("--inspect-only", action="store_true")
     parser.add_argument("--boot", action="store_true")
     args = parser.parse_args()
     if args.boot:
@@ -321,4 +342,4 @@ if __name__ == "__main__":
         source = base64.b64decode(args.self_source, validate=True).replace(b"\r\n", b"\n")
     else:
         parser.error("Exact spec/helper or --boot required")
-    print(json.dumps(replace(spec, source)))
+    print(json.dumps(inspect_original(spec, source) if args.inspect_only else replace(spec, source)))

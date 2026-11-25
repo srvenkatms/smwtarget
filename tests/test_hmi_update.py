@@ -132,6 +132,17 @@ def test_update_preserves_all_settings_and_audit_and_records_verified_boot_state
     assert all("audit/" not in path for method, path in engine.calls if method != "GET")
 
 
+def test_original_service_inspection_returns_no_environment_and_never_mutates(rollout):
+    spec, engine, _ = rollout
+    before = copy.deepcopy(engine.containers)
+    result = guest.inspect_original(spec, SOURCE, engine)
+    assert result["readOnly"] is True
+    assert result["observed"]["target-hmi"]["config"]["Image"] == OLD
+    assert "Env" not in json.dumps(result) and "FIXTURE_ONLY" not in json.dumps(result)
+    assert engine.containers == before and not guest.STATE.exists()
+    assert all(method == "GET" for method, path in engine.calls)
+
+
 @pytest.mark.parametrize("change", ["generation", "role", "image", "confinement", "helper"])
 def test_drift_is_rejected_before_any_service_replacement(rollout, monkeypatch, change):
     spec, engine, metadata = rollout

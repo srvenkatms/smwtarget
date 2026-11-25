@@ -1773,7 +1773,18 @@ after failure and verifies removal of the exact temporary Azure runner resources
 and GitHub registration. Its absence must also be independently checked before
 claiming live completion.
 
-**Readiness, not live acceptance:** this operation has not yet been dispatched.
+The same HMI-only compiled command supports `inspectOnly=true` for guarded
+read-only diagnosis of the original pinned services' command, user, mounts and
+confinement. It excludes environment contents, secrets, audit bodies, login
+and process writes; it does not create a private runner or replace a container.
+
+**Initial live attempt, not acceptance:** user-approved run `45555964378` from
+source `b33a064` stopped at the original-service/confinement guard before the
+replacement transaction. Its receipt reports unchanged four-VM/network
+snapshots; hosted cleanup succeeded, and independent Azure/GitHub reads found
+no temporary runner. No rollback was required by that pre-transaction failure,
+but the receipt correctly does not claim verified rollback without guest
+evidence. A scoped read-only confinement diagnosis is required before correction.
 Preview, offline tests and CI do not establish the deployed graphical page,
 human login/control acceptance, internal Windows access or deferred rebuild.
 Those existing restrictions remain unchanged.
