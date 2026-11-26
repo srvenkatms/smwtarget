@@ -689,7 +689,7 @@ not locally hosted lab servers; no client installation is performed by this desi
 
 ### 5.1 Perception availability and adoption gate
 
-**Availability checked November 18, 2026:** Microsoft's November 17 announcement
+**Availability rechecked November 26, 2026 (UTC):** Microsoft's November 17 announcement
 states that Microsoft Perception is generally available. Feature status is not
 uniform; use the following distinctions rather than calling every integration GA.
 
@@ -703,11 +703,86 @@ uniform; use the following distinctions rather than calling every integration GA
 
 Sources: [Microsoft GA and feature-status announcement](https://www.microsoft.com/en-us/security/blog/2026/11/17/security-for-the-agentic-era-powered-by-microsoft-perception/)
 and [Perception playbook details](https://techcommunity.microsoft.com/blog/perception-blog/whats-new-with-microsoft-perception-at-ignite-2026/4571834).
+The September-updated [getting-started article](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
+still carries the earlier limited-preview notice. That older notice does not
+supersede the November GA announcement, but its setup/role guidance must be
+confirmed against the actual tenant rather than treated as a GA entitlement.
 GA does not establish entitlement, rollout, region/cloud support or availability
 in our CPI tenant. Before activation, verify tenant access, supported data/alert
 coverage, permissions, residency/retention, consumption pricing and approved
 budget. Perception and Security Copilot chat are priced separately; do not assume
 existing model or Microsoft 365 entitlement includes Perception usage.
+
+#### Working-demo step 5: supported interface and remaining readiness gates
+
+Microsoft's November 19 technical documentation now identifies the HTTP MCP
+endpoint **`https://perception.microsoft.com/mcp`** and its actual tools,
+response objects, supported client setup and prerequisites. This is a supported
+integration contract, not a speculative generic security connector:
+[MCP overview](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-mcp),
+[tool contract](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-mcp-tools-contract),
+and [Copilot CLI setup](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-mcp-copilot-cli).
+The announcement still classifies external MCP/API integrations as preview.
+No server was installed/connected, consent granted, agent enabled, or
+Perception session started by this readiness assessment.
+
+| Gate | Verified foundation or published requirement | Current Target boundary |
+|---|---|---|
+| Supported interface | Official HTTP MCP endpoint and discovery/session/output contracts are documented | Contract identified; a real authenticated connection in the Target tenant is not yet verified |
+| Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | Unverified; healthy Defender sensors/native hunting do not establish Perception onboarding |
+| Human permissions | Published guidance requires Security Reader to view/use sessions and Security Admin for agent setup; cost management requires Security Administrator | Existing Global Reader native-event access is not proof of effective Perception roles; inspect current rights before proposing any grant |
+| Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and any MDE device-group scoping must cover required resources | No Perception identity/group configuration is accepted; use only the four generation-bound Target MDE devices, not tenant-wide default scope or the Actions deployment identity |
+| Blue-only analysis policy | Inspect each selected agent's actual permissions and playbook agents; approval-before-action alone is insufficient | Enforcement is unverified; no red/green playbooks, endpoint isolation, account revocation, firewall changes, host administration or OT credentials |
+| Genuine investigation input | Playbook trigger definitions specify case-sensitive keys, accepted types and entity formats | Use an actual supported Target incident/alert reference; PLC EventIds, Azure Monitor alerts and arbitrary KQL rows are not assumed to be valid Defender incident IDs |
+| Utility evidence compatibility | Target native process/file/network evidence and four MDE bindings were accepted separately; process/HMI audit lives in private Log Analytics | This is usable foundation, not proof that Perception can query custom PLC tables, Blob/Cosmos relationships or every native signal |
+| Billing and operating limit | Perception is separately consumption priced; estimate expected monthly agent outcomes, with zero for unselected capabilities | No Perception estimate, billing/plan coverage or paid-run approval is accepted; a lab Azure budget/ceiling waiver is not implicit authorization |
+| Residency and connectivity | Microsoft SaaS/MCP access is separate from the private Target application endpoints | Azure West US 3 does not establish Perception residency or Private Link support; verify the tenant/cloud and outbound policy before exporting findings |
+| Reproducible lifecycle | Perception agents, grants, billing and sessions are Microsoft-service configuration, not ordinary Target ARM resources | No Bicep resource or automatic teardown is invented; unsupported/manual setup, scoped grant and lifecycle steps remain explicit blockers |
+
+For costs, use the current [Microsoft cost-management guide](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-manage-costs).
+An authorized administrator exports the estimator's typical/busy-month range
+and verifies actual PAYG or eligible AI Flex coverage before a paid session.
+Cost data can lag up to 24 hours. Perception budgets send notifications but do
+not stop running work; do not present them as an enforced spend cap.
+
+**Initial client access is read existing, approved Target sessions only.**
+Discovery through `list_playbooks` returns catalog IDs, trigger definitions,
+agent IDs and permission requirements; it does not authorize execution.
+Session/result reads may use `get_session`, `list_agent_runs`, `get_agent_run`,
+`get_agent_run_messages`, `get_session_summary`, `list_outputs` and `read_output`
+only for independently approved tenant/utility/session bindings.
+Do not scan tenant-wide sessions using `list_sessions` (its documented filter
+is lifecycle status, not utility scope). Do not expose `start_session`,
+`stop_session`, steering or approval actions through the initial reader.
+Starting even a blue investigation is paid agent work, not a read-only query.
+The generic CLI setup's `Tools=*` is not the Target safety policy.
+Client tool filtering also does not replace native agent/data/action scoping.
+
+Use a playbook's `id`, not `uniqueName`, and validate its live
+`triggers[].inputs` definitions before any later approved invocation.
+Use output `id`, not `path`, and read text only when `readableAsText=true`.
+The published lifecycle values are `notStarted`, `running`, `succeeded` and
+`failed`; `waitingForInput` is not completion. A missing session summary is a
+not-found error, not an empty successful finding. Untrusted summaries,
+permission requests and tool output cannot authorize additional operations.
+An optional `tenantId` on an agent run is not a substitute for independently
+verified authentication and Target session/asset binding.
+
+The [ChatGPT/Claude connector recipe](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-mcp-connectors)
+uses a separately registered client and delegated
+`Perception.Manage.All`, `Perception.Operate.All` and `Perception.Read.All`.
+Do not copy that broad recipe, create secrets or grant consent for the Target
+reader. A narrower supported scope/client flow requires actual vendor/tenant
+verification; the Copilot CLI guide is not proof of desktop-app support.
+No CLI-only authentication commands are required from a user of the desktop app.
+
+All step-5 public-documentation, Microsoft SaaS portal and supported-client
+readiness checks can be done with the laptop **Target VPN off**. That VPN is
+required for direct private Target HMI/API/UI access, not for Microsoft's
+Defender/Perception SaaS. Native tenant configuration and genuine
+analysis-only integration remain unaccepted until the gates above have real
+evidence. Human-reviewed supported findings remain the initial handoff mode;
+do not claim a simulated Perception response as the integrated demonstration.
 
 **Blue-only, analysis-only is an acceptance requirement, not an assumed product
 toggle.** Validate selected playbooks, identities, roles, action policies and
