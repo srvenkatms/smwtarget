@@ -516,6 +516,24 @@ def test_disconnected_tunnel_times_out_without_starting_vms(lab, monkeypatch):
     assert session.read(session.receipt_path())["status"] == "recreating"
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_azure_disabled_audit_group_does_not_block_retained_firewall_inspection(native_lab, monkeypatch, enabled):
+    lab = native_lab
+    original = lifecycle.az
+    def changed(*args):
+        value = original(*args)
+        if args[0] == "rest" and "/diagnosticSettings?" in args[args.index("--url") + 1]:
+            value["value"][0]["properties"]["logs"].append({"categoryGroup": "Audit", "enabled": enabled})
+        return value
+    monkeypatch.setattr(lifecycle, "az", changed)
+    if enabled:
+        with pytest.raises(ValueError, match="diagnostics"):
+            firewall_power.inspect(lab.manifest)
+    else:
+        assert firewall_power.inspect(lab.manifest)["mode"] == "native-firewall-power"
+    assert not lab.mutations
+
+
 def test_diagnostic_destination_drift_blocks_network_deletion(lab, monkeypatch):
     original = lifecycle.az
     def changed(*args):

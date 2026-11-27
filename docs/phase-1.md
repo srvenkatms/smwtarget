@@ -809,6 +809,10 @@ audience, and network recreation passes it through IaC instead of reverting to
 the default Microsoft client audience. No application or authentication setting
 is created or changed by firewall power operations.
 
+Diagnostic inspection accepts Azure's optional **disabled** `Audit` category
+alongside enabled `allLogs`; it still requires the exact retained workspace,
+enabled `AllMetrics`, and no additional enabled logs or external destinations.
+
 Resume requires the existing within-budget, fully reviewed monthly on-demand
 cost policy and prerequisites; an old disposable-cost waiver is not accepted.
 Include retained VPN/DNS/stores/disks/portal networking for the whole month,

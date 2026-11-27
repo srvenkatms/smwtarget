@@ -244,12 +244,18 @@ def diagnostics(items, workspace_id=None):
                 or values["value"][0].get("name") != "target-evidence"):
             raise ValueError("Exactly the supported network diagnostic setting is required")
         properties = values["value"][0]["properties"]
+        logs = properties.get("logs", [])
+        supported_logs = (
+            isinstance(logs, list) and 1 <= len(logs) <= 2 and all(isinstance(log, dict) for log in logs)
+            and sum(log.get("categoryGroup") == "allLogs" and log.get("enabled") is True for log in logs) == 1
+            and all(log.get("categoryGroup") == "allLogs" and log.get("enabled") is True
+                    or log.get("categoryGroup") == "Audit" and log.get("enabled") is False for log in logs))
         destination = properties.get("workspaceId", "")
         prefix = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}/"
                   "providers/Microsoft.OperationalInsights/workspaces/").casefold()
         if (not destination.casefold().startswith(prefix) or destination.casefold() not in items
                 or destination.count("/") != 8
-                or len(properties.get("logs", [])) != 1 or len(properties.get("metrics", [])) != 1
+                or not supported_logs or len(properties.get("metrics", [])) != 1
                 or not any(log.get("categoryGroup") == "allLogs" and log.get("enabled") is True for log in properties.get("logs", []))
                 or not any(metric.get("category") == "AllMetrics" and metric.get("enabled") is True for metric in properties.get("metrics", []))
                 or properties.get("storageAccountId") or properties.get("eventHubAuthorizationRuleId")
