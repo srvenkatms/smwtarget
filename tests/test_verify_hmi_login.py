@@ -13,7 +13,7 @@ NOW = datetime(2026, 11, 24, 22, tzinfo=timezone.utc)
 
 def record():
     return ["e1f9f11d-20e9-4746-8a56-53f9af84e154", "2026-11-24T21:53:40Z",
-            audit.USERNAME, 200, "10.250.0.2", "sign-in", "b6a94540-b609-44e4-b209-aa33d8840540"]
+            audit.operator_username(), 200, "10.250.0.2", "sign-in", "b6a94540-b609-44e4-b209-aa33d8840540"]
 
 
 @pytest.mark.parametrize("start,end", [
@@ -69,7 +69,7 @@ def test_private_login_record_does_not_accept_control(private_check):
     assert len(calls) == 1
     assert "utility-demo-001" in calls[0][2] and '"/login"' in calls[0][2]
     assert report["loginAuditVerified"] is True
-    assert report["records"][0]["Actor"] == audit.USERNAME
+    assert report["records"][0]["Actor"] == audit.operator_username()
     assert report["operatorControlVerified"] is False
     assert report["agentSignedIn"] is False
     assert report["agentControlPosted"] is False

@@ -1,7 +1,8 @@
 param principalId string
+param registryName string
 
 resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
-  name: 'acrtgtyrdoxikwabeak'
+  name: registryName
 }
 resource pull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(registry.id, principalId, 'evidence-image-pull')

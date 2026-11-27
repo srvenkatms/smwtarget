@@ -12,8 +12,15 @@ param readerObjectId string
 @minLength(71)
 @maxLength(71)
 param runtimeDigest string
+@minLength(4)
+@maxLength(63)
+param workspaceName string
+@minLength(5)
+@maxLength(50)
+param registryName string
 
-var approvedScope = deployPortal && tenant().tenantId == 'bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf' && subscription().subscriptionId == 'cdc3a3af-3639-47eb-89d6-31497f8b169f'
+var target = loadJsonContent('../config/environment.json')
+var approvedScope = deployPortal && tenant().tenantId == target.tenantId && subscription().subscriptionId == target.subscriptionId
 var tags = {
   managedBy: 'smwtarget'
   environment: 'swutgt-phase1'
@@ -21,13 +28,13 @@ var tags = {
   approval: approvalReference
 }
 resource platform 'Microsoft.Resources/resourceGroups@2024-03-01' existing = {
-  name: approvedScope ? 'rg-swutgt-platform' : fail('Portal deployment is not authorized in this tenant/subscription.')
+  name: approvedScope ? target.resourceGroups[2] : fail('Portal deployment is not authorized in this tenant/subscription.')
 }
 resource data 'Microsoft.Resources/resourceGroups@2024-03-01' existing = {
-  name: approvedScope ? 'rg-swutgt-u001-data' : fail('Portal deployment is not authorized in this tenant/subscription.')
+  name: approvedScope ? target.resourceGroups[1] : fail('Portal deployment is not authorized in this tenant/subscription.')
 }
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
-  name: 'law-target-full-d1fe7993eaa1c'
+  name: workspaceName
   scope: data
 }
 
@@ -43,7 +50,7 @@ module environment 'evidence-environment.bicep' = {
 module pull 'evidence-pull.bicep' = {
   name: 'evidence-image-pull'
   scope: data
-  params: { principalId: environment.outputs.pullPrincipalId }
+  params: { principalId: environment.outputs.pullPrincipalId, registryName: registryName }
 }
 module privateDns 'evidence-dns.bicep' = {
   name: 'evidence-private-dns'
@@ -67,13 +74,14 @@ module app 'evidence-app.bicep' = {
     readerObjectId: readerObjectId
     workspaceGuid: workspace.properties.customerId
     runtimeDigest: runtimeDigest
+    registryName: registryName
   }
   dependsOn: [pull, privateDns]
 }
 module query 'evidence-read-access.bicep' = {
   name: 'evidence-bounded-read'
   scope: data
-  params: { principalId: app.outputs.queryPrincipalId }
+  params: { principalId: app.outputs.queryPrincipalId, workspaceName: workspaceName }
 }
 
 output portalOrigin string = app.outputs.origin

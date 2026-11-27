@@ -12,7 +12,7 @@ import environment
 import lifecycle
 from post_deploy import checked_site
 import runner
-from runtime_recovery import USERNAME
+from runtime_recovery import operator_username
 from verify_recovery import identities
 import verify_ingestion
 
@@ -41,7 +41,7 @@ TargetEvidence_CL
 | where Simulation == true and SchemaVersion == "1"
 | extend p=parse_json(Payload)
 | where tostring(p.path) == "/login" and tostring(p.method) == "POST"
-| where tostring(p.actor) == "{USERNAME}" and toint(p.result) == 200
+| where tostring(p.actor) == "{operator_username()}" and toint(p.result) == 200
 | where tostring(p.action.operation) == "sign-in"
 | summarize arg_max(TimeGenerated, *) by EventId
 | top 20 by ObservedAt desc
@@ -61,7 +61,7 @@ def verified_records(rows, start, end):
         uuid.UUID(record["EventId"])
         uuid.UUID(record["RequestId"])
         address = ipaddress.ip_address(record["SourceAddress"])
-        if (record["Actor"] != USERNAME or type(record["Result"]) is not int or record["Result"] != 200
+        if (record["Actor"] != operator_username() or type(record["Result"]) is not int or record["Result"] != 200
                 or record["Operation"] != "sign-in" or not start <= observed <= end
                 or address not in ipaddress.ip_network("10.250.0.0/24")):
             raise ValueError("HMI login record is outside the approved actor/time/VPN scope")

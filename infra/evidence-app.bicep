@@ -16,9 +16,10 @@ param workspaceGuid string
 @minLength(71)
 @maxLength(71)
 param runtimeDigest string
+param registryName string
 
 var validDigest = startsWith(runtimeDigest, 'sha256:') && length(filter(range(7, 64), i => !contains('0123456789abcdef', substring(runtimeDigest, i, 1)))) == 0
-var image = validDigest ? 'acrtgtyrdoxikwabeak.azurecr.io/target-runtime@${runtimeDigest}' : fail('A validated immutable sha256 image digest is required.')
+var image = validDigest ? '${registryName}.azurecr.io/target-runtime@${runtimeDigest}' : fail('A validated immutable sha256 image digest is required.')
 var appName = 'ca-swutgt-evidence'
 resource environment 'Microsoft.App/managedEnvironments@2025-07-01' existing = {
   name: environmentName
@@ -49,7 +50,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           description: 'Private operator VPN only; JWT reader authorization is independently required.'
         }]
       }
-      registries: [{ server: 'acrtgtyrdoxikwabeak.azurecr.io', identity: pullIdentityId }]
+      registries: [{ server: '${registryName}.azurecr.io', identity: pullIdentityId }]
     }
     template: {
       containers: [{

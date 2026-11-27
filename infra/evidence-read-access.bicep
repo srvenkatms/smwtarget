@@ -1,7 +1,8 @@
 param principalId string
+param workspaceName string
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
-  name: 'law-target-full-d1fe7993eaa1c'
+  name: workspaceName
 }
 resource role 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
   name: guid(resourceGroup().id, 'evidence-conditional-reader')

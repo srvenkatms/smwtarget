@@ -1,11 +1,11 @@
 targetScope = 'subscription'
 
+import { TargetTenant, TargetSubscription } from 'target-profile.bicep'
+
 @description('Explicitly approved deployment region; westus3 is a candidate, not an availability claim.')
 param location string
-@allowed(['bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf'])
-param allowedTenantId string
-@allowed(['cdc3a3af-3639-47eb-89d6-31497f8b169f'])
-param allowedSubscriptionId string
+param allowedTenantId TargetTenant
+param allowedSubscriptionId TargetSubscription
 @description('Deployment gate is also enforced by lifecycle.py. Keep false for foundation-only deployment.')
 param deploySite bool = false
 param enableSentinel bool = false
@@ -50,24 +50,26 @@ param budgetContactEmails array
 @maxLength(256)
 param approvalReference string
 
+var target = loadJsonContent('../config/environment.json')
+var approvedScope = tenant().tenantId == target.tenantId && subscription().subscriptionId == target.subscriptionId && allowedTenantId == target.tenantId && allowedSubscriptionId == target.subscriptionId
 var tags = union({
   managedBy: 'smwtarget'
-  environment: 'swutgt-phase1'
+  environment: target.environment
   scope: 'phase1'
   approval: approvalReference
 }, empty(foundationTrialReference) ? {} : { foundationTrial: foundationTrialReference })
 resource site 'Microsoft.Resources/resourceGroups@2024-03-01' = {
-  name: 'rg-swutgt-u001-site'
+  name: approvedScope ? target.resourceGroups[0] : fail('Deployment context does not match the reviewed target profile.')
   location: location
   tags: tags
 }
 resource data 'Microsoft.Resources/resourceGroups@2024-03-01' = {
-  name: 'rg-swutgt-u001-data'
+  name: approvedScope ? target.resourceGroups[1] : fail('Deployment context does not match the reviewed target profile.')
   location: location
   tags: tags
 }
 resource platform 'Microsoft.Resources/resourceGroups@2024-03-01' = {
-  name: 'rg-swutgt-platform'
+  name: approvedScope ? target.resourceGroups[2] : fail('Deployment context does not match the reviewed target profile.')
   location: location
   tags: tags
 }

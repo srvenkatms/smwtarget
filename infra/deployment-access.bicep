@@ -1,9 +1,9 @@
 targetScope = 'subscription'
 
-@allowed(['bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf'])
-param allowedTenantId string
-@allowed(['cdc3a3af-3639-47eb-89d6-31497f8b169f'])
-param allowedSubscriptionId string
+import { TargetTenant, TargetSubscription } from 'target-profile.bicep'
+
+param allowedTenantId TargetTenant
+param allowedSubscriptionId TargetSubscription
 
 resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
   name: 'id-swutgt-github-actions'

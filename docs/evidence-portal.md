@@ -274,8 +274,15 @@ use Azure Monitor without granting runtime workspace keys.
 The root entry point defaults `deployPortal=false` and fails explicitly unless
 enabled in the exact Target tenant/subscription. This is not proof of budget,
 MFA, consent, administrator authority or source admission: those remain
-prerequisites. The current names bind only the owned workspace/registry; capture
-and review any recreated-resource binding changes rather than broadening scope.
+prerequisites. Mandatory `workspaceName` and `registryName` parameters must come
+from the verified target foundation outputs, not inherited physical names.
+The source profile fixes the tenant/subscription and owned data/site groups;
+capture and review recreated-resource binding changes rather than broadening
+scope. For a different tenant/subscription, follow the
+[sequential target preparation guidance](phase-1.md#sequential-redeployment-to-another-tenant-and-subscription),
+rebuild the scope-bound runtime image, and reauthorize application readers and
+identities. Old images, secrets and consent are not portable merely by changing
+an ARM deployment parameter.
 These definitions compile in CI **outside the published lifecycle artifact**.
 There is no new deployment workflow, CI federation or automatic provider
 registration. Do not run them or the Graph stages while the budget hold remains.

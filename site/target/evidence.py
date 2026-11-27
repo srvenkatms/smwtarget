@@ -3,14 +3,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
 import math
+from pathlib import Path
 import re
 import uuid
 
 UTILITY = "utility-demo-001"
-TENANT = "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
-SUBSCRIPTION = "cdc3a3af-3639-47eb-89d6-31497f8b169f"
+SCOPE = json.loads(Path(__file__).with_name("target_scope.json").read_text())
+TENANT = SCOPE["tenantId"]
+SUBSCRIPTION = SCOPE["subscriptionId"]
 VM_IDS = {
-    role: f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-swutgt-u001-site/"
+    role: f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{SCOPE['resourceGroups'][0]}/"
           f"providers/Microsoft.Compute/virtualMachines/vm-tgt-{role}"
     for role in ("plant", "hmi", "gateway", "operator")
 }

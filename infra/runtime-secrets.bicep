@@ -1,9 +1,9 @@
 targetScope = 'resourceGroup'
 
-@allowed(['bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf'])
-param allowedTenantId string
-@allowed(['cdc3a3af-3639-47eb-89d6-31497f8b169f'])
-param allowedSubscriptionId string
+import { TargetTenant, TargetSubscription } from 'target-profile.bicep'
+
+param allowedTenantId TargetTenant
+param allowedSubscriptionId TargetSubscription
 @secure()
 param hmiPayload object
 @secure()

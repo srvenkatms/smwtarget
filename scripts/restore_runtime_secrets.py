@@ -30,14 +30,23 @@ def checked_record():
 
 def restore():
     record, metadata = checked_record()
+    binding = recovery.target_binding()
     os.environ.pop("TARGET_RUNTIME_RECOVERY_JSON", None)
     template = lifecycle.bicep_template("runtime-secrets")
     account = lifecycle.context()
     if (account["user"]["type"] != "servicePrincipal"
-            or account["user"]["name"].casefold() != "23eecca4-83c9-4227-ba62-09ac3ad339ce"):
+            or account["user"]["name"].casefold() != binding["client"]):
         raise ValueError("Runtime restore requires the dedicated Actions identity")
-    vault = lifecycle.az("keyvault", "show", "--name", recovery.VAULT)
-    if (vault["id"].casefold() != recovery.VAULT_ID.casefold()
+    identity = lifecycle.az("identity", "show", "--name", "id-swutgt-github-actions",
+                            "--resource-group", "rg-swutgt-authentication")
+    expected_identity = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/rg-swutgt-authentication/"
+                         "providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-swutgt-github-actions")
+    if (identity.get("id", "").casefold() != expected_identity.casefold()
+            or identity.get("clientId", "").casefold() != binding["client"]):
+        raise ValueError("Runtime restore caller is not the canonical target automation identity")
+    vault_name = binding["vault"].rsplit("/", 1)[1]
+    vault = lifecycle.az("keyvault", "show", "--name", vault_name)
+    if (vault["id"].casefold() != binding["vault"].casefold()
             or vault.get("tags", {}).get("managedBy") != "smwtarget"
             or vault.get("tags", {}).get("environment") != "swutgt-retained-secrets"
             or vault["properties"].get("enableRbacAuthorization") is not True
@@ -78,7 +87,7 @@ def restore():
     for role in ("hmi", "edge"):
         uri = outputs[f"{role}SecretUri"]["value"]
         if not re.fullmatch(
-                rf"https://{recovery.VAULT}\.vault\.azure\.net/secrets/{role}-runtime/[a-f0-9]{{32}}", uri):
+                rf"https://{re.escape(vault_name)}\.vault\.azure\.net/secrets/{role}-runtime/[a-f0-9]{{32}}", uri):
             raise ValueError("ARM did not return the expected versioned runtime secret URI")
         receipt[f"{role}SecretUri"] = uri
     path = lifecycle.ROOT / ".local" / "runtime-recovery-receipt.json"

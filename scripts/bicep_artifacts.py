@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from target_profile import check as check_target_profile
 
 TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-access",
              "retained-secrets", "runtime-secrets", "runtime-secret-access",
@@ -82,6 +83,7 @@ def template_bytes(directory, name):
 
 
 def package(directory, commit):
+    check_target_profile()
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("An immutable 40-character build commit is required")
     manifest = {"commit": commit, "files": {
@@ -92,6 +94,7 @@ def package(directory, commit):
 
 
 def verify(directory, commit, expected_manifest_sha):
+    check_target_profile()
     if not re.fullmatch(r"[a-f0-9]{40}", commit or ""):
         raise ValueError("Immutable GitHub workflow commit required for a compiled deployment")
     if not re.fullmatch(r"[a-f0-9]{64}", expected_manifest_sha or ""):
