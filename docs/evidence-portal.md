@@ -328,6 +328,11 @@ read-only readiness inspection using the existing human Azure context. It
 requires the exact source target and owned foundation names discovered from
 that target, checks provider registration and active transitive application-admin
 roles, and refuses foreign or credentialled application registrations.
+Registration authority also admits a Member when the live tenant's
+`allowedToCreateApps` policy is enabled: absence of an application-admin role
+does not prove owned app creation is denied. This does **not** establish
+tenant admin consent, preauthorization or enterprise-app assignment authority;
+those remain independently verified and approved stages.
 Optional `evidencePortal.readerObjectId` selects an explicitly approved enabled
 human; its assigned Premium license and applicable unconditional MFA are checked
 against live directory data. Report-only/risk-only policies, alternate OR grants

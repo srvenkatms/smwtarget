@@ -36,7 +36,7 @@ def readiness(monkeypatch):
         "clientAppTypes": ["all"], "signInRiskLevels": [],
     }, "grantControls": {"operator": "OR", "builtInControls": ["mfa"]}}
     controls = {"registered": False, "admin": False, "licensed": True, "policy": policy,
-                "credential": False, "graphFailure": False}
+                "credential": False, "graphFailure": False, "canCreateApps": True, "userType": "Member"}
 
     def az(*args):
         if args[:2] == ("group", "show"):
@@ -65,6 +65,10 @@ def readiness(monkeypatch):
         pytest.fail(f"Unexpected Graph inventory {path}")
 
     def get(path):
+        if path == "/policies/authorizationPolicy":
+            return {"defaultUserRolePermissions": {"allowedToCreateApps": controls["canCreateApps"]}}
+        if path == "/me?$select=userType":
+            return {"userType": controls["userType"]}
         assert path.startswith("/users/" + READER + "?")
         return {"id": READER, "accountEnabled": True,
                 "assignedPlans": [{"servicePlanId": PREMIUM, "capabilityStatus": "Enabled"}]
@@ -89,9 +93,11 @@ def test_readiness_reports_actual_blockers_without_grants_or_mutations(readiness
     assert result["deploymentAuthorized"] is False and result["azureChanged"] is False
     assert result["readerMfaVerified"] is True and result["readerPremiumLicenseVerified"] is True
     assert result["applicationAdministratorActive"] is False
+    assert result["applicationRegistrationAllowed"] is True
     assert result["foundations"]["workspace"]["name"] == "fixture-law"
     assert any("Microsoft.App" in item for item in result["blockers"])
-    assert any("application-administration" in item for item in result["blockers"])
+    assert any("assignment authority" in item for item in result["blockers"])
+    assert not any("application-registration authority" in item for item in result["blockers"])
     assert any("published image/source" in item for item in result["blockers"])
 
 
@@ -154,3 +160,18 @@ def test_graph_failure_is_not_an_empty_or_successful_inventory(readiness):
     readiness.controls["graphFailure"] = True
     with pytest.raises(RuntimeError, match="Graph unavailable"):
         preflight.inspect(readiness.manifest)
+
+
+@pytest.mark.parametrize("user_type,allowed", [("Member", False), ("Guest", True)])
+def test_default_user_creation_requires_member_and_enabled_policy(readiness, user_type, allowed):
+    readiness.controls["userType"] = user_type
+    readiness.controls["canCreateApps"] = allowed
+    result = preflight.inspect(readiness.manifest)
+    assert result["applicationRegistrationAllowed"] is False
+    assert any("application-registration authority" in item for item in result["blockers"])
+
+
+def test_application_admin_can_register_when_default_user_creation_is_disabled(readiness):
+    readiness.controls["admin"] = True
+    readiness.controls["canCreateApps"] = False
+    assert preflight.inspect(readiness.manifest)["applicationRegistrationAllowed"] is True

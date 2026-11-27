@@ -51,6 +51,19 @@ def licensed_reader(reader, skus):
                for plan in reader.get("assignedPlans", []))
 
 
+def registration_authority():
+    roles = vpn_access.collection("/me/transitiveMemberOf/microsoft.graph.directoryRole")
+    administrator = any(role.get("roleTemplateId") in vpn_access.ADMIN_ROLES for role in roles)
+    policy = vpn_access.get("/policies/authorizationPolicy")
+    allowed = policy.get("defaultUserRolePermissions", {}).get("allowedToCreateApps")
+    if type(allowed) is not bool:
+        raise ValueError("Actual tenant default-user app-creation policy is required")
+    user = vpn_access.get("/me?$select=userType")
+    if user.get("userType") not in ("Member", "Guest"):
+        raise ValueError("Current user's actual tenant membership type is required")
+    return administrator, administrator or allowed and user["userType"] == "Member"
+
+
 def cost_ready(manifest, policy):
     if policy is None:
         return None, "Reviewed monthly on-demand cost policy is absent"
@@ -128,10 +141,11 @@ def inspect(manifest, policy=None):
         providers[namespace] = actual.get("registrationState") == "Registered"
         if not providers[namespace]:
             blockers.append(namespace + " requires separately authorized registration")
-    roles = vpn_access.collection("/me/transitiveMemberOf/microsoft.graph.directoryRole")
-    administrator = any(role.get("roleTemplateId") in vpn_access.ADMIN_ROLES for role in roles)
+    administrator, registration_allowed = registration_authority()
+    if not registration_allowed:
+        blockers.append("Current caller lacks admitted application-registration authority")
     if not administrator:
-        blockers.append("Current caller lacks active Entra application-administration authority")
+        blockers.append("Owned-app consent/preauthorization and enterprise-application assignment authority remain unverified")
 
     registrations = {}
     for name in ("smwtarget-evidence-api", "smwtarget-evidence-portal"):
@@ -176,6 +190,7 @@ def inspect(manifest, policy=None):
         "scope": {key: lifecycle.CONFIG[key] for key in ("tenantId", "subscriptionId", "resourceGroups")},
         "foundations": foundations, "providersRegistered": providers,
         "applicationAdministratorActive": administrator, "registrationsPresent": registrations,
+        "applicationRegistrationAllowed": registration_allowed,
         "approvedReaderSelected": reader_id is not None, "readerMfaVerified": mfa,
         "readerPremiumLicenseVerified": licensed, "costEstimate": estimate, "blockers": blockers,
         "deploymentAuthorized": False, "azureChanged": False, "liveAcceptanceVerified": False,
