@@ -1,6 +1,6 @@
 import json
+import re
 import pytest
-import yaml
 
 import lifecycle
 import runtime_recovery as recovery
@@ -90,16 +90,19 @@ def test_new_target_recovery_cannot_inherit_original_vault_operator_or_client(mo
 
 
 def test_all_workflow_logins_depend_on_owner_verified_profile():
-    workflow = yaml.safe_load((target.ROOT / ".github" / "workflows" / "environment.yml").read_text())
-    owner = workflow["jobs"]["owner-authorization"]
-    assert any(step.get("id") == "target_scope" and "target_profile.py check" in step.get("run", "")
-               for step in owner["steps"])
+    source = (target.ROOT / ".github" / "workflows" / "environment.yml").read_text()
+    blocks = re.split(r"\n(?=  [a-z][a-z0-9-]*:\n)", source.split("\njobs:\n", 1)[1])
+    owner = blocks[0]
+    assert "id: target_scope" in owner
+    assert owner.index("authorize_github()") < owner.index("target_profile.py check")
     logins = []
-    for name, job in workflow["jobs"].items():
-        for step in job.get("steps", []):
-            if step.get("uses", "").startswith("azure/login@"):
-                assert "owner-authorization" in job["needs"]
-                assert step["with"]["tenant-id"] == "${{ needs.owner-authorization.outputs.tenant_id }}"
-                assert step["with"]["subscription-id"] == "${{ needs.owner-authorization.outputs.subscription_id }}"
-                logins.append(name)
-    assert len(logins) == 9
+    for block in blocks:
+        if "uses: azure/login@" not in block:
+            continue
+        assert re.search(r"^    needs: .*owner-authorization", block, re.MULTILINE)
+        for login in block.split("\n      - uses: azure/login@")[1:]:
+            settings = login.split("\n      - ", 1)[0]
+            assert "tenant-id: ${{ needs.owner-authorization.outputs.tenant_id }}" in settings
+            assert "subscription-id: ${{ needs.owner-authorization.outputs.subscription_id }}" in settings
+            logins.append(settings)
+    assert len(logins) == source.count("uses: azure/login@") == 9
