@@ -501,6 +501,17 @@ never prints the profile's provider material. Its byte-preserving preparation
 retains the original XML declaration and namespace order: full reserialization
 produced blank fields in the native import dialog. Import the generated
 `.local\operator-vpn\azurevpnconfig-preserved.xml`, not an older serialized copy.
+For the approved private evidence rollout, use
+`python scripts\prepare_operator_vpn.py --profile .local\operator-vpn\azurevpnconfig-preserved.xml --cloud-dns`.
+This checks the existing genuine profile against the owned gateway and creates
+`.local\operator-vpn\azurevpnconfig-private-evidence.xml` without overwriting the
+user-edited original. The distinct connection name is **smwtarget swutgt Private
+evidence**. It adds `.azurecr.io` and `.azurecontainerapps.io` and emits
+`dnssuffixes` before `dnsservers` in native data-contract member order.
+Disconnect the old Target connection, import this exact new file, save, and
+connect using that distinct profile. Actual effective NRPT rules, private
+registry/data-endpoint addresses and trusted TLS must succeed before publication;
+correct XML alone is not acceptance. No shared/global DNS rule is installed.
 Keep exported/prepared ZIP/XML outside Git.
 Actual Target VPN sign-in and its satisfied MFA claim were independently found
 in Entra logs. The two subsequent fresh RDP attempts each passed MFA/Conditional
