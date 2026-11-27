@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import lifecycle
+import firewall_power
 import session_lifecycle as session
 import site_power
 
@@ -62,8 +63,16 @@ def lab(monkeypatch, tmp_path):
         "vpnClientProtocols": ["OpenVPN"], "vpnAuthenticationTypes": ["AAD"],
         "vpnClientAddressPool": {"addressPrefixes": ["10.250.0.0/24"]},
     }
-    objects[session.resources()[4]["id"].casefold()]["properties"]["ipConfigurations"] = [
-        {"properties": {"privateIPAddress": "10.50.0.4"}}]
+    objects[session.resources()[4]["id"].casefold()]["properties"].update({
+        "sku": {"name": "AZFW_VNet", "tier": "Standard"}, "threatIntelMode": "Alert",
+        "additionalProperties": {},
+        "firewallPolicy": {"id": session.resource(site, "firewallPolicies", "policy-site")["id"]},
+        "ipConfigurations": [{"name": "firewall", "properties": {
+            "privateIPAddress": "10.50.0.4",
+            "subnet": {"id": session.resource(site, "virtualNetworks", "vnet-site")["id"] + "/subnets/AzureFirewallSubnet"},
+            "publicIPAddress": {"id": session.resource(site, "publicIPAddresses", "pip-site-firewall")["id"]},
+        }}],
+    })
     objects[session.resources()[5]["id"].casefold()]["properties"]["ipConfigurations"] = [
         {"privateIpAddress": "10.60.3.4"}]
     store = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}/providers/Microsoft.Storage/storageAccounts/fixture"
@@ -119,6 +128,8 @@ def lab(monkeypatch, tmp_path):
             return None
         if args[:2] == ("provider", "list"):
             return [{"namespace": "Microsoft.Network", "registrationState": "Registered"}]
+        if args[:2] == ("provider", "show"):
+            return {"namespace": "Microsoft.Network", "registrationState": "Registered"}
         pytest.fail(f"Unexpected Azure command {args}")
 
     def deploy(_, workspace_id):
@@ -145,6 +156,160 @@ def policy():
 def recreate(lab, costs=None):
     return session.recreate(lab.manifest, lab.plan, lab.sha,
                             f"RECREATE swutgt-phase1 NETWORK ONLY {lab.sha}", costs or policy())
+
+
+@pytest.fixture
+def native_lab(lab, monkeypatch):
+    plan = firewall_power.inspect(lab.manifest)
+    sha = session.fingerprint(plan)
+    lab.controls["failFirewall"] = False
+    lab.controls["allocatedAddress"] = "10.50.0.4"
+
+    def deploy(_, allocated):
+        assert all(state == "PowerState/deallocated" for state in lab.states.values())
+        lab.mutations.append(("firewall", allocated))
+        if lab.controls["failFirewall"]:
+            raise RuntimeError("Fixture interrupted firewall update")
+        properties = lab.objects[session.resources()[4]["id"].casefold()]["properties"]
+        properties["ipConfigurations"] = (
+            copy.deepcopy(lab.original[session.resources()[4]["id"].casefold()]["properties"]["ipConfigurations"])
+            if allocated else [])
+        if allocated:
+            properties["ipConfigurations"][0]["properties"]["privateIPAddress"] = lab.controls["allocatedAddress"]
+
+    monkeypatch.setattr(firewall_power, "deploy", deploy)
+    lab.native_plan, lab.native_sha = plan, sha
+    lab.native_pause = lambda: firewall_power.pause(lab.manifest, plan, sha,
+        f"PAUSE swutgt-phase1 FIREWALL AND DEPENDENT VMS {sha}")
+    lab.native_resume = lambda costs=None: firewall_power.resume(lab.manifest, plan, sha,
+        f"RESUME swutgt-phase1 PROTECTED FIREWALL {sha}", costs or policy())
+    return lab
+
+
+def test_native_firewall_cycle_retains_every_resource_and_stopped_intent(native_lab):
+    lab = native_lab
+    original = copy.deepcopy(lab.objects)
+    assert lab.native_pause()["status"] == "paused"
+    assert set(lab.objects) == set(original)
+    assert not any(action == "delete" for action, _ in lab.mutations)
+    assert all(state == "PowerState/deallocated" for state in lab.states.values())
+    assert lab.native_resume()["status"] == "resumed"
+    assert lab.objects == original
+    assert sum(action == "start" for action, _ in lab.mutations) == 3
+    assert lab.states[lab.vms[2]["id"]] == "PowerState/deallocated"
+    receipt = session.read(firewall_power.receipt_path())
+    assert receipt["liveHealthVerified"] is False and receipt["cloudRestoreVerified"] is False
+
+
+def test_native_interrupted_vm_pause_never_updates_firewall(native_lab):
+    lab = native_lab
+    lab.controls["failPause"] = lab.vms[1]["id"]
+    with pytest.raises(RuntimeError, match="interrupted"):
+        lab.native_pause()
+    assert not any(action == "firewall" for action, _ in lab.mutations)
+    assert session.read(firewall_power.receipt_path())["status"] == "pausing"
+    with pytest.raises(ValueError, match="parked"):
+        lab.native_resume()
+    lab.controls["failPause"] = None
+    lab.native_pause()
+    lab.native_resume()
+    assert sum(action == "start" for action, _ in lab.mutations) == 3
+
+
+def test_native_failed_firewall_update_preserves_recovery_receipt(native_lab):
+    lab = native_lab
+    lab.controls["failFirewall"] = True
+    with pytest.raises(RuntimeError, match="interrupted"):
+        lab.native_pause()
+    assert session.read(firewall_power.receipt_path())["status"] == "pausing"
+    assert all(state == "PowerState/deallocated" for state in lab.states.values())
+    lab.controls["failFirewall"] = False
+    lab.native_resume()
+    assert sum(action == "start" for action, _ in lab.mutations) == 3
+
+
+@pytest.mark.parametrize("change", ["unreviewed", "overbudget", "waiver"])
+def test_native_resume_cost_gate_before_allocation_or_start(native_lab, change):
+    lab = native_lab
+    lab.native_pause()
+    costs = policy()
+    if change == "unreviewed":
+        costs["costCoverageReviewed"] = False
+    elif change == "overbudget":
+        costs["retainedMonthlyUSD"] = 1501
+    else:
+        lab.manifest["costApproval"] = {"mode": "disposable-without-cost-ceiling"}
+    before = list(lab.mutations)
+    with pytest.raises(ValueError, match="within-budget"):
+        lab.native_resume(costs)
+    assert lab.mutations == before
+
+
+def test_native_changed_private_ip_never_bypasses_routes_or_starts_vms(native_lab):
+    lab = native_lab
+    lab.native_pause()
+    lab.controls["allocatedAddress"] = "10.50.0.5"
+    with pytest.raises(ValueError, match="private IP changed"):
+        lab.native_resume()
+    assert not any(action == "start" for action, _ in lab.mutations)
+    assert session.read(firewall_power.receipt_path())["status"] == "allocating"
+
+
+def test_native_configuration_drift_blocks_pause_before_mutation(native_lab):
+    lab = native_lab
+    lab.objects[session.resources()[4]["id"].casefold()]["properties"]["managementIpConfiguration"] = {}
+    with pytest.raises(ValueError, match="blueprint"):
+        lab.native_pause()
+    assert lab.mutations == []
+
+
+def test_native_wrong_confirmation_or_plan_never_mutates(native_lab):
+    lab = native_lab
+    with pytest.raises(ValueError, match="confirmation"):
+        firewall_power.pause(lab.manifest, lab.native_plan, lab.native_sha, "pause")
+    with pytest.raises(ValueError, match="fingerprint"):
+        firewall_power.pause(lab.manifest, lab.native_plan, "0" * 64, "pause")
+    assert lab.mutations == []
+
+
+def test_native_receipt_blocks_other_power_and_network_paths(native_lab):
+    lab = native_lab
+    lab.native_pause()
+    before = list(lab.mutations)
+    for operation in (
+            lambda: site_power.operate("resume", lab.manifest),
+            lambda: session.inspect(lab.manifest),
+            lab.idle,
+            lambda: recreate(lab)):
+        with pytest.raises(ValueError, match="firewall-power"):
+            operation()
+    assert lab.mutations == before
+
+
+@pytest.mark.parametrize("change", ["retained", "vm"])
+def test_native_retained_drift_blocks_allocation(native_lab, change):
+    lab = native_lab
+    lab.native_pause()
+    if change == "retained":
+        del lab.objects[lab.plan["retainedIds"][0]]
+    else:
+        lab.vms[0]["vmId"] = "33333333-3333-4333-8333-333333333333"
+    before = list(lab.mutations)
+    with pytest.raises(ValueError, match="Retained|generation"):
+        lab.native_resume()
+    assert lab.mutations == before
+
+
+def test_native_stale_inspection_blocks_initial_pause(native_lab):
+    from datetime import datetime, timedelta, timezone
+    lab = native_lab
+    plan = copy.deepcopy(lab.native_plan)
+    plan["networkPlan"]["createdAt"] = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    sha = session.fingerprint(plan)
+    with pytest.raises(ValueError, match="fresh"):
+        firewall_power.pause(lab.manifest, plan, sha,
+                             f"PAUSE swutgt-phase1 FIREWALL AND DEPENDENT VMS {sha}")
+    assert lab.mutations == []
 
 
 def test_offline_blueprint_has_exact_nested_ids_and_no_mutations(monkeypatch):

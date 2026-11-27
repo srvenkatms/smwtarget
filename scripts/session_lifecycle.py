@@ -303,6 +303,7 @@ def vm_bindings(manifest):
 def inspect(manifest):
     lifecycle.validate_approval_reference(manifest)
     site_power.assert_no_network_idle()
+    site_power.assert_no_firewall_pause()
     power_path = lifecycle.ROOT / ".local" / "site-power.json"
     if power_path.exists() and read(power_path).get("status") != "resumed":
         raise ValueError("Existing VM-only pause must be resolved before capturing new running intent")
@@ -347,6 +348,7 @@ def save_receipt(receipt):
 
 
 def idle(manifest, plan, expected, confirmation):
+    site_power.assert_no_firewall_pause()
     checked_plan(plan, expected, manifest)
     if confirmation != f"IDLE swutgt-phase1 STOP ALL LOCAL OPERATIONS {expected}":
         raise ValueError("Exact full-site-maintenance confirmation required")
@@ -460,10 +462,7 @@ def network_ready(manifest, workspace_id):
         sleep(10)
 
 
-def recreate(manifest, plan, expected, confirmation, policy):
-    checked_plan(plan, expected, manifest)
-    if confirmation != f"RECREATE swutgt-phase1 NETWORK ONLY {expected}":
-        raise ValueError("Exact network-only recreation approval required")
+def check_session_budget(manifest, policy):
     estimate = cost_estimate.on_demand(policy)
     if (any(policy[key] <= 0 for key in ("sessionHours", "rebuildHours", "retainedMonthlyUSD",
                                        "sessionHourlyUSD", "rebuildHourlyUSD"))
@@ -471,10 +470,19 @@ def recreate(manifest, plan, expected, confirmation, policy):
             or estimate["budgetComparison"] != "within-estimated-budget" or manifest.get("costApproval")):
         raise ValueError("Reviewed within-budget monthly session estimate required; no disposable-cost waiver")
     if manifest.get("location") != "westus3":
-        raise ValueError("Only the reviewed candidate region can be recreated")
+        raise ValueError("Only the reviewed candidate region can be resumed")
     missing = [key for key in lifecycle.APPROVALS if manifest.get("prerequisites", {}).get(key) is not True]
     if missing:
         raise ValueError("Unverified recreation prerequisites: " + ", ".join(missing))
+    return estimate
+
+
+def recreate(manifest, plan, expected, confirmation, policy):
+    site_power.assert_no_firewall_pause()
+    checked_plan(plan, expected, manifest)
+    if confirmation != f"RECREATE swutgt-phase1 NETWORK ONLY {expected}":
+        raise ValueError("Exact network-only recreation approval required")
+    check_session_budget(manifest, policy)
     path = receipt_path()
     receipt = read(path)
     if (receipt.get("planSha256") != expected or receipt.get("status") not in (

@@ -41,20 +41,14 @@ resource gateway 'Microsoft.Network/virtualNetworkGateways@2023-11-01' = {
     customRoutes: { addressPrefixes: ['10.50.0.0/16', '10.60.0.0/16'] }
   })
 }
-resource firewall 'Microsoft.Network/azureFirewalls@2023-11-01' = if (site) {
-  name: 'fw-site'
-  location: location
-  tags: tags
-  properties: {
-    sku: { name: 'AZFW_VNet', tier: 'Standard' }
-    firewallPolicy: { id: firewallPolicyId }
-    ipConfigurations: [{
-      name: 'firewall'
-      properties: {
-        subnet: { id: '${vnetId}/subnets/AzureFirewallSubnet' }
-        publicIPAddress: { id: firewallPublicId }
-      }
-    }]
+module firewall 'firewall-service.bicep' = if (site) {
+  name: 'site-firewall-service'
+  params: {
+    location: location
+    vnetId: vnetId
+    publicIpId: firewallPublicId
+    policyId: firewallPolicyId
+    tags: tags
   }
 }
 resource resolver 'Microsoft.Network/dnsResolvers@2022-07-01' = if (!site) {
@@ -76,4 +70,4 @@ resource inbound 'Microsoft.Network/dnsResolvers/inboundEndpoints@2022-07-01' = 
   }
 }
 output gatewayId string = gateway.id
-output firewallId string = site ? firewall!.id : ''
+output firewallId string = site ? firewall!.outputs.firewallId : ''

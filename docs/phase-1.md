@@ -758,6 +758,61 @@ process/security evidence acceptance remain outstanding. Defender-native state
 is Microsoft-managed and cannot be recreated by restoring this bundle.
 Do not destroy retained evidence or claim recoverability on this basis.
 
+## Native firewall on-demand pause and protected resume
+
+`scripts\firewall_power.py` implements a smaller idle mode than network
+deletion/recreation: park the four dependent utility VMs and **deallocate the
+existing Standard firewall without deleting it**. Keep both gateways/tunnels,
+DNS resolver, firewall policy/rules, public IPs, VM identities/disks and all
+evidence/portal resources. Those retained services continue charging.
+
+Microsoft [supports firewall deallocation/allocation](https://learn.microsoft.com/en-us/azure/firewall/firewall-faq#how-can-i-stop-and-start-azure-firewall).
+For this policy-backed VNet firewall without a management NIC, the declared
+deallocated state has an empty `ipConfigurations` list. Allocation restores the
+same subnet and retained public IP. `infra\session-firewall.bicep` uses the same
+`firewall-service.bicep` module as normal network deployment, changes only the
+firewall, and defaults to refusing an unapproved power change. No imperative
+firewall settings command, rule deletion or bypass route is used.
+
+Using existing authorized human access and clean committed source:
+
+```powershell
+python scripts\firewall_power.py inspect --manifest <reviewed-manifest> --plan .local\firewall-plan.json
+python scripts\firewall_power.py pause --manifest <reviewed-manifest> --plan .local\firewall-plan.json --plan-sha256 <independently-reviewed-sha256> --confirmation "PAUSE swutgt-phase1 FIREWALL AND DEPENDENT VMS <independently-reviewed-sha256>"
+python scripts\firewall_power.py resume --manifest <reviewed-manifest> --plan .local\firewall-plan.json --plan-sha256 <independently-reviewed-sha256> --confirmation "RESUME swutgt-phase1 PROTECTED FIREWALL <independently-reviewed-sha256>" --cost-policy .local\on-demand.reviewed.json
+```
+
+Inspection is read-only and requires a new plan file; the first pause requires
+that plan to be at most one hour old. Original VM running intent, exact source,
+ownership, retained inventory/traffic policy, VM generations and diagnostics are
+checked using the same inspected-network contract as network recreation.
+Non-blueprint firewall settings, management NICs, extra IP configurations or
+inline rules require separate review; this mode does not overwrite them.
+`.local\firewall-power.json` is saved before mutations and preserves incomplete
+operations. Finish an interrupted VM pause before allocation. Originally
+stopped VMs remain deallocated on resume. Independent VM-only/network lifecycle
+paths refuse an active firewall receipt; the local receipt is not a lock against
+an Azure administrator or direct base redeployment.
+
+Resume requires the existing within-budget, fully reviewed monthly on-demand
+cost policy and prerequisites; an old disposable-cost waiver is not accepted.
+Include retained VPN/DNS/stores/disks/portal networking for the whole month,
+all demo/development windows, allocation/cleanup time and other required costs.
+An eight-hour window is not a monthly schedule or a complete cost approval.
+This mode never grants a role, starts paid Perception or changes tenant MFA.
+
+Allocation can change the private IP. The helper leaves VMs parked unless it
+observes `10.50.0.4`, unchanged retained routes/policy, successful network
+provisioning, connected tunnels and unchanged diagnostic sinks. It never
+automatically rewrites routes around the firewall. Pausing blocks traffic
+through it and is a maintenance outage, **not a runnable no-firewall test**.
+An isolated no-firewall topology is not implemented or enabled.
+
+**Source implementation is not live acceptance.** Actual Azure deallocation,
+allocation, billing reduction, private reachability and fresh PLC/HMI/edge/cloud
+health remain separate live checks. Receipts keep `liveHealthVerified=false`
+and `cloudRestoreVerified=false`; evidence destruction/restore is not performed.
+
 ## VM-only pause and resume
 
 The user selected faster restart instead of deleting expensive networking for
