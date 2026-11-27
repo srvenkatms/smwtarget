@@ -30,7 +30,7 @@ def verify(compiler):
         shutil.copyfile(candidate / "site" / "target" / "target_scope.json",
                         root / "site" / "target" / "target_scope.json")
         check(root)
-        for name in (*bicep_artifacts.TEMPLATES, "evidence-portal"):
+        for name in bicep_artifacts.TEMPLATES:
             output = root / f"{name}.json"
             result = subprocess.run([str(compiler), "build", str(root / "infra" / f"{name}.bicep"),
                                      "--outfile", str(output)], capture_output=True, text=True, timeout=120)

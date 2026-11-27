@@ -2,6 +2,8 @@ targetScope = 'subscription'
 extension microsoftGraphV1
 
 param apiAppId string
+param spaAppId string
+param ownerObjectId string
 @minLength(1)
 param approvalReference string
 @description('Approved exact private HTTPS origin; must match server configuration.')
@@ -18,9 +20,14 @@ resource apiApplication 'Microsoft.Graph/applications@v1.0' = {
   displayName: 'smwtarget private read-only evidence API'
   signInAudience: 'AzureADMyOrg'
   notes: 'managedBy=smwtarget; environment=swutgt-authentication; approval=${approvalReference}'
+  owners: { relationships: [ownerObjectId] }
   identifierUris: ['api://${apiAppId}']
   api: {
     requestedAccessTokenVersion: 2
+    preAuthorizedApplications: [{
+      appId: spaAppId
+      delegatedPermissionIds: [scopeId]
+    }]
     oauth2PermissionScopes: [{
       id: scopeId
       value: 'Evidence.Read'
@@ -44,6 +51,7 @@ resource apiPrincipal 'Microsoft.Graph/servicePrincipals@v1.0' = {
   appId: apiApplication.appId
   appRoleAssignmentRequired: true
   accountEnabled: true
+  owners: { relationships: [ownerObjectId] }
 }
 
 resource assignments 'Microsoft.Graph/appRoleAssignedTo@v1.0' = [for reader in readerObjectIds: {
@@ -57,6 +65,7 @@ resource spaApplication 'Microsoft.Graph/applications@v1.0' = {
   displayName: 'smwtarget private evidence portal'
   signInAudience: 'AzureADMyOrg'
   notes: 'managedBy=smwtarget; environment=swutgt-authentication; approval=${approvalReference}'
+  owners: { relationships: [ownerObjectId] }
   spa: { redirectUris: ['${portalOrigin}/'] }
   requiredResourceAccess: [{
     resourceAppId: apiApplication.appId
@@ -64,7 +73,22 @@ resource spaApplication 'Microsoft.Graph/applications@v1.0' = {
   }]
 }
 
+resource spaPrincipal 'Microsoft.Graph/servicePrincipals@v1.0' = {
+  appId: spaApplication.appId
+  appRoleAssignmentRequired: true
+  accountEnabled: true
+  owners: { relationships: [ownerObjectId] }
+}
+
+resource spaAssignments 'Microsoft.Graph/appRoleAssignedTo@v1.0' = [for reader in readerObjectIds: {
+  principalId: reader
+  resourceId: spaPrincipal.id
+  appRoleId: '00000000-0000-0000-0000-000000000000'
+}]
+
 output apiAppId string = apiApplication.appId
 output spaAppId string = spaApplication.appId
 output scopeId string = scopeId
 output roleId string = roleId
+output apiPrincipalId string = apiPrincipal.id
+output spaPrincipalId string = spaPrincipal.id

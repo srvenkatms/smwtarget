@@ -85,6 +85,9 @@ module query 'evidence-read-access.bicep' = {
 }
 
 output portalOrigin string = app.outputs.origin
+output portalPrivateIp string = environment.outputs.staticIp
+output queryPrincipalId string = app.outputs.queryPrincipalId
+output pullPrincipalId string = environment.outputs.pullPrincipalId
 output managedInfrastructureGroup string = environment.outputs.managedInfrastructureGroup
 output evidenceSubnetNsgId string = environment.outputs.nsgId
 output evidenceSubnetRouteId string = environment.outputs.routeId

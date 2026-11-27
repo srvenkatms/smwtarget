@@ -47,6 +47,58 @@ assessments are also explicitly unavailable/not implemented.
 
 ## Identity and hosting gates
 
+### Current approved deployment path
+
+The user subsequently directed deployment with the monthly cost review
+**deferred**, selected the admin human reader, and approved only dashboard
+identity access, own-API SPA preauthorization, human assignment and separate
+private ACR-pull/bounded query identities. The monthly estimate is still
+unreviewed; no hard spending cap or unattended eight-hour shutdown is claimed.
+These current approvals supersede the historical cost-only hold for this
+particular rollout, not for arbitrary future services or broader access.
+
+The guarded `evidence-portal` and `evidence-permissions` roots are now admitted
+to source-bound Bicep artifacts. From clean committed source and the approved
+human context, `scripts\evidence_portal.py` supports independent `publish`,
+`deploy` and `verify-private` stages using an exact-target manifest. The manifest
+requires separate current hosting/reader/runtime/own-API references and an
+explicit `costReviewDeferredReference`; it never marks costs reviewed.
+
+```powershell
+python scripts\evidence_portal.py publish --manifest <approved-manifest> --archive <verified-image-archive>
+python scripts\evidence_portal.py deploy --manifest <approved-manifest>
+python scripts\evidence_portal.py verify-private --manifest <approved-manifest>
+```
+
+Publication requires the successful immutable image build, unchanged application
+source, verified archive/loaded-image identity, actual limited-listener tests,
+and private DNS/TLS for the owned public-disabled registry and data endpoints.
+Registry login/push uses a temporary isolated Docker credential directory and
+the already selected local engine; it does not replace shared Docker settings
+or retain the registry login.
+Deployment refuses caller-supplied unverified image digests and consumes only
+its private publication receipt. Hosting and scoped runtime roles are Bicep;
+the generated origin is then passed to separately approved owned Graph Bicep.
+The two credential-free enterprise applications are assignment-required and
+assigned only to the approved human. Only the SPA is preauthorized for this
+API's delegated scope; no Graph data permission, client secret, general
+tenant-wide consent or application permission is granted.
+
+Successful source admission or deployment is not live acceptance. The helper
+reads back actual app ownership, API/SPA scopes, preauthorization and exact
+human assignments; private verification checks private DNS/trusted HTTPS and
+unauthenticated denial. Actual authorized human sign-in, scoped fresh query
+results, stale/feed-loss behavior and effective no-plant isolation remain
+separate acceptance evidence. Failed Azure permission/condition deployment
+preserves its receipt and never retries with a broader role.
+
+The managed Container Apps infrastructure group is service-created and is not
+an arbitrary addition to the original three managed groups. Do not use the
+original full-destroy path without explicitly accounting for the hosted
+environment and its service-managed infrastructure. Provider registration,
+supported human VPN-client import and applicable licence prerequisites remain
+explicit manual prerequisites, not pretend IaC.
+
 The portal is a separate cloud application, **not a container on the HMI or
 another utility VM**. No host is deployed by this change. Before
 deployment, review the hosting SKU/region/cost, private ingress/routing/DNS,
@@ -302,7 +354,7 @@ Sources: [billing](https://learn.microsoft.com/azure/container-apps/billing),
 [granular Monitor permissions](https://learn.microsoft.com/azure/azure-monitor/logs/granular-rbac-log-analytics),
 and the [public retail API](https://prices.azure.com/api/retail/prices).
 
-### Offline hosting definitions and live acceptance gate
+### Historical offline hosting hold (superseded for this rollout)
 
 Commit `c23935aa4f63e026382e81f01c05b40539c36c14` passed exact-source CI run
 [45921398088](https://github.com/srvenkatms/smwtarget/actions/runs/45921398088),
@@ -370,7 +422,7 @@ indicators, feed-failure/stale animation behavior, no site access, application
 MFA, and reproducible declared hosting. Genuine Perception remains unavailable
 and excluded from this hosting approval; steps 11-13 remain blocked.
 
-### Actual budget review: deployment held
+### Historical actual-cost review and deployment hold
 
 `scripts\evidence_preflight.py --manifest <reviewed-manifest> --cost-policy
 <reviewed-on-demand-policy> --output <new-report-path>` performs repeatable,
@@ -425,4 +477,6 @@ accruing charges; the budget is not a hard cap. A supported capacity/operating
 plan must be costed and explicitly reviewed before changing required security,
 access, availability or retention. Do not assume a cheaper firewall SKU,
 registry tier, DNS replacement or destructive daily rebuild is equivalent to
-the approved architecture. The current decision is **source preparation only**.
+the approved architecture. At that earlier gate, the decision was **source
+preparation only**; the current narrowly approved rollout defers that review as
+recorded above without claiming the estimate fits the budget.
