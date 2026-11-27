@@ -64,6 +64,9 @@ jobs:
           bicep build infra/operator-user-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/operator-user-access.json"
           bicep build infra/hmi-vpn-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/hmi-vpn-access.json"
           bicep build infra/hmi-update.bicep --outfile "$RUNNER_TEMP/target-bicep-build/hmi-update.json"
+          # Portal identity definitions are validation-only, not admitted lifecycle deployment artifacts.
+          bicep build infra/entra/evidence-registration.bicep --outfile "$RUNNER_TEMP/evidence-registration.json"
+          bicep build infra/entra/evidence-permissions.bicep --outfile "$RUNNER_TEMP/evidence-permissions.json"
       - name: Bind compiled templates to this immutable commit
         id: package
         run: |

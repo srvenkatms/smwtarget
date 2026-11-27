@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Target cloud evidence</title>
+  <link rel="stylesheet" href="/static/evidence.css">
+  <script src="/static/evidence.js" defer></script>
+</head>
+<body class="stale">
+  <header><div><span class="eyebrow">TARGET / PRIVATE CLOUD OBSERVATION</span><h1>Water process &amp; security evidence</h1>
+    <p>Actual OpenPLC / simulated water process. Human control stays at the local HMI.</p></div>
+    <div><button id="sign-in">Sign in with Entra</button><button id="sign-out" hidden>Sign out of this view</button></div>
+  </header>
+  <main>
+    <p id="notice" class="notice" role="status" aria-live="polite">Sign in to query authorized cloud evidence. This is not the local HMI.</p>
+    <div class="toolbar"><nav aria-label="Evidence views"><button id="process-tab" aria-pressed="true">Process</button>
+      <button id="security-tab" aria-pressed="false">Security &amp; activity</button></nav>
+      <label>Window <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
+      <button id="refresh" disabled>Refresh evidence</button></div>
+    <section id="process-panel">
+      <div class="metrics">
+        <article><span>TANK LEVEL</span><strong id="tank-value">--</strong></article>
+        <article><span>CHLORINE RESIDUAL</span><strong id="chlorine-value">--</strong></article>
+        <article><span>PUMP OUTPUT</span><strong id="pump-value">--</strong></article>
+        <article><span>DOSING OUTPUT</span><strong id="dose-value">--</strong></article>
+      </div>
+      <article class="card"><h2>Read-only cloud process view</h2>
+        <p id="process-time">No cloud observation. Animations remain stopped.</p>
+        <svg id="diagram" viewBox="0 0 900 360" role="img" aria-labelledby="diagram-title diagram-description">
+          <title id="diagram-title">Cloud view of pump, tank, sensors and OpenPLC</title>
+          <desc id="diagram-description">Logical process layout, not packet capture. Animations follow fresh, timely collected readings only.</desc>
+          <defs><clipPath id="tank-clip"><rect x="490" y="80" width="200" height="205" rx="10"/></clipPath></defs>
+          <path class="pipe" d="M100 215H230V140H490"/>
+          <path class="flow" d="M100 215H230V140H490"/>
+          <circle class="device" cx="165" cy="215" r="43"/>
+          <g id="rotor" class="rotor"><path d="M145 195L185 235M145 235L185 195"/></g>
+          <text x="165" y="285">SIMULATED PUMP</text>
+          <rect class="tank" x="490" y="80" width="200" height="205" rx="10"/>
+          <rect id="water" class="water" x="490" y="285" width="200" height="0" clip-path="url(#tank-clip)"/>
+          <text id="tank-label" class="reading" x="590" y="200">--</text><text x="590" y="315">TANK / SIMULATED PROCESS</text>
+          <rect class="device" x="285" y="30" width="130" height="65" rx="8"/>
+          <text x="350" y="57">OpenPLC</text><text class="small" x="350" y="78">LOGICAL SOURCE plc-01</text>
+          <rect class="device" x="720" y="55" width="150" height="70" rx="8"/>
+          <text x="795" y="82">SENSORS</text><text class="small" x="795" y="105">LEVEL / CHLORINE</text>
+          <path class="signal" d="M690 100H720M720 65H415"/>
+          <text class="small" x="560" y="48">SENSOR FEEDBACK (LOGICAL)</text>
+          <rect class="device" x="290" y="235" width="150" height="70" rx="8"/>
+          <text x="365" y="264">COLLECTOR / RELAY</text><text class="small" x="365" y="287">READ-ONLY MODBUS</text>
+          <path class="signal" d="M350 95V235"/>
+          <text class="small" x="415" y="160">CLOUD COLLECTION</text>
+        </svg>
+        <p>Equipment relationships shown are the lab design, not an approved security-impact mapping. No direct PLC connection from this portal.</p>
+      </article>
+      <article class="card"><h2>Feed freshness and coverage</h2><div class="table-scroll"><table>
+        <thead><tr><th>Feed / source asset</th><th>Status</th><th>Last observed (UTC)</th></tr></thead><tbody id="health-rows"></tbody>
+      </table></div><p>A heartbeat does not prove PLC service health. No records does not mean healthy.</p></article>
+    </section>
+    <section id="security-panel" hidden>
+      <article class="card"><h2>Source coverage</h2><div id="coverage"></div></article>
+      <article class="card"><h2>HMI actions and selected host activity</h2>
+        <p>HMI login, Entra/MFA and VPN sessions are distinct evidence. Nearby events do not establish causation.
+          An intent or HTTP success is not independent process readback.</p>
+        <div class="table-scroll"><table><thead><tr><th>Observed (UTC)</th><th>Source / kind</th><th>Evidence</th><th>Delivery / freshness</th></tr></thead><tbody id="activity-rows"></tbody></table></div>
+        <p id="record-count">No query yet.</p>
+      </article>
+      <article class="card"><h2>Perception and utility assessments</h2>
+        <p><strong>Perception: unavailable.</strong> No live integration or imported finding is enabled. Native Defender findings also have no live adapter in this view.</p>
+        <p>Future genuine findings retain their own source/session references and review status. Utility-impact analysis and cases are separate later steps.</p>
+      </article>
+    </section>
+    <footer>Private cloud evidence / bounded read-only queries / no equipment controls / no automatic containment.</footer>
+  </main>
+</body>
+</html>

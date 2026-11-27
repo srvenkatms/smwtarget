@@ -6,3 +6,5 @@ azure-search-documents==11.6.0
 pymodbus==3.8.6
 flask==3.1.0
 gunicorn==23.0.0
+PyJWT[crypto]==2.10.1
+cryptography==50.0.2

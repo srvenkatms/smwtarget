@@ -1,0 +1,180 @@
+"use strict";
+const EvidenceView = (() => {
+  function processState(snapshot, now = Date.now()) {
+    const record = snapshot && snapshot.process;
+    if (!record) return {state: "unavailable", animate: false, payload: null};
+    const age = (now - Date.parse(record.observedAt)) / 1000;
+    const fresh = Number.isFinite(age) && age >= -60 && age <= 300;
+    const health = snapshot.health.find(h => h.kind === "process");
+    const failed = health && ["unavailable", "collection-error"].includes(health.status);
+    const state = failed ? health.status : !fresh ? "stale" : record.delivery === "delayed" ? "delayed" : "fresh";
+    return {state, animate: state === "fresh" && record.payload.PumpState === 1,
+            payload: record.payload, observedAt: record.observedAt};
+  }
+  function validate(body) {
+    if (!body || body.schemaVersion !== "1" || body.utilityId !== "utility-demo-001"
+        || !Array.isArray(body.records) || body.records.length > 1000
+        || !Array.isArray(body.health) || !Array.isArray(body.coverage)
+        || !Array.isArray(body.sourceErrors)) throw new Error("Unexpected scoped evidence response");
+    return body;
+  }
+  function healthState(feed, now = Date.now()) {
+    if (feed.status !== "fresh") return feed.status;
+    const age = (now - Date.parse(feed.lastObservedAt)) / 1000;
+    return Number.isFinite(age) && age >= -60 && age <= (feed.kind === "heartbeat" ? 900 : 300) ? "fresh" : "stale";
+  }
+  return {processState, validate, healthState};
+})();
+if (typeof module !== "undefined") module.exports = EvidenceView;
+
+if (typeof document !== "undefined") {
+  const el = id => document.getElementById(id);
+  let config, accessToken = null, tokenExpires = 0, snapshot = null, inFlight = false, generation = 0;
+  const note = text => { el("notice").textContent = text; };
+  function clear() {
+    generation++;
+    accessToken = null; tokenExpires = 0; snapshot = null;
+    el("sign-in").hidden = false; el("sign-out").hidden = true; el("refresh").disabled = true;
+    el("activity-rows").replaceChildren(); el("health-rows").replaceChildren(); el("coverage").replaceChildren();
+    el("record-count").textContent = "No authorized query.";
+    renderProcess();
+  }
+  function renderProcess() {
+    const value = EvidenceView.processState(snapshot);
+    document.body.classList.toggle("stale", value.state !== "fresh");
+    el("diagram").classList.toggle("running", value.animate);
+    const p = value.payload;
+    el("tank-value").textContent = p ? `${p.TankLevelPct.toFixed(2)} %` : "--";
+    el("chlorine-value").textContent = p ? `${p.ClResidual.toFixed(2)} mg/L` : "--";
+    el("pump-value").textContent = p ? p.PumpState === 1 ? "ON" : "OFF" : "--";
+    el("dose-value").textContent = p ? `${p.DoseRate.toFixed(2)} mg/L` : "--";
+    el("tank-label").textContent = p ? `${p.TankLevelPct.toFixed(1)} %` : "--";
+    const height = p ? Math.max(0, Math.min(100, p.TankLevelPct)) * 2.05 : 0;
+    el("water").setAttribute("height", String(height)); el("water").setAttribute("y", String(285 - height));
+    el("process-time").textContent = p ? `${value.state.toUpperCase()} / observed ${value.observedAt} / simulated process / replay status unknown`
+      : "No cloud observation. Animations remain stopped.";
+    if (snapshot) el("health-rows").replaceChildren(...snapshot.health.map(h =>
+      row([`${h.kind} / ${h.assetId}`, EvidenceView.healthState(h), h.lastObservedAt || "--"])));
+  }
+  function row(values, payloadColumn = -1) {
+    const tr = document.createElement("tr");
+    values.forEach((value, index) => {
+      const td = document.createElement("td");
+      if (index === payloadColumn) {
+        const pre = document.createElement("pre"); pre.textContent = value; td.append(pre);
+      } else td.textContent = value;
+      tr.append(td);
+    });
+    return tr;
+  }
+  function render(body) {
+    snapshot = body; renderProcess();
+    el("coverage").replaceChildren(...body.coverage.map(c => {
+      const div = document.createElement("div"); div.className = "coverage-item";
+      const title = document.createElement("strong"); title.textContent = `${c.source}: ${c.status}`;
+      const p = document.createElement("p"); p.textContent = c.note; div.append(title, p); return div;
+    }));
+    const events = body.records.filter(r => r.kind !== "process" && r.kind !== "hmi-health");
+    el("activity-rows").replaceChildren(...events.slice(0, 100).map(r => row([
+      r.observedAt, `${r.sourceKind} / ${r.kind} / ${r.sourceAssetId}`,
+      `${JSON.stringify(r.payload)}\nEvidence: ${r.provenance.table} / ${r.eventId}`,
+      `${r.delivery} / ${r.freshness} / replay unknown`
+    ], 2)));
+    el("record-count").textContent = `${events.length} activity records returned; showing at most 100. Each source query returns at most 250; this is not complete history.`;
+  }
+  async function refresh() {
+    if (!accessToken || inFlight) return;
+    if (Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); return; }
+    const admittedGeneration = generation;
+    const requestedWindow = el("window").value;
+    inFlight = true; el("refresh").disabled = true;
+    try {
+      const response = await fetch(`/api/utilities/utility-demo-001/evidence?windowMinutes=${requestedWindow}`,
+        {headers: {Authorization: `Bearer ${accessToken}`}, cache: "no-store", credentials: "omit", redirect: "error",
+         signal: AbortSignal.timeout(95000)});
+      if (generation !== admittedGeneration || !accessToken) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during query. Sign in again."); return; }
+      if (response.status === 401 || response.status === 403) {
+        clear(); throw new Error("Reader authorization rejected. Sign in with an assigned Target account.");
+      }
+      const body = await response.json();
+      if (generation !== admittedGeneration || !accessToken) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during query. Sign in again."); return; }
+      if (requestedWindow !== el("window").value) return;
+      if (!response.ok && !(response.status === 503 && Array.isArray(body.sourceErrors)))
+        throw new Error(`Evidence query unavailable (HTTP ${response.status}).`);
+      render(EvidenceView.validate(body));
+      note(body.sourceErrors.length ? `PARTIAL / failed sources: ${body.sourceErrors.join(", ")}. Not a healthy verdict.`
+        : `Queried cloud evidence at ${body.generatedAt}. Check freshness and coverage; no agent findings inferred.`);
+    } catch (error) {
+      if (generation !== admittedGeneration) return;
+      snapshot = null; renderProcess();
+      note(`${error.message} Previous activity, if visible, is historical; process animation stopped.`);
+    } finally {
+      inFlight = false; el("refresh").disabled = !accessToken;
+      if (accessToken && requestedWindow !== el("window").value) refresh();
+    }
+  }
+  const base64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  async function signIn() {
+    try {
+      if (!config || !window.isSecureContext) throw new Error("Secure portal configuration is unavailable.");
+      const verifier = base64(crypto.getRandomValues(new Uint8Array(32)));
+      const state = base64(crypto.getRandomValues(new Uint8Array(32)));
+      const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+      sessionStorage.setItem("target-evidence-pkce", JSON.stringify({verifier, state, createdAt: Date.now()}));
+      const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
+        redirect_uri: config.origin + "/", response_mode: "query", scope: config.scope,
+        code_challenge: challenge, code_challenge_method: "S256", state});
+      window.location.assign(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize?${query}`);
+    } catch (error) { note(`Sign-in failed: ${error.message}`); }
+  }
+  async function initialize() {
+    const callback = new URLSearchParams(window.location.search);
+    if (window.location.search) history.replaceState(null, "", window.location.pathname);
+    try {
+      const response = await fetch("/portal-config", {cache: "no-store", credentials: "omit", redirect: "error"});
+      if (!response.ok) throw new Error("Portal configuration unavailable.");
+      config = await response.json();
+      if (config.tenantId !== "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
+          || config.origin !== window.location.origin) throw new Error("Unexpected Target tenant/origin.");
+      if (callback.has("error")) throw new Error("Entra sign-in did not complete; no access granted.");
+      if (callback.has("code")) {
+        const stored = sessionStorage.getItem("target-evidence-pkce");
+        sessionStorage.removeItem("target-evidence-pkce");
+        const pending = stored ? JSON.parse(stored) : null;
+        if (!pending || pending.state !== callback.get("state") || Date.now() - pending.createdAt > 600000)
+          throw new Error("Expired or mismatched sign-in transaction.");
+        const result = await fetch(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`,
+          {method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(20000),
+           headers: {"Content-Type": "application/x-www-form-urlencoded"},
+           body: new URLSearchParams({client_id: config.clientId, grant_type: "authorization_code",
+             code: callback.get("code"), redirect_uri: config.origin + "/", scope: config.scope,
+             code_verifier: pending.verifier})});
+        if (!result.ok) throw new Error("Entra token exchange failed; check approved SPA registration/consent.");
+        const token = await result.json();
+        if (typeof token.access_token !== "string" || token.token_type !== "Bearer"
+            || !Number.isFinite(token.expires_in) || token.expires_in <= 0)
+          throw new Error("Invalid token exchange response.");
+        accessToken = token.access_token;
+        tokenExpires = Date.now() + Math.min(token.expires_in, 3600) * 1000;
+        el("sign-in").hidden = true; el("sign-out").hidden = false; await refresh();
+      }
+    } catch (error) { clear(); note(error.message); }
+  }
+  el("sign-in").addEventListener("click", signIn);
+  el("sign-out").addEventListener("click", () => { clear(); note("Signed out of this view. Other Microsoft sessions were not signed out."); });
+  el("refresh").addEventListener("click", refresh);
+  el("window").addEventListener("change", () => {
+    snapshot = null; renderProcess(); note("Querying the selected window; prior activity is historical."); refresh();
+  });
+  for (const panel of ["process", "security"]) el(`${panel}-tab`).addEventListener("click", () => {
+    for (const other of ["process", "security"]) {
+      el(`${other}-panel`).hidden = other !== panel;
+      el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
+    }
+  });
+  setInterval(renderProcess, 1000);
+  setInterval(refresh, 30000);
+  initialize();
+}
