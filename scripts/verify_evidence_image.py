@@ -1,6 +1,52 @@
 """Check the real cloud listener in a resource-limited, disconnected container."""
 import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
 import subprocess
+import tarfile
+
+from runner import archive_hash
+
+
+def archive_config_id(path, expected_sha, build_image_id):
+    archive_hash(path, expected_sha)
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", build_image_id):
+        raise ValueError("Exact successful build's tested image ID required")
+    with tarfile.open(path) as archive:
+        def metadata(name):
+            member = archive.getmember(name)
+            if not member.isfile() or not 0 < member.size <= 1024 * 1024:
+                raise ValueError("Image archive metadata must be bounded regular files")
+            raw = archive.extractfile(member).read()
+            return raw, json.loads(raw)
+
+        _, manifests = metadata("manifest.json")
+        if len(manifests) != 1 or manifests[0].get("RepoTags") != ["target-runtime:build"]:
+            raise ValueError("Exactly the tested runtime image must be saved")
+        config_raw, config = metadata(manifests[0]["Config"])
+        config_id = "sha256:" + hashlib.sha256(config_raw).hexdigest()
+        if config.get("architecture") != "amd64" or config.get("os") != "linux":
+            raise ValueError("Only the tested Linux amd64 runtime is admitted")
+        if build_image_id != config_id:
+            _, index = metadata("index.json")
+            if not any(item.get("digest") == build_image_id for item in index.get("manifests", [])):
+                raise ValueError("Archive does not contain the exact tested OCI image")
+            build_raw, build = metadata("blobs/sha256/" + build_image_id[7:])
+            if "sha256:" + hashlib.sha256(build_raw).hexdigest() != build_image_id:
+                raise ValueError("Tested OCI image metadata digest mismatch")
+            if "manifests" in build:
+                platforms = [item for item in build["manifests"]
+                             if item.get("platform") == {"architecture": "amd64", "os": "linux"}]
+                if len(platforms) != 1 or not re.fullmatch(r"sha256:[0-9a-f]{64}", platforms[0].get("digest", "")):
+                    raise ValueError("Exactly one tested Linux amd64 platform required")
+                platform_raw, build = metadata("blobs/sha256/" + platforms[0]["digest"][7:])
+                if "sha256:" + hashlib.sha256(platform_raw).hexdigest() != platforms[0]["digest"]:
+                    raise ValueError("Tested platform metadata digest mismatch")
+            if build.get("config", {}).get("digest") != config_id:
+                raise ValueError("Saved platform configuration differs from the tested image")
+        return config_id
 
 
 CHECK = r'''
@@ -63,7 +109,18 @@ with tempfile.TemporaryFile(mode="w+") as logs:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--archive-sha256")
+    parser.add_argument("--build-image-id")
     args = parser.parse_args()
+    if any((args.archive, args.archive_sha256, args.build_image_id)):
+        if not all((args.archive, args.archive_sha256, args.build_image_id)):
+            parser.error("Archive verification requires archive, trusted SHA-256 and tested build image ID")
+        config_id = archive_config_id(args.archive, args.archive_sha256, args.build_image_id)
+        loaded_id = subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", args.image], text=True).strip()
+        if loaded_id not in (config_id, args.build_image_id):
+            raise ValueError("Loaded runtime is not the exact tested archive image")
     environment = {
         "EVIDENCE_HOSTING_MODE": "container-apps",
         "EVIDENCE_PORTAL_ORIGIN": "https://ca-swutgt-evidence.image-check.westus3.azurecontainerapps.io",

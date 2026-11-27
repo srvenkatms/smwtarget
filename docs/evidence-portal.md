@@ -104,6 +104,13 @@ printed archive hash before loading, repeating the listener checks and
 publishing through the private registry network. Do not enable public registry
 access to work around unavailable local Docker or artifact storage.
 
+For Docker engines that expose a platform config ID after load rather than the
+build engine's OCI index ID, use `verify_evidence_image.py --image <loaded-tag>
+--archive <archive> --archive-sha256 <successful-run-hash> --build-image-id
+<tested-build-id>`. It verifies the immutable archive hash and OCI descriptor
+chain to the saved Linux/amd64 configuration before accepting either identity
+representation; the actual disconnected listener checks still run.
+
 An approved hosting manifest must also declare the host, private HTTPS ingress,
 certificate references, scoped query identity and assignments. Do not silently
 use existing deployment/collector identities or broad subscription Reader.
