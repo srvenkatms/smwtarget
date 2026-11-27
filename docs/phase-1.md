@@ -507,9 +507,27 @@ This checks the existing genuine profile against the owned gateway and creates
 `.local\operator-vpn\azurevpnconfig-private-evidence.xml` without overwriting the
 user-edited original. The distinct connection name is **smwtarget swutgt Private
 evidence**. It adds `.azurecr.io` and `.azurecontainerapps.io` and emits
-`dnssuffixes` before `dnsservers` in native data-contract member order.
-Disconnect the old Target connection, import this exact new file, save, and
-connect using that distinct profile. Actual effective NRPT rules, private
+`dnssuffixes` before `dnsservers`; compatibility with the installed client's
+serializer has not been independently established.
+
+On November 27, 2026, installed Azure VPN Client **4.0.8.0** logged
+`Unknown arguments : -i azurevpnconfig-private-evidence.xml -f` at
+18:29:27 UTC, despite the launcher returning exit code 0. **Do not repeat that
+rejected invocation.** A file in the client's `LocalState` directory is not
+proof of import. The inspected native phonebook contained only the old
+**smwtarget swutgt Phase 1** Target entry, not the new **Private evidence**
+entry. This establishes rejection of the command, not an XML/schema error;
+the installed serializer's expectations and prior GUI-import outcome remain
+unverified.
+
+For the next human step, use Azure VPN Client **+ → Import**, select the exact
+`azurevpnconfig-private-evidence.xml` above, then **Save**. Keep the existing
+profile. Report whether **smwtarget swutgt Private evidence** appears in the
+profile list or provide the exact displayed import/save error, without account
+or authentication details. A generic "connected" confirmation is insufficient.
+Only after the new profile is demonstrably saved should the human disconnect
+the old Target connection and connect using the new profile, completing MFA.
+Actual effective NRPT rules, private
 registry/data-endpoint addresses and trusted TLS must succeed before publication;
 correct XML alone is not acceptance. No shared/global DNS rule is installed.
 Keep exported/prepared ZIP/XML outside Git.
