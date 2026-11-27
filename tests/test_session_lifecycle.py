@@ -292,6 +292,7 @@ def test_secure_deployment_error_never_echoes_key(tmp_path, monkeypatch, capsys)
     monkeypatch.setenv("TARGET_TUNNEL_KEY", "fixture-secret-key-not-for-output-" * 2)
     monkeypatch.setattr(session.shutil, "which", lambda _: "az")
     monkeypatch.setattr(lifecycle, "guard_azure_command", lambda args: None)
+    monkeypatch.setattr(lifecycle, "bicep_template", lambda name: tmp_path / f"{name}.json")
     paths = []
     def run(args, **kwargs):
         path = Path(args[args.index("--parameters") + 1][1:])
