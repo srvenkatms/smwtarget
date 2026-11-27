@@ -63,6 +63,32 @@ deployed**. Use the intended tenant and explicit reviewed parameters; capture
 actual app IDs from the first stage. Admin consent is a separate gated operation,
 not implied by application configuration. No client secret is needed for SPA PKCE.
 
+### Separately approved, non-billable registration stage
+
+The user subsequently approved **only** the two owned, single-tenant,
+credential-free registrations. `infra/evidence-registration.bicep` now admits
+that stage through exact target parameters and a default-false creation gate.
+The Graph module declares the signed-in creator as owner. This does not admit
+hosting, permissions, tenant consent, enterprise applications, provider
+registration or power changes; the paid deployment hold remains.
+
+From clean committed source, using only the separately approved human sign-in:
+
+```powershell
+python scripts\evidence_registration.py --manifest <exact-target-manifest> `
+  --approval-reference <owned-registration-approval-reference> `
+  --confirmation "CREATE swutgt-phase1 TWO OWNED EVIDENCE REGISTRATIONS"
+```
+
+The helper verifies actual registration authority, refuses foreign,
+credentialled, already-configured or differently owned apps, declares only the
+two application objects, and checks actual IDs and creator ownership against
+the IaC outputs. Its receipt distinguishes registration success from hosting,
+consent and reader/runtime grants. Partial failure preserves created objects
+for reviewed idempotent recovery; it never deletes applications or silently
+grants wider permissions. The owner is resolved from the approved current human
+context, not copied from the original tenant when preparing another target.
+
 An approved hosting manifest must also declare the host, private HTTPS ingress,
 certificate references, scoped query identity and assignments. Do not silently
 use existing deployment/collector identities or broad subscription Reader.
@@ -285,7 +311,9 @@ identities. Old images, secrets and consent are not portable merely by changing
 an ARM deployment parameter.
 These definitions compile in CI **outside the published lifecycle artifact**.
 There is no new deployment workflow, CI federation or automatic provider
-registration. Do not run them or the Graph stages while the budget hold remains.
+registration. Do not run hosting or permission stages while the budget hold
+remains. Only the separately approved non-billable registration stage above is
+admitted; registration does not approve these remaining stages.
 
 Before eventual application, create the approved registration stage, provision
 the admitted host with its actual app IDs, then configure exact generated-origin
