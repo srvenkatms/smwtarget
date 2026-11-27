@@ -1,0 +1,12 @@
+{
+  "billingHours": 730,
+  "sessions": null,
+  "sessionHours": null,
+  "rebuildHours": null,
+  "retainedMonthlyUSD": null,
+  "sessionHourlyUSD": null,
+  "rebuildHourlyUSD": null,
+  "additionalMonthlyUSD": null,
+  "costCoverageReviewed": false,
+  "estimateReference": ""
+}
