@@ -617,9 +617,85 @@ does not call it or bypass its admission, cost or exact-scope destruction gates.
 The portal addon lifecycle/managed-group cleanup remains separate and unproven.
 The site firewall also carries local cross-subnet HMI/PLC/edge and DNS paths:
 removing it is not a cloud-only outage and breaks those paths while the site
-runs. Selective networking/hosting idle-and-recreate orchestration is not yet
-implemented. Full-group destroy deletes retained evidence; do not use it as a
-retained-data pause operation.
+runs. The retained-site networking idle/recreate source mode below handles that
+maintenance boundary, but has not been live-accepted. Hosting teardown remains
+outside that mode. Full-group destroy deletes retained evidence; do not use it
+as a retained-data pause operation.
+
+### Guarded retained-site network idle/recreate
+
+`scripts\session_lifecycle.py plan` is an **offline** blueprint, not permission
+to remove resources. Add `--cost-policy .local\on-demand.reviewed.json` to review
+the existing explicit monthly session/retention/rebuild cost calculation.
+No reviewed retention/session rates have been established by this source change,
+so no operating schedule is claimed to meet the $1,500/month ceiling.
+
+This first mode parks all four unchanged utility VMs, then deletes exactly the
+site/cloud IPsec connections, both VPN gateways, the site firewall instance,
+and the cloud DNS resolver's sole inbound endpoint followed by its resolver.
+The diagnostic settings attached to removed gateways/firewall are recreated
+from the existing diagnostic modules with the original retained workspace.
+It retains all three groups, VM disks/identities/NICs, VNets/subnets, public IPs,
+NSGs/routes, firewall policy/rules, private endpoints/DNS zones, stores/logs,
+indexes/context, external credentials/images and all portal infrastructure.
+Retained resources continue charging, including any managed portal load
+balancer/outbound IP. This is **not** a cloud-loss test with a running plant.
+
+After independent maintenance approval, an authorized human can capture a
+read-only plan using the existing account without changing shared login:
+
+```powershell
+python scripts\session_lifecycle.py inspect --manifest .local\deployment.reviewed.json --output .local\network-inspected.json
+```
+
+Inspection requires committed clean source, exact tenant/subscription and group
+approval/location, all four VM generations, complete owned network resources,
+the supported Entra VPN configuration and owned diagnostic destination.
+It records no tunnel key or account login identity. Review its independently
+printed SHA-256; any new output must be a new unlinked file. Initial idle uses
+an inspection no more than one hour old. Save the plan and its exact source
+commit with the recovery inputs; a different source revision is not accepted
+as an automatic recovery authority.
+
+**Do not run these operations while the offline-only budget hold remains.**
+Once separately approved, idle requires the exact confirmation
+`IDLE swutgt-phase1 STOP ALL LOCAL OPERATIONS <PLAN-SHA256>` and recreation
+requires `RECREATE swutgt-phase1 NETWORK ONLY <PLAN-SHA256>`. Supply the plan
+through `--plan`, its independently recorded hash through `--expected-sha256`,
+the reviewed manifest through `--manifest`, and the full phrase through
+`--confirm`; recreation additionally requires `--cost-policy`.
+The credential/data-retention policy must be reviewed before idle. Recreation
+requires every existing prerequisite flag, a complete positive-hour/rate monthly
+estimate within budget, and the external retained `TARGET_TUNNEL_KEY`.
+Disposable cost waivers are not accepted. No consent, role grants, provider
+registration, software activation or new host/image deployment is performed.
+
+The single `.local\network-idle.json` receipt is written before mutations and
+updated after observed completion. Partial idle/recreation keeps the original
+running intent; retry or approved network recreation uses the same plan/hash.
+Independent VM-only pause/resume refuses an active networking receipt. Before
+every deletion, the tool checks retained resource IDs, network policy/address
+fingerprints, VM generations/identities and that **all VMs remain deallocated**.
+Extra connections and DNS endpoints block this mode. This local guard does not
+prevent an Azure administrator from making independent changes outside it.
+
+Recreation uses only admitted `infra\session-network.bicep`, reusing the same
+network-service and tunnel definitions as the normal deployment without
+redeploying VNets, stores, disks, identities or the portal. It checks retained
+configuration, firewall `10.50.0.4`, DNS `10.60.3.4`, both connected tunnels and
+the diagnostic destination before restarting only VMs that originally ran.
+Previously stopped VMs remain deallocated. A failed/late operation keeps an
+incomplete receipt and may still incur Azure charges; inspect before retrying.
+Resource existence and power state are not application or VPN acceptance.
+Verify private VPN/MFA, HMI/PLC/collector/relay health, fresh ingestion and feed
+alert recovery separately after recreation. **VPN is needed at that live-check
+stage, not for offline planning.**
+Recreated gateways may require freshly exported/validated client profiles;
+retaining their public IP resources does not prove old VPN profiles still work.
+
+This is source/fixture validation only: no network resource was removed or
+recreated, no live preservation/recovery or cost savings were proved, and no
+complete cloud backup/cross-tenant data restore is implied.
 
 Copy `config\on-demand.example.json` to a protected local policy and explicitly
 fill every blank. Use reviewed rates for the selected retention/operating mode;

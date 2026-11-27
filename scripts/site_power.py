@@ -13,6 +13,16 @@ import lifecycle
 ROLES = ("plant", "hmi", "operator", "gateway")
 
 
+def assert_no_network_idle():
+    path = lifecycle.ROOT / ".local" / "network-idle.json"
+    if any(item.is_symlink() or getattr(item, "is_junction", lambda: False)()
+           for item in (path, *path.parents)):
+        raise ValueError("Network-idle receipt cannot traverse links or junctions")
+    receipt = json.loads(path.read_text()) if path.exists() else None
+    if path.exists() and (not isinstance(receipt, dict) or receipt.get("status") != "resumed"):
+        raise ValueError("An active network-idle receipt blocks independent VM power operations")
+
+
 def inventory(manifest):
     lifecycle.validate_approval_reference(manifest)
     account = lifecycle.context()
@@ -89,6 +99,7 @@ def save(path, receipt):
 def operate(operation, manifest):
     if operation not in ("pause", "resume"):
         raise ValueError("Expected VM-only pause or resume")
+    assert_no_network_idle()
     vms = inventory(manifest)
     path = lifecycle.ROOT / ".local" / "site-power.json"
     if path.is_symlink():
