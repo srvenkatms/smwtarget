@@ -322,6 +322,28 @@ and excluded from this hosting approval; steps 11-13 remain blocked.
 
 ### Actual budget review: deployment held
 
+`scripts\evidence_preflight.py --manifest <reviewed-manifest> --cost-policy
+<reviewed-on-demand-policy> --output <new-report-path>` performs repeatable,
+read-only readiness inspection using the existing human Azure context. It
+requires the exact source target and owned foundation names discovered from
+that target, checks provider registration and active transitive application-admin
+roles, and refuses foreign or credentialled application registrations.
+Optional `evidencePortal.readerObjectId` selects an explicitly approved enabled
+human; its assigned Premium license and applicable unconditional MFA are checked
+against live directory data. Report-only/risk-only policies, alternate OR grants
+and applicable exclusions are not accepted as unconditional MFA.
+
+The manifest's `evidencePortal` section separately requires `approvalReference`,
+`readerApprovalReference`, `runtimeAccessApprovalReference`,
+`consentApprovalReference` and `runtimeDigest`. Their presence is not a grant or
+proof of image publication. Missing review, old cost waivers and unavailable
+Graph data are explicit blockers, never successful empty inventories. The
+report keeps `deploymentAuthorized=false` and the command exits nonzero:
+actual immutable image/source verification, hosting availability/quota,
+source/artifact admission, consent/configuration and live acceptance remain
+separate stages. It never registers a provider, changes a role/MFA policy,
+deploys a resource or powers down the site.
+
 The read-only Cost Management query on November 27, 2026 covered only the three
 owned lab groups. Month-to-date charges were **$217.36**. The complete November
 24-25 records averaged **$60.12/day**, projecting approximately **$1,804 for a
