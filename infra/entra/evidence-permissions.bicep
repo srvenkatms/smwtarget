@@ -4,6 +4,7 @@ extension microsoftGraphV1
 param apiAppId string
 param spaAppId string
 param ownerObjectId string
+param preauthorize bool = false
 @minLength(1)
 param approvalReference string
 @description('Approved exact private HTTPS origin; must match server configuration.')
@@ -22,12 +23,8 @@ resource apiApplication 'Microsoft.Graph/applications@v1.0' = {
   notes: 'managedBy=smwtarget; environment=swutgt-authentication; approval=${approvalReference}'
   owners: { relationships: [ownerObjectId] }
   identifierUris: ['api://${apiAppId}']
-  api: {
+  api: union({
     requestedAccessTokenVersion: 2
-    preAuthorizedApplications: [{
-      appId: spaAppId
-      delegatedPermissionIds: [scopeId]
-    }]
     oauth2PermissionScopes: [{
       id: scopeId
       value: 'Evidence.Read'
@@ -36,7 +33,12 @@ resource apiApplication 'Microsoft.Graph/applications@v1.0' = {
       adminConsentDisplayName: 'Read assigned Target utility evidence'
       adminConsentDescription: 'Bounded read-only cloud evidence; no PLC, deployment or Perception execution rights.'
     }]
-  }
+  }, preauthorize ? {
+    preAuthorizedApplications: [{
+      appId: spaAppId
+      delegatedPermissionIds: [scopeId]
+    }]
+  } : {})
   appRoles: [{
     id: roleId
     value: 'Evidence.Reader'

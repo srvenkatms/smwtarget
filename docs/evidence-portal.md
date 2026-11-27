@@ -79,6 +79,14 @@ or retain the registry login.
 Deployment refuses caller-supplied unverified image digests and consumes only
 its private publication receipt. Hosting and scoped runtime roles are Bicep;
 the generated origin is then passed to separately approved owned Graph Bicep.
+Owned Graph configuration runs in two verified stages: define the API scope,
+human role and assignments with `preauthorize=false`, read back the exact scope
+and access boundary, then apply `preauthorize=true` for the existing scope.
+Graph rejected preauthorization when its permission ID was introduced in the
+same application update; that failed update is not scope creation or consent.
+The first stage omits preauthorization rather than clearing an existing approved
+entry. Neither intermediate stage is live acceptance, and unexpected existing
+access remains a blocker.
 The Log Analytics row attribute uses
 `UtilityId<$key_case_sensitive$>`, as shown in Microsoft's
 [granular-RBAC REST condition example](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/granular-rbac-use-case#build-restrictive-condition).

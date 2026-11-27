@@ -168,13 +168,19 @@ def deploy(manifest):
         verify_hosting(manifest, portal, outputs, receipt["image"], report["foundations"])
         environment.write_json(path, status)
         owner = evidence_registration.identifier(vpn_access.get("/me?$select=id").get("id"))
-        permissions = deploy_template("evidence-permissions", manifest, {
+        access_values = {
             "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
             "accessApproved": True, "approvalReference": portal["consentApprovalReference"],
             "apiAppId": values["apiAppId"], "spaAppId": values["spaAppId"],
             "ownerObjectId": owner, "readerObjectId": portal["readerObjectId"], "portalOrigin": origin,
-        })
+        }
+        permissions = deploy_template("evidence-permissions", manifest, {**access_values, "preauthorize": False})
         status.update(permissions=permissions, ownerObjectId=owner, runtimeImage=receipt["image"])
+        verify_access(portal, status, preauthorization_required=False)
+        status.update(status="preauthorizing-existing-scope")
+        environment.write_json(path, status)
+        permissions = deploy_template("evidence-permissions", manifest, {**access_values, "preauthorize": True})
+        status.update(permissions=permissions)
         verify_access(portal, status)
         status.update(status="deployed-awaiting-live-acceptance", ownedApiAccessVerified=True)
         environment.write_json(path, status)
@@ -185,7 +191,7 @@ def deploy(manifest):
         raise
 
 
-def verify_access(portal, receipt):
+def verify_access(portal, receipt, *, preauthorization_required=True):
     permissions = receipt["permissions"]
     origin = receipt["hosting"]["portalOrigin"]
     owner = receipt["ownerObjectId"]
@@ -205,12 +211,16 @@ def verify_access(portal, receipt):
         if name == "smwtarget-evidence-api":
             api = app.get("api", {})
             scopes, roles = api.get("oauth2PermissionScopes", []), app.get("appRoles", [])
+            expected_preauthorization = [{
+                "appId": spa_id, "delegatedPermissionIds": [permissions["scopeId"]]}]
+            actual_preauthorization = api.get("preAuthorizedApplications", [])
+            preauthorization_invalid = (actual_preauthorization != expected_preauthorization
+                if preauthorization_required else actual_preauthorization not in ([], expected_preauthorization))
             if (app.get("identifierUris") != ["api://" + api_id] or api.get("requestedAccessTokenVersion") != 2
                     or len(scopes) != 1 or scopes[0].get("id") != permissions["scopeId"]
                     or scopes[0].get("value") != "Evidence.Read" or scopes[0].get("type") != "Admin"
                     or scopes[0].get("isEnabled") is not True
-                    or api.get("preAuthorizedApplications") != [{
-                        "appId": spa_id, "delegatedPermissionIds": [permissions["scopeId"]]}]
+                    or preauthorization_invalid
                     or len(roles) != 1 or roles[0].get("id") != role_id or roles[0].get("value") != "Evidence.Reader"
                     or roles[0].get("allowedMemberTypes") != ["User"] or roles[0].get("isEnabled") is not True
                     or app.get("requiredResourceAccess")):

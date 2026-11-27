@@ -3,6 +3,7 @@ import { TargetTenant, TargetSubscription } from 'target-profile.bicep'
 param allowedTenantId TargetTenant
 param allowedSubscriptionId TargetSubscription
 param accessApproved bool = false
+param preauthorize bool = false
 @minLength(1)
 @maxLength(256)
 param approvalReference string
@@ -25,6 +26,7 @@ module permissions 'entra/evidence-permissions.bicep' = {
   name: 'target-owned-evidence-permissions'
   params: {
     approvalReference: approved ? approvalReference : fail('Explicit owned-API access approval and exact target required.')
+    preauthorize: preauthorize
     apiAppId: apiAppId
     spaAppId: spaAppId
     ownerObjectId: ownerObjectId

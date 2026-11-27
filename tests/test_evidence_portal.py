@@ -55,7 +55,7 @@ def target(monkeypatch, tmp_path):
         assert values["accessApproved"] is True and values["readerObjectId"] == READER
         return {"apiAppId": API, "spaAppId": SPA}
     monkeypatch.setattr(portal, "deploy_template", deploy)
-    monkeypatch.setattr(portal, "verify_access", lambda *_: None)
+    monkeypatch.setattr(portal, "verify_access", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(portal, "verify_hosting", lambda *_: None)
     local = tmp_path / ".local"
     local.mkdir()
@@ -68,7 +68,9 @@ def target(monkeypatch, tmp_path):
 
 def test_approved_deployment_uses_private_digest_and_only_the_selected_reader(target):
     receipt = portal.deploy(target.manifest)
-    assert [name for name, _ in target.control["calls"]] == ["evidence-portal", "evidence-permissions"]
+    assert [name for name, _ in target.control["calls"]] == [
+        "evidence-portal", "evidence-permissions", "evidence-permissions"]
+    assert [values["preauthorize"] for _, values in target.control["calls"][1:]] == [False, True]
     assert receipt["status"] == "deployed-awaiting-live-acceptance"
     assert receipt["costReviewDeferred"] is True and receipt["costWithinBudgetVerified"] is False
     assert receipt["liveAcceptanceVerified"] is False
@@ -108,8 +110,22 @@ def test_azure_access_failure_is_recorded_without_a_broader_role_fallback(target
     assert len(target.control["calls"]) == 1
 
 
-@pytest.mark.parametrize("drift", [None, "scope", "redirect", "reader", "credential"])
-def test_owned_api_readback_rejects_extra_access_or_wrong_origin(monkeypatch, drift):
+def test_failed_scope_readback_never_submits_preauthorization(target, monkeypatch):
+    def fail_scope(_portal, _receipt, *, preauthorization_required):
+        assert preauthorization_required is False
+        raise ValueError("Created scope readback differs from the admitted permission")
+    monkeypatch.setattr(portal, "verify_access", fail_scope)
+    with pytest.raises(ValueError, match="scope readback differs"):
+        portal.deploy(target.manifest)
+    assert len(target.control["calls"]) == 2
+    assert target.control["calls"][1][1]["preauthorize"] is False
+    receipt = json.loads((target.local / "evidence-portal-deployment.json").read_text())
+    assert receipt["status"] == "deployment-incomplete" and receipt["liveAcceptanceVerified"] is False
+
+
+@pytest.mark.parametrize("drift", [None, "scope", "redirect", "reader", "credential", "preauthorization"])
+@pytest.mark.parametrize("preauthorization_required", [False, True])
+def test_owned_api_readback_rejects_extra_access_or_wrong_origin(monkeypatch, drift, preauthorization_required):
     origin = "https://ca-swutgt-evidence.fixture.azurecontainerapps.io"
     scope, role = "fixture-scope", "fixture-role"
     permissions = {"apiAppId": API, "spaAppId": SPA, "apiPrincipalId": "api-principal",
@@ -130,6 +146,8 @@ def test_owned_api_readback_rejects_extra_access_or_wrong_origin(monkeypatch, dr
         apps[SPA]["spa"]["redirectUris"] = ["https://public.invalid/"]
     elif drift == "credential":
         apps[API]["passwordCredentials"] = [{"keyId": "unexpected"}]
+    elif drift == "preauthorization":
+        apps[API]["api"]["preAuthorizedApplications"] = []
     def collection(path):
         if path.startswith("/applications?$filter="):
             return [apps[path.split("'")[1]]]
@@ -144,11 +162,11 @@ def test_owned_api_readback_rejects_extra_access_or_wrong_origin(monkeypatch, dr
         "appId": API if path.endswith("api-principal") else SPA,
         "appRoleAssignmentRequired": True, "accountEnabled": True})
     receipt = {"permissions": permissions, "hosting": {"portalOrigin": origin}, "ownerObjectId": READER}
-    if drift:
+    if drift and not (drift == "preauthorization" and not preauthorization_required):
         with pytest.raises(ValueError):
-            VERIFY_ACCESS({"readerObjectId": READER}, receipt)
+            VERIFY_ACCESS({"readerObjectId": READER}, receipt, preauthorization_required=preauthorization_required)
     else:
-        VERIFY_ACCESS({"readerObjectId": READER}, receipt)
+        VERIFY_ACCESS({"readerObjectId": READER}, receipt, preauthorization_required=preauthorization_required)
 
 
 @pytest.mark.parametrize("private", [True, False])
