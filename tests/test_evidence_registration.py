@@ -13,6 +13,8 @@ APPROVAL = "fixture:two-owned-applications"
 
 @pytest.fixture
 def target(monkeypatch, tmp_path):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv("TARGET_BICEP_DIRECTORY", raising=False)
     control = {"apps": {}, "owners": [OWNER], "principal": False, "failure": False,
                "outputMismatch": False, "calls": [], "authorized": True}
     manifest = {**lifecycle.CONFIG, "location": lifecycle.CONFIG["preferredLocation"]}
