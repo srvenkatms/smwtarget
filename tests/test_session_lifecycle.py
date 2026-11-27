@@ -9,6 +9,7 @@ import lifecycle
 import firewall_power
 import session_lifecycle as session
 import site_power
+import vpn_access
 
 
 @pytest.fixture
@@ -243,6 +244,37 @@ def test_native_rejects_incomplete_or_drifted_vm_only_pause(native_lab, drift):
     assert not lab.mutations
     with pytest.raises(ValueError, match="VM-only pause"):
         session.inspect(lab.manifest)
+
+
+def test_native_preserves_explicit_existing_managed_custom_vpn_audience(native_lab, monkeypatch):
+    lab = native_lab
+    audience = "33333333-3333-4333-8333-333333333333"
+    app = {"uniqueName": "smwtarget-phase1-human-vpn", "signInAudience": "AzureADMyOrg",
+           "notes": "managedBy=smwtarget; environment=swutgt-authentication; approval=fixture"}
+    monkeypatch.setattr(vpn_access, "collection", lambda path: [app])
+    lab.manifest["vpnAudience"] = audience
+    gateway = session.resources()[3]["id"].casefold()
+    lab.objects[gateway]["properties"]["vpnClientConfiguration"]["aadAudience"] = audience
+    plan = firewall_power.inspect(lab.manifest)
+    assert plan["networkPlan"]["network"][gateway]["vpnAudience"] == audience
+    sha = session.fingerprint(plan)
+    firewall_power.pause(lab.manifest, plan, sha,
+                         f"PAUSE swutgt-phase1 FIREWALL AND DEPENDENT VMS {sha}")
+    assert lab.objects[gateway]["properties"]["vpnClientConfiguration"]["aadAudience"] == audience
+    app["notes"] = "managedBy=other"
+    with pytest.raises(ValueError, match="existing managed"):
+        firewall_power.resume(lab.manifest, plan, sha,
+                              f"RESUME swutgt-phase1 PROTECTED FIREWALL {sha}", policy())
+    assert all(state == "PowerState/deallocated" for state in lab.states.values())
+
+
+def test_custom_vpn_requires_explicit_matching_reviewed_audience(native_lab):
+    lab = native_lab
+    gateway = session.resources()[3]["id"].casefold()
+    lab.objects[gateway]["properties"]["vpnClientConfiguration"]["aadAudience"] = "33333333-3333-4333-8333-333333333333"
+    with pytest.raises(ValueError, match="reviewed human VPN"):
+        firewall_power.inspect(lab.manifest)
+    assert not lab.mutations
 
 
 def test_native_interrupted_vm_pause_never_updates_firewall(native_lab):

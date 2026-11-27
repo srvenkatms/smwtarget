@@ -801,6 +801,14 @@ parked; a subsequent VM-only resume uses the preserved original running intent.
 Partial, foreign or drifted VM receipts are refused. Retained-network
 idle/recreate still rejects an independent VM-only pause.
 
+For a site using the managed custom human VPN application, the maintenance
+manifest must explicitly supply its reviewed `vpnAudience`. Live Graph readback
+must identify the existing managed single-tenant credential-free VPN app; the
+gateway must match the declared audience. The inspected plan binds that
+audience, and network recreation passes it through IaC instead of reverting to
+the default Microsoft client audience. No application or authentication setting
+is created or changed by firewall power operations.
+
 Resume requires the existing within-budget, fully reviewed monthly on-demand
 cost policy and prerequisites; an old disposable-cost waiver is not accepted.
 Include retained VPN/DNS/stores/disks/portal networking for the whole month,

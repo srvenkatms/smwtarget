@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from time import monotonic, sleep
 
 import cost_estimate
@@ -18,6 +19,22 @@ import site_power
 from target_profile import check
 
 VPN_AUDIENCE = "c632b3df-fb67-4d84-bdcf-b95ad541b5c8"
+
+
+def vpn_audience(manifest):
+    audience = manifest.get("vpnAudience", VPN_AUDIENCE)
+    if not isinstance(audience, str) or str(uuid.UUID(audience)) != audience or uuid.UUID(audience).int == 0:
+        raise ValueError("Reviewed canonical human VPN audience required")
+    if audience != VPN_AUDIENCE:
+        import vpn_access
+        apps = vpn_access.collection(f"/applications?$filter=appId%20eq%20'{audience}'")
+        if (len(apps) != 1 or apps[0].get("uniqueName") != "smwtarget-phase1-human-vpn"
+                or apps[0].get("signInAudience") != "AzureADMyOrg"
+                or not (apps[0].get("notes") or "").startswith(
+                    "managedBy=smwtarget; environment=swutgt-authentication;")
+                or apps[0].get("passwordCredentials") or apps[0].get("keyCredentials")):
+            raise ValueError("Custom audience must identify the existing managed credential-free Target VPN application")
+    return audience
 
 
 def resource(group, kind, name, version="2023-11-01"):
@@ -153,6 +170,7 @@ def catalog(manifest):
 
 def configured_network(manifest, items):
     result = {}
+    audience = vpn_audience(manifest)
     expected_tags = {"managedBy": "smwtarget", "environment": lifecycle.CONFIG["environment"],
                      "approval": manifest["approvalReference"]}
     if any(item.get("type", "").casefold() == "microsoft.network/connections"
@@ -204,11 +222,12 @@ def configured_network(manifest, items):
             config = properties.get("vpnClientConfiguration", {})
             if (config.get("aadTenant") != f"https://login.microsoftonline.com/{lifecycle.TENANT}/"
                     or config.get("aadIssuer") != f"https://sts.windows.net/{lifecycle.TENANT}/"
-                    or config.get("aadAudience") != VPN_AUDIENCE
+                    or config.get("aadAudience") != audience
                     or config.get("vpnClientProtocols") != ["OpenVPN"]
                     or config.get("vpnAuthenticationTypes") != ["AAD"]
                     or config.get("vpnClientAddressPool", {}).get("addressPrefixes") != ["10.250.0.0/24"]):
                 raise ValueError("Existing reviewed human VPN configuration required; no implicit authentication change")
+            facts["vpnAudience"] = audience
         result[identifier] = facts
     return result
 
@@ -417,6 +436,7 @@ def deploy_network(manifest, workspace_id):
     values = {"allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
               "location": manifest["location"], "recreateApproved": True,
               "approvalReference": manifest["approvalReference"], "tunnelKey": key,
+              "vpnAudience": vpn_audience(manifest),
               "workspaceName": workspace_id.rsplit("/", 1)[1]}
     template = lifecycle.bicep_template("session-network")
     with tempfile.TemporaryDirectory(prefix="target-network-parameters-") as directory:

@@ -11,6 +11,9 @@ param approvalReference string
 @minLength(4)
 @maxLength(63)
 param workspaceName string
+@minLength(36)
+@maxLength(36)
+param vpnAudience string = 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
 @secure()
 param tunnelKey string
 var target = loadJsonContent('../config/environment.json')
@@ -41,7 +44,7 @@ module siteServices 'network-services.bicep' = {
     location: location
     site: true
     tenantId: allowedTenantId
-    vpnAudience: 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
+    vpnAudience: vpnAudience
     enableHumanVpn: true
     vnetId: '${site.id}/providers/Microsoft.Network/virtualNetworks/vnet-site'
     gatewayPublicId: '${site.id}/providers/Microsoft.Network/publicIPAddresses/pip-vpn-site'
@@ -57,7 +60,7 @@ module cloudServices 'network-services.bicep' = {
     location: location
     site: false
     tenantId: allowedTenantId
-    vpnAudience: 'c632b3df-fb67-4d84-bdcf-b95ad541b5c8'
+    vpnAudience: vpnAudience
     enableHumanVpn: true
     vnetId: '${platform.id}/providers/Microsoft.Network/virtualNetworks/vnet-cloud'
     gatewayPublicId: '${platform.id}/providers/Microsoft.Network/publicIPAddresses/pip-vpn-cloud'
