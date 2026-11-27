@@ -201,6 +201,50 @@ def test_native_firewall_cycle_retains_every_resource_and_stopped_intent(native_
     assert receipt["liveHealthVerified"] is False and receipt["cloudRestoreVerified"] is False
 
 
+def test_native_firewall_wraps_completed_vm_pause_without_losing_running_intent(native_lab):
+    lab = native_lab
+    site_power.operate("pause", lab.manifest)
+    power_path = lifecycle.ROOT / ".local" / "site-power.json"
+    original = power_path.read_bytes()
+    plan = firewall_power.inspect(lab.manifest)
+    sha = session.fingerprint(plan)
+    lab.mutations.clear()
+    firewall_power.pause(lab.manifest, plan, sha,
+                         f"PAUSE swutgt-phase1 FIREWALL AND DEPENDENT VMS {sha}")
+    with pytest.raises(ValueError, match="firewall-power"):
+        site_power.operate("resume", lab.manifest)
+    firewall_power.resume(lab.manifest, plan, sha,
+                          f"RESUME swutgt-phase1 PROTECTED FIREWALL {sha}", policy())
+    assert not any(action == "start" for action, _ in lab.mutations)
+    assert power_path.read_bytes() == original
+    site_power.operate("resume", lab.manifest)
+    assert sum(action == "start" for action, _ in lab.mutations) == 3
+    assert lab.states[lab.vms[2]["id"]] == "PowerState/deallocated"
+
+
+@pytest.mark.parametrize("drift", ["partial", "identity", "approval", "running"])
+def test_native_rejects_incomplete_or_drifted_vm_only_pause(native_lab, drift):
+    lab = native_lab
+    site_power.operate("pause", lab.manifest)
+    path = lifecycle.ROOT / ".local" / "site-power.json"
+    receipt = session.read(path)
+    if drift == "partial":
+        receipt["status"] = "pausing"
+    elif drift == "identity":
+        receipt["vms"][0]["principalId"] = "33333333-3333-4333-8333-333333333333"
+    elif drift == "approval":
+        receipt["approvalReference"] = "foreign"
+    else:
+        lab.states[lab.vms[0]["id"]] = "PowerState/running"
+    site_power.save(path, receipt)
+    lab.mutations.clear()
+    with pytest.raises(ValueError, match="Completed VM-only pause"):
+        firewall_power.inspect(lab.manifest)
+    assert not lab.mutations
+    with pytest.raises(ValueError, match="VM-only pause"):
+        session.inspect(lab.manifest)
+
+
 def test_native_interrupted_vm_pause_never_updates_firewall(native_lab):
     lab = native_lab
     lab.controls["failPause"] = lab.vms[1]["id"]

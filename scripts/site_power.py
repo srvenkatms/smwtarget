@@ -106,6 +106,24 @@ def save(path, receipt):
         temporary.unlink(missing_ok=True)
 
 
+def verify_paused_receipt(manifest):
+    path = lifecycle.ROOT / ".local" / "site-power.json"
+    if any(item.is_symlink() or getattr(item, "is_junction", lambda: False)()
+           for item in (path, *path.parents)):
+        raise ValueError("VM-only pause receipt cannot traverse links or junctions")
+    receipt = json.loads(path.read_text())
+    vms = inventory(manifest)
+    entries = receipt.get("vms") if isinstance(receipt, dict) else None
+    if (not isinstance(receipt, dict) or receipt.get("version") != 1
+            or receipt.get("status") != "paused"
+            or receipt.get("approvalReference") != manifest["approvalReference"]
+            or not isinstance(entries, list) or not all(isinstance(vm, dict) for vm in entries)
+            or [{key: vm.get(key) for key in ("id", "principalId")} for vm in entries] != vms
+            or any(type(vm.get("wasRunning")) is not bool for vm in entries)
+            or any(state(vm) != "PowerState/deallocated" for vm in vms)):
+        raise ValueError("Completed VM-only pause receipt and unchanged deallocated VMs required")
+
+
 def operate(operation, manifest):
     if operation not in ("pause", "resume"):
         raise ValueError("Expected VM-only pause or resume")

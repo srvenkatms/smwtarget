@@ -49,7 +49,7 @@ def firewall_state():
 
 def inspect(manifest):
     site_power.assert_no_firewall_pause()
-    network = session.inspect(manifest)
+    network = session.inspect(manifest, allow_completed_vm_pause=True)
     properties = firewall_state()
     if (properties.get("provisioningState") != "Succeeded"
             or [item["properties"].get("privateIPAddress") for item in properties["ipConfigurations"]] != ["10.50.0.4"]):
@@ -112,7 +112,7 @@ def pause(manifest, plan, expected, confirmation):
         raise ValueError("Exact firewall and dependent-VM maintenance confirmation required")
     power_path = lifecycle.ROOT / ".local" / "site-power.json"
     if power_path.exists() and session.read(power_path).get("status") != "resumed":
-        raise ValueError("Independent VM-only pause must be resolved first")
+        site_power.verify_paused_receipt(manifest)
     path = receipt_path()
     receipt = session.read(path) if path.exists() else None
     if receipt is None or receipt.get("status") == "resumed":

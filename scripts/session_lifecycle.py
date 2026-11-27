@@ -300,13 +300,15 @@ def vm_bindings(manifest):
     return result
 
 
-def inspect(manifest):
+def inspect(manifest, *, allow_completed_vm_pause=False):
     lifecycle.validate_approval_reference(manifest)
     site_power.assert_no_network_idle()
     site_power.assert_no_firewall_pause()
     power_path = lifecycle.ROOT / ".local" / "site-power.json"
     if power_path.exists() and read(power_path).get("status") != "resumed":
-        raise ValueError("Existing VM-only pause must be resolved before capturing new running intent")
+        if not allow_completed_vm_pause:
+            raise ValueError("Existing VM-only pause must be resolved before capturing new running intent")
+        site_power.verify_paused_receipt(manifest)
     sha = source()
     items = catalog(manifest)
     network = configured_network(manifest, items)

@@ -794,6 +794,13 @@ stopped VMs remain deallocated on resume. Independent VM-only/network lifecycle
 paths refuse an active firewall receipt; the local receipt is not a lock against
 an Azure administrator or direct base redeployment.
 
+A completed VM-only pause can be wrapped by firewall pause without discarding
+`.local\site-power.json`. The helper verifies its approval, four unchanged VM
+identities and actual deallocated states. Firewall resume then leaves those VMs
+parked; a subsequent VM-only resume uses the preserved original running intent.
+Partial, foreign or drifted VM receipts are refused. Retained-network
+idle/recreate still rejects an independent VM-only pause.
+
 Resume requires the existing within-budget, fully reviewed monthly on-demand
 cost policy and prerequisites; an old disposable-cost waiver is not accepted.
 Include retained VPN/DNS/stores/disks/portal networking for the whole month,
