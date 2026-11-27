@@ -58,8 +58,10 @@ Two-stage Microsoft Graph Bicep follows the existing VPN registration pattern:
 `infra/entra/evidence-registration.bicep` creates the two owned single-tenant app
 registrations; `evidence-permissions.bicep` configures the API v2 access-token
 audience, admin-only delegated `Evidence.Read` scope, user-only `Evidence.Reader`
-role/approved assignments and exact SPA redirect URI. These files are **not
-deployed**. Use the intended tenant and explicit reviewed parameters; capture
+role/approved assignments and exact SPA redirect URI. **Only the separately
+approved registration stage has been applied and read-back verified in the
+configured target; permissions and hosting remain undeployed.** Use the intended
+tenant and explicit reviewed parameters; capture
 actual app IDs from the first stage. Admin consent is a separate gated operation,
 not implied by application configuration. No client secret is needed for SPA PKCE.
 
