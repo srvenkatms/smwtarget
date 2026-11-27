@@ -135,7 +135,7 @@ def publish(manifest, archive):
     return receipt
 
 
-def deploy(manifest):
+def deploy(manifest, *, access_only=False):
     portal, report, source = prepare(manifest)
     receipt = session.read(lifecycle.ROOT / ".local" / "evidence-image-publish.json")
     registry = report["foundations"]["registry"]["name"]
@@ -157,9 +157,14 @@ def deploy(manifest):
     status = {"sourceSha": source, "status": "deploying-host", "costReviewDeferred": True,
               "costWithinBudgetVerified": False, "liveAcceptanceVerified": False}
     path = lifecycle.ROOT / ".local" / "evidence-portal-deployment.json"
+    if access_only:
+        previous = session.read(path)
+        if previous.get("status") != "deployment-incomplete" or not isinstance(previous.get("hosting"), dict):
+            raise ValueError("Existing incomplete deployment with hosting outputs required for access recovery")
+        status.update(status="verifying-existing-host", hosting=previous["hosting"])
     environment.write_json(path, status)
     try:
-        outputs = deploy_template("evidence-portal", manifest, values)
+        outputs = status["hosting"] if access_only else deploy_template("evidence-portal", manifest, values)
         origin = outputs.get("portalOrigin")
         if not isinstance(origin, str) or not re.fullmatch(
                 r"https://ca-swutgt-evidence\.[a-z0-9.-]+\.azurecontainerapps\.io", origin):
@@ -387,7 +392,7 @@ def verify_private(manifest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["publish", "deploy", "verify-private"])
+    parser.add_argument("operation", choices=["publish", "deploy", "resume-access", "verify-private"])
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--archive", type=Path)
     args = parser.parse_args()
@@ -397,8 +402,10 @@ def main():
             if args.archive is None:
                 parser.error("publish requires the trusted tested image archive")
             result = publish(manifest, args.archive)
+        elif args.operation in ("deploy", "resume-access"):
+            result = deploy(manifest, access_only=args.operation == "resume-access")
         else:
-            result = (deploy if args.operation == "deploy" else verify_private)(manifest)
+            result = verify_private(manifest)
         print(json.dumps(result, indent=2))
     except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"BLOCKED: {error}", file=sys.stderr)

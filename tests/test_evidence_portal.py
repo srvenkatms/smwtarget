@@ -76,6 +76,39 @@ def test_approved_deployment_uses_private_digest_and_only_the_selected_reader(ta
     assert receipt["liveAcceptanceVerified"] is False
 
 
+@pytest.mark.parametrize("drift", [False, True])
+def test_access_recovery_verifies_existing_host_without_redeploying_it(target, monkeypatch, drift):
+    hosting = {"portalOrigin": "https://ca-swutgt-evidence.fixture.azurecontainerapps.io",
+               "portalPrivateIp": "10.60.5.4"}
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployment-incomplete", "hosting": hosting}))
+    checked = []
+    def verify_existing(_manifest, _portal, outputs, image, _foundations):
+        checked.append(outputs)
+        assert outputs == hosting and image == target.publication["image"]
+        if drift:
+            raise ValueError("Existing host differs from approved configuration")
+    monkeypatch.setattr(portal, "verify_hosting", verify_existing)
+    if drift:
+        with pytest.raises(ValueError, match="Existing host differs"):
+            portal.deploy(target.manifest, access_only=True)
+        assert not target.control["calls"]
+    else:
+        receipt = portal.deploy(target.manifest, access_only=True)
+        assert [name for name, _ in target.control["calls"]] == [
+            "evidence-permissions", "evidence-permissions"]
+        assert receipt["status"] == "deployed-awaiting-live-acceptance"
+    assert checked == [hosting]
+
+
+def test_access_recovery_requires_existing_partial_hosting_receipt(target):
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployment-incomplete"}))
+    with pytest.raises(ValueError, match="hosting outputs required"):
+        portal.deploy(target.manifest, access_only=True)
+    assert not target.control["calls"]
+
+
 @pytest.mark.parametrize("failure", ["reader", "provider", "build", "source", "approval"])
 def test_missing_prerequisite_never_deploys_or_grants(target, failure):
     if failure == "reader":

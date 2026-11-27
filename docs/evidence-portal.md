@@ -87,6 +87,11 @@ same application update; that failed update is not scope creation or consent.
 The first stage omits preauthorization rather than clearing an existing approved
 entry. Neither intermediate stage is live acceptance, and unexpected existing
 access remains a blocker.
+After a Graph failure with verified hosting outputs, use
+`python scripts\evidence_portal.py resume-access --manifest <approved-manifest>`.
+This requires the incomplete deployment receipt and independently rechecks the
+actual private host, image and bounded runtime grants before either Graph stage;
+it does not redeploy hosting or republish the image.
 The Log Analytics row attribute uses
 `UtilityId<$key_case_sensitive$>`, as shown in Microsoft's
 [granular-RBAC REST condition example](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/granular-rbac-use-case#build-restrictive-condition).
