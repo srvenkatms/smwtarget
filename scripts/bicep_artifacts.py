@@ -68,6 +68,24 @@ def validate_workspace_writes(value):
             validate_workspace_writes(properties.get("template", {}))
 
 
+def validate_evidence_conditions(value):
+    if isinstance(value, dict):
+        if (value.get("type") == "Microsoft.Authorization/roleAssignments"
+                and isinstance(value.get("properties"), dict)):
+            condition = value["properties"].get("condition")
+            if isinstance(condition, str):
+                columns = re.findall(
+                    r"@Resource\[Microsoft\.OperationalInsights/workspaces/tables/record:([^\]]+)\]",
+                    condition)
+                if any(not column.endswith("<$key_case_sensitive$>") for column in columns):
+                    raise ValueError("Evidence row conditions require the explicit case-sensitive dictionary-key marker")
+        for child in value.values():
+            validate_evidence_conditions(child)
+    elif isinstance(value, list):
+        for child in value:
+            validate_evidence_conditions(child)
+
+
 def template_bytes(directory, name):
     if name not in TEMPLATES:
         raise ValueError("Unknown Bicep deployment entry point")
@@ -80,6 +98,7 @@ def template_bytes(directory, name):
         raise ValueError(f"Invalid compiled ARM template: {name}")
     validate_copy_names(value)
     validate_workspace_writes(value)
+    validate_evidence_conditions(value)
     return raw
 
 

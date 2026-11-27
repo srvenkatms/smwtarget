@@ -34,7 +34,7 @@ resource grant 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
       (
         (
           @Resource[Microsoft.OperationalInsights/workspaces/tables:name] StringEquals 'TargetEvidence_CL'
-          AND @Resource[Microsoft.OperationalInsights/workspaces/tables/record:UtilityId] StringEquals 'utility-demo-001'
+          AND @Resource[Microsoft.OperationalInsights/workspaces/tables/record:UtilityId<$key_case_sensitive$>] StringEquals 'utility-demo-001'
         )
         OR @Resource[Microsoft.OperationalInsights/workspaces/tables:name] ForAllOfAnyValues:StringEquals {'Heartbeat', 'Syslog', 'Event'}
       )

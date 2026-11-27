@@ -79,6 +79,15 @@ or retain the registry login.
 Deployment refuses caller-supplied unverified image digests and consumes only
 its private publication receipt. Hosting and scoped runtime roles are Bicep;
 the generated origin is then passed to separately approved owned Graph Bicep.
+The Log Analytics row attribute uses
+`UtilityId<$key_case_sensitive$>`, as shown in Microsoft's
+[granular-RBAC REST condition example](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/granular-rbac-use-case#build-restrictive-condition).
+Azure rejected the unqualified `record:UtilityId` attribute during the first
+hosting rollout even though the actual table contains a string `UtilityId`
+column. The explicit dictionary-key marker corrects that syntax without
+changing the principal, workspace, allowed tables or utility filter. Artifact
+admission rejects the unqualified form; compilation alone cannot prove a live
+role assignment or query authorization succeeded.
 The two credential-free enterprise applications are assignment-required and
 assigned only to the approved human. Only the SPA is preauthorized for this
 API's delegated scope; no Graph data permission, client secret, general
