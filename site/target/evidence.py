@@ -55,12 +55,17 @@ class PortalSettings:
     workspace: str
     origin: str
     readers: dict
+    hosting_mode: str = "direct-tls"
 
     def __post_init__(self):
         for value in (self.audience, self.client_id, self.workspace):
             if str(uuid.UUID(value)) != value:
                 raise ValueError("Portal identity/workspace IDs must be canonical GUIDs")
-        if not re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.swutgt\.internal", self.origin):
+        origins = {
+            "direct-tls": r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.swutgt\.internal",
+            "container-apps": r"https://ca-swutgt-evidence\.[a-z0-9-]+\.westus3\.azurecontainerapps\.io",
+        }
+        if self.hosting_mode not in origins or not re.fullmatch(origins[self.hosting_mode], self.origin):
             raise ValueError("Portal requires its reviewed private HTTPS origin")
         if not isinstance(self.readers, dict) or not self.readers:
             raise ValueError("Explicit server-side reader assignments are required")

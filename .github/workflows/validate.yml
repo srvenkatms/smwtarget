@@ -40,6 +40,8 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements-dev.txt
       - run: docker build -t target-runtime:test -f site/Dockerfile .
+      - name: Check actual cloud listener at proposed resource limits without network or Azure access
+        run: python scripts/verify_evidence_image.py --image target-runtime:test
       - run: docker build -t target-openplc:test site/openplc
       - name: Check the exact containerized HMI template and private API behavior
         run: python scripts/hmi_update.py --test-image --image target-runtime:test

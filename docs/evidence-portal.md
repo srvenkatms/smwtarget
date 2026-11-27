@@ -48,7 +48,7 @@ assessments are also explicitly unavailable/not implemented.
 ## Identity and hosting gates
 
 The portal is a separate cloud application, **not a container on the HMI or
-another utility VM**. No host is selected or deployed by this change. Before
+another utility VM**. No host is deployed by this change. Before
 deployment, review the hosting SKU/region/cost, private ingress/routing/DNS,
 outbound Entra signing-key access, and source permissions. New hosting,
 registrations, consent, reader grants and managed-identity permissions require
@@ -67,7 +67,8 @@ An approved hosting manifest must also declare the host, private HTTPS ingress,
 certificate references, scoped query identity and assignments. Do not silently
 use existing deployment/collector identities or broad subscription Reader.
 Source image must be digest-pinned after validation. No production host manifest
-is supplied until the hosting/access decisions are established.
+is admitted to execution while the budget gate remains blocked. The offline
+hosting definitions below are validated separately from lifecycle artifacts.
 
 Required runtime configuration:
 
@@ -76,9 +77,10 @@ Required runtime configuration:
 | `EVIDENCE_API_AUDIENCE` | API application GUID; exact audience of v2 access tokens |
 | `EVIDENCE_SPA_CLIENT_ID` | SPA application GUID; required token `azp` |
 | `EVIDENCE_WORKSPACE_ID` | Actual workspace customer GUID, not ARM resource ID |
-| `EVIDENCE_PORTAL_ORIGIN` | Reviewed `https://...swutgt.internal` origin, no trailing slash |
+| `EVIDENCE_PORTAL_ORIGIN` | Exact reviewed HTTPS origin; direct TLS uses `.swutgt.internal`, ACA mode uses the generated `ca-swutgt-evidence.<environment>.westus3.azurecontainerapps.io` FQDN; no trailing slash |
+| `EVIDENCE_HOSTING_MODE` | `direct-tls` by default; `container-apps` only behind the declared isolated ACA ingress |
 | `EVIDENCE_READERS` | Server-side JSON map of approved Entra user object GUIDs to `["utility-demo-001"]`; role alone does not grant utility scope |
-| `EVIDENCE_TLS_CERT`, `EVIDENCE_TLS_KEY` | Read-only external certificate/key file paths; no keys committed |
+| `EVIDENCE_TLS_CERT`, `EVIDENCE_TLS_KEY` | Required only for direct TLS; read-only external certificate/key paths, no keys committed |
 
 Run the existing runtime image with `python -m target.evidence_server`. The
 dedicated Gunicorn listener uses TLS on 8443, does not trust forwarded identity
@@ -87,6 +89,11 @@ The approved ingress must preserve the exact external Host and validated TLS
 scheme, or use an explicitly reviewed adapter; no proxy-trust bypass is provided.
 Certificates must be valid/trusted for the private origin. OAuth callback/code
 queries must be redacted from any separately configured ingress access logs.
+The explicit ACA mode instead listens on HTTP 8080, requires an exact external
+Host plus the ACA-overwritten `X-Forwarded-Proto: https`, and does not rewrite the
+request from forwarded-host/address/identity headers. It is unsafe on an
+arbitrarily reachable HTTP listener: use it only with the declared internal
+environment, VPN ingress restrictions and no direct pod-port exposure.
 
 The API validates RS256 signatures against the fixed tenant's Microsoft signing
 keys, issuer/audience, expiration/not-before, delegated scope, user role, SPA client
@@ -127,6 +134,11 @@ operator laptop VPN. Do not change corporate proxy, certificate or DNS settings.
 The smallest candidate is **one Container App serving the API and both tabs**,
 in a new internal workload-profiles environment with only the Consumption
 profile. This is a proposal, not a deployed service or permission grant.
+The user approved the bounded host/access proposal, then retained the
+**$1,500/month budget and directed offline IaC/cost review only, no deployment**
+after the actual cost check failed. That later decision controls execution:
+no provider registration, app/identity creation, consent or grants have been
+performed for this portal.
 
 Read-only inventory confirms the Target tenant/subscription, the private West
 US 3 workspace, the existing Premium registry
@@ -242,24 +254,91 @@ Sources: [billing](https://learn.microsoft.com/azure/container-apps/billing),
 [granular Monitor permissions](https://learn.microsoft.com/azure/azure-monitor/logs/granular-rbac-log-analytics),
 and the [public retail API](https://prices.azure.com/api/retail/prices).
 
-### Source adaptation and live acceptance gate
+### Offline hosting definitions and live acceptance gate
 
 Commit `c23935aa4f63e026382e81f01c05b40539c36c14` passed exact-source CI run
 [45921398088](https://github.com/srvenkatms/smwtarget/actions/runs/45921398088),
 including actual OpenPLC, unit/IaC, runner prerequisites and Bicep build.
 That proves source validation, **not deployment**.
 
-This commit uses direct TLS on 8443 and a `.swutgt.internal` origin. It is **not
-yet compatible** with ACA's edge-terminated HTTP ingress. After approval,
-implement an explicit hosting mode that allowlists the exact generated FQDN,
-accepts only the documented ACA-overwritten scheme header behind the isolated
-ingress, and preserves direct-TLS mode. Never trust identity headers, use
-forwarded addresses as identity, blanket-enable proxy trust or disable Host/TLS
-checks. Add denial tests and validate the new immutable image/source before
-deployment; do not deploy the old commit as though this adaptation exists.
+That original commit uses direct TLS on 8443 and is not the ACA-adapted source.
+The follow-up supplies the explicit ingress mode described above and
+`infra/evidence-portal.bicep`, with separate environment/DNS/app/pull/read-access
+modules. It declares the internal environment, VPN-only HTTPS restrictions,
+private DNS, zero-to-one Consumption replica, digest-pinned existing runtime
+image, system query identity, separate pull identity and conditional Monitor
+role. It uses the existing runtime image's nonroot user; the portal entry point
+does not start the HMI, collector or PLC. Selected console/system diagnostics
+use Azure Monitor without granting runtime workspace keys.
+
+The root entry point defaults `deployPortal=false` and fails explicitly unless
+enabled in the exact Target tenant/subscription. This is not proof of budget,
+MFA, consent, administrator authority or source admission: those remain
+prerequisites. The current names bind only the owned workspace/registry; capture
+and review any recreated-resource binding changes rather than broadening scope.
+These definitions compile in CI **outside the published lifecycle artifact**.
+There is no new deployment workflow, CI federation or automatic provider
+registration. Do not run them or the Graph stages while the budget hold remains.
+
+Before eventual application, create the approved registration stage, provision
+the admitted host with its actual app IDs, then configure exact generated-origin
+SPA permissions, separately approved consent and the verified human reader.
+The API refuses unassigned/unauthorized requests during configuration; an
+infrastructure deployment is not acceptance. Require applicable MFA before
+accepting human access. Never trust identity headers or use forwarded addresses
+as identity. Validate the new immutable source and registry digest before any
+execution; passing the original commit's tests does not admit this follow-up.
+
+Base network updates must retain the host's `evidenceSubnetNsgId` and
+`evidenceSubnetRouteId` outputs in the corresponding `infra/main.bicep`
+parameters. Both default empty for the existing base environment. Supplying
+only one reference fails; silently omitting both after a portal exists is not an
+approved base update. Providing both also includes the declared managed
+infrastructure group in the base budget filter so its networking costs are not
+silently excluded; this does not make alerts a spending cap.
+Full host lifecycle orchestration, cleanup receipts for
+`rg-swutgt-evidence-managed`, and destructive/recovery acceptance are not yet
+established. Do not directly edit/delete Azure's managed infrastructure group.
+
+`scripts/verify_evidence_image.py --image target-runtime:test` starts the actual
+listener in a disconnected Docker container limited to 0.25 vCPU and 512 MiB,
+checks origin/proxy-header and missing-reader denials, then stops its own process.
+It uses only explicit fixture identity IDs, no credentials or source queries.
+CI builds the actual runtime image before this check. The local shared Docker
+daemon is unavailable and was not started or reconfigured.
 
 Live acceptance must prove private DNS/trusted HTTPS, authorized human access
 and denied unassigned readers, bounded actual Monitor data with source/freshness
 indicators, feed-failure/stale animation behavior, no site access, application
 MFA, and reproducible declared hosting. Genuine Perception remains unavailable
 and excluded from this hosting approval; steps 11-13 remain blocked.
+
+### Actual budget review: deployment held
+
+The read-only Cost Management query on November 27, 2026 covered only the three
+owned lab groups. Month-to-date charges were **$217.36**. The complete November
+24-25 records averaged **$60.12/day**, projecting approximately **$1,804 for a
+30-day month** if that operating pattern continues. Adding the portal's planning
+estimate projects roughly **$1,842-$1,860/month before tax**, not within $1,500.
+
+| Existing service | 30-day run rate from those two days |
+|---|---:|
+| Azure Firewall | $902.88 |
+| VPN Gateway | $302.40 |
+| Azure DNS | $181.12 |
+| Virtual Machines | $214.54 |
+| Other owned services combined | $202.73 |
+
+These are observed-cost extrapolations, **not an official forecast, quote or
+full-month bill**. The forecast API failed with an unsupported `BillingPeriod`
+grouping on both tried API versions. Billing lag, partial days, future usage,
+credits, tax and licensing can change the result. Firewall/VPN/DNS alone account
+for about $1,386/month at this rate; merely scaling the portal to zero cannot
+close the existing gap.
+
+No service was stopped, downgraded or destroyed. Existing resources continue
+accruing charges; the budget is not a hard cap. A supported capacity/operating
+plan must be costed and explicitly reviewed before changing required security,
+access, availability or retention. Do not assume a cheaper firewall SKU,
+registry tier, DNS replacement or destructive daily rebuild is equivalent to
+the approved architecture. The current decision is **source preparation only**.

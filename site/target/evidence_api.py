@@ -48,7 +48,10 @@ def create_app(settings, provider, reader=None):
 
     @app.before_request
     def boundary():
-        if not request.is_secure or request.host_url.rstrip("/") != settings.origin:
+        # ACA overwrites this header; this mode requires isolated ACA HTTP ingress.
+        secure = (request.headers.get("X-Forwarded-Proto") == "https"
+                  if settings.hosting_mode == "container-apps" else request.is_secure)
+        if not secure or request.host != settings.origin.removeprefix("https://"):
             abort(403, "Reviewed private HTTPS origin required")
         if request.method not in ("GET", "HEAD"):
             abort(405)
@@ -121,6 +124,7 @@ def from_environment():
         audience=os.environ["EVIDENCE_API_AUDIENCE"], client_id=os.environ["EVIDENCE_SPA_CLIENT_ID"],
         workspace=os.environ["EVIDENCE_WORKSPACE_ID"], origin=os.environ["EVIDENCE_PORTAL_ORIGIN"],
         readers=json.loads(os.environ["EVIDENCE_READERS"]),
+        hosting_mode=os.environ.get("EVIDENCE_HOSTING_MODE", "direct-tls"),
     )
     provider = MonitorEvidence(settings.workspace, ManagedIdentityCredential())
     return create_app(settings, provider)

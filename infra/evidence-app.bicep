@@ -1,0 +1,83 @@
+@allowed(['westus3'])
+param location string
+param tags object
+param environmentName string
+param pullIdentityId string
+@minLength(36)
+@maxLength(36)
+param apiAppId string
+@minLength(36)
+@maxLength(36)
+param spaAppId string
+@minLength(36)
+@maxLength(36)
+param readerObjectId string
+param workspaceGuid string
+@minLength(71)
+@maxLength(71)
+param runtimeDigest string
+
+var validDigest = startsWith(runtimeDigest, 'sha256:') && length(filter(range(7, 64), i => !contains('0123456789abcdef', substring(runtimeDigest, i, 1)))) == 0
+var image = validDigest ? 'acrtgtyrdoxikwabeak.azurecr.io/target-runtime@${runtimeDigest}' : fail('A validated immutable sha256 image digest is required.')
+var appName = 'ca-swutgt-evidence'
+resource environment 'Microsoft.App/managedEnvironments@2025-07-01' existing = {
+  name: environmentName
+}
+var portalOrigin = 'https://${appName}.${environment.properties.defaultDomain}'
+resource app 'Microsoft.App/containerApps@2025-07-01' = {
+  name: appName
+  location: location
+  tags: tags
+  identity: {
+    type: 'SystemAssigned, UserAssigned'
+    userAssignedIdentities: { '${pullIdentityId}': {} }
+  }
+  properties: {
+    environmentId: environment.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: true
+        targetPort: 8080
+        transport: 'http'
+        allowInsecure: false
+        ipSecurityRestrictions: [{
+          name: 'operator-vpn'
+          action: 'Allow'
+          ipAddressRange: '10.250.0.0/24'
+          description: 'Private operator VPN only; JWT reader authorization is independently required.'
+        }]
+      }
+      registries: [{ server: 'acrtgtyrdoxikwabeak.azurecr.io', identity: pullIdentityId }]
+    }
+    template: {
+      containers: [{
+        name: 'evidence'
+        image: image
+        command: ['python', '-m', 'target.evidence_server']
+        resources: { cpu: json('0.25'), memory: '0.5Gi' }
+        env: [
+          { name: 'EVIDENCE_HOSTING_MODE', value: 'container-apps' }
+          { name: 'EVIDENCE_API_AUDIENCE', value: apiAppId }
+          { name: 'EVIDENCE_SPA_CLIENT_ID', value: spaAppId }
+          { name: 'EVIDENCE_WORKSPACE_ID', value: workspaceGuid }
+          { name: 'EVIDENCE_PORTAL_ORIGIN', value: portalOrigin }
+          { name: 'EVIDENCE_READERS', value: '{"${readerObjectId}":["utility-demo-001"]}' }
+        ]
+        probes: [
+          { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }
+          { type: 'Readiness', tcpSocket: { port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
+          { type: 'Liveness', tcpSocket: { port: 8080 }, periodSeconds: 30, failureThreshold: 3 }
+        ]
+      }]
+      scale: {
+        minReplicas: 0
+        maxReplicas: 1
+        rules: [{ name: 'bounded-http', http: { metadata: { concurrentRequests: '4' } } }]
+      }
+    }
+  }
+}
+output origin string = portalOrigin
+output queryPrincipalId string = app.identity.principalId!

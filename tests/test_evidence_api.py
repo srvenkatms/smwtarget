@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from types import SimpleNamespace
 
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -91,3 +92,58 @@ def test_unavailable_signing_key_service_is_explicit_not_an_authentication_succe
         raise jwt.PyJWKClientConnectionError("fixture outage")
     monkeypatch.setattr(EntraReader, "authorize", unavailable)
     assert get(client, token()).status_code == 503
+
+
+def test_direct_tls_does_not_accept_forged_proxy_scheme(portal):
+    client, token, _ = portal
+    assert client.get("/", base_url=settings().origin.replace("https:", "http:"),
+                      headers={"X-Forwarded-Proto": "https"}).status_code == 403
+
+
+@pytest.mark.parametrize("scheme", [None, "http", "https,http", "HTTPS"])
+def test_container_ingress_rejects_missing_or_ambiguous_scheme(scheme):
+    config = replace(settings(), origin="https://ca-swutgt-evidence.example.westus3.azurecontainerapps.io",
+                     hosting_mode="container-apps")
+    provider = SimpleNamespace(snapshot=lambda minutes: pytest.fail("Denied ingress must not query"))
+    client = create_app(config, provider).test_client()
+    headers = {} if scheme is None else {"X-Forwarded-Proto": scheme}
+    assert client.get("/", base_url=config.origin.replace("https:", "http:"), headers=headers).status_code == 403
+
+
+def test_container_ingress_requires_exact_origin_and_still_authenticates():
+    config = replace(settings(), origin="https://ca-swutgt-evidence.example.westus3.azurecontainerapps.io",
+                     hosting_mode="container-apps")
+    provider = SimpleNamespace(snapshot=lambda minutes: pytest.fail("Missing token must not query"))
+    client = create_app(config, provider).test_client()
+    headers = {"X-Forwarded-Proto": "https"}
+    assert client.get("/", base_url=config.origin.replace("https:", "http:"), headers=headers).status_code == 200
+    assert client.get(f"/api/utilities/{UTILITY}/evidence",
+                      base_url=config.origin.replace("https:", "http:"), headers=headers).status_code == 401
+    headers["X-Forwarded-Host"] = config.origin.removeprefix("https://")
+    assert client.get("/", base_url="http://different.example.westus3.azurecontainerapps.io",
+                      headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("origin", [
+    "https://other.example.westus3.azurecontainerapps.io",
+    "https://ca-swutgt-evidence.example.eastus.azurecontainerapps.io",
+    "https://ca-swutgt-evidence.example.westus3.azurecontainerapps.io:443",
+    "https://ca-swutgt-evidence.example.westus3.azurecontainerapps.io.evil.invalid",
+    "http://ca-swutgt-evidence.example.westus3.azurecontainerapps.io",
+])
+def test_container_origin_configuration_cannot_expand_host_scope(origin):
+    with pytest.raises(ValueError, match="private HTTPS origin"):
+        replace(settings(), origin=origin, hosting_mode="container-apps")
+
+
+def test_hosting_mode_is_explicit_and_raw_tls_keeps_external_keys():
+    from target.evidence_server import server_options
+    with pytest.raises(KeyError):
+        server_options({})
+    with pytest.raises(ValueError):
+        server_options({"EVIDENCE_HOSTING_MODE": "trust-any-proxy"})
+    with pytest.raises(ValueError):
+        replace(settings(), hosting_mode="trust-any-proxy")
+    options = server_options({"EVIDENCE_HOSTING_MODE": "container-apps"})
+    assert "certfile" not in options and "keyfile" not in options
+    assert options["secure_scheme_headers"] == {} and options["forwarded_allow_ips"] == ""

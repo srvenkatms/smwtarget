@@ -5,10 +5,25 @@ param site bool
 param tenantId string
 param vpnAudience string
 param enableHumanVpn bool = true
+param evidenceSubnetNsgId string = ''
+param evidenceSubnetRouteId string = ''
 param tags object
 var prefix = site ? 'site' : 'cloud'
 var cidr = site ? '10.50' : '10.60'
 var firewallIp = '10.50.0.4'
+var evidenceSubnet = site || (empty(evidenceSubnetNsgId) && empty(evidenceSubnetRouteId)) ? [] : [
+  {
+    name: 'snet-evidence'
+    properties: {
+      addressPrefix: '10.60.5.0/27'
+      networkSecurityGroup: {
+        id: !empty(evidenceSubnetNsgId) && !empty(evidenceSubnetRouteId) ? evidenceSubnetNsgId : fail('Both admitted portal subnet references are required.')
+      }
+      routeTable: { id: evidenceSubnetRouteId }
+      delegations: [{ name: 'container-apps', properties: { serviceName: 'Microsoft.App/environments' } }]
+    }
+  }
+]
 var zones = site ? [
   { name: 'control', cidr: '10.50.1.0/24' }
   { name: 'supervisory', cidr: '10.50.2.0/24' }
@@ -130,7 +145,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
           delegations: [{ name: 'dns', properties: { serviceName: 'Microsoft.Network/dnsResolvers' } }]
         }
       }
-    ])
+    ], evidenceSubnet)
   }
 }
 resource managementRoutes 'Microsoft.Network/routeTables@2023-11-01' = if (site) {
