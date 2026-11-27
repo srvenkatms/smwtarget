@@ -121,3 +121,145 @@ Coding and offline tests need no Target VPN. Human viewing of the deployed
 private portal requires VPN/private DNS and an independently assigned application
 role. Authorized CI runs can query inside approved private networking without the
 operator laptop VPN. Do not change corporate proxy, certificate or DNS settings.
+
+## Proposed live hosting: approval required
+
+The smallest candidate is **one Container App serving the API and both tabs**,
+in a new internal workload-profiles environment with only the Consumption
+profile. This is a proposal, not a deployed service or permission grant.
+
+Read-only inventory confirms the Target tenant/subscription, the private West
+US 3 workspace, the existing Premium registry
+`acrtgtyrdoxikwabeak` in `rg-swutgt-u001-data`, and cloud VNet `vnet-cloud` in
+`rg-swutgt-platform`. The candidate dedicated subnet `10.60.5.0/27` is currently
+unused; recheck overlap, delegation and quota before deployment. The
+`Microsoft.App` provider is **NotRegistered**: registering this provider in the
+Target subscription is an explicit part of the requested hosting approval,
+not an operation performed by this proposal.
+
+### Hosting and access boundary
+
+- Place the environment, app and two new managed identities in the owned
+  platform group. Declare its dedicated cloud subnet, NSG/routes and private DNS
+  in IaC. No new UtilitySite VM, store, Search service or paid security feature.
+- Set the **environment internal** with public application access disabled.
+  App-level external HTTP ingress is needed for VPN/VNet clients to reach that
+  internal load balancer; app-level internal ingress would restrict access to
+  other apps in the environment. These two settings are not interchangeable.
+- Start at 0.25 vCPU/0.5 GiB, zero minimum and one maximum replica, single-revision
+  mode. Cold starts are accepted. Validate startup/memory/query concurrency before
+  accepting this size; stop for review rather than silently increasing it.
+  Revision transitions can temporarily overlap and incur additional usage.
+- Use the exact generated platform HTTPS FQDN/certificate with a private DNS
+  zone linked to the existing cloud VNet/resolver. Do not expose the application
+  to obtain a free custom-domain certificate. No additional ACA environment
+  private endpoint, Dedicated profile, planned-maintenance feature or NAT gateway.
+- Permit operator VPN HTTPS, required DNS, private Monitor/registry access and
+  documented Entra/platform egress. Explicitly deny application traffic to the
+  site VNet/PLC; do not break required platform health/control-plane ports.
+  Internal hosting still has a platform-managed public IP for **outbound**
+  connectivity; that is not a public application endpoint.
+- Record the ACA-managed infrastructure resource group as part of environment
+  ownership. Azure manages its load balancer and associated resources: do not
+  modify or directly delete this group. Extend lifecycle inventory to verify
+  its cleanup after approved environment deletion; existing teardown alone
+  does not prove this new environment reproducible or fully removed.
+
+### Least-privilege identity proposal
+
+Use a new system-assigned app identity for queries and a separate user-assigned
+identity for image pull. The query identity receives only
+`Microsoft.OperationalInsights/workspaces/query/read` and
+`Microsoft.OperationalInsights/workspaces/tables/data/read` in a custom role,
+assigned **only to the owned workspace**, with mandatory ABAC conditions:
+`TargetEvidence_CL` rows for `UtilityId=utility-demo-001`, plus only `Heartbeat`,
+`Syslog` and `Event`. The API additionally restricts host rows to the four exact
+owned VM ARM IDs. The existing workspace is utility-specific; table permission
+is not itself a host-row isolation guarantee. Validate the conditions with
+positive and excluded-table/utility queries and check for inherited broader
+grants. Do not change existing workspace authorization/protection settings.
+
+The pull identity receives **AcrPull only on the existing registry**, whose
+current permission mode is `LegacyRegistryPermissions`; it has no Monitor role.
+Registry-wide pull is not repository isolation. Do not change the registry's
+permission mode as part of this proposal.
+
+Create only the two single-tenant API/SPA registrations already described above,
+consent the SPA to this API's delegated `Evidence.Read` scope, and assign
+`Evidence.Reader` plus the server-side utility mapping to the explicitly approved
+human reader. No Graph data permissions, client secret, tenant-wide user role,
+Sentinel URBAC activation, Defender or Perception grants are included.
+Application registration/consent and Azure role definition/assignment require
+the respective authorized administrators; Entra Security Administrator alone
+does not establish those authorities. Verify applicable application MFA policy
+and actual sign-in; an absent policy is a blocker, not permission to modify
+tenant-wide Conditional Access.
+
+Initial deployment is owner/operator-run from reviewed exact source using
+existing authorized permissions. New deployment-role grants, CI federation,
+main promotion and existing FIC changes are **not** bundled into this approval.
+Keep privileged bootstrap separate from the application's identities. Runtime
+identities have no deployment, role-assignment, VM, RunCommand, PLC/write,
+workspace-key or security-containment permissions.
+
+### Incremental cost estimate
+
+Public retail estimates in USD, before tax/discounts, assume a 730-hour month.
+No subscription free allowance is assumed available. The demo column means
+**60 actual billed active hours**, including startup/scale-down time, not merely
+60 hours with a browser open.
+
+| Incremental component | 60 billed app hours | App active all 730 hours |
+|---|---:|---:|
+| 0.25 vCPU/0.5 GiB compute | $1.62 | $19.71 |
+| Managed Standard load balancer, $0.025/hour | $18.25 | $18.25 |
+| Standard IPv4 outbound IP, $0.005/hour | $3.65 | $3.65 |
+| Private DNS, requests and processed/transfer data planning allowance | $4.00 | $4.00 |
+| New selected application/system logs, including applicable existing Sentinel ingestion, planning allowance | $10.00 | $10.00 |
+| Estimated incremental subtotal | **$37.52** | **$55.61** |
+
+Request a **$60/month incremental review envelope**, not a hard spending cap.
+The last two rows are allowances, not measured usage or verified subscription
+rates: preflight must validate actual logging/transfer assumptions and the
+account's prices. Keep application access logs off and never log OAuth codes or
+tokens. Networking continues billing at zero replicas. Existing lab costs and
+remaining headroom under the $1,500/month total budget have not been remeasured;
+require an actual cost/forecast check before provisioning. Stop for another
+decision if the complete estimate exceeds the envelope or total budget.
+Cost alerts are delayed and do not guarantee that actual spending stays below it.
+
+Retail includes $0.10/hour management-feature meters. Current official billing
+and pricing documentation applies these to Dedicated profiles, environment
+private endpoints and planned maintenance; **none is selected here**. Verify
+this against the account quote before provisioning: an applicable extra meter
+would add about $73/month and invalidate this proposal's envelope. Do not
+quietly enable one of these features.
+
+Sources: [billing](https://learn.microsoft.com/azure/container-apps/billing),
+[pricing and management-fee applicability](https://azure.microsoft.com/pricing/details/container-apps/),
+[managed networking charges](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks),
+[ingress](https://learn.microsoft.com/azure/container-apps/ingress-overview),
+[granular Monitor permissions](https://learn.microsoft.com/azure/azure-monitor/logs/granular-rbac-log-analytics),
+and the [public retail API](https://prices.azure.com/api/retail/prices).
+
+### Source adaptation and live acceptance gate
+
+Commit `c23935aa4f63e026382e81f01c05b40539c36c14` passed exact-source CI run
+[45921398088](https://github.com/srvenkatms/smwtarget/actions/runs/45921398088),
+including actual OpenPLC, unit/IaC, runner prerequisites and Bicep build.
+That proves source validation, **not deployment**.
+
+This commit uses direct TLS on 8443 and a `.swutgt.internal` origin. It is **not
+yet compatible** with ACA's edge-terminated HTTP ingress. After approval,
+implement an explicit hosting mode that allowlists the exact generated FQDN,
+accepts only the documented ACA-overwritten scheme header behind the isolated
+ingress, and preserves direct-TLS mode. Never trust identity headers, use
+forwarded addresses as identity, blanket-enable proxy trust or disable Host/TLS
+checks. Add denial tests and validate the new immutable image/source before
+deployment; do not deploy the old commit as though this adaptation exists.
+
+Live acceptance must prove private DNS/trusted HTTPS, authorized human access
+and denied unassigned readers, bounded actual Monitor data with source/freshness
+indicators, feed-failure/stale animation behavior, no site access, application
+MFA, and reproducible declared hosting. Genuine Perception remains unavailable
+and excluded from this hosting approval; steps 11-13 remain blocked.
