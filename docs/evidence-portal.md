@@ -91,6 +91,19 @@ for reviewed idempotent recovery; it never deletes applications or silently
 grants wider permissions. The owner is resolved from the approved current human
 context, not copied from the original tenant when preparing another target.
 
+### Tested image preparation without local Docker
+
+Owner-dispatched `.github/workflows/validate.yml` with `export-evidence-image=true`
+builds the runtime from the dispatched immutable source, runs the actual
+disconnected listener at the proposed CPU/memory limits, and exports that tested
+image with its image ID and archive SHA-256. The option defaults to false and
+does not export on ordinary pushes. Its one-day private repository artifact is preparation,
+not private ACR publication or deployment. It has no Azure login or write
+permissions. Verify the artifact against the successful run's source and
+printed archive hash before loading, repeating the listener checks and
+publishing through the private registry network. Do not enable public registry
+access to work around unavailable local Docker or artifact storage.
+
 An approved hosting manifest must also declare the host, private HTTPS ingress,
 certificate references, scoped query identity and assignments. Do not silently
 use existing deployment/collector identities or broad subscription Reader.

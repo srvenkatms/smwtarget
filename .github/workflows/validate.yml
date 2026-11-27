@@ -2,6 +2,11 @@ name: Phase 1 offline and real PLC validation
 on:
   push:
   workflow_dispatch:
+    inputs:
+      export-evidence-image:
+        description: Preserve the verified runtime image for separately approved private publication
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -42,6 +47,41 @@ jobs:
       - run: docker build -t target-runtime:test -f site/Dockerfile .
       - name: Check actual cloud listener at proposed resource limits without network or Azure access
         run: python scripts/verify_evidence_image.py --image target-runtime:test
+      - name: Export the exact tested evidence image when owner requested
+        if: github.event_name == 'workflow_dispatch' && inputs.export-evidence-image && github.actor == github.repository_owner
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence-image"
+          docker image tag target-runtime:test target-runtime:build
+          docker image save --output "$RUNNER_TEMP/evidence-image/target-runtime.tar" target-runtime:build
+          PYTHONPATH=scripts python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          import runner
+          directory = Path(os.environ["RUNNER_TEMP"]) / "evidence-image"
+          archive_sha = runner.archive_hash(directory / "target-runtime.tar")
+          image_id = subprocess.check_output(
+              ["docker", "image", "inspect", "--format", "{{.Id}}", "target-runtime:build"], text=True).strip()
+          tested_id = subprocess.check_output(
+              ["docker", "image", "inspect", "--format", "{{.Id}}", "target-runtime:test"], text=True).strip()
+          if image_id != tested_id:
+              raise RuntimeError("Archive image does not match the tested listener")
+          receipt = {"sourceSha": os.environ["GITHUB_SHA"], "archiveSha256": archive_sha,
+                     "imageId": image_id, "limitedListenerVerified": True,
+                     "registryPublished": False, "azureDeployed": False}
+          (directory / "image-build.json").write_text(json.dumps(receipt, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+              output.write(f"Source: {receipt['sourceSha']}\n\nArchive SHA-256: {archive_sha}\n\n"
+                           f"Tested image ID: {image_id}\n\nNo Azure login, grants or deployment.\n")
+          PY
+      - name: Preserve the tested image for private publication
+        if: github.event_name == 'workflow_dispatch' && inputs.export-evidence-image && github.actor == github.repository_owner
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: evidence-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence-image
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       - run: docker build -t target-openplc:test site/openplc
       - name: Check the exact containerized HMI template and private API behavior
         run: python scripts/hmi_update.py --test-image --image target-runtime:test
