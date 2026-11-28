@@ -750,6 +750,51 @@ No guard was changed, role activated/granted, agent configured or paid session
 started. An authorized administrator must establish approved setup authority
 and onboarding before the remaining scope/usage/real-finding checks.
 
+**Sentinel URBAC compatibility, source/receipt review November 28 UTC:**
+the existing automation dependencies are Azure management-plane and Monitor
+permissions, not a verified Sentinel incident-reading service principal.
+
+| Dependency | Verified source and receipt boundary | Sentinel URBAC relevance |
+|---|---|---|
+| Actions deployment identity | `infra/deployment-access.bicep` includes scoped-operation management of `Microsoft.SecurityInsights/onboardingStates`; `infra/workspace-access.bicep` separately defines workspace `sharedKeys/action` and data-group `Microsoft.OperationsManagement/solutions/write`. `scripts/foundation_trial.py` checks the exact Actions principal and single-action grants. Historical scoped-admin receipts verified these assignments; the older workspace generation is not proof of a current workspace grant. | These are provisioning/link permissions, not Sentinel Reader/Responder/Contributor or incident API permissions. Their existence does not prove that activation breaks deployment. Preserve Azure RBAC; do not translate them into broader Defender roles. |
+| Edge relay and host collection | `infra/roles.bicep` grants the edge system identity Monitoring Metrics Publisher on the evidence DCR. `site/target/relay.py` uses managed identity with Logs Ingestion; VM AMA extensions use host DCR/DCE associations. Accepted native-export receipts establish historical delivery, not a fresh ingestion test while parked. | These use Azure Monitor, not the Defender portal or a Perception agent. No reviewed documentation establishes that Sentinel URBAC activation necessarily disables this ingestion path. |
+| Private evidence query identity | The deployed portal receipt and strict hosting readback verified the exact workspace grant for principal `b08e1273-e0e4-43e8-9c5a-d6b8f0708ffb`. `infra/evidence-read-access.bicep` allows only workspace query and condition-bound table data reads. `site/target/evidence_query.py` calls the private Log Analytics API, not Sentinel incidents or Perception. | This is a Monitor API permission, not a demonstrated Sentinel service-principal permission migration. Neither an unchanged grant nor a pre-migration HTTP 200 proves post-migration compatibility. |
+| Registry pull/publication | Dedicated identities and Azure registry roles; the portal pull identity has only owned-registry AcrPull. | Not a Sentinel workload permission. Retain existing grants; no Sentinel migration is needed for this dependency. |
+
+The [URBAC activation guide](https://learn.microsoft.com/en-us/defender-xdr/activate-defender-rbac)
+and [November 26 URBAC overview](https://learn.microsoft.com/en-us/defender-xdr/manage-rbac)
+both say Sentinel service-principal permission assignment is unsupported in
+URBAC and to keep Azure RBAC when that capability is needed. This is not a
+blanket statement that all existing Monitor or ARM service-principal calls fail.
+The overview also says Sentinel ARM permissions remain respected, URBAC
+assignments sync to Azure RBAC, and activation assigns User Access Administrator
+to the MTP Unified RBAC application on the enabled workspace. Activation is
+therefore a privileged permission-model change, not merely a navigation toggle.
+Current Sentinel URBAC state, role-sync behavior and a complete current
+Sentinel-specific principal inventory were not independently inspected here.
+
+Selective workload/per-workspace activation and MDE device-group scoping are
+documented. A candidate path is to preserve the Target Sentinel workspace's
+Azure RBAC and scope a separate Perception agent identity to only the four
+generation-bound Target MDE devices. However, the
+[Perception setup guide](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
+requires URBAC across all Defender workloads and provides no explicit
+Sentinel-preserving exception for an MDE-only agent.
+The [agent guide](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-agents)
+refers back to that requirement. Non-MDE agent scopes can default to all scopes;
+the Target Log Analytics row condition does not restrict a Perception identity.
+The MCP contract likewise does not provide a Target utility/device filter for
+listing sessions; read only previously approved, asset-bound session IDs.
+
+**No safe Target setup path is established yet.** An authorized administrator
+and, where necessary, Microsoft support must confirm whether this tenant's
+selected blue-only agent can operate with MDE-only scopes while Sentinel stays
+on Azure RBAC, and how the all-workloads prerequisite applies. They must review
+the actual required permissions/actions and any existing Sentinel grants before
+configuration. Setup authority, entitlement, usage approval and genuine Target
+input remain separate gates. No live query, role activation, URBAC/setup change,
+agent, billing operation, deployment or restart was performed for this review.
+
 | Gate | Verified foundation or published requirement | Current Target boundary |
 |---|---|---|
 | Supported interface | Official HTTP MCP endpoint and discovery/session/output contracts are documented | Contract identified; a real authenticated connection in the Target tenant is not yet verified |
