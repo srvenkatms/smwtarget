@@ -726,20 +726,23 @@ The announcement still classifies external MCP/API integrations as preview.
 No server was installed/connected, consent granted, agent enabled, or
 Perception session started by this readiness assessment.
 
-**Target tenant check, November 26, 2026:** the operator reported that Perception
-is **not visible** in the Target organization's Defender navigation. This is a
-human-reported availability check, not a verified diagnosis of missing licensing,
-roles, onboarding or regional rollout. Live Perception acceptance remains blocked.
-An existing authorized security administrator or Microsoft support must establish
-the cause and supported onboarding path; no new role, billing activation or agent
-setup is authorized by this observation. Evidence contracts and the separate
-read-only Target UI can proceed while displaying Perception as unavailable,
-without fabricating investigations or replacing it with a generic cyber agent.
+**Target tenant checks:** on November 26, 2026, the operator reported navigation
+absent. On November 27, the operator supplied an admin-account screenshot and
+Target-tenant Perception URL showing **Perception visible**, with the landing
+message **"Ask your administrator to set up Perception."** This supersedes the
+earlier visibility observation, not the onboarding/permission/usage gates.
+An account named admin and a welcome page do not establish effective Security
+Admin permissions, completed setup, billing approval or a genuine finding.
+Live Perception acceptance remains blocked on verified readiness and supported
+onboarding. No new role, billing activation, agent setup or session is authorized
+by this observation. Evidence contracts and the separate read-only Target UI can
+proceed while displaying live Perception integration as unavailable, without
+fabricating investigations or replacing it with a generic cyber agent.
 
 | Gate | Verified foundation or published requirement | Current Target boundary |
 |---|---|---|
 | Supported interface | Official HTTP MCP endpoint and discovery/session/output contracts are documented | Contract identified; a real authenticated connection in the Target tenant is not yet verified |
-| Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | Operator reports navigation absent on November 26; cause and onboarding unverified. Healthy Defender sensors/native hunting do not establish Perception onboarding |
+| Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | November 27 user screenshot shows navigation/welcome page and asks an administrator to set up Perception; onboarding remains unverified. Earlier navigation-absent report is superseded. Healthy Defender sensors/native hunting do not establish Perception onboarding |
 | Human permissions | Published guidance requires Security Reader to view/use sessions and Security Admin for agent setup; cost management requires Security Administrator | Existing Global Reader native-event access is not proof of effective Perception roles; inspect current rights before proposing any grant |
 | Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and any MDE device-group scoping must cover required resources | No Perception identity/group configuration is accepted; use only the four generation-bound Target MDE devices, not tenant-wide default scope or the Actions deployment identity |
 | Blue-only analysis policy | Inspect each selected agent's actual permissions and playbook agents; approval-before-action alone is insufficient | Enforcement is unverified; no red/green playbooks, endpoint isolation, account revocation, firewall changes, host administration or OT credentials |
