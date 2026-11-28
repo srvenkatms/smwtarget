@@ -94,6 +94,10 @@ def build_draft(request, now):
         "perceptionFindingVerified": False, "externalSharingAuthorized": False,
         "delivery": "not-performed",
     }
+    return seal_draft(body)
+
+
+def seal_draft(body):
     content = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return {"contentSha256": hashlib.sha256(content).hexdigest(), "draft": body}
 

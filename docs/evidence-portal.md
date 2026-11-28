@@ -77,6 +77,36 @@ Perception handoff acceptance are not implemented by this builder. No live API
 route, grant, store, deployment or external send is added. A future rollout must
 rebuild and admit its runtime image after this application-source change.
 
+## Source-only bounded utility-impact draft: step 12
+
+The offline case builder can be paired with `scripts/utility_impact.py`:
+
+```powershell
+python scripts\utility_impact.py --input <case-input.json> --context seed\context.json --output <new-impact-draft.json>
+```
+
+This reuses the existing context validator and case/evidence contracts. It
+compares simulated tank level and chlorine residual with version-one demo alert
+bounds from `infra/data.bicep`: tank level below 10 or above 95 percent, and
+residual below 0.2 or above 4 mg/L. Values exactly on those bounds are within
+the demo bounds. These are **not drinking-water standards, operating advice,
+proof of equipment health, or confirmed operational harm**.
+
+The resulting version-two case draft includes original evidence references,
+minimal process values/units, recomputed freshness/delivery, context version/hash,
+and candidate equipment mappings. Missing mappings, observations before context
+validity, and historical/delayed-only evidence stay explicit. Context approval
+fields are submitted claims, not verified reviewer authority; even a document
+marked approved does not produce an approved impact or causal cyber finding.
+The current seed remains review-required. No relationship traversal, security
+finding adapter, cloud query/write, case persistence or external sharing is added.
+
+The hash binds the entire resulting case and assessment. Inputs are bounded,
+duplicate JSON fields are rejected and existing output files are not overwritten.
+Step 12 is **partial, source-only**: independently reviewed/version-valid live
+mappings, authorized human review, private case UI and genuine Perception-to-
+utility acceptance remain required. Full Utility IQ is not implemented.
+
 ## Identity and hosting gates
 
 ### Current approved deployment path
