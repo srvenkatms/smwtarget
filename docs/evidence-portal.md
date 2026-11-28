@@ -45,6 +45,38 @@ Existing native acceptance does not supply a live adapter, a new connector,
 export authorization, or a Perception finding. Entra/MFA/VPN feeds and utility
 assessments are also explicitly unavailable/not implemented.
 
+## Source-only case draft preparation: step 11
+
+`target.case_handoff` prepares a minimized, source-cited **offline draft**, not a
+live case service, reviewed finding, Utility IQ assessment or Perception adapter.
+It accepts one input object containing `caseId`, `workspaceId`, `title`, `summary`
+and 1-100 normalized `records` from the evidence contract. Case/workspace IDs
+must be canonical GUIDs. The existing evidence normalizer rechecks utility,
+asset, source, original record reference and timestamps; freshness/delivery are
+recomputed rather than trusting supplied health labels. Duplicate citations,
+empty queries, unsupported findings and supplied approval fields are rejected.
+
+With the application on `PYTHONPATH`, prepare a new local file:
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path site).Path
+python -m target.case_handoff --input <local-input.json> --output <new-local-draft.json>
+```
+
+The output omits raw payloads, actor/session details and hidden reasoning, retains
+original source locators and includes a SHA-256 of the exact draft content.
+Human-authored title/summary are data, not instructions; do not put credentials,
+tokens or unnecessary personal data in them. Structural validation and the
+content hash do **not** verify source authenticity, remote record existence,
+caller authority or an approved equipment relationship. Drafts always require
+human review and never authorize external sharing or claim delivery.
+
+Step 11 remains partial: authenticated case-write/review permissions, durable
+cloud case/audit storage, conditional transitions, the private case UI and genuine
+Perception handoff acceptance are not implemented by this builder. No live API
+route, grant, store, deployment or external send is added. A future rollout must
+rebuild and admit its runtime image after this application-source change.
+
 ## Identity and hosting gates
 
 ### Current approved deployment path
