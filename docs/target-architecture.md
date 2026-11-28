@@ -739,11 +739,22 @@ by this observation. Evidence contracts and the separate read-only Target UI can
 proceed while displaying live Perception integration as unavailable, without
 fabricating investigations or replacing it with a generic cyber agent.
 
+**Bounded role readback, November 28 UTC:** the existing isolated Target admin
+identity was verified, then the already-used v1.0 directory-role membership path
+returned **Global Reader only**. Security Admin setup authority is not established
+by that result. PIM eligibility and Defender custom roles were not inspected;
+do not infer missing licensing or all possible permission paths. The advanced
+transitive-assignment query required `ConsistencyLevel:eventual`, which is not an
+admitted REST header here; its failed response supplies no role conclusion.
+No guard was changed, role activated/granted, agent configured or paid session
+started. An authorized administrator must establish approved setup authority
+and onboarding before the remaining scope/usage/real-finding checks.
+
 | Gate | Verified foundation or published requirement | Current Target boundary |
 |---|---|---|
 | Supported interface | Official HTTP MCP endpoint and discovery/session/output contracts are documented | Contract identified; a real authenticated connection in the Target tenant is not yet verified |
 | Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | November 27 user screenshot shows navigation/welcome page and asks an administrator to set up Perception; onboarding remains unverified. Earlier navigation-absent report is superseded. Healthy Defender sensors/native hunting do not establish Perception onboarding |
-| Human permissions | Published guidance requires Security Reader to view/use sessions and Security Admin for agent setup; cost management requires Security Administrator | Existing Global Reader native-event access is not proof of effective Perception roles; inspect current rights before proposing any grant |
+| Human permissions | Published guidance requires Security Reader to view/use sessions and Security Admin for agent setup; cost management requires Security Administrator | Admitted November 28 UTC membership read for the known Target admin returns Global Reader only; setup authority unverified. PIM eligibility/Defender custom roles not inspected. No permission grant or activation performed |
 | Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and any MDE device-group scoping must cover required resources | No Perception identity/group configuration is accepted; use only the four generation-bound Target MDE devices, not tenant-wide default scope or the Actions deployment identity |
 | Blue-only analysis policy | Inspect each selected agent's actual permissions and playbook agents; approval-before-action alone is insufficient | Enforcement is unverified; no red/green playbooks, endpoint isolation, account revocation, firewall changes, host administration or OT credentials |
 | Genuine investigation input | Playbook trigger definitions specify case-sensitive keys, accepted types and entity formats | Use an actual supported Target incident/alert reference; PLC EventIds, Azure Monitor alerts and arbitrary KQL rows are not assumed to be valid Defender incident IDs |
