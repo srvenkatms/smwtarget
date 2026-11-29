@@ -3,6 +3,9 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -146,3 +149,51 @@ def test_cli_bounds_both_actual_input_files(context, tmp_path, oversized):
     with pytest.raises(SystemExit):
         main(["--input", str(source), "--context", str(model), "--output", str(destination)])
     assert not destination.exists()
+
+
+def test_packaged_impact_route_runs_without_deployment_scripts_or_cloud_credentials(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    shutil.copytree(root / "site" / "target", tmp_path / "target", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "target" / "candidate_context.json").write_bytes((root / "seed" / "context.json").read_bytes())
+    source = tmp_path / "case.json"
+    source.write_text(json.dumps(case()))
+    script = """
+import json, sys
+from datetime import datetime, timezone
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from target.evidence import PortalSettings, UTILITY, normalize, response
+from target.evidence_api import create_app
+request = json.loads(open(sys.argv[2]).read())
+now = datetime.now(timezone.utc)
+record = normalize([request["records"][0]["eventId"], now.isoformat(), now.isoformat(),
+                    "plant", "process", json.dumps(request["records"][0]["payload"]), ""],
+                   request["workspaceId"], now)
+settings = PortalSettings("33333333-3333-4333-8333-333333333333",
+                          "44444444-4444-4444-8444-444444444444", request["workspaceId"],
+                          "https://portal.platform.swutgt.internal",
+                          {"22222222-2222-4222-8222-222222222222": [UTILITY]})
+provider = SimpleNamespace(snapshot=lambda minutes: response([record], request["workspaceId"], minutes, now, set()))
+reader = SimpleNamespace(authorize=lambda token: (UTILITY,) if token == "fixture" else ())
+client = create_app(settings, provider, reader).test_client()
+reference = {key: record["provenance"][key] for key in ("workspaceId", "table", "recordId")}
+result = client.post("/api/utilities/" + UTILITY + "/case-drafts", base_url=settings.origin,
+                     headers={"Authorization":"Bearer fixture"}, json={
+                         "windowMinutes":"15", "title":request["title"], "summary":request["summary"],
+                         "citations":[reference], "includeImpact":True})
+assert result.status_code == 200, result.json
+assert not any(module in sys.modules for module in ("lifecycle", "publish_context", "azure_credentials"))
+print(json.dumps(result.json))
+from pathlib import Path
+Path(sys.argv[1], "target", "candidate_context.json").unlink()
+result = client.post("/api/utilities/" + UTILITY + "/case-drafts", base_url=settings.origin,
+                     headers={"Authorization":"Bearer fixture"}, json={
+                         "windowMinutes":"15", "title":request["title"], "summary":request["summary"],
+                         "citations":[reference], "includeImpact":True})
+assert result.status_code == 503 and "draft" not in result.json
+"""
+    result = subprocess.run([sys.executable, "-I", "-c", script, str(tmp_path), str(source)],
+                            check=True, capture_output=True, text=True)
+    assessment = json.loads(result.stdout)["draft"]["utilityImpactAssessment"]
+    assert assessment["context"]["approvalVerified"] is False
+    assert [item["condition"] for item in assessment["observations"]] == ["below-demo-bound", "below-demo-bound"]

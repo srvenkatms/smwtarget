@@ -26,24 +26,61 @@ const EvidenceView = (() => {
   function referenceKey(reference) {
     return JSON.stringify([reference.workspaceId, reference.table, reference.recordId]);
   }
-  function validateDraft(packet, references) {
+  function validateImpact(assessment, citations) {
+    const context = assessment && assessment.context;
+    const process = new Map(citations.filter(c => c.kind === "process").map(c => [referenceKey(c.provenance), c]));
+    if (!assessment || assessment.schemaVersion !== "1" || assessment.state !== "draft"
+        || assessment.method !== "deterministic-demo-bounds-v1" || assessment.humanReview !== "required"
+        || assessment.confirmedUtilityImpact !== false || assessment.cyberCausation !== "not-established"
+        || assessment.drinkingWaterSafety !== "not-assessed" || assessment.equipmentHealth !== "not-assessed"
+        || !context || context.utilityId !== "utility-demo-001" || context.submittedReviewState !== "review-required"
+        || context.approvalVerified !== false || context.sourceAuthenticityVerified !== false
+        || !/^\d+\.\d+\.\d+$/.test(context.version) || !/^[a-f0-9]{64}$/.test(context.contentSha256)
+        || !["available-for-review", "historical-or-delayed-only", "no-process-evidence"].includes(assessment.processCoverage)
+        || !Array.isArray(assessment.observations) || assessment.observations.length !== process.size * 2
+        || !Array.isArray(assessment.limitations) || !assessment.limitations.every(item => typeof item === "string"))
+      throw new Error("Unexpected or approved impact assessment response");
+    const seen = new Set();
+    for (const item of assessment.observations) {
+      const citation = process.get(referenceKey(item.provenance));
+      const key = JSON.stringify([referenceKey(item.provenance), item.tag]);
+      if (!citation || seen.has(key) || item.eventId !== citation.eventId || item.sourceAssetId !== citation.sourceAssetId
+          || item.observedAt !== citation.observedAt || item.freshness !== citation.freshness || item.delivery !== citation.delivery
+          || !["TankLevelPct", "ClResidual"].includes(item.tag) || !Number.isFinite(item.value)
+          || !Number.isFinite(item.demoBounds?.minimum) || !Number.isFinite(item.demoBounds?.maximum)
+          || item.demoBounds.minimum > item.demoBounds.maximum
+          || item.unit !== (item.tag === "TankLevelPct" ? "percent" : "mg/L") || item.simulation !== true
+          || !["below-demo-bound", "within-demo-bounds", "above-demo-bound"].includes(item.condition)
+          || !["review-required", "missing-mapping", "outside-context-validity"].includes(item.mappingStatus)
+          || (item.mappingStatus === "review-required" ? typeof item.candidateEntityId !== "string" : item.candidateEntityId !== null))
+        throw new Error("Impact observation is outside cited process evidence");
+      seen.add(key);
+    }
+    const coverage = assessment.observations.some(item => item.freshness === "fresh" && item.delivery === "timely")
+      ? "available-for-review" : assessment.observations.length ? "historical-or-delayed-only" : "no-process-evidence";
+    if (assessment.processCoverage !== coverage) throw new Error("Impact coverage contradicts cited observations");
+    return assessment;
+  }
+  function validateDraft(packet, references, includeImpact = false) {
     const draft = packet && packet.draft;
     const expected = new Set(references.map(referenceKey));
     if (!draft || typeof packet.contentSha256 !== "string" || !/^[a-f0-9]{64}$/.test(packet.contentSha256)
-        || draft.schemaVersion !== "1" || draft.utilityId !== "utility-demo-001"
+        || draft.schemaVersion !== (includeImpact ? "2" : "1") || draft.utilityId !== "utility-demo-001"
         || draft.state !== "draft" || draft.humanReview !== "required"
         || draft.sourceAuthenticityVerified !== false || draft.perceptionFindingVerified !== false
         || draft.externalSharingAuthorized !== false || draft.delivery !== "not-performed"
-        || draft.assetRelationships !== "review-required" || draft.utilityImpactAssessment !== "not-performed"
+        || draft.assetRelationships !== "review-required"
+        || !includeImpact && draft.utilityImpactAssessment !== "not-performed"
         || !Array.isArray(draft.citations) || !draft.citations.length
         || draft.citations.length > 100 || draft.citations.length !== expected.size
         || expected.size !== references.length
         || new Set(draft.citations.map(c => referenceKey(c.provenance))).size !== expected.size
         || draft.citations.some(c => !expected.has(referenceKey(c.provenance)) || "payload" in c))
       throw new Error("Unexpected or out-of-selection case draft response");
+    if (includeImpact) validateImpact(draft.utilityImpactAssessment, draft.citations);
     return packet;
   }
-  return {processState, validate, healthState, referenceKey, validateDraft};
+  return {processState, validate, healthState, referenceKey, validateDraft, validateImpact};
 })();
 if (typeof module !== "undefined") module.exports = EvidenceView;
 
@@ -60,13 +97,29 @@ if (typeof document !== "undefined") {
     el("record-count").textContent = "No authorized query.";
     selected.clear(); clearDraft(); el("case-source-rows").replaceChildren();
     el("case-title").value = ""; el("case-summary").value = ""; syncCaseButtons();
+    el("case-impact").checked = false;
     renderProcess();
   }
   function clearDraft() {
     caseRevision++; draftPacket = null;
     el("case-result").hidden = true; el("case-json").textContent = ""; el("case-hash").textContent = "";
     el("case-download").disabled = true;
+    el("impact-result").hidden = true; el("impact-rows").replaceChildren();
+    el("impact-context").textContent = ""; el("impact-coverage").textContent = ""; el("impact-limitations").textContent = "";
     el("case-notice").textContent = "No draft prepared. Human review and source verification remain required.";
+  }
+  function renderImpact(assessment) {
+    if (!assessment || typeof assessment !== "object") return;
+    el("impact-result").hidden = false;
+    el("impact-context").textContent = `Candidate context ${assessment.context.version} / review required / SHA-256 ${assessment.context.contentSha256} / approval not verified`;
+    el("impact-coverage").textContent = `Process coverage: ${assessment.processCoverage}. Within demo bounds is not an equipment-health or water-safety verdict.`;
+    el("impact-rows").replaceChildren(...assessment.observations.map(item => row([
+      `${item.tag}: ${item.value} ${item.unit} / observed ${item.observedAt}`,
+      `${item.condition} / demo bounds ${item.demoBounds.minimum}-${item.demoBounds.maximum}`,
+      `${item.candidateEntityId || "--"} / ${item.mappingStatus}`,
+      `${item.freshness} / ${item.delivery}`, `${item.provenance.table} / ${item.provenance.recordId}`
+    ])));
+    el("impact-limitations").textContent = assessment.limitations.join(" ");
   }
   function syncCaseButtons() {
     el("case-selection-count").textContent = `${selected.size} of at most 100 source references selected.`;
@@ -108,12 +161,13 @@ if (typeof document !== "undefined") {
     if (el("case-prepare").disabled) return;
     const revision = caseRevision, admittedGeneration = generation;
     const references = [...selected.values()];
+    const includeImpact = el("case-impact").checked;
     caseInFlight = true; syncCaseButtons();
     try {
       const response = await fetch("/api/utilities/utility-demo-001/case-drafts", {
         method: "POST", headers: {Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json"},
         body: JSON.stringify({windowMinutes: el("window").value, title: el("case-title").value,
-          summary: el("case-summary").value, citations: references}),
+          summary: el("case-summary").value, citations: references, ...(includeImpact ? {includeImpact:true} : {})}),
         cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(95000)
       });
       if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
@@ -125,10 +179,11 @@ if (typeof document !== "undefined") {
       if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during draft preparation. Sign in again."); return; }
       if (!response.ok) throw new Error(packet.error || `Draft preparation unavailable (HTTP ${response.status}).`);
-      draftPacket = EvidenceView.validateDraft(packet, references);
+      draftPacket = EvidenceView.validateDraft(packet, references, includeImpact);
       el("case-json").textContent = JSON.stringify(draftPacket, null, 2);
       el("case-hash").textContent = `Server packet SHA-256: ${draftPacket.contentSha256}`;
       el("case-result").hidden = false;
+      if (includeImpact) renderImpact(draftPacket.draft.utilityImpactAssessment);
       el("case-notice").textContent = "DRAFT ONLY / source references re-queried / not saved, reviewed or delivered / Perception unavailable.";
     } catch (error) {
       if (generation !== admittedGeneration || revision !== caseRevision) return;
@@ -280,6 +335,7 @@ if (typeof document !== "undefined") {
   for (const field of ["case-title", "case-summary"]) el(field).addEventListener("input", () => {
     clearDraft(); syncCaseButtons();
   });
+  el("case-impact").addEventListener("change", () => { clearDraft(); syncCaseButtons(); });
   el("window").addEventListener("change", () => {
     snapshot = null; renderProcess(); renderCaseSources(); note("Querying the selected window; prior activity is historical."); refresh();
   });

@@ -79,6 +79,9 @@
         <label class="case-field">Analyst summary (unreviewed)
           <textarea id="case-summary" maxlength="2000" rows="3" autocomplete="off"></textarea></label>
         <p>Do not include credentials, tokens or unnecessary personal data. A summary is a submitted claim, not a verified finding.</p>
+        <label><input id="case-impact" type="checkbox"> Include unreviewed demo-bound impact draft</label>
+        <p>This uses the image-bundled candidate context, not approved live relationships.
+          Demo bounds are not drinking-water standards, operating advice or proof of harm.</p>
         <p id="case-selection-count">No authorized evidence selected.</p>
         <div class="table-scroll"><table>
           <thead><tr><th>Select</th><th>Observed (UTC)</th><th>Source / kind</th><th>Original reference</th><th>Freshness at query / delivery</th></tr></thead>
@@ -92,6 +95,15 @@
         <p id="case-hash"></p>
         <p>Source references and freshness are rechecked, but remote authenticity, approved asset relationships,
           cyber causation and operational harm are not established. Downloading is not case submission or authorized external sharing.</p>
+        <section id="impact-result" hidden><h2>Candidate process conditions</h2>
+          <p id="impact-context"></p>
+          <p id="impact-coverage"></p>
+          <div class="table-scroll"><table>
+            <thead><tr><th>Tag / observed value</th><th>Demo condition</th><th>Candidate mapping</th><th>Freshness at preparation / delivery</th><th>Original reference</th></tr></thead>
+            <tbody id="impact-rows"></tbody>
+          </table></div>
+          <p id="impact-limitations"></p>
+        </section>
         <pre id="case-json"></pre>
       </article>
     </section>

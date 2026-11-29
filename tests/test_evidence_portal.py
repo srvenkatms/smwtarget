@@ -27,7 +27,7 @@ def target(monkeypatch, tmp_path):
               "readerMfaVerified": True, "readerPremiumLicenseVerified": True,
               "foundations": {"registry": {"id": "fixture-registry-id", "name": "fixtureregistry"},
                               "workspace": {"name": "fixture-law"}}}
-    control = {"buildSuccess": True, "sourceChanged": False, "failure": False, "calls": []}
+    control = {"buildSuccess": True, "sourceChanged": False, "changedContext": False, "failure": False, "calls": []}
     monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
     monkeypatch.setattr(portal.session, "source", lambda: "d" * 40)
     monkeypatch.setattr(portal.evidence_preflight, "inspect", lambda _: report)
@@ -36,6 +36,8 @@ def target(monkeypatch, tmp_path):
             return json.dumps({"headSha": "a" * 40, "status": "completed",
                                "conclusion": "success" if control["buildSuccess"] else "failure"})
         if args[:2] == ["git", "diff"]:
+            if control["changedContext"] and "seed/context.json" in args:
+                return "changed packaged candidate context"
             return "changed application source" if control["sourceChanged"] else ""
         pytest.fail(f"Unexpected command {args}")
     monkeypatch.setattr(lifecycle, "run", run)
@@ -64,6 +66,13 @@ def target(monkeypatch, tmp_path):
                    "image": "fixtureregistry.azurecr.io/target-runtime@sha256:" + "e" * 64}
     (local / "evidence-image-publish.json").write_text(json.dumps(publication))
     return SimpleNamespace(manifest=manifest, report=report, control=control, publication=publication, local=local)
+
+
+def test_packaged_context_change_requires_a_new_successful_image_build(target):
+    target.control["changedContext"] = True
+    with pytest.raises(ValueError, match="Application source differs"):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
 
 
 def test_approved_deployment_uses_private_digest_and_only_the_selected_reader(target):

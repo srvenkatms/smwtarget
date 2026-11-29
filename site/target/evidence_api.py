@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+from pathlib import Path
 import uuid
 
 from azure.core.exceptions import AzureError
@@ -11,9 +12,10 @@ from flask import Flask, abort, jsonify, render_template, request
 import jwt
 from jwt import PyJWKClient
 
-from .case_handoff import SelectionUnavailable, prepare_selection, unique_fields, validate_selection
+from .case_handoff import SelectionUnavailable, prepare_selection, selected_case_input, unique_fields, validate_selection
 from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes, invalid_constant
 from .evidence_query import MonitorEvidence
+from .utility_impact import build_impact_draft, checked_context, read_input
 
 LOG = logging.getLogger(__name__)
 ISSUER = f"https://login.microsoftonline.com/{TENANT}/v2.0"
@@ -43,7 +45,7 @@ class EntraReader:
         return tuple(self.settings.readers[actor])
 
 
-def create_app(settings, provider, reader=None):
+def create_app(settings, provider, reader=None, context_loader=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
@@ -142,11 +144,24 @@ def create_app(settings, provider, reader=None):
         except ValueError as error:
             LOG.warning("Rejected out-of-contract case selection; request content not logged")
             abort(400, str(error))
+        context = None
+        if value.get("includeImpact", False):
+            try:
+                context = (context_loader() if context_loader is not None else
+                           read_input(Path(__file__).with_name("candidate_context.json")))
+                valid_from, _ = checked_context(context)
+                if context["status"] != "review-required" or valid_from > datetime.now(timezone.utc):
+                    raise ValueError("Only currently valid unreviewed candidate context is accepted")
+            except (OSError, ValueError, KeyError, TypeError):
+                LOG.exception("Candidate impact context unavailable or invalid")
+                abort(503, "Candidate impact context unavailable or invalid; no draft prepared")
         body = query_snapshot(minutes)
         if body["sourceErrors"]:
             abort(503, "Evidence query is partial; no draft prepared")
         try:
-            packet = prepare_selection(value, body, settings.workspace, datetime.now(timezone.utc))
+            now = datetime.now(timezone.utc)
+            packet = (build_impact_draft(selected_case_input(value, body, settings.workspace), context, now)
+                      if context is not None else prepare_selection(value, body, settings.workspace, now))
         except SelectionUnavailable as error:
             abort(409, str(error))
         except (ValueError, KeyError, TypeError):

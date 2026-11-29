@@ -37,8 +37,10 @@ def selection_key(reference, workspace):
 
 
 def validate_selection(value, workspace):
-    if not isinstance(value, dict) or set(value) != {"windowMinutes", "title", "summary", "citations"}:
-        raise ValueError("Only a bounded window, title, summary and source references are accepted")
+    fields = {"windowMinutes", "title", "summary", "citations"}
+    if (not isinstance(value, dict) or set(value) not in (fields, fields | {"includeImpact"})
+            or type(value.get("includeImpact", False)) is not bool):
+        raise ValueError("Only a bounded window, title, summary, source references and optional boolean includeImpact are accepted")
     minutes = bounded_minutes(value["windowMinutes"])
     bounded_text(value["title"], 200)
     bounded_text(value["summary"], 2000)
@@ -50,7 +52,7 @@ def validate_selection(value, workspace):
     return minutes, keys
 
 
-def prepare_selection(value, snapshot, workspace, now):
+def selected_case_input(value, snapshot, workspace):
     minutes, keys = validate_selection(value, workspace)
     if (snapshot["utilityId"] != UTILITY or snapshot["windowMinutes"] != minutes
             or snapshot["sourceErrors"]):
@@ -64,11 +66,15 @@ def prepare_selection(value, snapshot, workspace, now):
         available[key] = record
     if any(key not in available for key in keys):
         raise SelectionUnavailable("Selected evidence is no longer in this window; refresh and select again")
-    return build_draft({
+    return {
         "caseId": str(uuid.uuid4()), "workspaceId": workspace,
         "title": value["title"], "summary": value["summary"],
         "records": [available[key] for key in keys],
-    }, now)
+    }
+
+
+def prepare_selection(value, snapshot, workspace, now):
+    return build_draft(selected_case_input(value, snapshot, workspace), now)
 
 
 def canonical_guid(value):

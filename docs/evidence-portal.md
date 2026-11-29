@@ -89,7 +89,8 @@ cloud store, grant, external send, agent or PLC control is introduced.
 
 The exact request fields are `windowMinutes` (an integer string from 1 to 60),
 `title` (1-200 characters), `summary` (1-2000 characters), and `citations`
-(1-100 unique objects with `workspaceId`, `table`, `recordId`). Whitespace-only
+(1-100 unique objects with `workspaceId`, `table`, `recordId`), with an optional
+boolean `includeImpact` (default false). Whitespace-only
 titles/summaries are rejected. Requests are capped at 32 KiB; duplicate JSON
 fields, arbitrary query parameters, foreign workspaces/tables, measurements and
 approval claims are rejected before any cloud query. The HTTPS origin and
@@ -113,9 +114,9 @@ flight; manual refresh still invalidates it. No draft or token is stored in
 browser persistence.
 
 This workspace/route is **implemented and locally tested, not deployed or
-live-accepted**. The currently deployed image remains unchanged. Its version-one
-packet does not perform utility-impact assessment; the version-two offline
-impact builder below remains separate. Durable review/history and approved
+live-accepted**. The currently deployed image remains unchanged. Its default
+version-one packet does not perform utility-impact assessment; the caller must
+explicitly request the candidate version-two assessment described below. Durable review/history and approved
 context must be implemented and authorized before claiming a reviewed case.
 
 ## Source-only bounded utility-impact draft: step 12
@@ -147,6 +148,41 @@ duplicate JSON fields are rejected and existing output files are not overwritten
 Step 12 is **partial, source-only**: independently reviewed/version-valid live
 mappings, authorized human review, private case UI and genuine Perception-to-
 utility acceptance remain required. Full Utility IQ is not implemented.
+
+### Candidate-impact option in the case workspace: source only
+
+The **Include unreviewed demo-bound impact draft** checkbox adds
+`includeImpact: true` to the stateless case-preparation request. The server uses
+the **same** pure context validator and impact builder as the offline CLI;
+`scripts/publish_context.py` still exposes the same validation function, and its
+approved publication/credential/lifecycle gates are unchanged. Runtime modules
+do not import the deployment scripts or publication credentials.
+
+`site/Dockerfile` packages `seed/context.json` as
+`target/candidate_context.json`. This is an image-bound **candidate**, not an
+active Cosmos/Blob version, approval receipt or independently reviewed live
+mapping. The API accepts only a currently valid, UTC-qualified, review-required
+candidate with no approval claims, using the existing tag/register/unit/typed
+entity checks. Callers cannot supply context, bounds, reviewer identity or
+approval. Missing, malformed, foreign, future or claimed-approved candidate
+context returns HTTP 503 **before** querying cloud evidence. It never falls
+back to blank or invented context. Ordinary version-one draft preparation
+does not load or require this file.
+
+After re-query, the same source selection becomes a version-two case packet
+whose hash binds both citations and assessment. The UI shows cited simulated
+tank/chlorine values, version-one demo conditions, candidate mapping/review state,
+context version/hash, freshness at preparation and delivery. Historical/delayed
+and no-process coverage remain explicit; a host-only case cannot become a
+process-impact finding. Invalid/approved/foreign response claims are rejected.
+Changing the impact option invalidates the draft just like other edits.
+
+Neither bounds comparisons nor a context hash verify operational harm, water
+safety, equipment health, cyber causation, reviewer authority or a Perception
+finding. The earlier review/persistence/sharing/deployment gates remain. No
+context version is published or activated. Image admission now also compares
+`seed/context.json` with the successful immutable build source; changing the
+candidate requires a newly tested/admitted image, not receipt rebinding.
 
 ## Identity and hosting gates
 

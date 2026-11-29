@@ -60,7 +60,7 @@ def prepare(manifest):
     if (build.get("headSha") != portal["imageSourceSha"] or build.get("status") != "completed"
             or build.get("conclusion") != "success"):
         raise ValueError("Exact successful source image build required")
-    if lifecycle.run(["git", "diff", portal["imageSourceSha"], source, "--", "site"]).strip():
+    if lifecycle.run(["git", "diff", portal["imageSourceSha"], source, "--", "site", "seed/context.json"]).strip():
         raise ValueError("Application source differs from the tested image")
     return portal, report, source
 

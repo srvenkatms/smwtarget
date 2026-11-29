@@ -76,7 +76,7 @@ async function browser() {
         return response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
       if (path === "/api/utilities/utility-demo-001/case-drafts") {
         const input = JSON.parse(options.body);
-        const packet = draftPacket(input.citations);
+        const packet = input.includeImpact ? impactPacket(input.citations) : draftPacket(input.citations);
         packet.draft.title = input.title; packet.draft.summary = input.summary;
         const result = state.draftError ? {ok:false, status:409, json:async () => ({error:state.draftError})} : response(packet);
         if (state.draftPending) return new Promise(resolve => { state.draftResolve = () => resolve(result); });
@@ -100,6 +100,27 @@ function draftPacket(references) {
     utilityImpactAssessment:"not-performed",
     citations:references.map(reference => ({provenance:{service:"AzureMonitor", ...reference}, freshness:"fresh", delivery:"timely"}))
   }};
+}
+function impactPacket(references) {
+  const packet = draftPacket(references);
+  packet.draft.schemaVersion = "2";
+  packet.draft.citations.forEach(c => Object.assign(c, {
+    kind:"process", eventId:c.provenance.recordId, sourceAssetId:"plc-01", observedAt:new Date(now).toISOString()
+  }));
+  const observations = packet.draft.citations.flatMap(c => [
+    {tag:"TankLevelPct", value:9, unit:"percent", demoBounds:{minimum:10, maximum:95}},
+    {tag:"ClResidual", value:0.1, unit:"mg/L", demoBounds:{minimum:0.2, maximum:4}}
+  ].map(values => ({...values, eventId:c.eventId, provenance:c.provenance, sourceAssetId:c.sourceAssetId,
+    observedAt:c.observedAt, freshness:c.freshness, delivery:c.delivery, condition:"below-demo-bound",
+    simulation:true, candidateEntityId:"tank-01", mappingStatus:"review-required"})));
+  packet.draft.utilityImpactAssessment = {
+    schemaVersion:"1", state:"draft", method:"deterministic-demo-bounds-v1", humanReview:"required",
+    confirmedUtilityImpact:false, cyberCausation:"not-established", drinkingWaterSafety:"not-assessed", equipmentHealth:"not-assessed",
+    processCoverage:"available-for-review", observations, limitations:["Fixture only; not live acceptance."],
+    context:{utilityId:"utility-demo-001", version:"1.0.0", contentSha256:"b".repeat(64),
+      submittedReviewState:"review-required", approvalVerified:false, sourceAuthenticityVerified:false}
+  };
+  return packet;
 }
 async function selectCase(b, count = 1) {
   b.body.records = Array.from({length:count}, (_, i) => ({
@@ -236,4 +257,48 @@ test("case packet rejects changed selection, duplicate citations and unsupported
   assert.throws(() => view.validateDraft(draftPacket([reference, reference]), [reference, reference]));
   const packet = draftPacket([reference]); packet.draft.citations[0].payload = {actor:"not-minimized"};
   assert.throws(() => view.validateDraft(packet, [reference]));
+});
+
+test("impact option displays candidate conditions, not approved harm, and invalidates on option changes", async () => {
+  const b = await browser();
+  await selectCase(b);
+  b.element("case-impact").checked = true;
+  b.element("case-impact").events.change();
+  await b.element("case-prepare").events.click();
+  const call = b.state.calls.find(c => c.path.endsWith("/case-drafts"));
+  assert.equal(JSON.parse(call.options.body).includeImpact, true);
+  assert.equal(b.element("impact-result").hidden, false);
+  assert.match(b.element("impact-context").textContent, /review required.*approval not verified/);
+  assert.match(b.element("impact-coverage").textContent, /not an equipment-health or water-safety verdict/);
+  assert.equal(b.element("impact-rows").children.length, 2);
+  assert.match(b.element("impact-rows").children[0].children[1].textContent, /below-demo-bound.*10-95/);
+  b.element("case-download").events.click();
+  const saved = JSON.parse(await b.state.downloadBlob.text());
+  assert.equal(saved.draft.schemaVersion, "2");
+  assert.equal(saved.draft.utilityImpactAssessment.confirmedUtilityImpact, false);
+  b.element("case-impact").checked = false; b.element("case-impact").events.change();
+  assert.equal(b.element("impact-result").hidden, true);
+  assert.equal(b.element("impact-rows").children.length, 0);
+  assert.equal(b.element("case-download").disabled, true);
+});
+
+test("impact packet rejects foreign process references, approval, invented coverage and duplicated observations", () => {
+  const reference = {workspaceId:"fixture-workspace", table:"TargetEvidence_CL", recordId:"fixture-record"};
+  assert.equal(view.validateDraft(impactPacket([reference]), [reference], true).draft.schemaVersion, "2");
+  assert.throws(() => view.validateDraft(impactPacket([reference]), [reference], false));
+  for (const mutation of ["approval", "harm", "reference", "coverage", "duplicate", "missing-mapping"]) {
+    const packet = impactPacket([reference]), assessment = packet.draft.utilityImpactAssessment;
+    if (mutation === "approval") assessment.context.approvalVerified = true;
+    else if (mutation === "harm") assessment.confirmedUtilityImpact = true;
+    else if (mutation === "reference") assessment.observations[0].provenance.workspaceId = "foreign";
+    else if (mutation === "coverage") assessment.processCoverage = "historical-or-delayed-only";
+    else if (mutation === "duplicate") assessment.observations[1] = assessment.observations[0];
+    else assessment.observations[0].mappingStatus = "missing-mapping";
+    assert.throws(() => view.validateDraft(packet, [reference], true));
+  }
+  const packet = impactPacket([reference]), assessment = packet.draft.utilityImpactAssessment;
+  for (const c of packet.draft.citations) { c.freshness = "stale"; c.delivery = "delayed"; }
+  for (const observation of assessment.observations) { observation.freshness = "stale"; observation.delivery = "delayed"; }
+  assessment.processCoverage = "historical-or-delayed-only";
+  assert.equal(view.validateDraft(packet, [reference], true).draft.utilityImpactAssessment.processCoverage, "historical-or-delayed-only");
 });

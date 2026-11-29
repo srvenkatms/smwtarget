@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from dataclasses import replace
 import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -21,7 +22,9 @@ def portal():
     reader.keys = SimpleNamespace(get_signing_key_from_jwt=lambda token: SimpleNamespace(key=key.public_key()))
     provider = SimpleNamespace(snapshot=lambda minutes: response(
         [], WORKSPACE, minutes, datetime.now(timezone.utc), set()))
-    app = create_app(config, provider, reader)
+    provider.candidate_context = json.loads(
+        (Path(__file__).resolve().parents[1] / "seed" / "context.json").read_text())
+    app = create_app(config, provider, reader, context_loader=lambda: provider.candidate_context)
     now = datetime.now(timezone.utc)
     claims = {"iss": ISSUER, "aud": config.audience, "tid": TENANT, "oid": ACTOR,
               "azp": config.client_id, "ver": "2.0", "scp": "Evidence.Read", "roles": ["Evidence.Reader"],
@@ -290,3 +293,68 @@ def test_case_selection_keeps_native_host_reference_separate_from_custom_event_i
     assert result.status_code == 200
     assert result.json["draft"]["citations"][0]["provenance"]["table"] == "Event"
     assert "fixture-only-private-detail" not in result.get_data(as_text=True)
+
+
+def test_impact_option_reuses_requeried_process_and_never_approves_candidate_context(portal):
+    client, token, provider, record, value = case_selection(portal)
+    value["includeImpact"] = True
+    result = post_case(client, token(), value)
+    assert result.status_code == 200 and result.json["draft"]["schemaVersion"] == "2"
+    assessment = result.json["draft"]["utilityImpactAssessment"]
+    assert assessment["context"]["version"] == provider.candidate_context["version"]
+    assert assessment["context"]["approvalVerified"] is False
+    assert assessment["confirmedUtilityImpact"] is False
+    assert assessment["processCoverage"] == "historical-or-delayed-only"
+    assert [item["tag"] for item in assessment["observations"]] == ["TankLevelPct", "ClResidual"]
+    assert all(item["provenance"] == record["provenance"] and item["mappingStatus"] == "review-required"
+               for item in assessment["observations"])
+    body = result.json["draft"]
+    assert result.json["contentSha256"] == hashlib.sha256(json.dumps(
+        body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+@pytest.mark.parametrize("mutation", ["approved", "future", "foreign", "units", "missing"])
+def test_invalid_packaged_candidate_context_blocks_impact_before_cloud_queries(portal, mutation):
+    client, token, provider, _, value = case_selection(portal)
+    value["includeImpact"] = True
+    if mutation == "approved":
+        provider.candidate_context.update(status="approved", approvedBy="claimed-reviewer", approvalReference="claimed")
+    elif mutation == "future":
+        provider.candidate_context["validFrom"] = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    elif mutation == "foreign":
+        provider.candidate_context["utilityId"] = "other"
+    elif mutation == "units":
+        provider.candidate_context["tags"][0]["unit"] = "liters"
+    else:
+        provider.candidate_context = None
+    provider.snapshot = lambda minutes: pytest.fail("Invalid candidate context must not query")
+    result = post_case(client, token(), value)
+    assert result.status_code == 503 and "draft" not in result.json
+
+
+@pytest.mark.parametrize("option", ["true", 1, None, {"approved": True}])
+def test_impact_option_is_boolean_and_cannot_accept_a_caller_supplied_context(portal, option):
+    client, token, provider, _, value = case_selection(portal)
+    value["includeImpact"] = option
+    provider.snapshot = lambda minutes: pytest.fail("Invalid impact option must not query")
+    assert post_case(client, token(), value).status_code == 400
+    value["includeImpact"] = True
+    value["context"] = {"status": "approved"}
+    assert post_case(client, token(), value).status_code == 400
+
+
+def test_ordinary_case_drafts_do_not_require_candidate_context_and_host_only_impact_is_explicit(portal):
+    from target.evidence import VM_IDS
+    client, token, provider, _, value = case_selection(portal)
+    provider.candidate_context = None
+    assert post_case(client, token(), value).status_code == 200
+    provider.candidate_context = json.loads(
+        (Path(__file__).resolve().parents[1] / "seed" / "context.json").read_text())
+    now = datetime.now(timezone.utc)
+    record = normalize(["a" * 64, now.isoformat(), now.isoformat(), "operator", "windows-event",
+                        '{"eventId":4624}', VM_IDS["operator"]], WORKSPACE, now)
+    provider.snapshot = lambda minutes: response([record], WORKSPACE, minutes, now, set())
+    value["citations"] = [{key: record["provenance"][key] for key in ("workspaceId", "table", "recordId")}]
+    value["includeImpact"] = True
+    assessment = post_case(client, token(), value).json["draft"]["utilityImpactAssessment"]
+    assert assessment["processCoverage"] == "no-process-evidence" and assessment["observations"] == []
