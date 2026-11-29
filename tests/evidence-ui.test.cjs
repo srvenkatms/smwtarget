@@ -55,9 +55,11 @@ async function browser() {
     windowMinutes:15, sourceErrors:[], records:[], coverage:[], health:[],
     process: {...snapshot(10).process, payload:{TankLevelPct:62.4, ClResidual:1.22, PumpState:1, DoseRate:1.2}}
   };
-  const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null};
+  const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null,
+    iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket()};
   const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
-    clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope"};
+    clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope",
+    workspaceId:"11111111-1111-4111-8111-111111111111"};
   const response = data => ({ok:true, status:200, json:async () => data});
   const context = vm.createContext({
     document:{getElementById:element, createElement:tag => element(Symbol(tag)), body:element("body")},
@@ -82,6 +84,12 @@ async function browser() {
         if (state.draftPending) return new Promise(resolve => { state.draftResolve = () => resolve(result); });
         return result;
       }
+      if (path.startsWith("/api/utilities/utility-demo-001/iq/assets/")) {
+        const result = state.iqError ? {ok:false, status:503, json:async () => ({error:state.iqError})}
+          : response(state.iqPacket);
+        if (state.iqPending) return new Promise(resolve => { state.iqResolve = () => resolve(result); });
+        return result;
+      }
       assert.match(path, /^\/api\/utilities\/utility-demo-001\/evidence\?windowMinutes=(15|30|60)$/);
       if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(body)); });
       return response(body);
@@ -91,6 +99,82 @@ async function browser() {
   await settle(); await settle();
   return {element, state, intervals, body};
 }
+
+function iqPacket() {
+  const workspaceId = "11111111-1111-4111-8111-111111111111";
+  const citation = {kind:"process", eventId:"22222222-2222-4222-8222-222222222222",
+    sourceAssetId:"plc-01", observedAt:new Date(now).toISOString(), ingestedAt:new Date(now).toISOString(),
+    freshness:"fresh", delivery:"timely",
+    provenance:{service:"AzureMonitor", workspaceId, table:"TargetEvidence_CL", recordId:"22222222-2222-4222-8222-222222222222"}};
+  return {schemaVersion:"1", utilityId:"utility-demo-001", generatedAt:new Date(now).toISOString(),
+    asset:{id:"tank-01", label:"<script>Candidate tank</script>", type:"Tank"},
+    context:{version:"1.0.0", contentSha256:"b".repeat(64), validFrom:"2026-11-19T00:00:00Z",
+      approvalVerified:false, activeVersionVerified:false, source:"CosmosDB/target/context", submittedReviewState:"review-required"},
+    relationshipApprovalVerified:false, tagMappings:[{name:"TankLevelPct", entity:"tank-01", register:0, scale:100, unit:"percent"}],
+    relationships:[{source:"pump-01", type:"fills", target:"tank-01"}], citations:[citation],
+    history:[{...citation, tag:"TankLevelPct", value:62.4, unit:"percent", simulation:true, mappingStatus:"review-required"}],
+    sourceErrors:[], status:"queried", limitations:["Fixture only; not live acceptance."],
+    queryPlan:{workspaceId, windowMinutes:15, perFamilyLimit:250, ingestionScan:"P1D",
+      kql:{process:"fixture bounded KQL", audit:"fixture bounded KQL", health:"fixture bounded KQL", hosts:"fixture bounded KQL"}}};
+}
+
+test("IQ UI queries explicit asset/version and renders cited candidate data as text without writes", async () => {
+  const b = await browser();
+  b.element("iq-asset").value = "tank-01"; b.element("iq-version").value = "1.0.0";
+  await b.element("iq-load").events.click();
+  const call = b.state.calls.find(c => c.path.includes("/iq/assets/"));
+  assert.equal(call.path, "/api/utilities/utility-demo-001/iq/assets/tank-01?contextVersion=1.0.0&windowMinutes=15");
+  assert.equal(call.options.credentials, "omit");
+  assert.equal(call.options.redirect, "error");
+  assert.equal(b.element("iq-result").hidden, false);
+  assert.match(b.element("iq-heading").textContent, /<script>Candidate tank<\/script>/);
+  assert.match(b.element("iq-history").children[0].children[1].textContent, /62.4 percent/);
+  assert.match(b.element("iq-context").textContent, /not verified/);
+  b.element("iq-version").events.input();
+  assert.equal(b.element("iq-result").hidden, true);
+  assert.equal(b.element("iq-history").children.length, 0);
+});
+
+test("IQ unavailable backend shows failure without candidate or sample fallback", async () => {
+  const b = await browser();
+  b.state.iqError = "IQ context backend is not configured; no seed or fixture fallback";
+  await b.element("iq-load").events.click();
+  assert.equal(b.element("iq-result").hidden, true);
+  assert.match(b.element("iq-notice").textContent, /unavailable.*not configured/);
+});
+
+test("IQ late response cannot restore after edit, window change, sign-out or session expiry", async () => {
+  for (const action of ["edit", "window", "signout", "expiry"]) {
+    const b = await browser();
+    b.element("iq-asset").value = "tank-01"; b.element("iq-version").value = "1.0.0";
+    b.state.iqPending = true;
+    const pending = b.element("iq-load").events.click();
+    await settle();
+    if (action === "edit") b.element("iq-asset").events.input();
+    if (action === "window") { b.element("window").value = "30"; b.element("window").events.change(); }
+    if (action === "signout") b.element("sign-out").events.click();
+    if (action === "expiry") b.state.clock += 3601000;
+    b.state.iqResolve(); await pending;
+    assert.equal(b.element("iq-result").hidden, true);
+    assert.equal(b.element("iq-history").children.length, 0);
+  }
+});
+
+test("IQ validator rejects authority expansion, foreign scope and uncited or altered history", () => {
+  const workspace = iqPacket().queryPlan.workspaceId;
+  assert.equal(view.validateIQ(iqPacket(), "tank-01", "1.0.0", "15", workspace).history.length, 1);
+  for (const change of [
+    body => { body.context.approvalVerified = true; },
+    body => { body.queryPlan.workspaceId = "other"; },
+    body => { body.history[0].provenance.recordId = "uncited"; body.citations = []; },
+    body => { body.history[0].observedAt = "2026-11-27T00:00:00Z"; },
+    body => { body.history[0].mappingStatus = "approved"; },
+    body => { body.history.push(structuredClone(body.history[0])); }
+  ]) {
+    const body = iqPacket(); change(body);
+    assert.throws(() => view.validateIQ(body, "tank-01", "1.0.0", "15", workspace));
+  }
+});
 
 function draftPacket(references) {
   return {contentSha256:"a".repeat(64), draft:{

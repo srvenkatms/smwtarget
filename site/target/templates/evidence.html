@@ -16,6 +16,7 @@
     <p id="notice" class="notice" role="status" aria-live="polite">Sign in to query authorized cloud evidence. This is not the local HMI.</p>
     <div class="toolbar"><nav aria-label="Evidence views"><button id="process-tab" aria-pressed="true">Process</button>
       <button id="security-tab" aria-pressed="false">Security &amp; activity</button>
+      <button id="iq-tab" aria-pressed="false">IQ assets &amp; history</button>
       <button id="case-tab" aria-pressed="false">Case drafts</button></nav>
       <label>Window <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="refresh" disabled>Refresh evidence</button></div>
@@ -68,6 +69,29 @@
       <article class="card"><h2>Perception and utility assessments</h2>
         <p><strong>Perception: unavailable.</strong> No live integration or imported finding is enabled. Native Defender findings also have no live adapter in this view.</p>
         <p>Perception setup is parked. Case drafts can cite selected Monitor evidence, but cannot import genuine Perception findings or confirm utility impact.</p>
+      </article>
+    </section>
+    <section id="iq-panel" hidden>
+      <article class="card"><h2>Utility IQ: versioned asset context and bounded history</h2>
+        <p>Cosmos DB supplies an explicit context version; KQL runs against the scoped Log Analytics workspace.
+          These are separate stores. Relationships remain candidates until independently reviewed.</p>
+        <label class="case-field">Requested asset ID <input id="iq-asset" value="tank-01" maxlength="64" autocomplete="off"></label>
+        <label class="case-field">Explicit context version <input id="iq-version" value="1.0.0" maxlength="20" autocomplete="off"></label>
+        <button id="iq-load" disabled>Load asset context and evidence</button>
+        <p id="iq-notice" class="notice" role="status" aria-live="polite">No IQ lookup. A configured, authorized Cosmos context source is required; no seed fallback.</p>
+      </article>
+      <article id="iq-result" class="card" hidden>
+        <h2 id="iq-heading"></h2><p id="iq-context"></p>
+        <h2>Candidate tag mappings</h2>
+        <div class="table-scroll"><table><thead><tr><th>Tag</th><th>Register / scale</th><th>Unit</th></tr></thead><tbody id="iq-mappings"></tbody></table></div>
+        <h2>Direct candidate relationships</h2>
+        <div class="table-scroll"><table><thead><tr><th>Source asset</th><th>Relationship</th><th>Target asset</th></tr></thead><tbody id="iq-relationships"></tbody></table></div>
+        <h2>Bounded returned process history</h2>
+        <p>No samples does not mean healthy. No interpolation, complete-history or causal-correlation claim.</p>
+        <div class="table-scroll"><table><thead><tr><th>Observed (UTC)</th><th>Tag / value</th><th>Mapping / delivery</th><th>Original evidence</th></tr></thead><tbody id="iq-history"></tbody></table></div>
+        <p id="iq-count"></p><p id="iq-limitations"></p>
+        <details><summary>Minimized source references</summary><pre id="iq-citations"></pre></details>
+        <details><summary>Fixed KQL query plan</summary><pre id="iq-kql"></pre></details>
       </article>
     </section>
     <section id="case-panel" hidden>

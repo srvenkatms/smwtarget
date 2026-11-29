@@ -1,4 +1,4 @@
-# Private evidence portal and source-only case drafts
+# Private evidence portal and source-only IQ/case layers
 
 This implements the contracts, API and process/security views of the working-demo
 list. **Code and offline fixtures are not live deployment or acceptance.** The
@@ -46,6 +46,53 @@ Native Defender and Perception are explicitly **unavailable** in this API.
 Existing native acceptance does not supply a live adapter, a new connector,
 export authorization, or a Perception finding. Entra/MFA/VPN feeds and utility
 assessments are also explicitly unavailable/not implemented.
+
+## Connected IQ context and history: source only
+
+The **IQ assets & history** tab connects a versioned asset lookup, direct candidate
+relationships and tag-associated process samples through
+`GET /api/utilities/utility-demo-001/iq/assets/<assetId>?contextVersion=1.0.0&windowMinutes=15`.
+This is the first read slice of Utility IQ, **not the full reasoning/document
+retrieval platform or a live rollout**.
+
+`target.iq.CosmosContext` uses only an SDK container's scoped point-read interface
+for `context-<version>` with partition key `utility-demo-001`, matching the existing
+`target/context` container and immutable publication format. It never queries
+across partitions, lists documents, upserts or writes. The document's scope,
+version, schema, canonical SHA-256, typed/tag bindings, bounded labels and
+effective UTC date are revalidated. No `latest`, inferred active version, seed
+fallback or reviewer-authority claim is accepted. Even submitted `approved`
+metadata remains independently **approval-unverified**.
+
+`target.iq.UtilityIQ` combines that context with the existing four fixed Monitor
+KQL queries: 1-60 minutes of observations, one-day ingestion scan, 250 records per
+family. **KQL runs in Log Analytics, not in this Cosmos DB for NoSQL account.**
+Returned samples are chronological and retain minimized original citations,
+observation/ingestion times, freshness and delivery. Pre-context observations
+are marked `outside-context-validity`; other tag associations are
+`review-required`. This is not complete history, interpolation, native security
+finding retrieval or proven causal correlation. Failed families remain explicit
+partial results/HTTP 503, not empty healthy results.
+
+The API reuses the exact private origin, delegated reader and server-side utility
+assignment. It accepts only one explicit bounded version/window; arbitrary KQL,
+foreign scope and writes are rejected. The UI displays candidate mappings,
+relationships, sample/citation tables and the actual fixed KQL plan as text.
+Edits, window changes, sign-out and expiry invalidate its results; late responses
+cannot restore them. Nothing is persisted in browser storage.
+
+**The production environment factory intentionally does not configure the IQ
+backend.** `create_app(..., iq_provider=...)` supplies an explicitly configured
+server-side adapter for source integration/validation; the ordinary factory
+returns HTTP 503 for IQ queries, without consuming seed data. Enabling it later
+requires a separately admitted exact owned Cosmos container/private transport,
+bounded runtime access, approved scope/configuration and newly admitted runtime
+image. The existing context-publisher grant is **context publication only**, not
+portal read authority or case-write authority. No grants, context publication,
+cloud queries, deployment or restart occurred for this source slice.
+
+Rich history, reviewed active-context resolution, durable cases/review/audit,
+document retrieval and advisory roles remain separate unfinished layers.
 
 ## Source-only case draft preparation: step 11
 

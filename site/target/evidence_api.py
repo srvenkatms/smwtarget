@@ -15,6 +15,7 @@ from jwt import PyJWKClient
 from .case_handoff import SelectionUnavailable, prepare_selection, selected_case_input, unique_fields, validate_selection
 from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes, invalid_constant
 from .evidence_query import MonitorEvidence
+from .iq import AssetNotFound, ContextUnavailable, asset_identifier, context_version
 from .utility_impact import build_impact_draft, checked_context, read_input
 
 LOG = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ class EntraReader:
         return tuple(self.settings.readers[actor])
 
 
-def create_app(settings, provider, reader=None, context_loader=None):
+def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
@@ -105,7 +106,7 @@ def create_app(settings, provider, reader=None, context_loader=None):
 
     @app.get("/portal-config")
     def config():
-        return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin,
+        return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
                        scope=f"api://{settings.audience}/Evidence.Read")
 
     def query_snapshot(minutes):
@@ -127,6 +128,36 @@ def create_app(settings, provider, reader=None, context_loader=None):
             LOG.warning("Rejected out-of-contract evidence query")
             abort(400, str(error))
         body = query_snapshot(minutes)
+        return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.get("/api/utilities/<utility>/iq/assets/<asset>")
+    def iq_asset(utility, asset):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if (set(request.args) != {"contextVersion", "windowMinutes"}
+                or any(len(request.args.getlist(key)) != 1 for key in request.args)):
+            abort(400, "Only one explicit contextVersion and bounded windowMinutes are accepted")
+        try:
+            identifier = asset_identifier(asset)
+            version = context_version(request.args["contextVersion"])
+            minutes = bounded_minutes(request.args["windowMinutes"])
+        except ValueError as error:
+            LOG.warning("Rejected out-of-contract IQ query")
+            abort(400, str(error))
+        if iq_provider is None:
+            abort(503, "IQ context backend is not configured; no seed or fixture fallback")
+        try:
+            body = iq_provider.asset(identifier, version, minutes)
+            if (body["utilityId"] != UTILITY or body["asset"]["id"] != identifier
+                    or body["context"]["version"] != version
+                    or body["queryPlan"]["workspaceId"] != settings.workspace
+                    or body["queryPlan"]["windowMinutes"] != minutes):
+                raise ContextUnavailable("IQ result differs from configured scope or selected inputs")
+        except AssetNotFound as error:
+            abort(404, str(error))
+        except (AzureError, ContextUnavailable, ValueError, TypeError, KeyError):
+            LOG.exception("IQ context/evidence lookup unavailable or invalid")
+            abort(503, "IQ context/evidence lookup unavailable or invalid; no sample fallback")
         return jsonify(body), 503 if body["sourceErrors"] else 200
 
     @app.post("/api/utilities/<utility>/case-drafts")

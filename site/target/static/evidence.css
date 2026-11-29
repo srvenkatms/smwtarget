@@ -4,3 +4,4 @@
 .case-field{display:block;margin:15px 0}.case-field input,.case-field textarea{display:block;width:100%;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:10px}.case-field input:focus-visible,.case-field textarea:focus-visible,input[type=checkbox]:focus-visible{outline:2px solid var(--teal);outline-offset:3px}#case-json{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace}#case-hash{overflow-wrap:anywhere}
 @media(max-width:700px){header{display:block}header,main{padding:17px}.metrics{grid-template-columns:1fr 1fr}h1{font-size:23px}.metrics strong{font-size:21px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#iq-kql,#iq-citations{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace}

@@ -24,7 +24,9 @@ def portal():
         [], WORKSPACE, minutes, datetime.now(timezone.utc), set()))
     provider.candidate_context = json.loads(
         (Path(__file__).resolve().parents[1] / "seed" / "context.json").read_text())
-    app = create_app(config, provider, reader, context_loader=lambda: provider.candidate_context)
+    provider.iq_source = None
+    iq_proxy = SimpleNamespace(asset=lambda *args: provider.iq_source.asset(*args))
+    app = create_app(config, provider, reader, context_loader=lambda: provider.candidate_context, iq_provider=iq_proxy)
     now = datetime.now(timezone.utc)
     claims = {"iss": ISSUER, "aud": config.audience, "tid": TENANT, "oid": ACTOR,
               "azp": config.client_id, "ver": "2.0", "scp": "Evidence.Read", "roles": ["Evidence.Reader"],
@@ -32,6 +34,69 @@ def portal():
     def token(change=None):
         return jwt.encode({**claims, **(change or {})}, key, algorithm="RS256")
     return app.test_client(), token, provider
+
+
+def test_iq_signed_reader_connects_context_and_kql_without_case_writes(portal):
+    from test_iq import sources
+    client, token, provider = portal
+    provider.iq_source, calls = sources()
+    result = get(client, token(), f"/api/utilities/{UTILITY}/iq/assets/tank-01?contextVersion=1.0.0&windowMinutes=15")
+    assert result.status_code == 200 and result.json["context"]["approvalVerified"] is False
+    assert len(calls) == 5 and result.headers["Cache-Control"] == "no-store"
+    assert client.post(f"/api/utilities/{UTILITY}/iq/assets/tank-01", base_url=settings().origin,
+                       headers={"Authorization": "Bearer " + token()}).status_code == 405
+
+
+@pytest.mark.parametrize("path,change,status", [
+    ("tank-01?contextVersion=latest&windowMinutes=15", None, 400),
+    ("tank-01?contextVersion=1.0.0&windowMinutes=61", None, 400),
+    ("tank-01?contextVersion=1.0.0&contextVersion=2.0.0&windowMinutes=15", None, 400),
+    ("tank-01?contextVersion=1.0.0&windowMinutes=15&query=Heartbeat", None, 400),
+    ("tank-01?contextVersion=1.0.0&windowMinutes=15", {"scp": ""}, 401),
+    ("tank-01?contextVersion=1.0.0&windowMinutes=15", {"roles": []}, 401),
+])
+def test_iq_invalid_or_unauthorized_request_does_not_read_either_backend(portal, path, change, status):
+    client, token, provider = portal
+    provider.iq_source = SimpleNamespace(asset=lambda *args: pytest.fail("Denied IQ query must not read"))
+    assert get(client, token(change), f"/api/utilities/{UTILITY}/iq/assets/{path}").status_code == status
+
+
+def test_iq_default_runtime_backend_unconfigured_is_explicit_failure_without_seed():
+    provider = SimpleNamespace(snapshot=lambda *args: pytest.fail("No backend must not query"))
+    reader = SimpleNamespace(authorize=lambda *args: [UTILITY])
+    client = create_app(settings(), provider, reader).test_client()
+    result = get(client, "fixture", f"/api/utilities/{UTILITY}/iq/assets/tank-01?contextVersion=1.0.0&windowMinutes=15")
+    assert result.status_code == 503 and "not configured" in result.json["error"]
+
+
+def test_iq_cross_utility_missing_asset_and_partial_sources(portal):
+    from test_iq import sources
+    client, token, provider = portal
+    provider.iq_source, calls = sources(failed=("process",))
+    suffix = "/iq/assets/tank-01?contextVersion=1.0.0&windowMinutes=15"
+    assert get(client, token(), "/api/utilities/other" + suffix).status_code == 403 and calls == []
+    missing = get(client, token(), f"/api/utilities/{UTILITY}/iq/assets/missing?contextVersion=1.0.0&windowMinutes=15")
+    assert missing.status_code == 404 and len(calls) == 1
+    result = get(client, token(), f"/api/utilities/{UTILITY}" + suffix)
+    assert result.status_code == 503 and result.json["sourceErrors"] == ["process"]
+
+
+@pytest.mark.parametrize("failure", ["cosmos-access", "wrong-workspace"])
+def test_iq_backend_failure_or_scope_drift_is_not_success(portal, failure):
+    from azure.core.exceptions import AzureError
+    from test_iq import sources
+    client, token, provider = portal
+    if failure == "cosmos-access":
+        def denied(*args):
+            raise AzureError("Fixture Cosmos access denied")
+        provider.iq_source = SimpleNamespace(asset=denied)
+    else:
+        iq, _ = sources()
+        body = iq.asset("tank-01", "1.0.0", 15)
+        body["queryPlan"]["workspaceId"] = "other"
+        provider.iq_source = SimpleNamespace(asset=lambda *args: body)
+    result = get(client, token(), f"/api/utilities/{UTILITY}/iq/assets/tank-01?contextVersion=1.0.0&windowMinutes=15")
+    assert result.status_code == 503 and "unavailable or invalid" in result.json["error"]
 
 
 def get(client, token, path=f"/api/utilities/{UTILITY}/evidence", **kwargs):

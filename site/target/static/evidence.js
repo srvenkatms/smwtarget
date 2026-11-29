@@ -61,6 +61,50 @@ const EvidenceView = (() => {
     if (assessment.processCoverage !== coverage) throw new Error("Impact coverage contradicts cited observations");
     return assessment;
   }
+  function validateIQ(body, asset, version, minutes, workspace) {
+    const context = body && body.context, plan = body && body.queryPlan;
+    if (!body || body.schemaVersion !== "1" || body.utilityId !== "utility-demo-001"
+        || body.asset?.id !== asset || typeof body.asset.label !== "string" || body.asset.label.length > 200
+        || !["Tank", "Pump", "Controller", "HMI", "Gateway"].includes(body.asset.type)
+        || context?.version !== version || !/^[a-f0-9]{64}$/.test(context.contentSha256)
+        || !Number.isFinite(Date.parse(context.validFrom)) || !Number.isFinite(Date.parse(body.generatedAt))
+        || context.approvalVerified !== false || context.activeVersionVerified !== false
+        || !["review-required", "approved"].includes(context.submittedReviewState)
+        || context.source !== "CosmosDB/target/context" || body.relationshipApprovalVerified !== false
+        || plan?.windowMinutes !== Number(minutes) || plan.workspaceId !== workspace || plan.perFamilyLimit !== 250
+        || plan.ingestionScan !== "P1D" || !plan.kql || Object.keys(plan.kql).sort().join(",") !== "audit,health,hosts,process"
+        || !Object.values(plan.kql).every(text => typeof text === "string" && text.length <= 16000)
+        || !Array.isArray(body.history) || body.history.length > 750
+        || !Array.isArray(body.citations) || body.citations.length > 1000
+        || !Array.isArray(body.tagMappings) || body.tagMappings.length > 64
+        || !Array.isArray(body.relationships) || body.relationships.length > 128
+        || !Array.isArray(body.sourceErrors) || !body.sourceErrors.every(item => ["process", "audit", "health", "hosts"].includes(item))
+        || body.status !== (body.sourceErrors.length ? "partial" : "queried")
+        || !Array.isArray(body.limitations) || !body.limitations.every(item => typeof item === "string"))
+      throw new Error("Unexpected or approved IQ context/history response");
+    const units = {TankLevelPct:"percent", ClResidual:"mg/L", PumpState:"boolean"};
+    const mappings = new Map(body.tagMappings.map(tag => [tag.name, tag]));
+    const refs = new Map(body.citations.map(c => [referenceKey(c.provenance), c]));
+    if (mappings.size !== body.tagMappings.length || refs.size !== body.citations.length
+        || body.tagMappings.some(tag => tag.entity !== asset || tag.unit !== units[tag.name])
+        || body.citations.some(c => c.provenance.workspaceId !== workspace))
+      throw new Error("IQ mapping or citation differs from the requested scope");
+    const seen = new Set();
+    for (const point of body.history) {
+      const key = referenceKey(point.provenance), cited = refs.get(key), identity = JSON.stringify([key, point.tag]);
+      const mappingStatus = Date.parse(point.observedAt) >= Date.parse(context.validFrom)
+        ? "review-required" : "outside-context-validity";
+      if (!cited || seen.has(identity) || cited.kind !== "process" || !mappings.has(point.tag)
+          || point.eventId !== cited.eventId || point.sourceAssetId !== cited.sourceAssetId
+          || point.observedAt !== cited.observedAt || point.ingestedAt !== cited.ingestedAt
+          || point.freshness !== cited.freshness || point.delivery !== cited.delivery
+          || !Number.isFinite(point.value) || point.unit !== units[point.tag] || point.simulation !== true
+          || point.mappingStatus !== mappingStatus)
+        throw new Error("IQ history is outside cited candidate evidence");
+      seen.add(identity);
+    }
+    return body;
+  }
   function validateDraft(packet, references, includeImpact = false) {
     const draft = packet && packet.draft;
     const expected = new Set(references.map(referenceKey));
@@ -80,7 +124,7 @@ const EvidenceView = (() => {
     if (includeImpact) validateImpact(draft.utilityImpactAssessment, draft.citations);
     return packet;
   }
-  return {processState, validate, healthState, referenceKey, validateDraft, validateImpact};
+  return {processState, validate, healthState, referenceKey, validateDraft, validateImpact, validateIQ};
 })();
 if (typeof module !== "undefined") module.exports = EvidenceView;
 
@@ -88,6 +132,7 @@ if (typeof document !== "undefined") {
   const el = id => document.getElementById(id);
   let config, accessToken = null, tokenExpires = 0, snapshot = null, inFlight = false, generation = 0;
   let selected = new Map(), draftPacket = null, caseRevision = 0, caseInFlight = false;
+  let iqRevision = 0, iqInFlight = false;
   const note = text => { el("notice").textContent = text; };
   function clear() {
     generation++;
@@ -98,7 +143,67 @@ if (typeof document !== "undefined") {
     selected.clear(); clearDraft(); el("case-source-rows").replaceChildren();
     el("case-title").value = ""; el("case-summary").value = ""; syncCaseButtons();
     el("case-impact").checked = false;
+    clearIQ(); syncIQ();
     renderProcess();
+  }
+  function clearIQ() {
+    iqRevision++;
+    el("iq-result").hidden = true;
+    for (const field of ["iq-heading", "iq-context", "iq-count", "iq-limitations", "iq-kql", "iq-citations"])
+      el(field).textContent = "";
+    for (const field of ["iq-mappings", "iq-relationships", "iq-history"]) el(field).replaceChildren();
+    el("iq-notice").textContent = "No IQ lookup. Configured Cosmos context required; no seed fallback.";
+  }
+  function syncIQ() {
+    el("iq-load").disabled = !accessToken || Date.now() >= tokenExpires || iqInFlight;
+  }
+  function renderIQ(body) {
+    el("iq-heading").textContent = `${body.asset.label} / ${body.asset.id} / ${body.asset.type}`;
+    el("iq-context").textContent = `Cosmos context ${body.context.version} / SHA-256 ${body.context.contentSha256} / submitted ${body.context.submittedReviewState} / approval and active version not verified`;
+    el("iq-mappings").replaceChildren(...body.tagMappings.map(tag => row([tag.name, `${tag.register} / ${tag.scale}`, tag.unit])));
+    el("iq-relationships").replaceChildren(...body.relationships.map(link => row([link.source, link.type, link.target])));
+    el("iq-history").replaceChildren(...body.history.map(point => row([
+      point.observedAt, `${point.tag}: ${point.value} ${point.unit}`,
+      `${point.mappingStatus} / ${point.freshness} at query / ${point.delivery}`,
+      `${point.provenance.table} / ${point.provenance.recordId}`
+    ])));
+    el("iq-count").textContent = `${body.history.length} mapped samples and ${body.citations.length} minimized source citations returned. Each KQL family is capped at 250.`;
+    el("iq-limitations").textContent = body.limitations.join(" ");
+    el("iq-citations").textContent = JSON.stringify(body.citations, null, 2);
+    el("iq-kql").textContent = JSON.stringify(body.queryPlan, null, 2);
+    el("iq-result").hidden = false;
+    el("iq-notice").textContent = body.sourceErrors.length
+      ? `PARTIAL IQ / failed KQL sources: ${body.sourceErrors.join(", ")}. Not a complete or healthy verdict.`
+      : `Queried at ${body.generatedAt}. Relationships are candidates, not approved impact or cyber findings.`;
+  }
+  async function loadIQ() {
+    syncIQ();
+    if (el("iq-load").disabled) return;
+    clearIQ();
+    const revision = iqRevision, admittedGeneration = generation;
+    const asset = el("iq-asset").value, version = el("iq-version").value, minutes = el("window").value;
+    iqInFlight = true; syncIQ();
+    try {
+      const query = new URLSearchParams({contextVersion:version, windowMinutes:minutes});
+      const response = await fetch(`/api/utilities/utility-demo-001/iq/assets/${encodeURIComponent(asset)}?${query}`, {
+        headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
+        signal:AbortSignal.timeout(95000)
+      });
+      if (generation !== admittedGeneration || revision !== iqRevision || !accessToken) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during IQ lookup."); return; }
+      if (response.status === 401 || response.status === 403) { clear(); note("IQ reader authorization rejected."); return; }
+      const body = await response.json();
+      if (generation !== admittedGeneration || revision !== iqRevision || !accessToken) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during IQ lookup."); return; }
+      if (!response.ok && !(response.status === 503 && Array.isArray(body.sourceErrors)))
+        throw new Error(body.error || `IQ lookup failed (HTTP ${response.status}).`);
+      renderIQ(EvidenceView.validateIQ(body, asset, version, minutes, config.workspaceId));
+    } catch (error) {
+      if (generation !== admittedGeneration || revision !== iqRevision) return;
+      clearIQ(); el("iq-notice").textContent = `IQ unavailable: ${error.message}`;
+    } finally {
+      iqInFlight = false; syncIQ();
+    }
   }
   function clearDraft() {
     caseRevision++; draftPacket = null;
@@ -324,12 +429,15 @@ if (typeof document !== "undefined") {
         accessToken = token.access_token;
         tokenExpires = Date.now() + Math.min(token.expires_in, 3600) * 1000;
         el("sign-in").hidden = true; el("sign-out").hidden = false; await refresh();
+        syncIQ();
       }
     } catch (error) { clear(); note(error.message); }
   }
   el("sign-in").addEventListener("click", signIn);
   el("sign-out").addEventListener("click", () => { clear(); note("Signed out of this view. Other Microsoft sessions were not signed out."); });
   el("refresh").addEventListener("click", refresh);
+  el("iq-load").addEventListener("click", loadIQ);
+  for (const field of ["iq-asset", "iq-version"]) el(field).addEventListener("input", clearIQ);
   el("case-prepare").addEventListener("click", prepareCase);
   el("case-download").addEventListener("click", downloadCase);
   for (const field of ["case-title", "case-summary"]) el(field).addEventListener("input", () => {
@@ -337,17 +445,17 @@ if (typeof document !== "undefined") {
   });
   el("case-impact").addEventListener("change", () => { clearDraft(); syncCaseButtons(); });
   el("window").addEventListener("change", () => {
-    snapshot = null; renderProcess(); renderCaseSources(); note("Querying the selected window; prior activity is historical."); refresh();
+    snapshot = null; renderProcess(); renderCaseSources(); clearIQ(); note("Querying the selected window; prior activity is historical."); refresh();
   });
-  for (const panel of ["process", "security", "case"]) el(`${panel}-tab`).addEventListener("click", () => {
-    for (const other of ["process", "security", "case"]) {
+  for (const panel of ["process", "security", "iq", "case"]) el(`${panel}-tab`).addEventListener("click", () => {
+    for (const other of ["process", "security", "iq", "case"]) {
       el(`${other}-panel`).hidden = other !== panel;
       el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
     }
   });
   setInterval(() => {
     if (accessToken && Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); }
-    renderProcess(); syncCaseButtons();
+    renderProcess(); syncCaseButtons(); syncIQ();
   }, 1000);
   setInterval(() => { if (!caseInFlight) refresh(); }, 30000);
   initialize();
