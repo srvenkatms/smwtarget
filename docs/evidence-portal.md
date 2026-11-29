@@ -94,6 +94,42 @@ cloud queries, deployment or restart occurred for this source slice.
 Rich history, reviewed active-context resolution, durable cases/review/audit,
 document retrieval and advisory roles remain separate unfinished layers.
 
+## Non-Perception live preparation: not yet deployed
+
+The runtime can now explicitly bind the existing Cosmos `context` container to
+the IQ asset/history view. This is opt-in: both `EVIDENCE_IQ_COSMOS_ENDPOINT` and
+`EVIDENCE_IQ_CONTEXT_VERSION=1.0.0` are required. Without them the IQ backend
+remains unavailable. Direct REST point reads reuse the Monitor private-address
+TLS connection, validate the managed `10.60.2.0/24` endpoint subnet before
+obtaining an Entra token, reject redirects, and do not retry or fall back to
+public SDK transport. Only `context-1.0.0` in `utility-demo-001` is readable;
+responses are bounded to 128 KB and the existing publication/hash checks apply.
+Submitted approval metadata still does not prove approval or active-version
+authority.
+
+`evidencePortal.iqContextRead` admits exactly `accountName`, `contextVersion`
+(`1.0.0`) and `approvalReference`. Preflight checks the actual owned private
+Cosmos foundation. The optional `evidence-portal` IaC path grants its existing
+query identity metadata/item-read permission on `target/context` only; it
+does not grant item queries, case access, writes or publication. Hosting
+verification independently checks the configured endpoint/version and exact
+Cosmos role definition/assignment.
+
+For a rollout without cost deferral, supply `evidencePortal.monthlyCostPolicy`
+in the existing complete on-demand estimate format. It is mutually exclusive
+with `costReviewDeferredReference` and must pass the same reviewed, within-budget
+monthly checks as protected resume; disposable waivers remain rejected.
+Deployment receipts distinguish reviewed estimated costs from a deferral, and
+neither establishes a spending cap or live acceptance.
+
+The selected next trial is 60 minutes including recovery/acceptance, followed
+by parking the four VMs/firewall. Case persistence and Perception remain off.
+This source change is not a deployment or permission grant. Fresh tested image
+and IaC artifacts, complete cost review, fresh retained-network admission and
+explicit startup of the currently stopped VMs are still required before live
+acceptance. Older pause receipts whose original states were all stopped must
+not be rewritten to claim they were running.
+
 ## Source-only case draft preparation: step 11
 
 `target.case_handoff` prepares a minimized, source-cited **offline draft**, not a

@@ -17,6 +17,8 @@ param workspaceGuid string
 @maxLength(71)
 param runtimeDigest string
 param registryName string
+param iqCosmosEndpoint string = ''
+param iqContextVersion string = ''
 
 var validDigest = startsWith(runtimeDigest, 'sha256:') && length(filter(range(7, 64), i => !contains('0123456789abcdef', substring(runtimeDigest, i, 1)))) == 0
 var image = validDigest ? '${registryName}.azurecr.io/target-runtime@${runtimeDigest}' : fail('A validated immutable sha256 image digest is required.')
@@ -65,6 +67,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_WORKSPACE_ID', value: workspaceGuid }
           { name: 'EVIDENCE_PORTAL_ORIGIN', value: portalOrigin }
           { name: 'EVIDENCE_READERS', value: '{"${readerObjectId}":["utility-demo-001"]}' }
+          { name: 'EVIDENCE_IQ_COSMOS_ENDPOINT', value: iqCosmosEndpoint }
+          { name: 'EVIDENCE_IQ_CONTEXT_VERSION', value: iqContextVersion }
         ]
         probes: [
           { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }

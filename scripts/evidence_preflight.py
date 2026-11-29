@@ -118,9 +118,11 @@ def inspect(manifest, policy=None):
                 raise ValueError("Readiness inventory contains foreign or duplicate resource IDs")
             inventory[identifier.casefold()] = item
     foundations = {}
-    for kind, resource_type in (
-            ("workspace", "Microsoft.OperationalInsights/workspaces"),
-            ("registry", "Microsoft.ContainerRegistry/registries")):
+    required = [("workspace", "Microsoft.OperationalInsights/workspaces"),
+                ("registry", "Microsoft.ContainerRegistry/registries")]
+    if portal.get("iqContextRead") is not None:
+        required.append(("cosmos", "Microsoft.DocumentDB/databaseAccounts"))
+    for kind, resource_type in required:
         prefix = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}/"
         candidates = [item for item in inventory.values()
                       if item.get("type", "").casefold() == resource_type.casefold()
@@ -134,6 +136,15 @@ def inspect(manifest, policy=None):
                 or any(item.get("tags", {}).get(key) != value for key, value in expected_tags.items())):
             raise ValueError("Foundation resource ownership/location/approval changed")
         foundations[kind] = {"id": item["id"], "name": item["name"]}
+        if kind == "cosmos":
+            admitted = portal["iqContextRead"]
+            actual = lifecycle.az("cosmosdb", "show", "--name", item["name"],
+                                  "--resource-group", lifecycle.GROUPS[1])
+            if (not isinstance(admitted, dict) or admitted.get("accountName") != item["name"]
+                    or admitted.get("contextVersion") != "1.0.0"
+                    or actual.get("publicNetworkAccess") != "Disabled"
+                    or actual.get("disableLocalAuth") is not True):
+                raise ValueError("Admitted IQ account/version must match the actual owned private Cosmos foundation")
 
     providers = {}
     for namespace in ("Microsoft.App", "Microsoft.Network", "Microsoft.ManagedIdentity"):

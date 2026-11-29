@@ -85,6 +85,69 @@ def test_approved_deployment_uses_private_digest_and_only_the_selected_reader(ta
     assert receipt["liveAcceptanceVerified"] is False
 
 
+def test_reviewed_cost_path_does_not_claim_a_deferral(target, monkeypatch):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {"fixture": "reviewed policy"}
+    checked = []
+    monkeypatch.setattr(portal.session, "check_session_budget", lambda manifest, policy: checked.append(policy))
+    monkeypatch.setattr(portal.evidence_preflight, "inspect", lambda manifest, policy: target.report)
+    receipt = portal.deploy(target.manifest)
+    assert checked and receipt["costReviewDeferred"] is False
+    assert receipt["costWithinBudgetVerified"] is True and receipt["liveAcceptanceVerified"] is False
+
+
+def test_reviewed_cost_path_cannot_use_a_waiver_or_missing_coverage(target):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {}
+    with pytest.raises(ValueError):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_actual_monthly_review_guard_accepts_only_complete_nonwaived_estimate(target):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {
+        "billingHours": 720, "sessions": 1, "sessionHours": 0.75, "rebuildHours": 0.25,
+        "retainedMonthlyUSD": 700, "sessionHourlyUSD": 2, "rebuildHourlyUSD": 2,
+        "additionalMonthlyUSD": 500, "costCoverageReviewed": True, "estimateReference": "fixture-reviewed",
+    }
+    target.manifest.update(budgetPeriod="Monthly", budgetAmount=1500,
+                           prerequisites={key: True for key in lifecycle.APPROVALS})
+    assert portal.reviewed(target.manifest) is approval
+    approval["monthlyCostPolicy"]["costCoverageReviewed"] = False
+    with pytest.raises(ValueError, match="Reviewed within-budget"):
+        portal.reviewed(target.manifest)
+    approval["monthlyCostPolicy"]["costCoverageReviewed"] = True
+    target.manifest["costApproval"] = {"mode": "disposable-without-cost-ceiling"}
+    with pytest.raises(ValueError, match="no disposable-cost waiver"):
+        portal.reviewed(target.manifest)
+
+
+def test_cost_deferral_and_reviewed_policy_cannot_be_combined(target):
+    target.manifest["evidencePortal"]["monthlyCostPolicy"] = {}
+    with pytest.raises(ValueError, match="cannot be combined"):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_iq_rollout_requires_actual_owned_account_and_explicit_version(target):
+    target.manifest["evidencePortal"]["iqContextRead"] = {
+        "accountName": "cosmos-target-fixture", "contextVersion": "1.0.0",
+        "approvalReference": "fixture-read-only",
+    }
+    with pytest.raises(ValueError, match="actual owned"):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+    target.report["foundations"]["cosmos"] = {"name": "cosmos-target-fixture"}
+    portal.deploy(target.manifest)
+    values = target.control["calls"][0][1]
+    assert values["enableIqContextRead"] is True and values["iqContextVersion"] == "1.0.0"
+    assert values["cosmosAccountName"] == "cosmos-target-fixture"
+
+
 @pytest.mark.parametrize("drift", [False, True])
 def test_access_recovery_verifies_existing_host_without_redeploying_it(target, monkeypatch, drift):
     hosting = {"portalOrigin": "https://ca-swutgt-evidence.fixture.azurecontainerapps.io",
@@ -253,7 +316,10 @@ def test_publication_requires_private_endpoints_and_keeps_docker_auth_isolated(t
     assert os.environ["DOCKER_CONFIG"] == "original-shared-config" and "DOCKER_HOST" not in os.environ
 
 
-@pytest.mark.parametrize("drift", [None, "cpu", "identity", "audience", "public", "role"])
+@pytest.mark.parametrize("drift", [
+    None, "cpu", "identity", "audience", "public", "role", "iq",
+    "iq-scope", "iq-extra", "iq-write", "iq-endpoint", "iq-public", "iq-unadmitted", "iq-duplicate",
+])
 def test_hosting_readback_rejects_capacity_identity_audience_or_access_drift(target, monkeypatch, drift):
     prefix = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[2]}/providers/"
     pull_id = prefix + "Microsoft.ManagedIdentity/userAssignedIdentities/id-evidence-pull"
@@ -299,6 +365,48 @@ def test_hosting_readback_rejects_capacity_identity_audience_or_access_drift(tar
             "actions": ["Microsoft.OperationalInsights/workspaces/query/read"], "notActions": [],
             "dataActions": ["Microsoft.OperationalInsights/workspaces/tables/data/read"], "notDataActions": []}]}},
     }
+    iq_grants = []
+    if drift and drift.startswith("iq"):
+        account_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+                      "/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-target-fixture")
+        endpoint = "https://cosmos-target-fixture.documents.azure.com:443/"
+        outputs.update(iqContextAssignmentId="iq-assignment", iqContextDefinitionId="iq-definition")
+        foundations["cosmos"] = {"id": account_id, "name": "cosmos-target-fixture"}
+        target.manifest["evidencePortal"]["iqContextRead"] = {
+            "accountName": "cosmos-target-fixture", "contextVersion": "1.0.0",
+            "approvalReference": "fixture-read-only",
+        }
+        container["env"].extend([
+            {"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": endpoint},
+            {"name": "EVIDENCE_IQ_CONTEXT_VERSION", "value": "1.0.0"},
+        ])
+        resources[account_id] = {"id": account_id, "name": "cosmos-target-fixture", "properties": {
+            "publicNetworkAccess": "Disabled", "disableLocalAuth": True, "documentEndpoint": endpoint,
+        }}
+        resources["iq-definition"] = {"properties": {
+            "assignableScopes": [account_id], "type": "CustomRole",
+            "permissions": [{"dataActions": [
+                "Microsoft.DocumentDB/databaseAccounts/readMetadata",
+                "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/items/read",
+            ]}],
+        }}
+        iq_grants = [{"id": "iq-assignment", "principalId": "query",
+                      "scope": account_id + "/dbs/target/colls/context", "roleDefinitionId": "iq-definition"}]
+        if drift == "iq-scope":
+            iq_grants[0]["scope"] = account_id
+        elif drift == "iq-extra":
+            iq_grants.append({**iq_grants[0], "id": "extra"})
+        elif drift == "iq-write":
+            resources["iq-definition"]["properties"]["permissions"][0]["dataActions"].append(
+                "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/items/create")
+        elif drift == "iq-endpoint":
+            container["env"][-2]["value"] = "https://foreign.documents.azure.com/"
+        elif drift == "iq-public":
+            resources[account_id]["properties"]["publicNetworkAccess"] = "Enabled"
+        elif drift == "iq-unadmitted":
+            del target.manifest["evidencePortal"]["iqContextRead"]
+        elif drift == "iq-duplicate":
+            container["env"].append({"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": endpoint})
     if drift == "cpu":
         container["resources"]["cpu"] = 1
     elif drift == "identity":
@@ -310,8 +418,14 @@ def test_hosting_readback_rejects_capacity_identity_audience_or_access_drift(tar
     elif drift == "role":
         grants[0]["condition"] = "unbounded"
     monkeypatch.setattr(portal, "query_condition", lambda: "fixture-condition")
-    monkeypatch.setattr(lifecycle, "az", lambda *args: grants if args[0] == "role" else resources[args[3]])
-    if drift:
+    def az(*args):
+        if args[0] == "role":
+            return grants
+        if args[:5] == ("cosmosdb", "sql", "role", "assignment", "list"):
+            return iq_grants
+        return resources[args[3]]
+    monkeypatch.setattr(lifecycle, "az", az)
+    if drift not in (None, "iq"):
         with pytest.raises(ValueError):
             VERIFY_HOSTING(target.manifest, target.manifest["evidencePortal"], outputs, image, foundations)
     else:

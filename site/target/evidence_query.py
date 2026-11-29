@@ -24,7 +24,7 @@ class PrivateConnection(http.client.HTTPSConnection):
         addresses = {item[4][0] for item in socket.getaddrinfo(self.host, 443, type=socket.SOCK_STREAM)}
         network = ipaddress.ip_network("10.60.2.0/24")
         if not addresses or not all(ipaddress.ip_address(value) in network for value in addresses):
-            raise SourceUnavailable("Monitor DNS is not exclusively in the managed private endpoint subnet")
+            raise SourceUnavailable("Cloud DNS is not exclusively in the managed private endpoint subnet")
         raw = socket.create_connection((sorted(addresses)[0], 443), self.timeout)
         try:
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)

@@ -29,11 +29,20 @@ def reviewed(manifest):
         raise ValueError("Portal must use the exact source target")
     portal = manifest.get("evidencePortal")
     fields = ("approvalReference", "readerApprovalReference", "runtimeAccessApprovalReference",
-              "consentApprovalReference", "costReviewDeferredReference")
+              "consentApprovalReference")
     if not isinstance(portal, dict) or any(
             not isinstance(portal.get(key), str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", portal[key])
             for key in fields):
-        raise ValueError("Explicit hosting, reader, runtime, own-API and deferred-cost approval references required")
+        raise ValueError("Explicit hosting, reader, runtime and own-API approval references required")
+    policy = portal.get("monthlyCostPolicy")
+    if policy is not None:
+        if "costReviewDeferredReference" in portal:
+            raise ValueError("Reviewed costs and a cost deferral cannot be combined")
+        session.check_session_budget(manifest, policy)
+    elif not isinstance(portal.get("costReviewDeferredReference"), str) or not re.fullmatch(
+            r"[A-Za-z0-9_.:-]{1,256}", portal["costReviewDeferredReference"]):
+        raise ValueError("Reviewed monthly cost policy or explicitly deferred-cost approval required")
+    iq_read(portal)
     evidence_registration.identifier(portal.get("readerObjectId"))
     if not re.fullmatch(r"[a-f0-9]{40}", portal.get("imageSourceSha", "")):
         raise ValueError("Successful immutable image build source required")
@@ -46,10 +55,26 @@ def reviewed(manifest):
     return portal
 
 
+def iq_read(portal):
+    value = portal.get("iqContextRead")
+    if value is None:
+        return None
+    if (not isinstance(value, dict) or set(value) != {"accountName", "contextVersion", "approvalReference"}
+            or not isinstance(value["accountName"], str)
+            or not re.fullmatch(r"cosmos-target-[a-z0-9]{3,31}", value["accountName"])
+            or value["contextVersion"] != "1.0.0"
+            or not isinstance(value["approvalReference"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", value["approvalReference"])):
+        raise ValueError("Explicit owned-account, existing-version-only IQ read admission required")
+    return value
+
+
 def prepare(manifest):
     portal = reviewed(manifest)
     source = session.source()
-    report = evidence_preflight.inspect(manifest)
+    policy = portal.get("monthlyCostPolicy")
+    report = (evidence_preflight.inspect(manifest, policy) if policy is not None
+              else evidence_preflight.inspect(manifest))
     if (not all(report["providersRegistered"].values())
             or not all(report["registrationsPresent"].values())
             or not report["readerMfaVerified"] or not report["readerPremiumLicenseVerified"]):
@@ -154,8 +179,15 @@ def deploy(manifest, *, access_only=False):
         "readerObjectId": portal["readerObjectId"], "runtimeDigest": receipt["image"][len(prefix):],
         "workspaceName": report["foundations"]["workspace"]["name"], "registryName": registry,
     }
-    status = {"sourceSha": source, "status": "deploying-host", "costReviewDeferred": True,
-              "costWithinBudgetVerified": False, "liveAcceptanceVerified": False}
+    iq = iq_read(portal)
+    if iq:
+        if report["foundations"].get("cosmos", {}).get("name") != iq["accountName"]:
+            raise ValueError("IQ read admission must match the actual owned private Cosmos account")
+        values.update(enableIqContextRead=True, iqReadApprovalReference=iq["approvalReference"],
+                      cosmosAccountName=iq["accountName"], iqContextVersion=iq["contextVersion"])
+    reviewed_cost = portal.get("monthlyCostPolicy") is not None
+    status = {"sourceSha": source, "status": "deploying-host", "costReviewDeferred": not reviewed_cost,
+              "costWithinBudgetVerified": reviewed_cost, "liveAcceptanceVerified": False}
     path = lifecycle.ROOT / ".local" / "evidence-portal-deployment.json"
     if access_only:
         previous = session.read(path)
@@ -306,7 +338,10 @@ def verify_hosting(manifest, portal, outputs, image, foundations):
             or registries[0].get("identity", "").casefold() != pull_id.casefold()
             or registries[0].get("username") or registries[0].get("passwordSecretRef")):
         raise ValueError("Actual private bounded hosting configuration differs from admitted source")
-    variables = {item["name"]: item.get("value") for item in containers[0].get("env", [])}
+    actual_variables = containers[0].get("env", [])
+    variables = {item["name"]: item.get("value") for item in actual_variables}
+    if len(variables) != len(actual_variables):
+        raise ValueError("Duplicate runtime environment bindings are not admitted")
     ids = application_ids()
     workspace = resource(foundations["workspace"]["id"], "2023-09-01")
     if (variables.get("EVIDENCE_READERS") != json.dumps(
@@ -317,6 +352,32 @@ def verify_hosting(manifest, portal, outputs, image, foundations):
             or variables.get("EVIDENCE_WORKSPACE_ID") != workspace["properties"]["customerId"]
             or variables.get("EVIDENCE_PORTAL_ORIGIN") != outputs["portalOrigin"]):
         raise ValueError("Actual server-side human/utility assignment required")
+    iq = iq_read(portal)
+    if iq:
+        account = resource(foundations["cosmos"]["id"], "2024-05-15")
+        account_props = account["properties"]
+        if (account["name"] != iq["accountName"] or account_props.get("publicNetworkAccess") != "Disabled"
+                or account_props.get("disableLocalAuth") is not True
+                or variables.get("EVIDENCE_IQ_COSMOS_ENDPOINT") != account_props.get("documentEndpoint")
+                or variables.get("EVIDENCE_IQ_CONTEXT_VERSION") != "1.0.0"):
+            raise ValueError("Actual pinned private Cosmos IQ binding differs from admitted source")
+        grants = lifecycle.az("cosmosdb", "sql", "role", "assignment", "list",
+                              "--account-name", account["name"], "--resource-group", lifecycle.GROUPS[1])
+        grants = [grant for grant in grants if grant.get("principalId") == outputs["queryPrincipalId"]]
+        if (len(grants) != 1 or grants[0].get("id") != outputs["iqContextAssignmentId"]
+                or grants[0].get("scope") != account["id"] + "/dbs/target/colls/context"
+                or grants[0].get("roleDefinitionId") != outputs["iqContextDefinitionId"]):
+            raise ValueError("Only the exact context-container runtime read grant is admitted")
+        definition = resource(outputs["iqContextDefinitionId"], "2024-05-15")["properties"]
+        permissions = definition.get("permissions", [])
+        if (definition.get("assignableScopes") != [account["id"]] or definition.get("type") != "CustomRole"
+                or len(permissions) != 1 or permissions[0].get("dataActions") != [
+                    "Microsoft.DocumentDB/databaseAccounts/readMetadata",
+                    "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/items/read"]
+                or permissions[0].get("notDataActions")):
+            raise ValueError("Cosmos query, write or broader runtime access is not admitted")
+    elif variables.get("EVIDENCE_IQ_COSMOS_ENDPOINT") or variables.get("EVIDENCE_IQ_CONTEXT_VERSION"):
+        raise ValueError("Unadmitted runtime IQ binding")
     actual_env = resource(environment_id, "2025-07-01")["properties"]
     subnet_id = prefix + "Microsoft.Network/virtualNetworks/vnet-cloud/subnets/snet-evidence"
     if (actual_env.get("publicNetworkAccess") != "Disabled"

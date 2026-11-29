@@ -15,7 +15,8 @@ from jwt import PyJWKClient
 from .case_handoff import SelectionUnavailable, prepare_selection, selected_case_input, unique_fields, validate_selection
 from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes, invalid_constant
 from .evidence_query import MonitorEvidence
-from .iq import AssetNotFound, ContextUnavailable, asset_identifier, context_version
+from .iq import AssetNotFound, ContextUnavailable, CosmosContext, UtilityIQ, asset_identifier, context_version
+from .iq_transport import PrivateContextContainer
 from .utility_impact import build_impact_draft, checked_context, read_input
 
 LOG = logging.getLogger(__name__)
@@ -210,5 +211,14 @@ def from_environment():
         readers=json.loads(os.environ["EVIDENCE_READERS"]),
         hosting_mode=os.environ.get("EVIDENCE_HOSTING_MODE", "direct-tls"),
     )
-    provider = MonitorEvidence(settings.workspace, ManagedIdentityCredential())
-    return create_app(settings, provider)
+    credential = ManagedIdentityCredential()
+    provider = MonitorEvidence(settings.workspace, credential)
+    endpoint = os.environ.get("EVIDENCE_IQ_COSMOS_ENDPOINT", "")
+    version = os.environ.get("EVIDENCE_IQ_CONTEXT_VERSION", "")
+    if bool(endpoint) != bool(version):
+        raise ValueError("IQ requires both an admitted Cosmos endpoint and pinned context version")
+    if version and version != "1.0.0":
+        raise ValueError("Only the admitted existing context version 1.0.0 may be read")
+    iq_provider = (UtilityIQ(CosmosContext(PrivateContextContainer(endpoint, version, credential)),
+                             provider, settings.workspace) if endpoint else None)
+    return create_app(settings, provider, iq_provider=iq_provider)
