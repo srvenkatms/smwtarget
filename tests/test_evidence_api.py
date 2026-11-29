@@ -1,14 +1,16 @@
 from datetime import datetime, timedelta, timezone
 from dataclasses import replace
+import hashlib
+import json
 from types import SimpleNamespace
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 import jwt
 import pytest
 
-from target.evidence import UTILITY, TENANT, response
+from target.evidence import UTILITY, TENANT, normalize, response
 from target.evidence_api import EntraReader, ISSUER, create_app
-from test_evidence import ACTOR, WORKSPACE, settings
+from test_evidence import ACTOR, WORKSPACE, process_row, settings
 
 
 @pytest.fixture
@@ -147,3 +149,144 @@ def test_hosting_mode_is_explicit_and_raw_tls_keeps_external_keys():
     options = server_options({"EVIDENCE_HOSTING_MODE": "container-apps"})
     assert "certfile" not in options and "keyfile" not in options
     assert options["secure_scheme_headers"] == {} and options["forwarded_allow_ips"] == ""
+
+
+def case_selection(portal):
+    client, token, provider = portal
+    now = datetime.now(timezone.utc)
+    record = normalize(process_row(now - timedelta(minutes=7), now), WORKSPACE, now)
+    reference = {key: record["provenance"][key] for key in ("workspaceId", "table", "recordId")}
+    value = {"windowMinutes": "15", "title": "<script>Unreviewed analyst title</script>",
+             "summary": "A submitted claim, not an approved finding.", "citations": [reference]}
+    provider.snapshot = lambda minutes: response([record], WORKSPACE, minutes, now, set())
+    return client, token, provider, record, value
+
+
+def post_case(client, token, value, **kwargs):
+    return client.post(f"/api/utilities/{UTILITY}/case-drafts", base_url=settings().origin,
+                       headers={"Authorization": "Bearer " + token}, json=value, **kwargs)
+
+
+def test_reader_prepares_only_server_requeried_minimized_draft_without_a_case_write(portal):
+    client, token, _, record, value = case_selection(portal)
+    result = post_case(client, token(), value)
+    assert result.status_code == 200
+    body = result.json["draft"]
+    assert body["title"] == value["title"]
+    assert body["citations"][0]["provenance"] == record["provenance"]
+    assert body["citations"][0]["freshness"] == "stale"
+    assert body["citations"][0]["delivery"] == "delayed"
+    assert "payload" not in body["citations"][0]
+    assert body["sourceAuthenticityVerified"] is False and body["perceptionFindingVerified"] is False
+    assert body["state"] == "draft" and body["humanReview"] == "required"
+    assert body["externalSharingAuthorized"] is False and body["delivery"] == "not-performed"
+    expected = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert result.json["contentSha256"] == expected
+    assert result.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("mutation", [
+    "empty", "oversized", "duplicate", "foreign-workspace", "foreign-table", "bad-record-id",
+    "measurements", "approval", "missing-summary", "blank-title", "unbounded-window",
+])
+def test_invalid_case_selection_is_rejected_before_cloud_queries(portal, mutation):
+    client, token, provider, _, value = case_selection(portal)
+    if mutation == "empty":
+        value["citations"] = []
+    elif mutation == "oversized":
+        value["citations"] *= 101
+    elif mutation == "duplicate":
+        value["citations"] *= 2
+    elif mutation == "foreign-workspace":
+        value["citations"][0]["workspaceId"] = ACTOR
+    elif mutation == "foreign-table":
+        value["citations"][0]["table"] = "DefenderFindings"
+    elif mutation == "bad-record-id":
+        value["citations"][0]["recordId"] = "arbitrary-query"
+    elif mutation == "measurements":
+        value["records"] = [{"payload": {"TankLevelPct": 100}}]
+    elif mutation == "approval":
+        value["approved"] = True
+    elif mutation == "missing-summary":
+        del value["summary"]
+    elif mutation == "blank-title":
+        value["title"] = "  "
+    else:
+        value["windowMinutes"] = "61"
+    provider.snapshot = lambda minutes: pytest.fail("Invalid selections must not query cloud data")
+    assert post_case(client, token(), value).status_code == 400
+
+
+def test_case_selection_that_disappears_or_has_partial_sources_never_produces_a_packet(portal):
+    client, token, provider, _, value = case_selection(portal)
+    now = datetime.now(timezone.utc)
+    provider.snapshot = lambda minutes: response([], WORKSPACE, minutes, now, set())
+    assert post_case(client, token(), value).status_code == 409
+    provider.snapshot = lambda minutes: response([], WORKSPACE, minutes, now, {"process"})
+    result = post_case(client, token(), value)
+    assert result.status_code == 503 and "draft" not in result.json
+
+
+def test_case_requery_rechecks_actual_record_scope_and_has_no_credential_fallback(portal):
+    from azure.core.exceptions import AzureError
+    client, token, provider, record, value = case_selection(portal)
+    record["sourceAssetId"] = "foreign-plant"
+    assert post_case(client, token(), value).status_code == 503
+    def unavailable(_minutes):
+        raise AzureError("fixture query failure")
+    provider.snapshot = unavailable
+    assert post_case(client, token(), value).status_code == 503
+
+
+def test_case_preparation_keeps_authorization_origin_method_and_input_boundaries(portal):
+    client, token, provider, _, value = case_selection(portal)
+    path = f"/api/utilities/{UTILITY}/case-drafts"
+    provider.snapshot = lambda minutes: pytest.fail("Denied requests must not query cloud data")
+    assert post_case(client, "", value).status_code == 401
+    assert post_case(client, token({"roles": []}), value).status_code == 401
+    assert post_case(client, token({"exp": datetime(2000, 1, 1, tzinfo=timezone.utc)}), value).status_code == 401
+    assert client.post("/api/utilities/other/case-drafts", base_url=settings().origin,
+                       headers={"Authorization": "Bearer " + token()}, json=value).status_code == 403
+    headers = {"Authorization": "Bearer " + token(), "Origin": "https://untrusted.invalid"}
+    assert client.post(path, base_url=settings().origin, headers=headers, json=value).status_code == 403
+    headers.pop("Origin")
+    assert client.post(path, base_url=settings().origin, headers=headers, data="{}").status_code == 415
+    assert client.post(path, base_url=settings().origin, headers=headers, data=b" " * 32769,
+                       content_type="application/json").status_code == 413
+    assert client.post(path, base_url=settings().origin, headers=headers,
+                       data='{"title":"first","title":"second"}', content_type="application/json").status_code == 400
+    assert client.post(path + "?query=arbitrary", base_url=settings().origin,
+                       headers=headers, json=value).status_code == 400
+    assert get(client, token(), path).status_code == 405
+    assert client.post("/setpoint", base_url=settings().origin).status_code == 405
+
+
+def test_case_preparation_accepts_exact_citation_limit_and_rejects_uuid_alias_duplicates(portal):
+    client, token, provider, _, value = case_selection(portal)
+    now = datetime.now(timezone.utc)
+    records = [normalize(process_row(now, now), WORKSPACE, now) for _ in range(100)]
+    provider.snapshot = lambda minutes: response(records, WORKSPACE, minutes, now, set())
+    value["title"], value["summary"] = "t" * 200, "s" * 2000
+    value["citations"] = [{key: record["provenance"][key] for key in ("workspaceId", "table", "recordId")}
+                          for record in records]
+    result = post_case(client, token(), value)
+    assert result.status_code == 200 and len(result.json["draft"]["citations"]) == 100
+    reference = value["citations"][0]
+    value["citations"] = [reference, {**reference, "recordId": reference["recordId"].replace("-", "")}]
+    provider.snapshot = lambda minutes: pytest.fail("Duplicate aliases must fail before query")
+    assert post_case(client, token(), value).status_code == 400
+
+
+def test_case_selection_keeps_native_host_reference_separate_from_custom_event_ids(portal):
+    from target.evidence import VM_IDS
+    client, token, provider, _, value = case_selection(portal)
+    now = datetime.now(timezone.utc)
+    record = normalize(["a" * 64, now.isoformat(), now.isoformat(), "operator", "windows-event",
+                        '{"eventId":4624,"message":"fixture-only-private-detail"}',
+                        VM_IDS["operator"]], WORKSPACE, now)
+    provider.snapshot = lambda minutes: response([record], WORKSPACE, minutes, now, set())
+    value["citations"] = [{key: record["provenance"][key] for key in ("workspaceId", "table", "recordId")}]
+    result = post_case(client, token(), value)
+    assert result.status_code == 200
+    assert result.json["draft"]["citations"][0]["provenance"]["table"] == "Event"
+    assert "fixture-only-private-detail" not in result.get_data(as_text=True)

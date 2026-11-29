@@ -4,10 +4,11 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import uuid
 
-from .evidence import UTILITY, VM_IDS, invalid_constant, normalize
+from .evidence import UTILITY, VM_IDS, bounded_minutes, invalid_constant, normalize
 
 MAX_RECORDS = 100
 MAX_INPUT_BYTES = 4 * 1024 * 1024
@@ -15,6 +16,59 @@ CUSTOM_SOURCES = {
     "process": "plant", "hmi-audit": "hmi",
     "hmi-health": "hmi", "collection-error": "edge",
 }
+
+
+class SelectionUnavailable(ValueError):
+    """Selected evidence no longer exists in the bounded query."""
+
+
+def selection_key(reference, workspace):
+    if (not isinstance(reference, dict) or set(reference) != {"workspaceId", "table", "recordId"}
+            or reference["workspaceId"] != workspace
+            or reference["table"] not in ("TargetEvidence_CL", "Heartbeat", "Syslog", "Event")
+            or not isinstance(reference["recordId"], str)):
+        raise ValueError("Exact source reference in the configured workspace required")
+    record_id = reference["recordId"]
+    if reference["table"] == "TargetEvidence_CL":
+        record_id = str(uuid.UUID(record_id))
+    elif not re.fullmatch(r"[a-f0-9]{64}", record_id):
+        raise ValueError("Native host record reference must match the evidence contract")
+    return reference["table"], record_id
+
+
+def validate_selection(value, workspace):
+    if not isinstance(value, dict) or set(value) != {"windowMinutes", "title", "summary", "citations"}:
+        raise ValueError("Only a bounded window, title, summary and source references are accepted")
+    minutes = bounded_minutes(value["windowMinutes"])
+    bounded_text(value["title"], 200)
+    bounded_text(value["summary"], 2000)
+    if not isinstance(value["citations"], list) or not 1 <= len(value["citations"]) <= MAX_RECORDS:
+        raise ValueError("Select 1-100 source references")
+    keys = [selection_key(item, workspace) for item in value["citations"]]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate source citation")
+    return minutes, keys
+
+
+def prepare_selection(value, snapshot, workspace, now):
+    minutes, keys = validate_selection(value, workspace)
+    if (snapshot["utilityId"] != UTILITY or snapshot["windowMinutes"] != minutes
+            or snapshot["sourceErrors"]):
+        raise ValueError("Complete scoped evidence query required")
+    available = {}
+    for record in snapshot["records"]:
+        reference = record["provenance"]
+        key = selection_key({name: reference[name] for name in ("workspaceId", "table", "recordId")}, workspace)
+        if key in available:
+            raise ValueError("Ambiguous source reference in query")
+        available[key] = record
+    if any(key not in available for key in keys):
+        raise SelectionUnavailable("Selected evidence is no longer in this window; refresh and select again")
+    return build_draft({
+        "caseId": str(uuid.uuid4()), "workspaceId": workspace,
+        "title": value["title"], "summary": value["summary"],
+        "records": [available[key] for key in keys],
+    }, now)
 
 
 def canonical_guid(value):

@@ -1,9 +1,11 @@
-# Private read-only evidence portal: steps 6-9
+# Private evidence portal and source-only case drafts
 
 This implements the contracts, API and process/security views of the working-demo
 list. **Code and offline fixtures are not live deployment or acceptance.** The
 existing plant, HMI, collector, identities, routes and main-workflow federation
-are unchanged. Perception is still required for integrated-demo steps 11-13.
+are unchanged. Perception setup and its dependent demonstration are currently
+parked; non-Perception source work continues without substituting fixtures for
+genuine findings. No restart or new deployment is implied.
 
 | Step | Implemented boundary | Still required for live acceptance |
 |---|---|---|
@@ -72,10 +74,49 @@ caller authority or an approved equipment relationship. Drafts always require
 human review and never authorize external sharing or claim delivery.
 
 Step 11 remains partial: authenticated case-write/review permissions, durable
-cloud case/audit storage, conditional transitions, the private case UI and genuine
-Perception handoff acceptance are not implemented by this builder. No live API
-route, grant, store, deployment or external send is added. A future rollout must
-rebuild and admit its runtime image after this application-source change.
+cloud case/audit storage, conditional transitions and genuine Perception handoff
+acceptance are not implemented by this builder. A future rollout must rebuild
+and admit its runtime image after this application-source change.
+
+### Case workspace and stateless preparation: source only
+
+The portal source now includes a **Case drafts** view and
+`POST /api/utilities/utility-demo-001/case-drafts`. This is stateless derivation
+of authorized evidence, **not a case write**: the existing delegated
+`Evidence.Read` / `Evidence.Reader` and server-side utility assignment apply.
+All other non-read API methods remain denied. No case writer/reviewer role,
+cloud store, grant, external send, agent or PLC control is introduced.
+
+The exact request fields are `windowMinutes` (an integer string from 1 to 60),
+`title` (1-200 characters), `summary` (1-2000 characters), and `citations`
+(1-100 unique objects with `workspaceId`, `table`, `recordId`). Whitespace-only
+titles/summaries are rejected. Requests are capped at 32 KiB; duplicate JSON
+fields, arbitrary query parameters, foreign workspaces/tables, measurements and
+approval claims are rejected before any cloud query. The HTTPS origin and
+bearer-token boundary remain enforced; no cookie authentication or CORS is added.
+
+The server re-queries the four existing bounded evidence families, finds each
+selected source locator, then reuses the draft validator with a server-issued
+case ID and current UTC time. It does not trust browser-supplied records.
+Incomplete source queries fail with HTTP 503; references no longer present in
+the window fail with HTTP 409 and require refresh/reselection. The response
+retains the original **structure-and-scope-only** validation and unverified
+source-authenticity/review flags: retrieval through Monitor is not independent
+proof of the underlying observation. Empty evidence is not a finding.
+
+The workspace displays the minimized packet as text and permits an explicit
+local JSON download, not case submission or authorized external sharing.
+Changing selection, title, summary or window invalidates the prepared packet;
+sign-out and session expiry clear the packet and author text. Late responses
+cannot restore it. Automatic evidence refresh waits while preparation is in
+flight; manual refresh still invalidates it. No draft or token is stored in
+browser persistence.
+
+This workspace/route is **implemented and locally tested, not deployed or
+live-accepted**. The currently deployed image remains unchanged. Its version-one
+packet does not perform utility-impact assessment; the version-two offline
+impact builder below remains separate. Durable review/history and approved
+context must be implemented and authorized before claiming a reviewed case.
 
 ## Source-only bounded utility-impact draft: step 12
 

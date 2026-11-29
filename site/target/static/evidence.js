@@ -23,13 +23,34 @@ const EvidenceView = (() => {
     const age = (now - Date.parse(feed.lastObservedAt)) / 1000;
     return Number.isFinite(age) && age >= -60 && age <= (feed.kind === "heartbeat" ? 900 : 300) ? "fresh" : "stale";
   }
-  return {processState, validate, healthState};
+  function referenceKey(reference) {
+    return JSON.stringify([reference.workspaceId, reference.table, reference.recordId]);
+  }
+  function validateDraft(packet, references) {
+    const draft = packet && packet.draft;
+    const expected = new Set(references.map(referenceKey));
+    if (!draft || typeof packet.contentSha256 !== "string" || !/^[a-f0-9]{64}$/.test(packet.contentSha256)
+        || draft.schemaVersion !== "1" || draft.utilityId !== "utility-demo-001"
+        || draft.state !== "draft" || draft.humanReview !== "required"
+        || draft.sourceAuthenticityVerified !== false || draft.perceptionFindingVerified !== false
+        || draft.externalSharingAuthorized !== false || draft.delivery !== "not-performed"
+        || draft.assetRelationships !== "review-required" || draft.utilityImpactAssessment !== "not-performed"
+        || !Array.isArray(draft.citations) || !draft.citations.length
+        || draft.citations.length > 100 || draft.citations.length !== expected.size
+        || expected.size !== references.length
+        || new Set(draft.citations.map(c => referenceKey(c.provenance))).size !== expected.size
+        || draft.citations.some(c => !expected.has(referenceKey(c.provenance)) || "payload" in c))
+      throw new Error("Unexpected or out-of-selection case draft response");
+    return packet;
+  }
+  return {processState, validate, healthState, referenceKey, validateDraft};
 })();
 if (typeof module !== "undefined") module.exports = EvidenceView;
 
 if (typeof document !== "undefined") {
   const el = id => document.getElementById(id);
   let config, accessToken = null, tokenExpires = 0, snapshot = null, inFlight = false, generation = 0;
+  let selected = new Map(), draftPacket = null, caseRevision = 0, caseInFlight = false;
   const note = text => { el("notice").textContent = text; };
   function clear() {
     generation++;
@@ -37,7 +58,93 @@ if (typeof document !== "undefined") {
     el("sign-in").hidden = false; el("sign-out").hidden = true; el("refresh").disabled = true;
     el("activity-rows").replaceChildren(); el("health-rows").replaceChildren(); el("coverage").replaceChildren();
     el("record-count").textContent = "No authorized query.";
+    selected.clear(); clearDraft(); el("case-source-rows").replaceChildren();
+    el("case-title").value = ""; el("case-summary").value = ""; syncCaseButtons();
     renderProcess();
+  }
+  function clearDraft() {
+    caseRevision++; draftPacket = null;
+    el("case-result").hidden = true; el("case-json").textContent = ""; el("case-hash").textContent = "";
+    el("case-download").disabled = true;
+    el("case-notice").textContent = "No draft prepared. Human review and source verification remain required.";
+  }
+  function syncCaseButtons() {
+    el("case-selection-count").textContent = `${selected.size} of at most 100 source references selected.`;
+    el("case-prepare").disabled = !accessToken || Date.now() >= tokenExpires || !snapshot
+      || snapshot.sourceErrors.length > 0 || inFlight || caseInFlight || !selected.size
+      || !el("case-title").value.trim() || !el("case-summary").value.trim();
+    el("case-download").disabled = !draftPacket || !accessToken || Date.now() >= tokenExpires;
+  }
+  function renderCaseSources() {
+    clearDraft();
+    const records = snapshot ? snapshot.records : [];
+    const available = new Set(records.map(r => EvidenceView.referenceKey(r.provenance)));
+    selected = new Map([...selected].filter(([key]) => available.has(key)));
+    el("case-source-rows").replaceChildren(...records.map(record => {
+      const reference = Object.fromEntries(["workspaceId", "table", "recordId"].map(name => [name, record.provenance[name]]));
+      const key = EvidenceView.referenceKey(reference);
+      const tr = row(["", record.observedAt, `${record.sourceAssetId} / ${record.kind}`,
+        `${reference.table} / ${reference.recordId}`, `${record.freshness} / ${record.delivery}`]);
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox"; checkbox.checked = selected.has(key);
+      checkbox.disabled = !accessToken || snapshot.sourceErrors.length > 0;
+      checkbox.setAttribute("aria-label", `Select ${record.kind} evidence ${record.eventId}`);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked && selected.size >= 100 && !selected.has(key)) {
+          checkbox.checked = false;
+          el("case-notice").textContent = "Select at most 100 source references.";
+          return;
+        }
+        if (checkbox.checked) selected.set(key, reference); else selected.delete(key);
+        clearDraft(); syncCaseButtons();
+      });
+      tr.children[0].append(checkbox);
+      return tr;
+    }));
+    syncCaseButtons();
+  }
+  async function prepareCase() {
+    syncCaseButtons();
+    if (el("case-prepare").disabled) return;
+    const revision = caseRevision, admittedGeneration = generation;
+    const references = [...selected.values()];
+    caseInFlight = true; syncCaseButtons();
+    try {
+      const response = await fetch("/api/utilities/utility-demo-001/case-drafts", {
+        method: "POST", headers: {Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json"},
+        body: JSON.stringify({windowMinutes: el("window").value, title: el("case-title").value,
+          summary: el("case-summary").value, citations: references}),
+        cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(95000)
+      });
+      if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during draft preparation. Sign in again."); return; }
+      if (response.status === 401 || response.status === 403) {
+        clear(); note("Case preparation authorization rejected. Sign in with an assigned Target account."); return;
+      }
+      const packet = await response.json();
+      if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during draft preparation. Sign in again."); return; }
+      if (!response.ok) throw new Error(packet.error || `Draft preparation unavailable (HTTP ${response.status}).`);
+      draftPacket = EvidenceView.validateDraft(packet, references);
+      el("case-json").textContent = JSON.stringify(draftPacket, null, 2);
+      el("case-hash").textContent = `Server packet SHA-256: ${draftPacket.contentSha256}`;
+      el("case-result").hidden = false;
+      el("case-notice").textContent = "DRAFT ONLY / source references re-queried / not saved, reviewed or delivered / Perception unavailable.";
+    } catch (error) {
+      if (generation !== admittedGeneration || revision !== caseRevision) return;
+      clearDraft(); el("case-notice").textContent = `No draft prepared: ${error.message}`;
+    } finally {
+      caseInFlight = false; syncCaseButtons();
+    }
+  }
+  function downloadCase() {
+    syncCaseButtons();
+    if (el("case-download").disabled) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(draftPacket, null, 2) + "\n"], {type: "application/json"}));
+    const link = document.createElement("a");
+    link.href = url; link.download = `target-draft-${draftPacket.draft.caseId}.json`;
+    link.click(); URL.revokeObjectURL(url);
+    el("case-notice").textContent = "Local download requested. This is not case submission, human approval or external delivery.";
   }
   function renderProcess() {
     const value = EvidenceView.processState(snapshot);
@@ -69,6 +176,7 @@ if (typeof document !== "undefined") {
   }
   function render(body) {
     snapshot = body; renderProcess();
+    renderCaseSources();
     el("coverage").replaceChildren(...body.coverage.map(c => {
       const div = document.createElement("div"); div.className = "coverage-item";
       const title = document.createElement("strong"); title.textContent = `${c.source}: ${c.status}`;
@@ -88,6 +196,7 @@ if (typeof document !== "undefined") {
     const admittedGeneration = generation;
     const requestedWindow = el("window").value;
     inFlight = true; el("refresh").disabled = true;
+    clearDraft(); syncCaseButtons();
     try {
       const response = await fetch(`/api/utilities/utility-demo-001/evidence?windowMinutes=${requestedWindow}`,
         {headers: {Authorization: `Bearer ${accessToken}`}, cache: "no-store", credentials: "omit", redirect: "error",
@@ -108,10 +217,11 @@ if (typeof document !== "undefined") {
         : `Queried cloud evidence at ${body.generatedAt}. Check freshness and coverage; no agent findings inferred.`);
     } catch (error) {
       if (generation !== admittedGeneration) return;
-      snapshot = null; renderProcess();
+      snapshot = null; renderProcess(); renderCaseSources();
       note(`${error.message} Previous activity, if visible, is historical; process animation stopped.`);
     } finally {
       inFlight = false; el("refresh").disabled = !accessToken;
+      syncCaseButtons();
       if (accessToken && requestedWindow !== el("window").value) refresh();
     }
   }
@@ -165,16 +275,24 @@ if (typeof document !== "undefined") {
   el("sign-in").addEventListener("click", signIn);
   el("sign-out").addEventListener("click", () => { clear(); note("Signed out of this view. Other Microsoft sessions were not signed out."); });
   el("refresh").addEventListener("click", refresh);
-  el("window").addEventListener("change", () => {
-    snapshot = null; renderProcess(); note("Querying the selected window; prior activity is historical."); refresh();
+  el("case-prepare").addEventListener("click", prepareCase);
+  el("case-download").addEventListener("click", downloadCase);
+  for (const field of ["case-title", "case-summary"]) el(field).addEventListener("input", () => {
+    clearDraft(); syncCaseButtons();
   });
-  for (const panel of ["process", "security"]) el(`${panel}-tab`).addEventListener("click", () => {
-    for (const other of ["process", "security"]) {
+  el("window").addEventListener("change", () => {
+    snapshot = null; renderProcess(); renderCaseSources(); note("Querying the selected window; prior activity is historical."); refresh();
+  });
+  for (const panel of ["process", "security", "case"]) el(`${panel}-tab`).addEventListener("click", () => {
+    for (const other of ["process", "security", "case"]) {
       el(`${other}-panel`).hidden = other !== panel;
       el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
     }
   });
-  setInterval(renderProcess, 1000);
-  setInterval(refresh, 30000);
+  setInterval(() => {
+    if (accessToken && Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); }
+    renderProcess(); syncCaseButtons();
+  }, 1000);
+  setInterval(() => { if (!caseInFlight) refresh(); }, 30000);
   initialize();
 }

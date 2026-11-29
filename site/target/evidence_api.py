@@ -1,4 +1,5 @@
-"""Private read-only portal. No HMI sessions, PLC client, writes or agent invocations."""
+"""Private evidence and stateless draft preparation; no case writes or agent invocations."""
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -10,7 +11,8 @@ from flask import Flask, abort, jsonify, render_template, request
 import jwt
 from jwt import PyJWKClient
 
-from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes
+from .case_handoff import SelectionUnavailable, prepare_selection, unique_fields, validate_selection
+from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes, invalid_constant
 from .evidence_query import MonitorEvidence
 
 LOG = logging.getLogger(__name__)
@@ -43,7 +45,7 @@ class EntraReader:
 
 def create_app(settings, provider, reader=None):
     app = Flask(__name__)
-    app.config["MAX_CONTENT_LENGTH"] = 1024
+    app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
 
     @app.before_request
@@ -53,8 +55,11 @@ def create_app(settings, provider, reader=None):
                   if settings.hosting_mode == "container-apps" else request.is_secure)
         if not secure or request.host != settings.origin.removeprefix("https://"):
             abort(403, "Reviewed private HTTPS origin required")
-        if request.method not in ("GET", "HEAD"):
+        if request.method not in ("GET", "HEAD") and not (
+                request.method == "POST" and request.endpoint == "case_draft"):
             abort(405)
+        if request.headers.get("Origin") not in (None, settings.origin):
+            abort(403, "Same-origin request required")
         if request.path.startswith("/api/"):
             header = request.headers.get("Authorization", "")
             token = header[7:] if header.startswith("Bearer ") else ""
@@ -85,6 +90,9 @@ def create_app(settings, provider, reader=None):
     @app.errorhandler(403)
     @app.errorhandler(404)
     @app.errorhandler(405)
+    @app.errorhandler(409)
+    @app.errorhandler(413)
+    @app.errorhandler(415)
     @app.errorhandler(503)
     def explicit_error(error):
         return jsonify(error=error.description), error.code
@@ -98,6 +106,13 @@ def create_app(settings, provider, reader=None):
         return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin,
                        scope=f"api://{settings.audience}/Evidence.Read")
 
+    def query_snapshot(minutes):
+        try:
+            return provider.snapshot(minutes)
+        except AzureError:
+            LOG.exception("Managed identity/cloud evidence unavailable")
+            abort(503, "Cloud evidence authorization unavailable; no credential fallback")
+
     @app.get("/api/utilities/<utility>/evidence")
     def evidence(utility):
         if utility != UTILITY:
@@ -109,12 +124,35 @@ def create_app(settings, provider, reader=None):
         except ValueError as error:
             LOG.warning("Rejected out-of-contract evidence query")
             abort(400, str(error))
-        try:
-            body = provider.snapshot(minutes)
-        except AzureError:
-            LOG.exception("Managed identity/cloud evidence unavailable")
-            abort(503, "Cloud evidence authorization unavailable; no credential fallback")
+        body = query_snapshot(minutes)
         return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.post("/api/utilities/<utility>/case-drafts")
+    def case_draft(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if request.args:
+            abort(400, "Case preparation does not accept query parameters")
+        if request.mimetype != "application/json":
+            abort(415, "JSON source-reference selection required")
+        try:
+            value = json.loads(request.get_data().decode("utf-8"),
+                               parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            minutes, _ = validate_selection(value, settings.workspace)
+        except ValueError as error:
+            LOG.warning("Rejected out-of-contract case selection; request content not logged")
+            abort(400, str(error))
+        body = query_snapshot(minutes)
+        if body["sourceErrors"]:
+            abort(503, "Evidence query is partial; no draft prepared")
+        try:
+            packet = prepare_selection(value, body, settings.workspace, datetime.now(timezone.utc))
+        except SelectionUnavailable as error:
+            abort(409, str(error))
+        except (ValueError, KeyError, TypeError):
+            LOG.exception("Requeried case evidence failed contract verification")
+            abort(503, "Requeried evidence failed contract verification; no draft prepared")
+        return jsonify(packet)
 
     return app
 

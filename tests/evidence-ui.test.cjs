@@ -38,11 +38,13 @@ async function browser() {
   function element(id) {
     if (!nodes.has(id)) {
       const classes = new Set();
-      nodes.set(id, {textContent:"", hidden:false, disabled:false, value:"15", children:[], events:{}, attributes:{},
+      nodes.set(id, {textContent:"", hidden:false, disabled:false,
+        value:["case-title", "case-summary"].includes(id) ? "" : "15", children:[], events:{}, attributes:{},
         classList:{toggle:(name, active) => active ? classes.add(name) : classes.delete(name),
           contains:name => classes.has(name)},
         replaceChildren(...children) { this.children = children; },
         append(...children) { this.children.push(...children); },
+        click() { this.clicked = true; },
         setAttribute(name, value) { this.attributes[name] = value; },
         addEventListener(name, callback) { this.events[name] = callback; }});
     }
@@ -53,14 +55,16 @@ async function browser() {
     windowMinutes:15, sourceErrors:[], records:[], coverage:[], health:[],
     process: {...snapshot(10).process, payload:{TankLevelPct:62.4, ClResidual:1.22, PumpState:1, DoseRate:1.2}}
   };
-  const state = {pending:false, resolve:null, clock:now, calls:[]};
+  const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null};
   const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
     clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope"};
   const response = data => ({ok:true, status:200, json:async () => data});
   const context = vm.createContext({
     document:{getElementById:element, createElement:tag => element(Symbol(tag)), body:element("body")},
     window:{location:{search:"?code=fixture&state=fixture-state", pathname:"/", origin:config.origin}},
-    history:{replaceState(){}}, URLSearchParams, AbortSignal,
+    history:{replaceState(){}}, URLSearchParams, AbortSignal, Blob,
+    URL:{createObjectURL:blob => { state.downloadBlob = blob; return "blob:fixture-local-only"; },
+      revokeObjectURL:url => { state.revokedUrl = url; }},
     sessionStorage:{getItem:() => JSON.stringify({verifier:"fixture-verifier", state:"fixture-state", createdAt:now}),
       removeItem(){}},
     Date:class extends Date { static now() { return state.clock; } },
@@ -70,6 +74,14 @@ async function browser() {
       if (path === "/portal-config") return response(config);
       if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`)
         return response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
+      if (path === "/api/utilities/utility-demo-001/case-drafts") {
+        const input = JSON.parse(options.body);
+        const packet = draftPacket(input.citations);
+        packet.draft.title = input.title; packet.draft.summary = input.summary;
+        const result = state.draftError ? {ok:false, status:409, json:async () => ({error:state.draftError})} : response(packet);
+        if (state.draftPending) return new Promise(resolve => { state.draftResolve = () => resolve(result); });
+        return result;
+      }
       assert.match(path, /^\/api\/utilities\/utility-demo-001\/evidence\?windowMinutes=(15|30|60)$/);
       if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(body)); });
       return response(body);
@@ -78,6 +90,31 @@ async function browser() {
   vm.runInContext(readFileSync(require.resolve("../site/target/static/evidence.js"), "utf8"), context);
   await settle(); await settle();
   return {element, state, intervals, body};
+}
+
+function draftPacket(references) {
+  return {contentSha256:"a".repeat(64), draft:{
+    schemaVersion:"1", utilityId:"utility-demo-001", caseId:"22222222-2222-4222-8222-222222222222",
+    state:"draft", humanReview:"required", sourceAuthenticityVerified:false, perceptionFindingVerified:false,
+    externalSharingAuthorized:false, delivery:"not-performed", assetRelationships:"review-required",
+    utilityImpactAssessment:"not-performed",
+    citations:references.map(reference => ({provenance:{service:"AzureMonitor", ...reference}, freshness:"fresh", delivery:"timely"}))
+  }};
+}
+async function selectCase(b, count = 1) {
+  b.body.records = Array.from({length:count}, (_, i) => ({
+    kind:"hmi-audit", sourceKind:"HmiAudit", sourceAssetId:"hmi-01",
+    observedAt:new Date(now).toISOString(), freshness:"fresh", delivery:"timely", eventId:`fixture-event-${i}`,
+    payload:{actor:"fixture-private-actor", session:"fixture-private-session"},
+    provenance:{workspaceId:"11111111-1111-4111-8111-111111111111", table:"TargetEvidence_CL", recordId:`fixture-event-${i}`}
+  }));
+  await b.element("refresh").events.click();
+  b.element("case-title").value = "<script>Unreviewed title</script>";
+  b.element("case-summary").value = "Unreviewed analyst claim";
+  b.element("case-title").events.input();
+  const checkbox = b.element("case-source-rows").children[0].children[0].children[0];
+  checkbox.checked = true; checkbox.events.change();
+  return checkbox;
 }
 
 test("real dashboard initialization reads only cloud API and sign-out prevents stale request revival", async () => {
@@ -120,4 +157,83 @@ test("host activity is rendered as text, never interpreted as HTML or instructio
   b.state.clock += 301000; b.intervals.get(1000)();
   assert.equal(b.element("diagram").classList.contains("running"), false);
   assert.match(b.element("process-time").textContent, /STALE/);
+});
+
+test("case workspace requests references only and displays a minimized unreviewed packet as text", async () => {
+  const b = await browser();
+  await selectCase(b);
+  assert.equal(b.element("case-prepare").disabled, false);
+  await b.element("case-prepare").events.click();
+  const call = b.state.calls.find(c => c.path.endsWith("/case-drafts"));
+  assert.equal(call.options.method, "POST");
+  assert.equal(call.options.credentials, "omit");
+  assert.deepEqual(Object.keys(JSON.parse(call.options.body)).sort(), ["citations", "summary", "title", "windowMinutes"]);
+  assert.equal(call.options.body.includes("fixture-private-actor"), false);
+  assert.equal(b.element("case-result").hidden, false);
+  assert.match(b.element("case-json").textContent, /<script>Unreviewed title<\/script>/);
+  assert.equal(b.element("case-json").textContent.includes("fixture-private-session"), false);
+  assert.match(b.element("case-notice").textContent, /not saved, reviewed or delivered/);
+  assert.equal(b.element("case-download").disabled, false);
+  b.element("case-download").events.click();
+  const downloaded = JSON.parse(await b.state.downloadBlob.text());
+  assert.equal(downloaded.draft.state, "draft");
+  assert.equal(downloaded.draft.delivery, "not-performed");
+  assert.equal(b.state.revokedUrl, "blob:fixture-local-only");
+  assert.match(b.element("case-notice").textContent, /not case submission/);
+  b.element("case-summary").events.input();
+  assert.equal(b.element("case-result").hidden, true);
+  assert.equal(b.element("case-download").disabled, true);
+});
+
+test("draft response cannot revive after sign-out, expiry, selection edits or window changes", async () => {
+  for (const action of ["sign-out", "expiry", "edit", "window"]) {
+    const b = await browser();
+    await selectCase(b);
+    b.state.draftPending = true;
+    const pending = b.element("case-prepare").events.click();
+    await settle();
+    const calls = b.state.calls.length;
+    b.intervals.get(30000)();
+    assert.equal(b.state.calls.length, calls, "Automatic refresh must not interrupt draft preparation");
+    if (action === "sign-out") b.element("sign-out").events.click();
+    else if (action === "expiry") b.state.clock += 3601000;
+    else if (action === "edit") b.element("case-title").events.input();
+    else { b.element("window").value = "30"; b.element("window").events.change(); await settle(); }
+    b.state.draftResolve(); await pending;
+    assert.equal(b.element("case-result").hidden, true);
+    assert.equal(b.element("case-download").disabled, true);
+    assert.equal(b.element("case-json").textContent, "");
+    if (action === "sign-out" || action === "expiry") assert.equal(b.element("case-title").value, "");
+  }
+});
+
+test("case selection is bounded, partial evidence cannot prepare and failed requery is explicit", async () => {
+  const b = await browser();
+  await selectCase(b, 101);
+  for (const tr of b.element("case-source-rows").children) {
+    const checkbox = tr.children[0].children[0];
+    checkbox.checked = true; checkbox.events.change();
+  }
+  assert.match(b.element("case-selection-count").textContent, /^100 of/);
+  assert.equal(b.element("case-source-rows").children[100].children[0].children[0].checked, false);
+  b.state.draftError = "Selected evidence is no longer in this window";
+  await b.element("case-prepare").events.click();
+  assert.match(b.element("case-notice").textContent, /No draft prepared.*no longer/);
+  assert.equal(b.element("case-download").disabled, true);
+  b.body.sourceErrors = ["hosts"];
+  await b.element("refresh").events.click();
+  assert.equal(b.element("case-prepare").disabled, true);
+});
+
+test("case packet rejects changed selection, duplicate citations and unsupported approval claims", () => {
+  const reference = {workspaceId:"fixture-workspace", table:"Syslog", recordId:"a".repeat(64)};
+  assert.equal(view.validateDraft(draftPacket([reference]), [reference]).draft.state, "draft");
+  for (const field of ["sourceAuthenticityVerified", "perceptionFindingVerified", "externalSharingAuthorized"]) {
+    const packet = draftPacket([reference]); packet.draft[field] = true;
+    assert.throws(() => view.validateDraft(packet, [reference]));
+  }
+  assert.throws(() => view.validateDraft(draftPacket([{...reference, workspaceId:"other"}]), [reference]));
+  assert.throws(() => view.validateDraft(draftPacket([reference, reference]), [reference, reference]));
+  const packet = draftPacket([reference]); packet.draft.citations[0].payload = {actor:"not-minimized"};
+  assert.throws(() => view.validateDraft(packet, [reference]));
 });

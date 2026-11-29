@@ -15,7 +15,8 @@
   <main>
     <p id="notice" class="notice" role="status" aria-live="polite">Sign in to query authorized cloud evidence. This is not the local HMI.</p>
     <div class="toolbar"><nav aria-label="Evidence views"><button id="process-tab" aria-pressed="true">Process</button>
-      <button id="security-tab" aria-pressed="false">Security &amp; activity</button></nav>
+      <button id="security-tab" aria-pressed="false">Security &amp; activity</button>
+      <button id="case-tab" aria-pressed="false">Case drafts</button></nav>
       <label>Window <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="refresh" disabled>Refresh evidence</button></div>
     <section id="process-panel">
@@ -66,7 +67,32 @@
       </article>
       <article class="card"><h2>Perception and utility assessments</h2>
         <p><strong>Perception: unavailable.</strong> No live integration or imported finding is enabled. Native Defender findings also have no live adapter in this view.</p>
-        <p>Future genuine findings retain their own source/session references and review status. Utility-impact analysis and cases are separate later steps.</p>
+        <p>Perception setup is parked. Case drafts can cite selected Monitor evidence, but cannot import genuine Perception findings or confirm utility impact.</p>
+      </article>
+    </section>
+    <section id="case-panel" hidden>
+      <article class="card"><h2>Prepare a source-cited draft</h2>
+        <p>Select up to 100 references from the current evidence window. The server re-queries the selected
+          references under your existing reader authorization; browser-supplied measurements are not accepted.
+          This prepares a packet only: no saved case, approval, external send or equipment action.</p>
+        <label class="case-field">Draft title <input id="case-title" maxlength="200" autocomplete="off"></label>
+        <label class="case-field">Analyst summary (unreviewed)
+          <textarea id="case-summary" maxlength="2000" rows="3" autocomplete="off"></textarea></label>
+        <p>Do not include credentials, tokens or unnecessary personal data. A summary is a submitted claim, not a verified finding.</p>
+        <p id="case-selection-count">No authorized evidence selected.</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Select</th><th>Observed (UTC)</th><th>Source / kind</th><th>Original reference</th><th>Freshness at query / delivery</th></tr></thead>
+          <tbody id="case-source-rows"></tbody>
+        </table></div>
+        <div class="toolbar"><button id="case-prepare" disabled>Prepare minimized draft</button>
+          <button id="case-download" disabled>Download draft JSON locally</button></div>
+        <p id="case-notice" class="notice" role="status" aria-live="polite">No draft prepared. Human review and source verification remain required.</p>
+      </article>
+      <article id="case-result" class="card" hidden><h2>Unreviewed draft packet</h2>
+        <p id="case-hash"></p>
+        <p>Source references and freshness are rechecked, but remote authenticity, approved asset relationships,
+          cyber causation and operational harm are not established. Downloading is not case submission or authorized external sharing.</p>
+        <pre id="case-json"></pre>
       </article>
     </section>
     <footer>Private cloud evidence / bounded read-only queries / no equipment controls / no automatic containment.</footer>
