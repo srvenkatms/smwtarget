@@ -174,6 +174,9 @@ packet, actor, approval or retention policy. It reuses `build_draft` or the
 optional existing version-two impact builder, scoped to the configured workspace.
 The resulting record contains only the minimized unreviewed packet and an initial
 creation-audit record in **one Cosmos item**, partitioned by `utilityId`.
+The packet is stored as canonical JSON text (`packetJson`), so Cosmos numeric
+normalization cannot change a sealed value's representation or invalidate its
+hash. Case and audit metadata remain structured; this adds no Blob write.
 An envelope SHA-256 binds the packet, audit and explicit unresolved-admission
 fields; the existing packet hash continues to bind the draft itself.
 

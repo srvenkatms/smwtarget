@@ -1,5 +1,6 @@
 """Unwired create-only draft storage; runtime write admission remains unavailable."""
 from copy import deepcopy
+import json
 
 from azure.core.exceptions import AzureError
 from azure.cosmos.exceptions import CosmosResourceExistsError
@@ -29,7 +30,7 @@ def draft_envelope(request, workspace, now, context=None):
     body = {
         "id": f"case-draft-{case_id}", "schemaVersion": "1", "recordType": "case-draft",
         "utilityId": UTILITY, "workspaceId": workspace, "caseId": case_id,
-        "packet": packet,
+        "packetJson": json.dumps(packet, sort_keys=True, separators=(",", ":"), allow_nan=False),
         "creationAudit": {
             "eventType": "draft-envelope-created", "caseId": case_id, "utilityId": UTILITY,
             "recordedAt": packet["draft"]["createdAt"], "timestampBasis": "application-pre-create",
@@ -68,7 +69,7 @@ class CosmosDraftStore:
                 "Create response differs from the exact envelope; the draft may exist, no success inferred")
         return {
             "id": expected["id"], "utilityId": UTILITY, "caseId": expected["caseId"],
-            "draftContentSha256": expected["packet"]["contentSha256"],
+            "draftContentSha256": expected["creationAudit"]["draftContentSha256"],
             "envelopeSha256": expected["envelopeSha256"], "storageOutcome": "created",
             "actorAuthority": "unavailable", "reviewAuthority": "unavailable",
         }

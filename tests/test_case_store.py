@@ -25,14 +25,15 @@ def test_create_is_one_sdk_item_with_minimized_packet_and_hash_bound_creation_au
     proxy = container()
     receipt = CosmosDraftStore(proxy, WORKSPACE).create(request_body, NOW)
     item = proxy.create_item.call_args.kwargs["body"]
+    packet = json.loads(item["packetJson"])
     proxy.create_item.assert_called_once()
     assert item["id"] == f"case-draft-{CASE}" and item["utilityId"] == UTILITY
-    assert item["creationAudit"]["draftContentSha256"] == item["packet"]["contentSha256"]
+    assert item["creationAudit"]["draftContentSha256"] == packet["contentSha256"]
     assert item["creationAudit"]["actorId"] is None
     assert item["creationAudit"]["reviewAuthority"] == "unavailable"
     assert item["admission"] == {"runtimeWritePolicy": "unavailable", "retentionPolicy": "unresolved"}
     assert "ttl" not in item and "fixture-only-person" not in json.dumps(item)
-    assert "payload" not in item["packet"]["draft"]["citations"][0]
+    assert "payload" not in packet["draft"]["citations"][0]
     body = {key: value for key, value in item.items() if key != "envelopeSha256"}
     assert item["envelopeSha256"] == hashlib.sha256(json.dumps(
         body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
@@ -46,7 +47,7 @@ def test_version_two_uses_existing_impact_builder_without_approval_or_raw_payloa
     context = json.loads((Path(__file__).resolve().parents[1] / "seed" / "context.json").read_text())
     proxy = container()
     CosmosDraftStore(proxy, WORKSPACE).create(request_body, NOW, context)
-    draft = proxy.create_item.call_args.kwargs["body"]["packet"]["draft"]
+    draft = json.loads(proxy.create_item.call_args.kwargs["body"]["packetJson"])["draft"]
     assert draft["schemaVersion"] == "2" and draft["state"] == "draft"
     assessment = draft["utilityImpactAssessment"]
     assert len(assessment["observations"]) == 2 and assessment["confirmedUtilityImpact"] is False
@@ -108,7 +109,9 @@ def test_uncertain_or_corrupt_creation_is_not_a_success_receipt(request_body, fa
         if failure == "unknown-field":
             return {**body, "unexpectedAuthority": "approved"}
         if failure == "numeric-boolean":
-            body["packet"]["draft"]["sourceAuthenticityVerified"] = 0
+            packet = json.loads(body["packetJson"])
+            packet["draft"]["sourceAuthenticityVerified"] = 0
+            body["packetJson"] = json.dumps(packet, sort_keys=True, separators=(",", ":"), allow_nan=False)
             return body
         if failure == "non-json":
             return {**body, "bad": {object()}}
@@ -119,3 +122,29 @@ def test_uncertain_or_corrupt_creation_is_not_a_success_receipt(request_body, fa
         CosmosDraftStore(proxy, WORKSPACE).create(request_body, NOW)
     proxy.create_item.assert_called_once()
     proxy.read_item.assert_not_called()
+
+
+def test_canonical_packet_text_preserves_numeric_hash_through_document_normalization(request_body):
+    row = process_row(NOW, NOW)
+    values = json.loads(row[5])
+    values.update(TankLevelPct=10.0, ClResidual=4.0)
+    row[5] = json.dumps(values)
+    request_body["records"] = [normalize(row, WORKSPACE, NOW)]
+    context = json.loads((Path(__file__).resolve().parents[1] / "seed" / "context.json").read_text())
+    proxy = container()
+    def normalized_create(*, body):
+        def normalize_numbers(value):
+            if isinstance(value, float) and value.is_integer():
+                return int(value)
+            if isinstance(value, dict):
+                return {key: normalize_numbers(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [normalize_numbers(item) for item in value]
+            return value
+        return normalize_numbers(deepcopy(body))
+    proxy.create_item.side_effect = normalized_create
+    receipt = CosmosDraftStore(proxy, WORKSPACE).create(request_body, NOW, context)
+    packet = json.loads(proxy.create_item.call_args.kwargs["body"]["packetJson"])
+    assert all(type(item["value"]) is float for item in packet["draft"]["utilityImpactAssessment"]["observations"])
+    assert hashlib.sha256(json.dumps(packet["draft"], sort_keys=True, separators=(",", ":"),
+                                    allow_nan=False).encode()).hexdigest() == receipt["draftContentSha256"]
