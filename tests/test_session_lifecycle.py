@@ -202,6 +202,119 @@ def test_native_firewall_cycle_retains_every_resource_and_stopped_intent(native_
     assert receipt["liveHealthVerified"] is False and receipt["cloudRestoreVerified"] is False
 
 
+def parked_native(lab):
+    for identifier in lab.states:
+        lab.states[identifier] = "PowerState/deallocated"
+    site_power.operate("pause", lab.manifest)
+    plan = firewall_power.inspect(lab.manifest)
+    sha = session.fingerprint(plan)
+    firewall_power.pause(lab.manifest, plan, sha,
+                         f"PAUSE swutgt-phase1 FIREWALL AND DEPENDENT VMS {sha}")
+    return plan, sha
+
+
+def test_paused_revalidation_preserves_old_receipt_and_never_rewrites_running_intent(native_lab, monkeypatch):
+    lab = native_lab
+    plan, sha = parked_native(lab)
+    original = firewall_power.receipt_path()
+    old_bytes = original.read_bytes()
+    monkeypatch.setattr(session, "source", lambda: "b" * 40)
+    monkeypatch.setattr(lifecycle, "run", lambda *args: "")
+    before = list(lab.mutations)
+    fresh = firewall_power.revalidate_paused(
+        lab.manifest, plan, sha, f"REVALIDATE swutgt-phase1 PAUSED FIREWALL {sha}")
+    assert lab.mutations == before and original.read_bytes() == old_bytes
+    assert fresh["networkPlan"]["sourceSha"] == "b" * 40
+    assert all(vm["initialPower"] == "PowerState/deallocated" for vm in fresh["networkPlan"]["vms"])
+    assert firewall_power.receipt_path().name == "firewall-power-recovery.json"
+    fresh_sha = session.fingerprint(fresh)
+    firewall_power.resume(lab.manifest, fresh, fresh_sha,
+                          f"RESUME swutgt-phase1 PROTECTED FIREWALL {fresh_sha}", policy())
+    assert not any(action == "start" for action, _ in lab.mutations)
+    assert original.read_bytes() == old_bytes
+    site_power.assert_no_firewall_pause()
+    firewall_power.rollback_pause(lab.manifest, fresh, fresh_sha,
+                                 f"PARK swutgt-phase1 TRIAL FIREWALL AND FOUR VMS {fresh_sha}")
+    assert original.read_bytes() == old_bytes
+    assert session.read(firewall_power.receipt_path())["status"] == "paused"
+
+
+@pytest.mark.parametrize("drift", ["receipt", "source", "config", "vm"])
+def test_paused_revalidation_rejects_changed_source_receipt_or_retained_state(native_lab, monkeypatch, drift):
+    lab = native_lab
+    plan, sha = parked_native(lab)
+    monkeypatch.setattr(session, "source", lambda: "b" * 40)
+    monkeypatch.setattr(lifecycle, "run", lambda args: "changed" if drift == "source" and "diff" in args else "")
+    if drift == "receipt":
+        receipt = session.read(firewall_power.receipt_path())
+        receipt["planSha256"] = "0" * 64
+        site_power.save(firewall_power.receipt_path(), receipt)
+    elif drift == "config":
+        key = session.resource(lifecycle.GROUPS[0], "virtualNetworks", "vnet-site")["id"].casefold()
+        lab.objects[key]["properties"]["addressSpace"] = {"addressPrefixes": ["10.99.0.0/16"]}
+    elif drift == "vm":
+        lab.vms[0]["vmId"] = "99999999-9999-4999-8999-999999999999"
+    before = list(lab.mutations)
+    with pytest.raises(ValueError):
+        firewall_power.revalidate_paused(
+            lab.manifest, plan, sha, f"REVALIDATE swutgt-phase1 PAUSED FIREWALL {sha}")
+    assert lab.mutations == before
+    assert not (lifecycle.ROOT / ".local" / "firewall-power-recovery.json").exists()
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_explicit_one_time_trial_starts_all_four_and_finally_parks_without_perception(native_lab, failure):
+    import live_demo
+    lab = native_lab
+    plan, sha = parked_native(lab)
+    lab.manifest["evidencePortal"] = {"monthlyCostPolicy": policy()}
+    lab.manifest["liveTrial"] = {
+        "approvalReference": "fixture-one-trial", "minutes": 60, "vmRoles": list(site_power.ROLES),
+        "parkAfter": True, "casePersistence": False, "perception": False,
+    }
+    def acceptance(report):
+        assert all(state == "PowerState/running" for state in lab.states.values())
+        assert report["liveAcceptanceVerified"] is False
+        if failure:
+            raise RuntimeError("Fixture acceptance failed")
+        return True
+    if failure:
+        with pytest.raises(RuntimeError, match="acceptance failed"):
+            live_demo.run(lab.manifest, plan, "START swutgt-phase1 FOUR VMS FOR ONE 60 MINUTE TRIAL", acceptance)
+    else:
+        result = live_demo.run(lab.manifest, plan, "START swutgt-phase1 FOUR VMS FOR ONE 60 MINUTE TRIAL", acceptance)
+        assert result["parkVerified"] is True and result["acceptanceSignalReceived"] is True
+    assert sum(action == "start" for action, _ in lab.mutations) == 4
+    assert all(state == "PowerState/deallocated" for state in lab.states.values())
+    assert not firewall_power.firewall_state()["ipConfigurations"]
+    assert not any(action == "delete" for action, _ in lab.mutations)
+
+
+@pytest.mark.parametrize("drift", ["authorization", "roles", "perception", "persistence"])
+def test_trial_requires_explicit_exact_startup_scope_before_mutations(native_lab, drift):
+    import live_demo
+    lab = native_lab
+    plan, _ = parked_native(lab)
+    lab.manifest["evidencePortal"] = {"monthlyCostPolicy": policy()}
+    lab.manifest["liveTrial"] = {
+        "approvalReference": "fixture-one-trial", "minutes": 60, "vmRoles": list(site_power.ROLES),
+        "parkAfter": True, "casePersistence": False, "perception": False,
+    }
+    confirmation = "START swutgt-phase1 FOUR VMS FOR ONE 60 MINUTE TRIAL"
+    if drift == "authorization":
+        confirmation = "start"
+    elif drift == "roles":
+        lab.manifest["liveTrial"]["vmRoles"] = ["plant"]
+    elif drift == "perception":
+        lab.manifest["liveTrial"]["perception"] = True
+    else:
+        lab.manifest["liveTrial"]["casePersistence"] = True
+    before = list(lab.mutations)
+    with pytest.raises(ValueError):
+        live_demo.run(lab.manifest, plan, confirmation, lambda _: True)
+    assert lab.mutations == before
+
+
 def test_native_firewall_wraps_completed_vm_pause_without_losing_running_intent(native_lab):
     lab = native_lab
     site_power.operate("pause", lab.manifest)

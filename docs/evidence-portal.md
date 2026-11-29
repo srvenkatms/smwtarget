@@ -130,6 +130,31 @@ explicit startup of the currently stopped VMs are still required before live
 acceptance. Older pause receipts whose original states were all stopped must
 not be rewritten to claim they were running.
 
+Paused-firewall source upgrades use `firewall_power.revalidate_paused` only
+after verifying the unchanged original plan/receipt, current retained traffic
+policy, resource/VM generations, diagnostics and all-deallocated state. The
+original receipt stays unchanged. A separate recovery receipt records the
+original hashes and independently observed current-source plan; subsequent
+guards check that provenance. Target/firewall IaC changes, prior running
+intent, drift and replacement of a recovery receipt are rejected.
+
+`scripts/live_demo.py` requires a separate exact four-VM startup admission,
+the reviewed monthly policy, and final parking. It records a 60-minute deadline
+before recovery, reserves the second half for cleanup, and does not reinterpret
+old stopped-state receipts as running intent. All four matching VM generations
+are parked in cleanup; the guarded native firewall rollback then parks the
+firewall. Exceptions or expired acceptance time do not skip cleanup. A receipt
+distinguishes acceptance-signal arrival from independently verified live
+acceptance, and explicitly reports incomplete cleanup or a missed planned
+deadline. Azure processing time and billing are not capped by this controller.
+There is no implicit repeat trial, recurring schedule, case persistence or
+Perception invocation.
+
+An unchanged portal origin/API/reader policy can be redeployed with
+`deploy(..., reuse_existing_access=True)` after independent existing-access
+checks before and after hosting deployment. This path performs no Graph
+permission regrant; it fails closed on access drift.
+
 ## Source-only case draft preparation: step 11
 
 `target.case_handoff` prepares a minimized, source-cited **offline draft**, not a

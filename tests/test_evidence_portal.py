@@ -133,6 +133,28 @@ def test_cost_deferral_and_reviewed_policy_cannot_be_combined(target):
     assert not target.control["calls"]
 
 
+def test_verified_access_reuse_checks_existing_permissions_without_regrant(target, monkeypatch):
+    previous = {"status": "deployed-awaiting-live-acceptance", "permissions": {"apiAppId": API},
+                "ownerObjectId": READER, "hosting": {"portalOrigin": "https://fixture"}}
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps(previous))
+    checked = []
+    monkeypatch.setattr(portal, "verify_access", lambda *args: checked.append(args[1]))
+    receipt = portal.deploy(target.manifest, reuse_existing_access=True)
+    assert len(checked) == 2 and [name for name, _ in target.control["calls"]] == ["evidence-portal"]
+    assert receipt["ownedAccessReused"] is True and receipt["liveAcceptanceVerified"] is False
+
+
+def test_access_drift_blocks_reuse_before_host_mutation(target, monkeypatch):
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployed-awaiting-live-acceptance"}))
+    def deny(*args):
+        raise ValueError("Existing grants differ")
+    monkeypatch.setattr(portal, "verify_access", deny)
+    with pytest.raises(ValueError, match="grants differ"):
+        portal.deploy(target.manifest, reuse_existing_access=True)
+    assert not target.control["calls"]
+
+
 def test_iq_rollout_requires_actual_owned_account_and_explicit_version(target):
     target.manifest["evidencePortal"]["iqContextRead"] = {
         "accountName": "cosmos-target-fixture", "contextVersion": "1.0.0",

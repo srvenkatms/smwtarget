@@ -24,7 +24,8 @@ def assert_no_network_idle():
 
 
 def assert_no_firewall_pause():
-    path = lifecycle.ROOT / ".local" / "firewall-power.json"
+    from firewall_power import receipt_path
+    path = receipt_path()
     if any(item.is_symlink() or getattr(item, "is_junction", lambda: False)()
            for item in (path, *path.parents)):
         raise ValueError("Firewall-power receipt cannot traverse links or junctions")

@@ -160,7 +160,9 @@ def publish(manifest, archive):
     return receipt
 
 
-def deploy(manifest, *, access_only=False):
+def deploy(manifest, *, access_only=False, reuse_existing_access=False):
+    if access_only and reuse_existing_access:
+        raise ValueError("Access recovery and verified access reuse are distinct operations")
     portal, report, source = prepare(manifest)
     receipt = session.read(lifecycle.ROOT / ".local" / "evidence-image-publish.json")
     registry = report["foundations"]["registry"]["name"]
@@ -189,6 +191,12 @@ def deploy(manifest, *, access_only=False):
     status = {"sourceSha": source, "status": "deploying-host", "costReviewDeferred": not reviewed_cost,
               "costWithinBudgetVerified": reviewed_cost, "liveAcceptanceVerified": False}
     path = lifecycle.ROOT / ".local" / "evidence-portal-deployment.json"
+    if reuse_existing_access:
+        previous = session.read(path)
+        if previous.get("status") != "deployed-awaiting-live-acceptance":
+            raise ValueError("Completed existing owned access required for read-only reuse")
+        verify_access(portal, previous)
+        status.update(permissions=previous["permissions"], ownerObjectId=previous["ownerObjectId"])
     if access_only:
         previous = session.read(path)
         if previous.get("status") != "deployment-incomplete" or not isinstance(previous.get("hosting"), dict):
@@ -204,6 +212,12 @@ def deploy(manifest, *, access_only=False):
         status.update(status="configuring-owned-access", hosting=outputs)
         verify_hosting(manifest, portal, outputs, receipt["image"], report["foundations"])
         environment.write_json(path, status)
+        if reuse_existing_access:
+            verify_access(portal, status)
+            status.update(status="deployed-awaiting-live-acceptance", ownedApiAccessVerified=True,
+                          ownedAccessReused=True, runtimeImage=receipt["image"])
+            environment.write_json(path, status)
+            return status
         owner = evidence_registration.identifier(vpn_access.get("/me?$select=id").get("id"))
         access_values = {
             "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,

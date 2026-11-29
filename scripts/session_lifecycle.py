@@ -349,13 +349,21 @@ def inspect(manifest, *, allow_completed_vm_pause=False):
             "retainedConfig": retained_config(items)}
 
 
-def checked_plan(plan, expected, manifest):
+def checked_plan_shape(plan, expected, manifest):
     if (not re.fullmatch(r"[a-f0-9]{64}", expected or "") or fingerprint(plan) != expected
             or set(plan) != {"version", "sourceSha", "scope", "approvalReference", "createdAt",
                              "vms", "network", "retainedIds", "retainedConfig", "workspaceResourceId"}
-            or plan["version"] != 1 or plan["scope"] != check() or plan["sourceSha"] != source()
+            or plan["version"] != 1 or plan["scope"] != check()
+            or not re.fullmatch(r"[a-f0-9]{40}", plan["sourceSha"])
             or plan["approvalReference"] != manifest["approvalReference"]
             or set(plan["network"]) != {item["id"].casefold() for item in resources()}):
+        raise ValueError("Matching immutable source, exact target and independently reviewed plan fingerprint required")
+    return plan
+
+
+def checked_plan(plan, expected, manifest):
+    checked_plan_shape(plan, expected, manifest)
+    if plan["sourceSha"] != source():
         raise ValueError("Matching immutable source, exact target and independently reviewed plan fingerprint required")
     return plan
 

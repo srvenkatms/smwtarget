@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 import json
+import os
 import sys
 from time import monotonic, sleep
 
@@ -11,7 +12,81 @@ import site_power
 
 
 def receipt_path():
-    return session.safe_path(lifecycle.ROOT / ".local" / "firewall-power.json")
+    original = session.safe_path(lifecycle.ROOT / ".local" / "firewall-power.json")
+    recovery = session.safe_path(lifecycle.ROOT / ".local" / "firewall-power-recovery.json")
+    if recovery.exists():
+        old, active = session.read(original), session.read(recovery)
+        provenance = active.get("revalidation", {}) if isinstance(active, dict) else None
+        if (not isinstance(old, dict) or not isinstance(provenance, dict)
+                or old.get("version") != 1 or old.get("status") != "paused"
+                or provenance.get("originalReceiptSha256") != session.fingerprint(old)
+                or provenance.get("originalPlanSha256") != old.get("planSha256")):
+            raise ValueError("Recovery receipt must preserve its unchanged original paused receipt")
+        return recovery
+    return original
+
+
+def revalidate_paused(manifest, plan, expected, confirmation):
+    if confirmation != f"REVALIDATE swutgt-phase1 PAUSED FIREWALL {expected}":
+        raise ValueError("Exact paused-firewall revalidation confirmation required")
+    site_power.assert_no_network_idle()
+    if (set(plan) != {"version", "mode", "networkPlan"} or plan.get("version") != 1
+            or plan.get("mode") != "native-firewall-power" or session.fingerprint(plan) != expected):
+        raise ValueError("Original inspected firewall plan required")
+    old = session.checked_plan_shape(plan["networkPlan"], session.fingerprint(plan["networkPlan"]), manifest)
+    if any(vm["initialPower"] != "PowerState/deallocated" for vm in old["vms"]):
+        raise ValueError("Only originally parked VM intent is supported by this revalidation path")
+    source = session.source()
+    lifecycle.run(["git", "merge-base", "--is-ancestor", old["sourceSha"], source])
+    if lifecycle.run(["git", "diff", old["sourceSha"], source, "--",
+                      "config/environment.json", "infra/session-firewall.bicep"]).strip():
+        raise ValueError("Target or firewall IaC changed; paused-plan revalidation is not admitted")
+    original_path = session.safe_path(lifecycle.ROOT / ".local" / "firewall-power.json")
+    recovery_path = session.safe_path(lifecycle.ROOT / ".local" / "firewall-power-recovery.json")
+    if recovery_path.exists():
+        raise ValueError("An existing recovery receipt must not be replaced or rebound")
+    receipt = session.read(original_path)
+    if receipt.get("version") != 1 or receipt.get("status") != "paused" or receipt.get("planSha256") != expected:
+        raise ValueError("Unchanged completed original pause receipt required")
+    properties = preserved(old, manifest)
+    if (properties.get("provisioningState") != "Succeeded" or properties["ipConfigurations"]
+            or any(site_power.state(vm) != "PowerState/deallocated" for vm in old["vms"])):
+        raise ValueError("Revalidation requires an unchanged deallocated firewall and all four parked VMs")
+    site_power.verify_paused_receipt(manifest)
+    items = session.catalog(manifest)
+    network = session.configured_network(manifest, items)
+    fresh = {
+        "version": 1, "sourceSha": source, "scope": session.check(),
+        "approvalReference": manifest["approvalReference"], "createdAt": datetime.now(timezone.utc).isoformat(),
+        "vms": [{**vm, "initialPower": site_power.state(vm)} for vm in session.vm_bindings(manifest)],
+        "network": network, "workspaceResourceId": session.diagnostics(items),
+        "retainedIds": sorted(set(items) - session.disposable_ids()), "retainedConfig": session.retained_config(items),
+    }
+    if (network != old["network"] or fresh["vms"] != [
+            {**vm, "initialPower": "PowerState/deallocated"} for vm in old["vms"]]
+            or fresh["retainedIds"] != old["retainedIds"] or fresh["retainedConfig"] != old["retainedConfig"]
+            or fresh["workspaceResourceId"] != old["workspaceResourceId"]):
+        raise ValueError("Retained facts changed during independent paused revalidation")
+    new_plan = {"version": 1, "mode": "native-firewall-power", "networkPlan": fresh}
+    session.checked_plan(fresh, session.fingerprint(fresh), manifest)
+    recovery = {
+        "version": 1, "planSha256": session.fingerprint(new_plan), "status": "paused",
+        "liveHealthVerified": False, "cloudRestoreVerified": False,
+        "revalidation": {
+            "originalPlanSha256": expected, "originalSourceSha": old["sourceSha"],
+            "originalReceiptSha256": session.fingerprint(receipt),
+            "revalidatedSourceSha": source, "revalidatedAt": fresh["createdAt"],
+            "revalidatedPlan": new_plan,
+        },
+    }
+    if session.fingerprint(session.read(original_path)) != session.fingerprint(receipt):
+        raise ValueError("Original receipt changed during revalidation")
+    recovery_path.parent.mkdir(parents=True, exist_ok=True)
+    with recovery_path.open("x", encoding="utf-8") as stream:
+        json.dump(recovery, stream, indent=2)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return new_plan
 
 
 def firewall_state():
@@ -76,7 +151,10 @@ def preserved(network, manifest):
 
 
 def save(receipt):
-    site_power.save(receipt_path(), receipt)
+    path = receipt_path()
+    if path.name == "firewall-power-recovery.json":
+        receipt = {**receipt, "revalidation": session.read(path)["revalidation"]}
+    site_power.save(path, receipt)
 
 
 def deploy(manifest, allocated):
@@ -183,6 +261,21 @@ def resume(manifest, plan, expected, confirmation, policy):
     receipt["status"] = "resumed"
     save(receipt)
     return receipt
+
+
+def rollback_pause(manifest, plan, expected, confirmation):
+    network = checked(plan, expected, manifest)
+    if confirmation != f"PARK swutgt-phase1 TRIAL FIREWALL AND FOUR VMS {expected}":
+        raise ValueError("Exact trial rollback-to-parked confirmation required")
+    receipt = session.read(receipt_path())
+    if (receipt.get("version") != 1 or receipt.get("planSha256") != expected
+            or receipt.get("status") not in ("paused", "pausing", "allocating", "resuming", "resumed")):
+        raise ValueError("Matching trial allocation receipt required for rollback")
+    preserved(network, manifest)
+    receipt.update(status="pausing", trialRollback=True)
+    save(receipt)
+    return pause(manifest, plan, expected,
+                 f"PAUSE swutgt-phase1 FIREWALL AND DEPENDENT VMS {expected}")
 
 
 def main():
