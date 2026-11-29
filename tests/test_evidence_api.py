@@ -114,6 +114,16 @@ def test_valid_signed_scoped_reader_can_read_but_cannot_write_or_cross_scope(por
     assert client.get("/", base_url="https://other.swutgt.internal").status_code == 403
 
 
+def test_draft_storage_is_not_admitted_through_the_stateless_reader_api(portal):
+    client, token, provider = portal
+    provider.snapshot = lambda *args: pytest.fail("Unwired storage route must not query sources")
+    path = f"/api/utilities/{UTILITY}/cases"
+    assert get(client, token(), path).status_code == 404
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        assert client.open(path, method=method, base_url=settings().origin,
+                           headers={"Authorization": "Bearer " + token()}).status_code == 405
+
+
 @pytest.mark.parametrize("change", [
     {"tid": "another-tenant"}, {"iss": "https://untrusted.invalid"},
     {"aud": "other-app"}, {"oid": "55555555-5555-4555-8555-555555555555"},

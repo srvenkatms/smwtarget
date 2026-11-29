@@ -166,6 +166,38 @@ version-one packet does not perform utility-impact assessment; the caller must
 explicitly request the candidate version-two assessment described below. Durable review/history and approved
 context must be implemented and authorized before claiming a reviewed case.
 
+### Create-only case envelope and creation audit: source only
+
+`target.case_store` adds an **unwired** Cosmos `target/cases` adapter. Its input
+is the existing server-side normalized case contract, not a caller-supplied sealed
+packet, actor, approval or retention policy. It reuses `build_draft` or the
+optional existing version-two impact builder, scoped to the configured workspace.
+The resulting record contains only the minimized unreviewed packet and an initial
+creation-audit record in **one Cosmos item**, partitioned by `utilityId`.
+An envelope SHA-256 binds the packet, audit and explicit unresolved-admission
+fields; the existing packet hash continues to bind the draft itself.
+
+The adapter uses `create_item` only. An existing draft ID fails explicitly even
+for identical content: no upsert, overwrite, implicit idempotency, retry-as-a-new-ID
+or automatic conflict resolution. Exact returned content is checked before
+issuing a creation receipt. Transport failures or mismatching responses can mean
+the item exists; the outcome remains unavailable pending independent exact-ID
+verification, not a success-shaped fallback.
+
+The audit uses an application pre-create timestamp, not a claimed database commit
+time. Actor and reviewer authority are unavailable, not inferred from source
+metadata or `Evidence.Reader`. Runtime write admission and retention are
+unresolved. No TTL, owner assignment, approval, review transition, audit append,
+deletion or retention guarantee is introduced. Application create-only behavior
+is **not WORM storage** and does not prove that other principals cannot mutate
+or delete records.
+
+There is no runtime factory, CLI or HTTP write route wired to this adapter.
+Stateless preparation still does not save a case. Actual persistence requires
+separate authenticated write admission, scoped private Cosmos configuration,
+runtime grants, retention/history policy and admitted deployment. None was
+enabled, granted, published, deployed or live-tested by this source work.
+
 ## Source-only bounded utility-impact draft: step 12
 
 The offline case builder can be paired with `scripts/utility_impact.py`:
