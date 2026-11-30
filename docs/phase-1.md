@@ -1606,6 +1606,37 @@ destructive secret-loss recovery drill or full site acceptance. The later
 teardown/recreation test remains mandatory. Utility evidence is lost when its
 stores are destroyed unless separately exported and restored.
 
+### Quota-safe maintenance verification
+
+Azure limits each VM to 25 managed Run Command resources. A new run reference
+creates another resource; a Pending result with exit code zero is not success.
+Do not delete historical commands or overwrite their execution evidence merely
+to free a slot. `verification_reuse.inspect_existing` admits only an existing,
+exactly bound verifier/activation wrapper with unchanged secret-version/hash
+parameters, intended VM identity, and no unarchived output/error. Preserve its
+configuration, fingerprint and prior state in a separate receipt before reuse.
+Other command configurations require independent review, not automatic adoption.
+
+An explicitly approved maintenance window may reuse the existing verifier name
+through `site-command.bicep`, setting a fresh 32-hex `verificationRequest`.
+The resulting guest proof binds that request and must have successful execution
+and fresh start/end timestamps; neither an old success nor Pending is accepted.
+`verificationMaintenanceApproved=true` additionally permits stopping only the
+HMI/audit or collector/relay containers and their Target bootstrap/UI units.
+Unexpected running workloads abort maintenance before any stop. No containers,
+data or command records are deleted. Secret configuration, identities and
+permissions are unchanged; reused command records are updated after archival.
+The installed verifier's inactive-bootstrap/private-DNS/hash checks remain intact.
+This intentionally changes service running state, not the secret or identity scope.
+
+Only after both comparisons pass may separately approved existing activation
+commands restart utility software. Restore the HMI UI through its retained
+bootstrap hook, not a substituted image. A failed comparison means no activation
+and final VM/firewall parking. Reuse does not extend an earlier test window,
+authorize a new trial, prove a successful live comparison, or mark the original
+backup prerequisite true. The normal deployment-generation verification path
+is unchanged when `verificationRequest` is empty.
+
 Custom VPN application setup is a separate retained authentication prerequisite:
 
 ```text

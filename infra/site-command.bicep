@@ -12,6 +12,9 @@ param publicCertificateBase64 string = ''
 param publicCertificateSha256 string = ''
 param diagnosticStart string = ''
 param diagnosticEnd string = ''
+@maxLength(32)
+param verificationRequest string = ''
+param verificationMaintenanceApproved bool = false
 
 resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' existing = {
   name: vmName
@@ -25,7 +28,9 @@ resource command 'Microsoft.Compute/virtualMachines/runCommands@2024-07-01' = {
     treatFailureAsDeploymentFailure: true
     timeoutInSeconds: operation == 'diagnose-operator-login' ? 180 : 2400
     source: {
-      script: operation == 'diagnose-operator-login'
+      script: operation == 'verify-secret' && !empty(verificationRequest)
+        ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/verification_reuse.py'))} | base64 -d | python3 - --request "$(echo ${base64(verificationRequest)} | base64 -d)"${verificationMaintenanceApproved ? ' --quiesce' : ''}'
+        : operation == 'diagnose-operator-login'
         ? loadTextContent('../scripts/operator_login_diagnostics.ps1')
         : operation == 'configure-native'
         ? 'set -eu\ncloud-init status --wait >/dev/null\necho ${base64(loadTextContent('../scripts/configure_native.py'))} | base64 -d | python3 - --health-source ${base64(loadTextContent('../scripts/native_security.py'))}'
@@ -60,9 +65,11 @@ resource command 'Microsoft.Compute/virtualMachines/runCommands@2024-07-01' = {
     parameters: operation == 'trust-hmi-ca' ? [
       { name: 'CertificateBase64', value: publicCertificateBase64 }
       { name: 'CertificateSha256', value: publicCertificateSha256 }
-    ] : [
+    ] : concat([
       { name: 'TARGET_SECRET_URI', value: secretUri }
       { name: 'TARGET_PAYLOAD_SHA256', value: payloadSha256 }
-    ]
+    ], empty(verificationRequest) ? [] : [
+      { name: 'TARGET_VERIFICATION_REQUEST', value: verificationRequest }
+    ])
   }
 }
