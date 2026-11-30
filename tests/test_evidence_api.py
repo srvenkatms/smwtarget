@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from dataclasses import replace
 import hashlib
 import json
+import io
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +26,9 @@ def portal():
     provider.candidate_context = json.loads(
         (Path(__file__).resolve().parents[1] / "seed" / "context.json").read_text())
     provider.iq_source = None
-    iq_proxy = SimpleNamespace(asset=lambda *args: provider.iq_source.asset(*args))
+    iq_proxy = SimpleNamespace(asset=lambda *args: provider.iq_source.asset(*args),
+                               context_source=SimpleNamespace(
+                                   read=lambda *args: provider.iq_source.context_source.read(*args)))
     app = create_app(config, provider, reader, context_loader=lambda: provider.candidate_context, iq_provider=iq_proxy)
     now = datetime.now(timezone.utc)
     claims = {"iss": ISSUER, "aud": config.audience, "tid": TENANT, "oid": ACTOR,
@@ -45,6 +48,41 @@ def test_iq_signed_reader_connects_context_and_kql_without_case_writes(portal):
     assert len(calls) == 5 and result.headers["Cache-Control"] == "no-store"
     assert client.post(f"/api/utilities/{UTILITY}/iq/assets/tank-01", base_url=settings().origin,
                        headers={"Authorization": "Bearer " + token()}).status_code == 405
+
+
+def document_upload(client, token, source=b"tank-01 uses TankLevelPct.", utility=UTILITY, **kwargs):
+    return client.post(f"/api/utilities/{utility}/knowledge-candidates",
+                       base_url=settings().origin, headers={"Authorization": "Bearer " + token},
+                       data={"documentId": "review-document", "version": "1.0.0",
+                             "document": (io.BytesIO(source), "procedure.txt")}, **kwargs)
+
+
+def test_document_upload_uses_live_context_and_returns_only_unreviewed_candidate(portal):
+    from test_iq import sources
+    client, token, provider = portal
+    provider.iq_source, calls = sources()
+    result = document_upload(client, token())
+    assert result.status_code == 200 and result.headers["Cache-Control"] == "no-store"
+    assert result.json["contextVersion"] == "1.0.0" and len(calls) == 1
+    assert result.json["approvalVerified"] is False
+    assert result.json["publicationAuthorized"] is False
+    assert [r["name"] for r in result.json["references"]] == ["tank-01", "TankLevelPct"]
+
+
+def test_document_denial_and_size_limits_do_not_read_context(portal):
+    client, token, provider = portal
+    provider.iq_source = SimpleNamespace(context_source=SimpleNamespace(
+        read=lambda *args: pytest.fail("Denied document must not read context")))
+    assert document_upload(client, token({"roles": []})).status_code == 401
+    assert document_upload(client, token(), utility="other").status_code == 403
+    assert document_upload(client, token(), source=b"x" * (128 * 1024 + 1)).status_code == 400
+    assert document_upload(client, token(), source=b"x" * (160 * 1024)).status_code == 413
+
+
+def test_document_runtime_without_cosmos_has_no_seed_fallback():
+    client = create_app(settings(), None, SimpleNamespace(authorize=lambda *args: [UTILITY])).test_client()
+    result = document_upload(client, "fixture")
+    assert result.status_code == 503 and "no seed fallback" in result.json["error"]
 
 
 @pytest.mark.parametrize("path,change,status", [

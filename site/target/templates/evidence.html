@@ -17,6 +17,7 @@
     <div class="toolbar"><nav aria-label="Evidence views"><button id="process-tab" aria-pressed="true">Process</button>
       <button id="security-tab" aria-pressed="false">Security &amp; activity</button>
       <button id="iq-tab" aria-pressed="false">IQ assets &amp; history</button>
+      <button id="knowledge-tab" aria-pressed="false">Document review</button>
       <button id="case-tab" aria-pressed="false">Case drafts</button></nav>
       <label>Window <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="refresh" disabled>Refresh evidence</button></div>
@@ -92,6 +93,25 @@
         <p id="iq-count"></p><p id="iq-limitations"></p>
         <details><summary>Minimized source references</summary><pre id="iq-citations"></pre></details>
         <details><summary>Fixed KQL query plan</summary><pre id="iq-kql"></pre></details>
+      </article>
+    </section>
+    <section id="knowledge-panel" hidden>
+      <article class="card"><h2>Document extraction: unreviewed candidates</h2>
+        <p>Upload only a document you are authorized to process in this utility.
+          No credentials or sensitive personal data. Processing is transient: no Blob upload,
+          Search indexing, Cosmos write or approved publishing. References use pinned Cosmos context 1.0.0,
+          whose reviewer authority remains unverified.</p>
+        <label class="case-field">Document ID <input id="knowledge-id" value="review-document" maxlength="64"></label>
+        <label class="case-field">Document version <input id="knowledge-version" value="1.0.0" maxlength="20"></label>
+        <label class="case-field">Document (up to 128 KiB; .md, .txt, .docx)
+          <input id="knowledge-file" type="file" accept=".md,.txt,.docx"></label>
+        <button id="knowledge-extract" disabled>Extract unreviewed candidate</button>
+        <p id="knowledge-notice" class="notice" role="status">No document processed. Approval and full approved retrieval are not enabled.</p>
+        <label class="case-field">Literal review search <input id="knowledge-query" maxlength="200"></label>
+        <button id="knowledge-search" disabled>Find cited chunks</button>
+        <p id="knowledge-summary"></p>
+        <pre id="knowledge-references"></pre>
+        <pre id="knowledge-results"></pre>
       </article>
     </section>
     <section id="case-panel" hidden>

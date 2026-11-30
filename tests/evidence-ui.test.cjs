@@ -56,7 +56,8 @@ async function browser() {
     process: {...snapshot(10).process, payload:{TankLevelPct:62.4, ClResidual:1.22, PumpState:1, DoseRate:1.2}}
   };
   const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null,
-    iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket()};
+    iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket(),
+    knowledgePending:false, knowledgeResolve:null};
   const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
     clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope",
     workspaceId:"11111111-1111-4111-8111-111111111111"};
@@ -64,7 +65,7 @@ async function browser() {
   const context = vm.createContext({
     document:{getElementById:element, createElement:tag => element(Symbol(tag)), body:element("body")},
     window:{location:{search:"?code=fixture&state=fixture-state", pathname:"/", origin:config.origin}},
-    history:{replaceState(){}}, URLSearchParams, AbortSignal, Blob,
+    history:{replaceState(){}}, URLSearchParams, AbortSignal, Blob, FormData,
     URL:{createObjectURL:blob => { state.downloadBlob = blob; return "blob:fixture-local-only"; },
       revokeObjectURL:url => { state.revokedUrl = url; }},
     sessionStorage:{getItem:() => JSON.stringify({verifier:"fixture-verifier", state:"fixture-state", createdAt:now}),
@@ -76,6 +77,15 @@ async function browser() {
       if (path === "/portal-config") return response(config);
       if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`)
         return response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
+      if (path === "/api/utilities/utility-demo-001/knowledge-candidates") {
+        const candidate = {utilityId:"utility-demo-001", reviewState:"review-required",
+          approvalVerified:false, publicationAuthorized:false, references:[],
+          chunks:[{id:"review-1.0.0-0000", content:"tank-01 <script>untrusted</script>"}],
+          sourceSha256:"a".repeat(64), candidateSha256:"b".repeat(64)};
+        if (state.knowledgePending)
+          return new Promise(resolve => { state.knowledgeResolve = () => resolve(response(candidate)); });
+        return response(candidate);
+      }
       if (path === "/api/utilities/utility-demo-001/case-drafts") {
         const input = JSON.parse(options.body);
         const packet = input.includeImpact ? impactPacket(input.citations) : draftPacket(input.citations);
@@ -117,6 +127,35 @@ function iqPacket() {
     queryPlan:{workspaceId, windowMinutes:15, perFamilyLimit:250, ingestionScan:"P1D",
       kql:{process:"fixture bounded KQL", audit:"fixture bounded KQL", health:"fixture bounded KQL", hosts:"fixture bounded KQL"}}};
 }
+
+test("document review uploads transient source and displays literal results only as text", async () => {
+  const b = await browser();
+  b.element("knowledge-file").files = [new File(["tank-01"], "procedure.txt")];
+  b.element("knowledge-id").value = "review"; b.element("knowledge-version").value = "1.0.0";
+  await b.element("knowledge-extract").events.click();
+  const call = b.state.calls.find(c => c.path.endsWith("/knowledge-candidates"));
+  assert.equal(call.options.body.get("documentId"), "review");
+  assert.equal(call.options.credentials, "omit");
+  assert.equal(b.element("knowledge-search").disabled, false);
+  b.element("knowledge-query").value = "<script>";
+  b.element("knowledge-search").events.click();
+  assert.match(b.element("knowledge-results").textContent, /<script>untrusted/);
+  b.element("knowledge-file").events.change();
+  assert.equal(b.element("knowledge-results").textContent, "");
+  assert.equal(b.element("knowledge-search").disabled, true);
+});
+
+test("document late results cannot revive after sign-out", async () => {
+  const b = await browser();
+  b.element("knowledge-file").files = [new File(["tank-01"], "procedure.txt")];
+  b.state.knowledgePending = true;
+  const pending = b.element("knowledge-extract").events.click();
+  await settle();
+  b.element("sign-out").events.click();
+  b.state.knowledgeResolve(); await pending;
+  assert.equal(b.element("knowledge-search").disabled, true);
+  assert.equal(b.element("knowledge-summary").textContent, "");
+});
 
 test("IQ UI queries explicit asset/version and renders cited candidate data as text without writes", async () => {
   const b = await browser();

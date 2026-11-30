@@ -5,12 +5,15 @@ import logging
 import os
 from pathlib import Path
 import uuid
+import zipfile
+from xml.etree.ElementTree import ParseError
 
 from azure.core.exceptions import AzureError
 from azure.identity import ManagedIdentityCredential
 from flask import Flask, abort, jsonify, render_template, request
 import jwt
 from jwt import PyJWKClient
+from defusedxml.common import DefusedXmlException
 
 from .case_handoff import SelectionUnavailable, prepare_selection, selected_case_input, unique_fields, validate_selection
 from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes, invalid_constant
@@ -18,6 +21,7 @@ from .evidence_query import MonitorEvidence
 from .iq import AssetNotFound, ContextUnavailable, CosmosContext, UtilityIQ, asset_identifier, context_version
 from .iq_transport import PrivateContextContainer
 from .utility_impact import build_impact_draft, checked_context, read_input
+from . import knowledge
 
 LOG = logging.getLogger(__name__)
 ISSUER = f"https://login.microsoftonline.com/{TENANT}/v2.0"
@@ -60,8 +64,10 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
         if not secure or request.host != settings.origin.removeprefix("https://"):
             abort(403, "Reviewed private HTTPS origin required")
         if request.method not in ("GET", "HEAD") and not (
-                request.method == "POST" and request.endpoint == "case_draft"):
+                request.method == "POST" and request.endpoint in ("case_draft", "knowledge_extract")):
             abort(405)
+        if request.endpoint == "knowledge_extract":
+            request.max_content_length = 160 * 1024
         if request.headers.get("Origin") not in (None, settings.origin):
             abort(403, "Same-origin request required")
         if request.path.startswith("/api/"):
@@ -160,6 +166,45 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             LOG.exception("IQ context/evidence lookup unavailable or invalid")
             abort(503, "IQ context/evidence lookup unavailable or invalid; no sample fallback")
         return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.post("/api/utilities/<utility>/knowledge-candidates")
+    def knowledge_extract(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if request.args or request.mimetype != "multipart/form-data":
+            abort(400, "A bounded document upload without query parameters is required")
+        if (set(request.form) != {"documentId", "version"}
+                or set(request.files) != {"document"}
+                or any(len(request.form.getlist(key)) != 1 for key in request.form)
+                or len(request.files.getlist("document")) != 1):
+            abort(400, "One document, documentId and version are required")
+        upload = request.files["document"]
+        kind = {".md": "markdown", ".txt": "text", ".docx": "docx"}.get(
+            Path(upload.filename or "").suffix.lower())
+        try:
+            asset_identifier(request.form["documentId"])
+            context_version(request.form["version"])
+            if kind is None:
+                raise ValueError("Only Markdown, UTF-8 text and DOCX are accepted; no PDF/OCR fallback")
+            source = upload.read(128 * 1024 + 1)
+            if not 0 < len(source) <= 128 * 1024:
+                raise ValueError("Web review accepts documents up to 128 KiB")
+        except ValueError as error:
+            LOG.warning("Rejected document review input; document content not logged")
+            abort(400, str(error))
+        if iq_provider is None:
+            abort(503, "Pinned Cosmos context is not configured; no seed fallback")
+        try:
+            context, _ = iq_provider.context_source.read("1.0.0", datetime.now(timezone.utc))
+        except (AzureError, ContextUnavailable, ValueError, TypeError, KeyError):
+            LOG.exception("Document reference context unavailable")
+            abort(503, "Pinned Cosmos context unavailable; no candidate prepared")
+        try:
+            result = knowledge.extract(source, kind, request.form["documentId"], request.form["version"], context)
+        except (ValueError, TypeError, KeyError, zipfile.BadZipFile, ParseError, DefusedXmlException):
+            LOG.warning("Document extraction rejected; document content not logged")
+            abort(400, "Document is malformed, unsafe or exceeds extraction bounds; no candidate prepared")
+        return jsonify(result)
 
     @app.post("/api/utilities/<utility>/case-drafts")
     def case_draft(utility):

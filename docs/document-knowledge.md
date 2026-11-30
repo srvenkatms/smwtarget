@@ -49,3 +49,17 @@ enabled by this source slice. No reviewer authority, retention policy, new
 runtime grant, publication, document-advisory answer or deployment is inferred.
 Existing deployed cloud-only IQ remains unchanged; VMs/firewall stay parked,
 case persistence stays off and Perception stays parked.
+
+## Private web test surface
+
+The Document review tab exposes transient extraction through the existing
+assigned-reader authorization. The user selects an authorized Markdown, text or
+DOCX source up to 128 KiB and supplies a document ID/version. The API reads the
+existing pinned Cosmos context 1.0.0; it does not fall back to bundled seed data.
+It returns hash-bound unreviewed chunks and exact known references. A literal
+search runs in browser memory and displays up to ten cited chunks, not approved
+guidance. Switching source inputs, signing out or expiry clears the current
+result. Source text is never rendered as HTML or logged by the application.
+No documents are saved to Blob, indexed in Search or written into Cosmos;
+the browser holds the candidate only until the view is cleared/reloaded.
+This does not admit a document corpus or change reviewer/publisher authority.

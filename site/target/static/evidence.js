@@ -133,6 +133,7 @@ if (typeof document !== "undefined") {
   let config, accessToken = null, tokenExpires = 0, snapshot = null, inFlight = false, generation = 0;
   let selected = new Map(), draftPacket = null, caseRevision = 0, caseInFlight = false;
   let iqRevision = 0, iqInFlight = false;
+  let knowledgeRevision = 0, knowledgeBusy = false, knowledgeCandidate = null;
   const note = text => { el("notice").textContent = text; };
   function clear() {
     generation++;
@@ -144,6 +145,7 @@ if (typeof document !== "undefined") {
     el("case-title").value = ""; el("case-summary").value = ""; syncCaseButtons();
     el("case-impact").checked = false;
     clearIQ(); syncIQ();
+    clearKnowledge(); el("knowledge-file").value = "";
     renderProcess();
   }
   function clearIQ() {
@@ -156,6 +158,68 @@ if (typeof document !== "undefined") {
   }
   function syncIQ() {
     el("iq-load").disabled = !accessToken || Date.now() >= tokenExpires || iqInFlight;
+    el("knowledge-extract").disabled = !accessToken || Date.now() >= tokenExpires || knowledgeBusy;
+  }
+  function clearKnowledge() {
+    knowledgeRevision++; knowledgeCandidate = null;
+    for (const id of ["knowledge-summary", "knowledge-references", "knowledge-results"]) el(id).textContent = "";
+    el("knowledge-search").disabled = true;
+    el("knowledge-notice").textContent = "No current document candidate. Nothing is published or saved.";
+  }
+  async function extractKnowledge() {
+    syncIQ();
+    if (el("knowledge-extract").disabled) return;
+    clearKnowledge();
+    const revision = knowledgeRevision, admittedGeneration = generation;
+    knowledgeBusy = true; syncIQ();
+    try {
+      const file = el("knowledge-file").files?.[0];
+      if (!file || file.size < 1 || file.size > 128 * 1024) throw new Error("Select a document up to 128 KiB.");
+      const form = new FormData();
+      form.append("document", file);
+      form.append("documentId", el("knowledge-id").value);
+      form.append("version", el("knowledge-version").value);
+      const response = await fetch("/api/utilities/utility-demo-001/knowledge-candidates", {
+        method:"POST", headers:{Authorization:`Bearer ${accessToken}`}, body:form,
+        cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(60000)
+      });
+      if (revision !== knowledgeRevision || admittedGeneration !== generation || !accessToken) return;
+      if (Date.now() >= tokenExpires || response.status === 401 || response.status === 403) {
+        clear(); note("Document review session expired or authorization rejected."); return;
+      }
+      const candidate = await response.json();
+      if (revision !== knowledgeRevision || admittedGeneration !== generation || !accessToken) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Document review session expired."); return; }
+      if (!response.ok) throw new Error(candidate.error || `Extraction failed (HTTP ${response.status}).`);
+      if (candidate.utilityId !== "utility-demo-001" || candidate.reviewState !== "review-required"
+          || candidate.approvalVerified !== false || candidate.publicationAuthorized !== false
+          || !Array.isArray(candidate.chunks) || candidate.chunks.length > 256
+          || !Array.isArray(candidate.references) || candidate.references.length > 10000)
+        throw new Error("Unexpected or approved document response.");
+      knowledgeCandidate = candidate;
+      el("knowledge-search").disabled = false;
+      el("knowledge-summary").textContent = `${candidate.chunks.length} cited chunks / ${candidate.references.length} exact entity/tag references / source SHA-256 ${candidate.sourceSha256} / candidate SHA-256 ${candidate.candidateSha256}`;
+      el("knowledge-references").textContent = JSON.stringify(candidate.references, null, 2);
+      el("knowledge-notice").textContent = "Extracted for review only. No entities inferred, approvals established or stores written.";
+    } catch (error) {
+      if (revision !== knowledgeRevision || admittedGeneration !== generation) return;
+      clearKnowledge(); el("knowledge-notice").textContent = `Extraction unavailable: ${error.message}`;
+    } finally { knowledgeBusy = false; syncIQ(); }
+  }
+  function searchKnowledge() {
+    const query = el("knowledge-query").value;
+    el("knowledge-results").textContent = "";
+    if (!knowledgeCandidate || !query.trim()) return;
+    const text = knowledgeCandidate.chunks.map(chunk => chunk.content).join("");
+    const indexes = new Set();
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const match of text.matchAll(new RegExp(escaped, "gi"))) {
+      for (let i = Math.floor(match.index / 2000); i <= Math.floor((match.index + match[0].length - 1) / 2000); i++)
+        indexes.add(i);
+      if (indexes.size > 10) break;
+    }
+    const chunks = [...indexes].sort((a,b) => a-b).slice(0,10).map(i => knowledgeCandidate.chunks[i]);
+    el("knowledge-results").textContent = chunks.length ? JSON.stringify(chunks, null, 2) : "No literal matches.";
   }
   function renderIQ(body) {
     el("iq-heading").textContent = `${body.asset.label} / ${body.asset.id} / ${body.asset.type}`;
@@ -437,6 +501,11 @@ if (typeof document !== "undefined") {
   el("sign-out").addEventListener("click", () => { clear(); note("Signed out of this view. Other Microsoft sessions were not signed out."); });
   el("refresh").addEventListener("click", refresh);
   el("iq-load").addEventListener("click", loadIQ);
+  el("knowledge-extract").addEventListener("click", extractKnowledge);
+  el("knowledge-search").addEventListener("click", searchKnowledge);
+  for (const id of ["knowledge-id", "knowledge-version", "knowledge-file"])
+    el(id).addEventListener(id === "knowledge-file" ? "change" : "input", clearKnowledge);
+  el("knowledge-query").addEventListener("input", () => { el("knowledge-results").textContent = ""; });
   for (const field of ["iq-asset", "iq-version"]) el(field).addEventListener("input", clearIQ);
   el("case-prepare").addEventListener("click", prepareCase);
   el("case-download").addEventListener("click", downloadCase);
@@ -447,8 +516,8 @@ if (typeof document !== "undefined") {
   el("window").addEventListener("change", () => {
     snapshot = null; renderProcess(); renderCaseSources(); clearIQ(); note("Querying the selected window; prior activity is historical."); refresh();
   });
-  for (const panel of ["process", "security", "iq", "case"]) el(`${panel}-tab`).addEventListener("click", () => {
-    for (const other of ["process", "security", "iq", "case"]) {
+  for (const panel of ["process", "security", "iq", "knowledge", "case"]) el(`${panel}-tab`).addEventListener("click", () => {
+    for (const other of ["process", "security", "iq", "knowledge", "case"]) {
       el(`${other}-panel`).hidden = other !== panel;
       el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
     }
