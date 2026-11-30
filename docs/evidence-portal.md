@@ -93,6 +93,9 @@ cloud queries, deployment or restart occurred for this source slice.
 
 Rich history, reviewed active-context resolution, durable cases/review/audit,
 document retrieval and advisory roles remain separate unfinished layers.
+The [document knowledge source slice](document-knowledge.md) now provides
+bounded local document/entity-reference extraction and hash-bound cited review
+previews; it does not enable reviewed publishing or live approved retrieval.
 
 ## Non-Perception live preparation: not yet deployed
 
