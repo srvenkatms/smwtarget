@@ -13,11 +13,13 @@ import urllib.error
 import urllib.request
 
 import environment
+import firewall_power
 import evidence_preflight
 import evidence_registration
 import images
 import lifecycle
 import session_lifecycle as session
+import site_power
 import verify
 import vpn_access
 from verify_evidence_image import archive_config_id
@@ -38,10 +40,12 @@ def reviewed(manifest):
     if policy is not None:
         if "costReviewDeferredReference" in portal:
             raise ValueError("Reviewed costs and a cost deferral cannot be combined")
-        session.check_session_budget(manifest, policy)
+        evidence_preflight.portal_budget(manifest, policy)
     elif not isinstance(portal.get("costReviewDeferredReference"), str) or not re.fullmatch(
             r"[A-Za-z0-9_.:-]{1,256}", portal["costReviewDeferredReference"]):
         raise ValueError("Reviewed monthly cost policy or explicitly deferred-cost approval required")
+    if evidence_preflight.cloud_only(manifest) and policy is None:
+        raise ValueError("Cloud-only deployment requires reviewed monthly costs, not a deferral")
     iq_read(portal)
     evidence_registration.identifier(portal.get("readerObjectId"))
     if not re.fullmatch(r"[a-f0-9]{40}", portal.get("imageSourceSha", "")):
@@ -69,8 +73,19 @@ def iq_read(portal):
     return value
 
 
+def verify_cloud_parked(manifest):
+    if not evidence_preflight.cloud_only(manifest):
+        return
+    if any(site_power.state(vm) != "PowerState/deallocated" for vm in site_power.inventory(manifest)):
+        raise ValueError("Cloud-only deployment requires all four owned VMs parked")
+    firewall = firewall_power.firewall_state()
+    if firewall.get("provisioningState") != "Succeeded" or firewall.get("ipConfigurations") != []:
+        raise ValueError("Cloud-only deployment requires the retained firewall parked")
+
+
 def prepare(manifest):
     portal = reviewed(manifest)
+    verify_cloud_parked(manifest)
     source = session.source()
     policy = portal.get("monthlyCostPolicy")
     report = (evidence_preflight.inspect(manifest, policy) if policy is not None
@@ -156,6 +171,7 @@ def publish(manifest, archive):
                "buildRunId": portal["imageBuildRunId"], "archiveSha256": portal["archiveSha256"],
                "imageId": actual, "image": digest, "registryId": report["foundations"]["registry"]["id"],
                "privatePublicationVerified": True, "hostingDeployed": False}
+    verify_cloud_parked(manifest)
     environment.write_json(lifecycle.ROOT / ".local" / "evidence-image-publish.json", receipt)
     return receipt
 
@@ -163,6 +179,8 @@ def publish(manifest, archive):
 def deploy(manifest, *, access_only=False, reuse_existing_access=False):
     if access_only and reuse_existing_access:
         raise ValueError("Access recovery and verified access reuse are distinct operations")
+    if evidence_preflight.cloud_only(manifest) and not reuse_existing_access:
+        raise ValueError("Cloud-only rollout must verify and reuse existing owned Entra access")
     portal, report, source = prepare(manifest)
     receipt = session.read(lifecycle.ROOT / ".local" / "evidence-image-publish.json")
     registry = report["foundations"]["registry"]["name"]
@@ -190,6 +208,9 @@ def deploy(manifest, *, access_only=False, reuse_existing_access=False):
     reviewed_cost = portal.get("monthlyCostPolicy") is not None
     status = {"sourceSha": source, "status": "deploying-host", "costReviewDeferred": not reviewed_cost,
               "costWithinBudgetVerified": reviewed_cost, "liveAcceptanceVerified": False}
+    if evidence_preflight.cloud_only(manifest):
+        status.update(cloudOnlyDeployment=True, cloudOnlyAdmission=portal["cloudOnlyDeployment"], siteParkedVerified=False,
+                      externalSecretBackupVerified=manifest["prerequisites"].get("externalSecretBackupVerified") is True)
     path = lifecycle.ROOT / ".local" / "evidence-portal-deployment.json"
     if reuse_existing_access:
         previous = session.read(path)
@@ -214,8 +235,11 @@ def deploy(manifest, *, access_only=False, reuse_existing_access=False):
         environment.write_json(path, status)
         if reuse_existing_access:
             verify_access(portal, status)
+            verify_cloud_parked(manifest)
             status.update(status="deployed-awaiting-live-acceptance", ownedApiAccessVerified=True,
                           ownedAccessReused=True, runtimeImage=receipt["image"])
+            if evidence_preflight.cloud_only(manifest):
+                status["siteParkedVerified"] = True
             environment.write_json(path, status)
             return status
         owner = evidence_registration.identifier(vpn_access.get("/me?$select=id").get("id"))
@@ -470,15 +494,19 @@ def main():
     parser.add_argument("operation", choices=["publish", "deploy", "resume-access", "verify-private"])
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--archive", type=Path)
+    parser.add_argument("--reuse-existing-access", action="store_true")
     args = parser.parse_args()
     try:
+        if args.reuse_existing_access and args.operation != "deploy":
+            raise ValueError("Existing access reuse applies only to hosting deployment")
         manifest = lifecycle.load_manifest(args.manifest)
         if args.operation == "publish":
             if args.archive is None:
                 parser.error("publish requires the trusted tested image archive")
             result = publish(manifest, args.archive)
         elif args.operation in ("deploy", "resume-access"):
-            result = deploy(manifest, access_only=args.operation == "resume-access")
+            result = deploy(manifest, access_only=args.operation == "resume-access",
+                            reuse_existing_access=args.reuse_existing_access)
         else:
             result = verify_private(manifest)
         print(json.dumps(result, indent=2))

@@ -96,6 +96,21 @@ document retrieval and advisory roles remain separate unfinished layers.
 
 ## Non-Perception live preparation: not yet deployed
 
+An explicitly approved cloud-only rollout may supply
+`evidencePortal.cloudOnlyDeployment` with `approvalReference`,
+`keepSiteParked: true`, `credentialChanges: false`, `casePersistence: false`
+and `perception: false`. It requires reviewed monthly costs and all existing
+prerequisites except external credential-backup verification, which stays
+unverified. It cannot carry a `liveTrial` admission or use cost deferral.
+The portal checks that the four owned VMs and retained firewall are parked
+before operations and after publication/hosting, and hosting must reuse
+verified existing owned Entra access. Only the separately admitted context
+read role is added; no secret access or native power operation is performed.
+Ordinary native resume, trials and destructive recreation retain their full
+backup gate. Cloud-only acceptance uses stored evidence, not fresh plant
+telemetry, and does not establish backup/restore or full-demo acceptance.: not yet deployed
+Use `deploy --reuse-existing-access` for this admitted hosting-only rollout.: not yet deployed
+
 The runtime can now explicitly bind the existing Cosmos `context` container to
 the IQ asset/history view. This is opt-in: both `EVIDENCE_IQ_COSMOS_ENDPOINT` and
 `EVIDENCE_IQ_CONTEXT_VERSION=1.0.0` are required. Without them the IQ backend

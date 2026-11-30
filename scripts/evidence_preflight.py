@@ -64,12 +64,38 @@ def registration_authority():
     return administrator, administrator or allowed and user["userType"] == "Member"
 
 
+def cloud_only(manifest):
+    value = manifest.get("evidencePortal", {}).get("cloudOnlyDeployment")
+    if value is None:
+        return False
+    if (not isinstance(value, dict) or set(value) != {
+            "approvalReference", "keepSiteParked", "credentialChanges", "casePersistence", "perception"}
+            or not isinstance(value["approvalReference"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", value["approvalReference"])
+            or value["keepSiteParked"] is not True or value["credentialChanges"] is not False
+            or value["casePersistence"] is not False or value["perception"] is not False
+            or manifest.get("liveTrial") is not None):
+        raise ValueError("Explicit cloud-only, parked-site, no-secret-change admission required")
+    return True
+
+
+def portal_budget(manifest, policy):
+    if not cloud_only(manifest):
+        return session_lifecycle.check_session_budget(manifest, policy)
+    estimate = session_lifecycle.check_financial_budget(manifest, policy)
+    missing = [key for key in lifecycle.APPROVALS if key != "externalSecretBackupVerified"
+               and manifest.get("prerequisites", {}).get(key) is not True]
+    if missing:
+        raise ValueError("Unverified cloud-only prerequisites: " + ", ".join(missing))
+    return estimate
+
+
 def cost_ready(manifest, policy):
     if policy is None:
         return None, "Reviewed monthly on-demand cost policy is absent"
     estimate = cost_estimate.on_demand(policy)
     try:
-        session_lifecycle.check_session_budget(manifest, policy)
+        portal_budget(manifest, policy)
     except ValueError as error:
         return estimate, str(error)
     return estimate, None

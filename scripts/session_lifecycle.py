@@ -498,7 +498,7 @@ def network_ready(manifest, workspace_id):
         sleep(10)
 
 
-def check_session_budget(manifest, policy):
+def check_financial_budget(manifest, policy):
     estimate = cost_estimate.on_demand(policy)
     if (any(policy[key] <= 0 for key in ("sessionHours", "rebuildHours", "retainedMonthlyUSD",
                                        "sessionHourlyUSD", "rebuildHourlyUSD"))
@@ -507,6 +507,11 @@ def check_session_budget(manifest, policy):
         raise ValueError("Reviewed within-budget monthly session estimate required; no disposable-cost waiver")
     if manifest.get("location") != "westus3":
         raise ValueError("Only the reviewed candidate region can be resumed")
+    return estimate
+
+
+def check_session_budget(manifest, policy):
+    estimate = check_financial_budget(manifest, policy)
     missing = [key for key in lifecycle.APPROVALS if manifest.get("prerequisites", {}).get(key) is not True]
     if missing:
         raise ValueError("Unverified recreation prerequisites: " + ", ".join(missing))

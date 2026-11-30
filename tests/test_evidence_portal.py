@@ -133,6 +133,80 @@ def test_cost_deferral_and_reviewed_policy_cannot_be_combined(target):
     assert not target.control["calls"]
 
 
+def cloud_approval(target):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {
+        "billingHours": 720, "sessions": 1, "sessionHours": 0.75, "rebuildHours": 0.25,
+        "retainedMonthlyUSD": 700, "sessionHourlyUSD": 2, "rebuildHourlyUSD": 2,
+        "additionalMonthlyUSD": 500, "costCoverageReviewed": True, "estimateReference": "fixture-reviewed",
+    }
+    approval["cloudOnlyDeployment"] = {
+        "approvalReference": "fixture-cloud-only", "keepSiteParked": True,
+        "credentialChanges": False, "casePersistence": False, "perception": False,
+    }
+    target.manifest.update(budgetPeriod="Monthly", budgetAmount=1500,
+                           prerequisites={key: True for key in lifecycle.APPROVALS})
+    target.manifest["prerequisites"]["externalSecretBackupVerified"] = False
+    return approval
+
+
+def test_cloud_only_policy_does_not_waive_native_recovery_or_other_prerequisites(target):
+    approval = cloud_approval(target)
+    assert portal.reviewed(target.manifest) is approval
+    with pytest.raises(ValueError, match="externalSecretBackup"):
+        portal.session.check_session_budget(target.manifest, approval["monthlyCostPolicy"])
+    target.manifest["prerequisites"]["vpnAppAssignmentAndMfaVerified"] = False
+    with pytest.raises(ValueError, match="vpnAppAssignment"):
+        portal.reviewed(target.manifest)
+
+
+@pytest.mark.parametrize("field", ["keepSiteParked", "credentialChanges", "casePersistence", "perception", "liveTrial"])
+def test_cloud_only_scope_expansion_is_rejected_before_mutations(target, field):
+    approval = cloud_approval(target)
+    if field == "liveTrial":
+        target.manifest[field] = {}
+    else:
+        approval["cloudOnlyDeployment"][field] = not approval["cloudOnlyDeployment"][field]
+    with pytest.raises(ValueError, match="cloud-only"):
+        portal.reviewed(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_cloud_only_requires_existing_access_and_actual_parked_state(target, monkeypatch):
+    cloud_approval(target)
+    with pytest.raises(ValueError, match="reuse existing"):
+        portal.deploy(target.manifest)
+    monkeypatch.setattr(portal.site_power, "inventory", lambda _: [{"id": "fixture"}])
+    monkeypatch.setattr(portal.site_power, "state", lambda _: "PowerState/running")
+    with pytest.raises(ValueError, match="VMs parked"):
+        portal.verify_cloud_parked(target.manifest)
+    monkeypatch.setattr(portal.site_power, "state", lambda _: "PowerState/deallocated")
+    monkeypatch.setattr(portal.firewall_power, "firewall_state",
+                        lambda: {"provisioningState": "Succeeded", "ipConfigurations": [{"id": "allocated"}]})
+    with pytest.raises(ValueError, match="firewall parked"):
+        portal.verify_cloud_parked(target.manifest)
+    monkeypatch.setattr(portal.firewall_power, "firewall_state",
+                        lambda: {"provisioningState": "Succeeded", "ipConfigurations": []})
+    portal.verify_cloud_parked(target.manifest)
+
+
+def test_cloud_only_rollout_keeps_backup_unverified_and_checks_final_parking(target, monkeypatch):
+    cloud_approval(target)
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployed-awaiting-live-acceptance", "permissions": {"apiAppId": API},
+        "ownerObjectId": READER,
+    }))
+    parked_checks = []
+    monkeypatch.setattr(portal, "verify_cloud_parked", lambda m: parked_checks.append(m))
+    monkeypatch.setattr(portal.evidence_preflight, "inspect", lambda *_: target.report)
+    receipt = portal.deploy(target.manifest, reuse_existing_access=True)
+    assert len(parked_checks) == 2
+    assert [name for name, _ in target.control["calls"]] == ["evidence-portal"]
+    assert receipt["cloudOnlyDeployment"] is True and receipt["siteParkedVerified"] is True
+    assert receipt["externalSecretBackupVerified"] is False and receipt["liveAcceptanceVerified"] is False
+    assert target.manifest["prerequisites"]["externalSecretBackupVerified"] is False
+
 def test_verified_access_reuse_checks_existing_permissions_without_regrant(target, monkeypatch):
     previous = {"status": "deployed-awaiting-live-acceptance", "permissions": {"apiAppId": API},
                 "ownerObjectId": READER, "hosting": {"portalOrigin": "https://fixture"}}
