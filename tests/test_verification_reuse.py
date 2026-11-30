@@ -120,6 +120,16 @@ def test_changed_configuration_or_unarchived_execution_evidence_prevents_reuse(e
         reuse.inspect_existing(manifest, "hmi", "old-ref", "a"*64)
 
 
+def test_only_the_known_static_bootstrap_guard_error_can_be_preserved(existing):
+    manifest, value, _ = existing
+    error = "ValueError: Utility software must remain stopped until this generation's verification completes"
+    value["instanceView"]["error"] = error
+    assert reuse.inspect_existing(manifest, "hmi", "old-ref", "a"*64)["priorInstanceView"]["error"] == error
+    value["instanceView"]["error"] = "unexpected sensitive output\n" + error
+    with pytest.raises(ValueError, match="protected archival"):
+        reuse.inspect_existing(manifest, "hmi", "old-ref", "a"*64)
+
+
 @pytest.mark.parametrize("failure", [None, "pending", "stale", "request", "hash"])
 def test_result_requires_fresh_completed_exact_nonce_and_fingerprint(failure):
     now = datetime.now(timezone.utc)

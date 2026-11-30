@@ -127,8 +127,21 @@ def inspect_existing(manifest, role, reference, digest, operation="verify-secret
             raise ValueError("Existing output needs separate protected archival before reuse") from error
         if preserved != expected_output:
             raise ValueError("Existing output needs separate protected archival before reuse")
-    if view.get("error"):
-        raise ValueError("Existing execution evidence needs separate protected archival before reuse")
+    error = view.get("error")
+    if error:
+        allowed_lines = {
+            "Traceback (most recent call last):",
+            "main(sys.argv[1])",
+            'raise ValueError("Utility software must remain stopped until this generation\'s verification completes")',
+            "ValueError: Utility software must remain stopped until this generation's verification completes",
+        }
+        lines = error.strip().splitlines()
+        if (len(error) > 2048 or not lines
+                or lines[-1].strip() != "ValueError: Utility software must remain stopped until this generation's verification completes"
+                or any(line.strip() not in allowed_lines and not re.fullmatch(
+                    r'File "/opt/target/site_command\.py", line \d+, in (?:<module>|main)', line.strip())
+                       for line in lines)):
+            raise ValueError("Existing execution evidence needs separate protected archival before reuse")
     config = {"id": value["id"], "location": value["location"], "source": source,
               "parameters": parameters, "asyncExecution": False,
               "treatFailureAsDeploymentFailure": True, "timeoutInSeconds": 2400}
