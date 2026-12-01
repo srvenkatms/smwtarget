@@ -110,7 +110,12 @@ def publication(authorized_restore, monkeypatch, tmp_path):
                                               "environment": "swutgt-retained-secrets"},
              "properties": {"enableRbacAuthorization": True, "publicNetworkAccess": "Disabled",
                             "enablePurgeProtection": True, "networkAcls": {"bypass": "None"}}}
-    monkeypatch.setattr(lifecycle, "az", lambda *args: vault)
+    identity = {
+        "id": f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/rg-swutgt-authentication/"
+              "providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-swutgt-github-actions",
+        "clientId": "23eecca4-83c9-4227-ba62-09ac3ad339ce",
+    }
+    monkeypatch.setattr(lifecycle, "az", lambda *args: identity if args[0] == "identity" else vault)
     monkeypatch.setattr(restore.shutil, "which", lambda name: name)
     return tmp_path, vault
 
@@ -158,6 +163,16 @@ def test_failed_arm_publication_does_not_echo_secure_service_errors(
     with pytest.raises(RuntimeError, match="secure output suppressed"):
         restore.restore()
     assert record["operatorPassword"] not in capsys.readouterr().out
+
+
+def test_restore_rejects_noncanonical_automation_identity(publication, monkeypatch):
+    monkeypatch.setattr(lifecycle, "az", lambda *args: {
+        "id": "/subscriptions/foreign/resourceGroups/foreign/providers/Microsoft.ManagedIdentity/userAssignedIdentities/foreign",
+        "clientId": "23eecca4-83c9-4227-ba62-09ac3ad339ce",
+    })
+    monkeypatch.setattr(restore.subprocess, "run", lambda *a, **k: pytest.fail("Must not publish"))
+    with pytest.raises(ValueError, match="canonical target automation"):
+        restore.restore()
 
 
 def test_runtime_restore_rechecks_owner_before_reading_secrets(monkeypatch):

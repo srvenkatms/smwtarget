@@ -4,7 +4,7 @@ import ipaddress
 import math
 import uuid
 
-from runtime_recovery import USERNAME
+from runtime_recovery import operator_username
 import verify_ingestion
 
 AUDIT_COLUMNS = ("EventId", "ObservedAt", "Actor", "Result", "SourceAddress", "RequestId", "Tag", "Value")
@@ -33,7 +33,7 @@ def verify_rows(audits, processes, start, end):
         uuid.UUID(record["EventId"])
         uuid.UUID(record["RequestId"])
         timestamp(record["ObservedAt"], start, end)
-        if (record["EventId"] in event_ids or record["Actor"] != USERNAME
+        if (record["EventId"] in event_ids or record["Actor"] != operator_username()
                 or ipaddress.ip_address(record["SourceAddress"]) not in ipaddress.ip_network("10.250.0.0/24")
                 or record["Tag"] != "ClDoseSetpoint" or record["Result"] not in ("intent", "200")
                 or number(record["Value"]) not in (1.2, 1.3)):
@@ -113,7 +113,7 @@ def check(identity, workspace, start, end):
 | where Source == "hmi" and Kind == "hmi-audit"
 | extend p=parse_json(Payload)
 | where tostring(p.path) == "/setpoint" and tostring(p.method) == "POST"
-| where tostring(p.actor) == "{USERNAME}"
+| where tostring(p.actor) == "{operator_username()}"
 | summarize arg_max(TimeGenerated, *) by EventId
 | project EventId, ObservedAt, Actor=tostring(p.actor), Result=tostring(p.result),
           SourceAddress=tostring(p.source), RequestId=tostring(p.requestId),

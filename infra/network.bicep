@@ -5,10 +5,25 @@ param site bool
 param tenantId string
 param vpnAudience string
 param enableHumanVpn bool = true
+param evidenceSubnetNsgId string = ''
+param evidenceSubnetRouteId string = ''
 param tags object
 var prefix = site ? 'site' : 'cloud'
 var cidr = site ? '10.50' : '10.60'
 var firewallIp = '10.50.0.4'
+var evidenceSubnet = site || (empty(evidenceSubnetNsgId) && empty(evidenceSubnetRouteId)) ? [] : [
+  {
+    name: 'snet-evidence'
+    properties: {
+      addressPrefix: '10.60.5.0/27'
+      networkSecurityGroup: {
+        id: !empty(evidenceSubnetNsgId) && !empty(evidenceSubnetRouteId) ? evidenceSubnetNsgId : fail('Both admitted portal subnet references are required.')
+      }
+      routeTable: { id: evidenceSubnetRouteId }
+      delegations: [{ name: 'container-apps', properties: { serviceName: 'Microsoft.App/environments' } }]
+    }
+  }
+]
 var zones = site ? [
   { name: 'control', cidr: '10.50.1.0/24' }
   { name: 'supervisory', cidr: '10.50.2.0/24' }
@@ -130,7 +145,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
           delegations: [{ name: 'dns', properties: { serviceName: 'Microsoft.Network/dnsResolvers' } }]
         }
       }
-    ])
+    ], evidenceSubnet)
   }
 }
 resource managementRoutes 'Microsoft.Network/routeTables@2023-11-01' = if (site) {
@@ -209,37 +224,6 @@ resource gatewayPublic 'Microsoft.Network/publicIPAddresses@2023-11-01' = {
   tags: tags
   sku: { name: 'Standard' }
   properties: { publicIPAllocationMethod: 'Static' }
-}
-resource gateway 'Microsoft.Network/virtualNetworkGateways@2023-11-01' = {
-  name: 'vpn-${prefix}'
-  location: location
-  tags: tags
-  properties: union({
-    gatewayType: 'Vpn'
-    vpnType: 'RouteBased'
-    activeActive: false
-    enableBgp: true
-    bgpSettings: { asn: site ? 65010 : 65521 }
-    sku: { name: 'VpnGw1AZ', tier: 'VpnGw1AZ' }
-    ipConfigurations: [{
-      name: 'gateway'
-      properties: {
-        privateIPAllocationMethod: 'Dynamic'
-        publicIPAddress: { id: gatewayPublic.id }
-        subnet: { id: '${vnet.id}/subnets/GatewaySubnet' }
-      }
-    }]
-  }, site || !enableHumanVpn ? {} : {
-    vpnClientConfiguration: {
-      vpnClientAddressPool: { addressPrefixes: ['10.250.0.0/24'] }
-      vpnClientProtocols: ['OpenVPN']
-      vpnAuthenticationTypes: ['AAD']
-      aadTenant: uri(environment().authentication.loginEndpoint, '${tenantId}/')
-      aadAudience: vpnAudience
-      aadIssuer: 'https://sts.windows.net/${tenantId}/'
-    }
-    customRoutes: { addressPrefixes: ['10.50.0.0/16', '10.60.0.0/16'] }
-  })
 }
 resource firewallPublic 'Microsoft.Network/publicIPAddresses@2023-11-01' = if (site) {
   name: 'pip-site-firewall'
@@ -380,42 +364,23 @@ module vpnHmi 'hmi-vpn-access.bicep' = if (site && enableHumanVpn) {
   name: 'vpn-hmi-https'
   dependsOn: [nsgs, policy]
 }
-resource firewall 'Microsoft.Network/azureFirewalls@2023-11-01' = if (site) {
-  name: 'fw-site'
-  location: location
-  tags: tags
-  properties: {
-    sku: { name: 'AZFW_VNet', tier: 'Standard' }
-    firewallPolicy: { id: policy!.id }
-    ipConfigurations: [{
-      name: 'firewall'
-      properties: {
-        subnet: { id: '${vnet.id}/subnets/AzureFirewallSubnet' }
-        publicIPAddress: { id: firewallPublic!.id }
-      }
-    }]
-  }
-}
-resource resolver 'Microsoft.Network/dnsResolvers@2022-07-01' = if (!site) {
-  name: 'dns-cloud'
-  location: location
-  tags: tags
-  properties: { virtualNetwork: { id: vnet.id } }
-}
-resource inbound 'Microsoft.Network/dnsResolvers/inboundEndpoints@2022-07-01' = if (!site) {
-  parent: resolver
-  name: 'private-inbound'
-  location: location
-  properties: {
-    ipConfigurations: [{
-      privateIpAllocationMethod: 'Static'
-      privateIpAddress: '10.60.3.4'
-      subnet: { id: '${vnet.id}/subnets/snet-dns-inbound' }
-    }]
+module services 'network-services.bicep' = {
+  name: '${prefix}-network-services'
+  params: {
+    location: location
+    site: site
+    tenantId: tenantId
+    vpnAudience: vpnAudience
+    enableHumanVpn: enableHumanVpn
+    vnetId: vnet.id
+    gatewayPublicId: gatewayPublic.id
+    firewallPublicId: site ? firewallPublic!.id : ''
+    firewallPolicyId: site ? policy!.id : ''
+    tags: tags
   }
 }
 output vnetId string = vnet.id
-output gatewayId string = gateway.id
+output gatewayId string = services.outputs.gatewayId
 output endpointSubnetId string = '${vnet.id}/subnets/snet-endpoints'
 output workloadSubnetIds array = [for zone in zones: '${vnet.id}/subnets/snet-${zone.name}']
-output firewallId string = site ? firewall!.id : ''
+output firewallId string = services.outputs.firewallId

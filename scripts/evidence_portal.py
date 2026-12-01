@@ -1,0 +1,519 @@
+"""Explicitly approved private evidence hosting and owned-API access through IaC."""
+import argparse
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+import environment
+import firewall_power
+import evidence_preflight
+import evidence_registration
+import images
+import lifecycle
+import session_lifecycle as session
+import site_power
+import verify
+import vpn_access
+from verify_evidence_image import archive_config_id
+
+
+def reviewed(manifest):
+    if (manifest.get("tenantId") != lifecycle.TENANT or manifest.get("subscriptionId") != lifecycle.SUBSCRIPTION
+            or manifest.get("resourceGroups") != lifecycle.GROUPS):
+        raise ValueError("Portal must use the exact source target")
+    portal = manifest.get("evidencePortal")
+    fields = ("approvalReference", "readerApprovalReference", "runtimeAccessApprovalReference",
+              "consentApprovalReference")
+    if not isinstance(portal, dict) or any(
+            not isinstance(portal.get(key), str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", portal[key])
+            for key in fields):
+        raise ValueError("Explicit hosting, reader, runtime and own-API approval references required")
+    policy = portal.get("monthlyCostPolicy")
+    if policy is not None:
+        if "costReviewDeferredReference" in portal:
+            raise ValueError("Reviewed costs and a cost deferral cannot be combined")
+        evidence_preflight.portal_budget(manifest, policy)
+    elif not isinstance(portal.get("costReviewDeferredReference"), str) or not re.fullmatch(
+            r"[A-Za-z0-9_.:-]{1,256}", portal["costReviewDeferredReference"]):
+        raise ValueError("Reviewed monthly cost policy or explicitly deferred-cost approval required")
+    if evidence_preflight.cloud_only(manifest) and policy is None:
+        raise ValueError("Cloud-only deployment requires reviewed monthly costs, not a deferral")
+    iq_read(portal)
+    evidence_registration.identifier(portal.get("readerObjectId"))
+    if not re.fullmatch(r"[a-f0-9]{40}", portal.get("imageSourceSha", "")):
+        raise ValueError("Successful immutable image build source required")
+    if not re.fullmatch(r"[0-9]{1,20}", str(portal.get("imageBuildRunId", ""))):
+        raise ValueError("Successful image build run reference required")
+    if not re.fullmatch(r"[a-f0-9]{64}", portal.get("archiveSha256", "")):
+        raise ValueError("Successful build's trusted archive hash required")
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", portal.get("buildImageId", "")):
+        raise ValueError("Successful build's tested image ID required")
+    return portal
+
+
+def iq_read(portal):
+    value = portal.get("iqContextRead")
+    if value is None:
+        return None
+    if (not isinstance(value, dict) or set(value) != {"accountName", "contextVersion", "approvalReference"}
+            or not isinstance(value["accountName"], str)
+            or not re.fullmatch(r"cosmos-target-[a-z0-9]{3,31}", value["accountName"])
+            or value["contextVersion"] != "1.0.0"
+            or not isinstance(value["approvalReference"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", value["approvalReference"])):
+        raise ValueError("Explicit owned-account, existing-version-only IQ read admission required")
+    return value
+
+
+def verify_cloud_parked(manifest):
+    if not evidence_preflight.cloud_only(manifest):
+        return
+    if any(site_power.state(vm) != "PowerState/deallocated" for vm in site_power.inventory(manifest)):
+        raise ValueError("Cloud-only deployment requires all four owned VMs parked")
+    firewall = firewall_power.firewall_state()
+    if firewall.get("provisioningState") != "Succeeded" or firewall.get("ipConfigurations") != []:
+        raise ValueError("Cloud-only deployment requires the retained firewall parked")
+
+
+def prepare(manifest):
+    portal = reviewed(manifest)
+    verify_cloud_parked(manifest)
+    source = session.source()
+    policy = portal.get("monthlyCostPolicy")
+    report = (evidence_preflight.inspect(manifest, policy) if policy is not None
+              else evidence_preflight.inspect(manifest))
+    if (not all(report["providersRegistered"].values())
+            or not all(report["registrationsPresent"].values())
+            or not report["readerMfaVerified"] or not report["readerPremiumLicenseVerified"]):
+        raise ValueError("Actual registered providers, existing apps and approved reader MFA/licensing required")
+    build = json.loads(lifecycle.run([
+        "gh", "run", "view", str(portal["imageBuildRunId"]), "--repo", "srvenkatms/smwtarget",
+        "--json", "headSha,status,conclusion"]))
+    if (build.get("headSha") != portal["imageSourceSha"] or build.get("status") != "completed"
+            or build.get("conclusion") != "success"):
+        raise ValueError("Exact successful source image build required")
+    if lifecycle.run(["git", "diff", portal["imageSourceSha"], source, "--", "site", "seed/context.json"]).strip():
+        raise ValueError("Application source differs from the tested image")
+    return portal, report, source
+
+
+def application_ids():
+    result = {}
+    owner = evidence_registration.identifier(vpn_access.get("/me?$select=id").get("id"))
+    for name in evidence_registration.APPLICATIONS:
+        apps = vpn_access.collection(f"/applications?$filter=uniqueName%20eq%20'{name}'")
+        if len(apps) != 1:
+            raise ValueError("Exactly the two managed existing applications required")
+        owners = vpn_access.collection("/applications/" + evidence_registration.identifier(apps[0].get("id")) + "/owners")
+        if len(owners) != 1 or owners[0].get("id") != owner:
+            raise ValueError("Existing apps must remain exclusively owned by the approved current creator")
+        result[name] = evidence_registration.identifier(apps[0].get("appId"))
+    return result
+
+
+def deploy_template(name, manifest, values):
+    result = lifecycle.az("deployment", "sub", "create", "--name", "smwtarget-" + name,
+                          "--location", manifest["location"], "--template-file",
+                          str(lifecycle.bicep_template(name)), "--parameters",
+                          *(f"{key}={json.dumps(value) if isinstance(value, bool) else value}"
+                            for key, value in values.items()))
+    properties = result.get("properties", {})
+    if properties.get("provisioningState") != "Succeeded":
+        raise ValueError("Successful exact-scope IaC deployment required")
+    return {key: item["value"] for key, item in properties.get("outputs", {}).items()}
+
+
+def publish(manifest, archive):
+    portal, report, source = prepare(manifest)
+    config_id = archive_config_id(archive, portal["archiveSha256"], portal["buildImageId"])
+    actual = lifecycle.run(["docker", "image", "inspect", "--format", "{{.Id}}", "target-runtime:build"]).strip()
+    if actual not in (config_id, portal["buildImageId"]):
+        raise ValueError("Loaded runtime differs from the exact verified build archive")
+    subprocess.run([sys.executable, str(lifecycle.ROOT / "scripts" / "verify_evidence_image.py"),
+                    "--image", "target-runtime:build", "--archive", str(archive),
+                    "--archive-sha256", portal["archiveSha256"], "--build-image-id", portal["buildImageId"]],
+                   check=True, timeout=120)
+    registry = report["foundations"]["registry"]["name"]
+    details = lifecycle.az("acr", "show", "--name", registry, "--resource-group", lifecycle.GROUPS[1])
+    if details.get("publicNetworkAccess") != "Disabled":
+        raise ValueError("Owned private registry must remain public-network disabled")
+    data_hosts = details.get("dataEndpointHostNames")
+    if (details.get("dataEndpointEnabled") is not True or not isinstance(data_hosts, list) or not data_hosts
+            or any(not isinstance(host, str) or not re.fullmatch(
+                re.escape(registry) + r"\.[a-z0-9]+\.data\.azurecr\.io", host) for host in data_hosts)):
+        raise ValueError("Actual owned dedicated registry data endpoints required")
+    for host in [registry + ".azurecr.io", *data_hosts]:
+        verify.private_endpoint("https://" + host)
+    docker_host = os.environ.get("DOCKER_HOST") or lifecycle.run([
+        "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]).strip()
+    if not docker_host.startswith("npipe:"):
+        raise ValueError("Approved local Windows Docker engine required; no remote publication host inferred")
+    old_config, old_host = os.environ.get("DOCKER_CONFIG"), os.environ.get("DOCKER_HOST")
+    with tempfile.TemporaryDirectory(prefix="evidence-docker-auth-", dir=lifecycle.ROOT / ".local") as auth:
+        try:
+            os.environ["DOCKER_CONFIG"], os.environ["DOCKER_HOST"] = auth, docker_host
+            digest = images.publish_hmi_runtime(registry + ".azurecr.io", portal["imageSourceSha"], tag_prefix="evidence")
+        finally:
+            for key, value in (("DOCKER_CONFIG", old_config), ("DOCKER_HOST", old_host)):
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+    receipt = {"sourceSha": source, "imageSourceSha": portal["imageSourceSha"],
+               "buildRunId": portal["imageBuildRunId"], "archiveSha256": portal["archiveSha256"],
+               "imageId": actual, "image": digest, "registryId": report["foundations"]["registry"]["id"],
+               "privatePublicationVerified": True, "hostingDeployed": False}
+    verify_cloud_parked(manifest)
+    environment.write_json(lifecycle.ROOT / ".local" / "evidence-image-publish.json", receipt)
+    return receipt
+
+
+def deploy(manifest, *, access_only=False, reuse_existing_access=False):
+    if access_only and reuse_existing_access:
+        raise ValueError("Access recovery and verified access reuse are distinct operations")
+    if evidence_preflight.cloud_only(manifest) and not reuse_existing_access:
+        raise ValueError("Cloud-only rollout must verify and reuse existing owned Entra access")
+    portal, report, source = prepare(manifest)
+    receipt = session.read(lifecycle.ROOT / ".local" / "evidence-image-publish.json")
+    registry = report["foundations"]["registry"]["name"]
+    prefix = registry + ".azurecr.io/target-runtime@"
+    if (receipt.get("privatePublicationVerified") is not True
+            or receipt.get("imageSourceSha") != portal["imageSourceSha"]
+            or receipt.get("archiveSha256") != portal["archiveSha256"]
+            or receipt.get("registryId") != report["foundations"]["registry"]["id"]
+            or not re.fullmatch(re.escape(prefix) + r"sha256:[a-f0-9]{64}", receipt.get("image", ""))):
+        raise ValueError("Exact private publication receipt required; no supplied unverified digest")
+    verify.private_endpoint("https://" + registry + ".azurecr.io")
+    ids = application_ids()
+    values = {
+        "location": manifest["location"], "approvalReference": portal["approvalReference"], "deployPortal": True,
+        "apiAppId": ids["smwtarget-evidence-api"], "spaAppId": ids["smwtarget-evidence-portal"],
+        "readerObjectId": portal["readerObjectId"], "runtimeDigest": receipt["image"][len(prefix):],
+        "workspaceName": report["foundations"]["workspace"]["name"], "registryName": registry,
+    }
+    iq = iq_read(portal)
+    if iq:
+        if report["foundations"].get("cosmos", {}).get("name") != iq["accountName"]:
+            raise ValueError("IQ read admission must match the actual owned private Cosmos account")
+        values.update(enableIqContextRead=True, iqReadApprovalReference=iq["approvalReference"],
+                      cosmosAccountName=iq["accountName"], iqContextVersion=iq["contextVersion"])
+    reviewed_cost = portal.get("monthlyCostPolicy") is not None
+    status = {"sourceSha": source, "status": "deploying-host", "costReviewDeferred": not reviewed_cost,
+              "costWithinBudgetVerified": reviewed_cost, "liveAcceptanceVerified": False}
+    if evidence_preflight.cloud_only(manifest):
+        status.update(cloudOnlyDeployment=True, cloudOnlyAdmission=portal["cloudOnlyDeployment"], siteParkedVerified=False,
+                      externalSecretBackupVerified=manifest["prerequisites"].get("externalSecretBackupVerified") is True)
+    path = lifecycle.ROOT / ".local" / "evidence-portal-deployment.json"
+    if reuse_existing_access:
+        previous = session.read(path)
+        if previous.get("status") != "deployed-awaiting-live-acceptance":
+            raise ValueError("Completed existing owned access required for read-only reuse")
+        verify_access(portal, previous)
+        status.update(permissions=previous["permissions"], ownerObjectId=previous["ownerObjectId"])
+    if access_only:
+        previous = session.read(path)
+        if previous.get("status") != "deployment-incomplete" or not isinstance(previous.get("hosting"), dict):
+            raise ValueError("Existing incomplete deployment with hosting outputs required for access recovery")
+        status.update(status="verifying-existing-host", hosting=previous["hosting"])
+    environment.write_json(path, status)
+    try:
+        outputs = status["hosting"] if access_only else deploy_template("evidence-portal", manifest, values)
+        origin = outputs.get("portalOrigin")
+        if not isinstance(origin, str) or not re.fullmatch(
+                r"https://ca-swutgt-evidence\.[a-z0-9.-]+\.azurecontainerapps\.io", origin):
+            raise ValueError("Actual generated private HTTPS origin required")
+        status.update(status="configuring-owned-access", hosting=outputs)
+        verify_hosting(manifest, portal, outputs, receipt["image"], report["foundations"])
+        environment.write_json(path, status)
+        if reuse_existing_access:
+            verify_access(portal, status)
+            verify_cloud_parked(manifest)
+            status.update(status="deployed-awaiting-live-acceptance", ownedApiAccessVerified=True,
+                          ownedAccessReused=True, runtimeImage=receipt["image"])
+            if evidence_preflight.cloud_only(manifest):
+                status["siteParkedVerified"] = True
+            environment.write_json(path, status)
+            return status
+        owner = evidence_registration.identifier(vpn_access.get("/me?$select=id").get("id"))
+        access_values = {
+            "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
+            "accessApproved": True, "approvalReference": portal["consentApprovalReference"],
+            "apiAppId": values["apiAppId"], "spaAppId": values["spaAppId"],
+            "ownerObjectId": owner, "readerObjectId": portal["readerObjectId"], "portalOrigin": origin,
+        }
+        permissions = deploy_template("evidence-permissions", manifest, {**access_values, "preauthorize": False})
+        status.update(permissions=permissions, ownerObjectId=owner, runtimeImage=receipt["image"])
+        verify_access(portal, status, preauthorization_required=False)
+        status.update(status="preauthorizing-existing-scope")
+        environment.write_json(path, status)
+        permissions = deploy_template("evidence-permissions", manifest, {**access_values, "preauthorize": True})
+        status.update(permissions=permissions)
+        verify_access(portal, status)
+        status.update(status="deployed-awaiting-live-acceptance", ownedApiAccessVerified=True)
+        environment.write_json(path, status)
+        return status
+    except (ValueError, KeyError, OSError, RuntimeError) as error:
+        status.update(status="deployment-incomplete", error=str(error))
+        environment.write_json(path, status)
+        raise
+
+
+def verify_access(portal, receipt, *, preauthorization_required=True):
+    permissions = receipt["permissions"]
+    origin = receipt["hosting"]["portalOrigin"]
+    owner = receipt["ownerObjectId"]
+    api_id, spa_id = permissions["apiAppId"], permissions["spaAppId"]
+    for name, app_id, principal, role_id in (
+            ("smwtarget-evidence-api", api_id, permissions["apiPrincipalId"], permissions["roleId"]),
+            ("smwtarget-evidence-portal", spa_id, permissions["spaPrincipalId"],
+             "00000000-0000-0000-0000-000000000000")):
+        apps = vpn_access.collection(f"/applications?$filter=appId%20eq%20'{app_id}'")
+        if (len(apps) != 1 or apps[0].get("uniqueName") != name or apps[0].get("signInAudience") != "AzureADMyOrg"
+                or apps[0].get("passwordCredentials") or apps[0].get("keyCredentials")):
+            raise ValueError("Actual managed single-tenant credential-free applications required")
+        app = apps[0]
+        owners = vpn_access.collection("/applications/" + app["id"] + "/owners")
+        if len(owners) != 1 or owners[0].get("id") != owner:
+            raise ValueError("Application creator ownership changed")
+        if name == "smwtarget-evidence-api":
+            api = app.get("api", {})
+            scopes, roles = api.get("oauth2PermissionScopes", []), app.get("appRoles", [])
+            expected_preauthorization = [{
+                "appId": spa_id, "delegatedPermissionIds": [permissions["scopeId"]]}]
+            actual_preauthorization = api.get("preAuthorizedApplications", [])
+            preauthorization_invalid = (actual_preauthorization != expected_preauthorization
+                if preauthorization_required else actual_preauthorization not in ([], expected_preauthorization))
+            if (app.get("identifierUris") != ["api://" + api_id] or api.get("requestedAccessTokenVersion") != 2
+                    or len(scopes) != 1 or scopes[0].get("id") != permissions["scopeId"]
+                    or scopes[0].get("value") != "Evidence.Read" or scopes[0].get("type") != "Admin"
+                    or scopes[0].get("isEnabled") is not True
+                    or preauthorization_invalid
+                    or len(roles) != 1 or roles[0].get("id") != role_id or roles[0].get("value") != "Evidence.Reader"
+                    or roles[0].get("allowedMemberTypes") != ["User"] or roles[0].get("isEnabled") is not True
+                    or app.get("requiredResourceAccess")):
+                raise ValueError("Only the approved own-API delegated scope and human reader role are admitted")
+        elif (app.get("spa", {}).get("redirectUris") != [origin + "/"]
+              or app.get("requiredResourceAccess") != [{
+                  "resourceAppId": api_id, "resourceAccess": [{"id": permissions["scopeId"], "type": "Scope"}]}]
+              or app.get("appRoles") or app.get("api", {}).get("oauth2PermissionScopes")
+              or app.get("api", {}).get("preAuthorizedApplications")):
+            raise ValueError("SPA must use only the actual private origin and own-API scope")
+        actual = vpn_access.get("/servicePrincipals/" + principal)
+        if (actual.get("appId") != app_id or actual.get("appRoleAssignmentRequired") is not True
+                or actual.get("accountEnabled") is not True or actual.get("passwordCredentials")
+                or actual.get("keyCredentials")):
+            raise ValueError("Actual credential-free assignment-required enterprise applications required")
+        principal_owners = vpn_access.collection("/servicePrincipals/" + principal + "/owners")
+        if len(principal_owners) != 1 or principal_owners[0].get("id") != owner:
+            raise ValueError("Enterprise application creator ownership changed")
+        grants = vpn_access.collection("/servicePrincipals/" + principal + "/appRoleAssignedTo")
+        if (len(grants) != 1 or grants[0].get("principalId") != portal["readerObjectId"]
+                or grants[0].get("resourceId") != principal or grants[0].get("principalType") != "User"
+                or grants[0].get("appRoleId") != role_id):
+            raise ValueError("Only the approved human reader may be assigned")
+
+
+def query_condition():
+    template = lifecycle.bicep_template("evidence-portal")
+    if template.suffix == ".json":
+        compiled = json.loads(template.read_text(encoding="utf-8-sig"))
+    else:
+        compiled = json.loads(lifecycle.run([
+            "bicep", "build", str(lifecycle.ROOT / "infra" / "evidence-read-access.bicep"), "--stdout"]))
+    conditions = []
+    def visit(value):
+        if isinstance(value, dict):
+            if value.get("type") == "Microsoft.Authorization/roleAssignments":
+                condition = value.get("properties", {}).get("condition")
+                if condition is not None:
+                    conditions.append(condition)
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+    visit(compiled)
+    if len(conditions) != 1 or not isinstance(conditions[0], str):
+        raise ValueError("Exactly the source-admitted bounded query condition required")
+    return conditions[0]
+
+
+def verify_hosting(manifest, portal, outputs, image, foundations):
+    prefix = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[2]}/providers/"
+    def resource(identifier, version):
+        return lifecycle.az("resource", "show", "--ids", identifier, "--api-version", version)
+    app = resource(prefix + "Microsoft.App/containerApps/ca-swutgt-evidence", "2025-07-01")
+    environment_id = prefix + "Microsoft.App/managedEnvironments/cae-swutgt-evidence"
+    props = app["properties"]
+    ingress = props["configuration"]["ingress"]
+    restrictions = ingress.get("ipSecurityRestrictions", [])
+    containers = props["template"].get("containers", [])
+    pull_id = prefix + "Microsoft.ManagedIdentity/userAssignedIdentities/id-evidence-pull"
+    identity = app.get("identity", {})
+    registries = props["configuration"].get("registries", [])
+    if (props.get("environmentId", "").casefold() != environment_id.casefold()
+            or ingress.get("allowInsecure") is not False or ingress.get("external") is not True
+            or len(restrictions) != 1 or restrictions[0].get("action") != "Allow"
+            or restrictions[0].get("ipAddressRange") != "10.250.0.0/24"
+            or len(containers) != 1 or containers[0].get("image") != image
+            or containers[0].get("command") != ["python", "-m", "target.evidence_server"]
+            or containers[0].get("resources", {}).get("cpu") != 0.25
+            or containers[0].get("resources", {}).get("memory") != "0.5Gi"
+            or props["template"].get("scale", {}).get("minReplicas") != 0
+            or props["template"].get("scale", {}).get("maxReplicas") != 1
+            or identity.get("principalId") != outputs["queryPrincipalId"]
+            or {key.casefold() for key in identity.get("userAssignedIdentities", {})} != {pull_id.casefold()}
+            or len(registries) != 1
+            or registries[0].get("server") != foundations["registry"]["name"] + ".azurecr.io"
+            or registries[0].get("identity", "").casefold() != pull_id.casefold()
+            or registries[0].get("username") or registries[0].get("passwordSecretRef")):
+        raise ValueError("Actual private bounded hosting configuration differs from admitted source")
+    actual_variables = containers[0].get("env", [])
+    variables = {item["name"]: item.get("value") for item in actual_variables}
+    if len(variables) != len(actual_variables):
+        raise ValueError("Duplicate runtime environment bindings are not admitted")
+    ids = application_ids()
+    workspace = resource(foundations["workspace"]["id"], "2023-09-01")
+    if (variables.get("EVIDENCE_READERS") != json.dumps(
+            {portal["readerObjectId"]: ["utility-demo-001"]}, separators=(",", ":"))
+            or variables.get("EVIDENCE_HOSTING_MODE") != "container-apps"
+            or variables.get("EVIDENCE_API_AUDIENCE") != ids["smwtarget-evidence-api"]
+            or variables.get("EVIDENCE_SPA_CLIENT_ID") != ids["smwtarget-evidence-portal"]
+            or variables.get("EVIDENCE_WORKSPACE_ID") != workspace["properties"]["customerId"]
+            or variables.get("EVIDENCE_PORTAL_ORIGIN") != outputs["portalOrigin"]):
+        raise ValueError("Actual server-side human/utility assignment required")
+    iq = iq_read(portal)
+    if iq:
+        account = resource(foundations["cosmos"]["id"], "2024-05-15")
+        account_props = account["properties"]
+        if (account["name"] != iq["accountName"] or account_props.get("publicNetworkAccess") != "Disabled"
+                or account_props.get("disableLocalAuth") is not True
+                or variables.get("EVIDENCE_IQ_COSMOS_ENDPOINT") != account_props.get("documentEndpoint")
+                or variables.get("EVIDENCE_IQ_CONTEXT_VERSION") != "1.0.0"):
+            raise ValueError("Actual pinned private Cosmos IQ binding differs from admitted source")
+        grants = lifecycle.az("cosmosdb", "sql", "role", "assignment", "list",
+                              "--account-name", account["name"], "--resource-group", lifecycle.GROUPS[1])
+        grants = [grant for grant in grants if grant.get("principalId") == outputs["queryPrincipalId"]]
+        if (len(grants) != 1 or grants[0].get("id") != outputs["iqContextAssignmentId"]
+                or grants[0].get("scope") != account["id"] + "/dbs/target/colls/context"
+                or grants[0].get("roleDefinitionId") != outputs["iqContextDefinitionId"]):
+            raise ValueError("Only the exact context-container runtime read grant is admitted")
+        definition = resource(outputs["iqContextDefinitionId"], "2024-05-15")["properties"]
+        permissions = definition.get("permissions", [])
+        if (definition.get("assignableScopes") != [account["id"]] or definition.get("type") != "CustomRole"
+                or len(permissions) != 1 or permissions[0].get("dataActions") != [
+                    "Microsoft.DocumentDB/databaseAccounts/readMetadata",
+                    "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/items/read"]
+                or permissions[0].get("notDataActions")):
+            raise ValueError("Cosmos query, write or broader runtime access is not admitted")
+    elif variables.get("EVIDENCE_IQ_COSMOS_ENDPOINT") or variables.get("EVIDENCE_IQ_CONTEXT_VERSION"):
+        raise ValueError("Unadmitted runtime IQ binding")
+    actual_env = resource(environment_id, "2025-07-01")["properties"]
+    subnet_id = prefix + "Microsoft.Network/virtualNetworks/vnet-cloud/subnets/snet-evidence"
+    if (actual_env.get("publicNetworkAccess") != "Disabled"
+            or actual_env.get("vnetConfiguration", {}).get("internal") is not True
+            or actual_env.get("vnetConfiguration", {}).get("infrastructureSubnetId", "").casefold() != subnet_id.casefold()
+            or actual_env.get("staticIp") != outputs["portalPrivateIp"]):
+        raise ValueError("Actual internal environment with public access disabled required")
+    subnet = resource(subnet_id, "2023-11-01")["properties"]
+    if (subnet.get("networkSecurityGroup", {}).get("id", "").casefold() != outputs["evidenceSubnetNsgId"].casefold()
+            or subnet.get("routeTable", {}).get("id", "").casefold() != outputs["evidenceSubnetRouteId"].casefold()):
+        raise ValueError("Actual no-plant NSG and route attachments required")
+    routes = resource(outputs["evidenceSubnetRouteId"], "2023-11-01")["properties"].get("routes", [])
+    rules = resource(outputs["evidenceSubnetNsgId"], "2023-11-01")["properties"].get("securityRules", [])
+    no_plant = [rule["properties"] for rule in rules if rule.get("name") == "deny-plant-network"]
+    if (len(routes) != 1 or routes[0].get("properties", {}).get("addressPrefix") != "10.50.0.0/16"
+            or routes[0].get("properties", {}).get("nextHopType") != "None"
+            or len(no_plant) != 1 or no_plant[0].get("priority") != 100
+            or no_plant[0].get("access") != "Deny" or no_plant[0].get("direction") != "Outbound"
+            or no_plant[0].get("destinationAddressPrefix") != "10.50.0.0/16"):
+        raise ValueError("Actual explicit no-plant route and outbound deny required")
+    assignments = lifecycle.az("role", "assignment", "list", "--all")
+    expected_condition = query_condition()
+    for principal, assignment_id, scope, pull in (
+            (outputs["queryPrincipalId"], outputs["queryAssignmentId"], foundations["workspace"]["id"], False),
+            (outputs["pullPrincipalId"], outputs["pullAssignmentId"], foundations["registry"]["id"], True)):
+        grants = [grant for grant in assignments if grant.get("principalId") == principal]
+        if (len(grants) != 1 or grants[0].get("id", "").casefold() != assignment_id.casefold()
+                or grants[0].get("scope", "").casefold() != scope.casefold()):
+            raise ValueError("Only the exact source-scoped runtime grant is admitted")
+        grant = grants[0]
+        if pull:
+            if grant.get("roleDefinitionId", "").rsplit("/", 1)[-1] != "7f951dda-4ed3-4680-a7ca-43fe172d538d":
+                raise ValueError("Pull identity must have only owned-registry AcrPull")
+        else:
+            if (grant.get("conditionVersion") != "2.0"
+                    or re.sub(r"\s+", "", grant.get("condition") or "") != re.sub(r"\s+", "", expected_condition)):
+                raise ValueError("Actual query grant must retain the exact table/utility condition")
+            role = resource(grant["roleDefinitionId"], "2022-04-01")["properties"]
+            if role.get("permissions") != [{
+                    "actions": ["Microsoft.OperationalInsights/workspaces/query/read"], "notActions": [],
+                    "dataActions": ["Microsoft.OperationalInsights/workspaces/tables/data/read"], "notDataActions": []}]:
+                raise ValueError("Query identity must have only the admitted data read actions")
+
+
+def verify_private(manifest):
+    portal, report, _ = prepare(manifest)
+    receipt = session.read(lifecycle.ROOT / ".local" / "evidence-portal-deployment.json")
+    if receipt.get("status") != "deployed-awaiting-live-acceptance":
+        raise ValueError("Completed hosting and owned-permissions deployment required")
+    host = receipt["hosting"]["portalOrigin"].removeprefix("https://")
+    addresses = {item[4][0] for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+    expected = receipt["hosting"]["portalPrivateIp"]
+    if ipaddress.ip_address(expected) not in ipaddress.ip_network("10.60.5.0/27") or addresses != {expected}:
+        raise ValueError("Portal DNS must resolve exclusively to its actual private environment IP")
+    verify_access(portal, receipt)
+    verify_hosting(manifest, portal, receipt["hosting"], receipt["runtimeImage"], report["foundations"])
+    origin = receipt["hosting"]["portalOrigin"]
+    with urllib.request.urlopen(origin + "/", timeout=30) as reply:
+        if reply.status != 200 or b"process" not in reply.read(1024 * 1024).lower():
+            raise ValueError("Actual private dashboard response required")
+    try:
+        urllib.request.urlopen(origin + "/api/utilities/utility-demo-001/evidence", timeout=30)
+    except urllib.error.HTTPError as error:
+        if error.code != 401:
+            raise
+    else:
+        raise ValueError("Unauthenticated evidence query must be denied")
+    receipt.update(privateHttpsVerified=True, unauthenticatedDenied=True,
+                   readerAssignmentsVerified=True, liveAcceptanceVerified=False)
+    environment.write_json(lifecycle.ROOT / ".local" / "evidence-portal-deployment.json", receipt)
+    return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=["publish", "deploy", "resume-access", "verify-private"])
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--reuse-existing-access", action="store_true")
+    args = parser.parse_args()
+    try:
+        if args.reuse_existing_access and args.operation != "deploy":
+            raise ValueError("Existing access reuse applies only to hosting deployment")
+        manifest = lifecycle.load_manifest(args.manifest)
+        if args.operation == "publish":
+            if args.archive is None:
+                parser.error("publish requires the trusted tested image archive")
+            result = publish(manifest, args.archive)
+        elif args.operation in ("deploy", "resume-access"):
+            result = deploy(manifest, access_only=args.operation == "resume-access",
+                            reuse_existing_access=args.reuse_existing_access)
+        else:
+            result = verify_private(manifest)
+        print(json.dumps(result, indent=2))
+    except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"BLOCKED: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    main()

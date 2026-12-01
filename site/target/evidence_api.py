@@ -1,0 +1,269 @@
+"""Private evidence and stateless draft preparation; no case writes or agent invocations."""
+from datetime import datetime, timezone
+import json
+import logging
+import os
+from pathlib import Path
+import uuid
+import zipfile
+from xml.etree.ElementTree import ParseError
+
+from azure.core.exceptions import AzureError
+from azure.identity import ManagedIdentityCredential
+from flask import Flask, abort, jsonify, render_template, request
+import jwt
+from jwt import PyJWKClient
+from defusedxml.common import DefusedXmlException
+
+from .case_handoff import SelectionUnavailable, prepare_selection, selected_case_input, unique_fields, validate_selection
+from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes, invalid_constant
+from .evidence_query import MonitorEvidence
+from .iq import AssetNotFound, ContextUnavailable, CosmosContext, UtilityIQ, asset_identifier, context_version
+from .iq_transport import PrivateContextContainer
+from .utility_impact import build_impact_draft, checked_context, read_input
+from . import knowledge
+
+LOG = logging.getLogger(__name__)
+ISSUER = f"https://login.microsoftonline.com/{TENANT}/v2.0"
+JWKS = f"https://login.microsoftonline.com/{TENANT}/discovery/v2.0/keys"
+
+
+class EntraReader:
+    def __init__(self, settings):
+        self.settings = settings
+        self.keys = PyJWKClient(JWKS, timeout=10)
+
+    def authorize(self, token):
+        if not token or len(token) > 16384:
+            raise jwt.InvalidTokenError("Missing or oversized access token")
+        key = self.keys.get_signing_key_from_jwt(token)
+        claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=self.settings.audience,
+                            issuer=ISSUER, options={"require": ["exp", "iat", "nbf", "iss", "aud", "tid", "oid"]})
+        if (claims["tid"] != TENANT or claims.get("azp") != self.settings.client_id
+                or claims.get("ver") != "2.0" or claims.get("idtyp") == "app"
+                or not isinstance(claims.get("oid"), str) or not isinstance(claims.get("scp"), str)
+                or "Evidence.Read" not in claims.get("scp", "").split()
+                or not isinstance(claims.get("roles"), list) or "Evidence.Reader" not in claims["roles"]):
+            raise jwt.InvalidTokenError("Delegated reader role/scope required")
+        actor = str(uuid.UUID(claims["oid"]))
+        if actor not in self.settings.readers:
+            raise jwt.InvalidTokenError("No server-side utility assignment")
+        return tuple(self.settings.readers[actor])
+
+
+def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None):
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 32768
+    reader = reader or EntraReader(settings)
+
+    @app.before_request
+    def boundary():
+        # ACA overwrites this header; this mode requires isolated ACA HTTP ingress.
+        secure = (request.headers.get("X-Forwarded-Proto") == "https"
+                  if settings.hosting_mode == "container-apps" else request.is_secure)
+        if not secure or request.host != settings.origin.removeprefix("https://"):
+            abort(403, "Reviewed private HTTPS origin required")
+        if request.method not in ("GET", "HEAD") and not (
+                request.method == "POST" and request.endpoint in ("case_draft", "knowledge_extract")):
+            abort(405)
+        if request.endpoint == "knowledge_extract":
+            request.max_content_length = 160 * 1024
+        if request.headers.get("Origin") not in (None, settings.origin):
+            abort(403, "Same-origin request required")
+        if request.path.startswith("/api/"):
+            header = request.headers.get("Authorization", "")
+            token = header[7:] if header.startswith("Bearer ") else ""
+            try:
+                utilities = reader.authorize(token)
+            except jwt.PyJWKClientConnectionError:
+                LOG.exception("Entra signing-key service unavailable")
+                abort(503, "Identity verification unavailable")
+            except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError, KeyError, TypeError):
+                LOG.warning("Evidence access denied; token and personal claims not logged")
+                abort(401, "Authorized Target reader access token required")
+            if UTILITY not in utilities:
+                abort(403)
+
+    @app.after_request
+    def security_headers(result):
+        result.headers.update({
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer", "Strict-Transport-Security": "max-age=31536000",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
+                                      "connect-src 'self' https://login.microsoftonline.com; "
+                                      "img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        })
+        return result
+
+    @app.errorhandler(400)
+    @app.errorhandler(401)
+    @app.errorhandler(403)
+    @app.errorhandler(404)
+    @app.errorhandler(405)
+    @app.errorhandler(409)
+    @app.errorhandler(413)
+    @app.errorhandler(415)
+    @app.errorhandler(503)
+    def explicit_error(error):
+        return jsonify(error=error.description), error.code
+
+    @app.get("/")
+    def index():
+        return render_template("evidence.html")
+
+    @app.get("/portal-config")
+    def config():
+        return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
+                       scope=f"api://{settings.audience}/Evidence.Read")
+
+    def query_snapshot(minutes):
+        try:
+            return provider.snapshot(minutes)
+        except AzureError:
+            LOG.exception("Managed identity/cloud evidence unavailable")
+            abort(503, "Cloud evidence authorization unavailable; no credential fallback")
+
+    @app.get("/api/utilities/<utility>/evidence")
+    def evidence(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if set(request.args) - {"windowMinutes"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
+            abort(400, "Only one bounded windowMinutes parameter is accepted")
+        try:
+            minutes = bounded_minutes(request.args.get("windowMinutes", "15"))
+        except ValueError as error:
+            LOG.warning("Rejected out-of-contract evidence query")
+            abort(400, str(error))
+        body = query_snapshot(minutes)
+        return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.get("/api/utilities/<utility>/iq/assets/<asset>")
+    def iq_asset(utility, asset):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if (set(request.args) != {"contextVersion", "windowMinutes"}
+                or any(len(request.args.getlist(key)) != 1 for key in request.args)):
+            abort(400, "Only one explicit contextVersion and bounded windowMinutes are accepted")
+        try:
+            identifier = asset_identifier(asset)
+            version = context_version(request.args["contextVersion"])
+            minutes = bounded_minutes(request.args["windowMinutes"])
+        except ValueError as error:
+            LOG.warning("Rejected out-of-contract IQ query")
+            abort(400, str(error))
+        if iq_provider is None:
+            abort(503, "IQ context backend is not configured; no seed or fixture fallback")
+        try:
+            body = iq_provider.asset(identifier, version, minutes)
+            if (body["utilityId"] != UTILITY or body["asset"]["id"] != identifier
+                    or body["context"]["version"] != version
+                    or body["queryPlan"]["workspaceId"] != settings.workspace
+                    or body["queryPlan"]["windowMinutes"] != minutes):
+                raise ContextUnavailable("IQ result differs from configured scope or selected inputs")
+        except AssetNotFound as error:
+            abort(404, str(error))
+        except (AzureError, ContextUnavailable, ValueError, TypeError, KeyError):
+            LOG.exception("IQ context/evidence lookup unavailable or invalid")
+            abort(503, "IQ context/evidence lookup unavailable or invalid; no sample fallback")
+        return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.post("/api/utilities/<utility>/knowledge-candidates")
+    def knowledge_extract(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if request.args or request.mimetype != "multipart/form-data":
+            abort(400, "A bounded document upload without query parameters is required")
+        if (set(request.form) != {"documentId", "version"}
+                or set(request.files) != {"document"}
+                or any(len(request.form.getlist(key)) != 1 for key in request.form)
+                or len(request.files.getlist("document")) != 1):
+            abort(400, "One document, documentId and version are required")
+        upload = request.files["document"]
+        kind = {".md": "markdown", ".txt": "text", ".docx": "docx"}.get(
+            Path(upload.filename or "").suffix.lower())
+        try:
+            asset_identifier(request.form["documentId"])
+            context_version(request.form["version"])
+            if kind is None:
+                raise ValueError("Only Markdown, UTF-8 text and DOCX are accepted; no PDF/OCR fallback")
+            source = upload.read(128 * 1024 + 1)
+            if not 0 < len(source) <= 128 * 1024:
+                raise ValueError("Web review accepts documents up to 128 KiB")
+        except ValueError as error:
+            LOG.warning("Rejected document review input; document content not logged")
+            abort(400, str(error))
+        if iq_provider is None:
+            abort(503, "Pinned Cosmos context is not configured; no seed fallback")
+        try:
+            context, _ = iq_provider.context_source.read("1.0.0", datetime.now(timezone.utc))
+        except (AzureError, ContextUnavailable, ValueError, TypeError, KeyError):
+            LOG.exception("Document reference context unavailable")
+            abort(503, "Pinned Cosmos context unavailable; no candidate prepared")
+        try:
+            result = knowledge.extract(source, kind, request.form["documentId"], request.form["version"], context)
+        except (ValueError, TypeError, KeyError, zipfile.BadZipFile, ParseError, DefusedXmlException):
+            LOG.warning("Document extraction rejected; document content not logged")
+            abort(400, "Document is malformed, unsafe or exceeds extraction bounds; no candidate prepared")
+        return jsonify(result)
+
+    @app.post("/api/utilities/<utility>/case-drafts")
+    def case_draft(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if request.args:
+            abort(400, "Case preparation does not accept query parameters")
+        if request.mimetype != "application/json":
+            abort(415, "JSON source-reference selection required")
+        try:
+            value = json.loads(request.get_data().decode("utf-8"),
+                               parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            minutes, _ = validate_selection(value, settings.workspace)
+        except ValueError as error:
+            LOG.warning("Rejected out-of-contract case selection; request content not logged")
+            abort(400, str(error))
+        context = None
+        if value.get("includeImpact", False):
+            try:
+                context = (context_loader() if context_loader is not None else
+                           read_input(Path(__file__).with_name("candidate_context.json")))
+                valid_from, _ = checked_context(context)
+                if context["status"] != "review-required" or valid_from > datetime.now(timezone.utc):
+                    raise ValueError("Only currently valid unreviewed candidate context is accepted")
+            except (OSError, ValueError, KeyError, TypeError):
+                LOG.exception("Candidate impact context unavailable or invalid")
+                abort(503, "Candidate impact context unavailable or invalid; no draft prepared")
+        body = query_snapshot(minutes)
+        if body["sourceErrors"]:
+            abort(503, "Evidence query is partial; no draft prepared")
+        try:
+            now = datetime.now(timezone.utc)
+            packet = (build_impact_draft(selected_case_input(value, body, settings.workspace), context, now)
+                      if context is not None else prepare_selection(value, body, settings.workspace, now))
+        except SelectionUnavailable as error:
+            abort(409, str(error))
+        except (ValueError, KeyError, TypeError):
+            LOG.exception("Requeried case evidence failed contract verification")
+            abort(503, "Requeried evidence failed contract verification; no draft prepared")
+        return jsonify(packet)
+
+    return app
+
+
+def from_environment():
+    settings = PortalSettings(
+        audience=os.environ["EVIDENCE_API_AUDIENCE"], client_id=os.environ["EVIDENCE_SPA_CLIENT_ID"],
+        workspace=os.environ["EVIDENCE_WORKSPACE_ID"], origin=os.environ["EVIDENCE_PORTAL_ORIGIN"],
+        readers=json.loads(os.environ["EVIDENCE_READERS"]),
+        hosting_mode=os.environ.get("EVIDENCE_HOSTING_MODE", "direct-tls"),
+    )
+    credential = ManagedIdentityCredential()
+    provider = MonitorEvidence(settings.workspace, credential)
+    endpoint = os.environ.get("EVIDENCE_IQ_COSMOS_ENDPOINT", "")
+    version = os.environ.get("EVIDENCE_IQ_CONTEXT_VERSION", "")
+    if bool(endpoint) != bool(version):
+        raise ValueError("IQ requires both an admitted Cosmos endpoint and pinned context version")
+    if version and version != "1.0.0":
+        raise ValueError("Only the admitted existing context version 1.0.0 may be read")
+    iq_provider = (UtilityIQ(CosmosContext(PrivateContextContainer(endpoint, version, credential)),
+                             provider, settings.workspace) if endpoint else None)
+    return create_app(settings, provider, iq_provider=iq_provider)

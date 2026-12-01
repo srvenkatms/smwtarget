@@ -13,9 +13,10 @@ import uuid
 from pathlib import Path
 
 import bicep_artifacts
+from target_profile import load_target
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = json.loads((ROOT / "config" / "environment.json").read_text())
+CONFIG = load_target(ROOT / "config" / "environment.json")
 SUBSCRIPTION = CONFIG["subscriptionId"]
 TENANT = CONFIG["tenantId"]
 GROUPS = CONFIG["resourceGroups"]

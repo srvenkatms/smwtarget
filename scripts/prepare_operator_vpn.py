@@ -11,9 +11,10 @@ NS = "http://schemas.datacontract.org/2004/07/"
 XSI = "http://www.w3.org/2001/XMLSchema-instance"
 DNS_SERVER = "10.60.3.4"
 DNS_SUFFIX = ".site.swutgt.internal"
+CLOUD_DNS_SUFFIXES = (DNS_SUFFIX, ".azurecr.io", ".azurecontainerapps.io")
 
 
-def prepare(content, settings):
+def prepare(content, settings, *, cloud_dns=False):
     if len(content) > 100000 or b"<!DOCTYPE" in content.upper() or b"<!ENTITY" in content.upper():
         raise ValueError("Unexpected VPN XML; content withheld")
     root = ET.fromstring(content)
@@ -31,24 +32,28 @@ def prepare(content, settings):
     if (set(config.attrib) - {f"{{{XSI}}}nil"}
             or any(child.tag not in {tag("dnsservers"), tag("dnssuffixes")} for child in config)):
         raise ValueError("Other existing client settings are preserved; DNS-only preparation is unsupported")
-    for parent, child, value in (("dnsservers", "dnsserver", DNS_SERVER),
-                                 ("dnssuffixes", "dnssuffix", DNS_SUFFIX)):
+    suffixes = CLOUD_DNS_SUFFIXES if cloud_dns else (DNS_SUFFIX,)
+    for parent, allowed in (("dnsservers", ([DNS_SERVER],)),
+                            ("dnssuffixes", ([DNS_SUFFIX], list(suffixes)))):
         existing = config.find(tag(parent))
         if existing is not None:
-            if [entry.text for entry in existing] != [value]:
+            if [entry.text for entry in existing] not in allowed:
                 raise ValueError("Different existing client DNS settings are preserved, not overridden")
     # Native import requires the original provider framing, not an XML reserialization.
+    # Data-contract members must be emitted in their alphabetical wire order.
+    suffix_xml = "".join(f"<dnssuffix>{suffix}</dnssuffix>" for suffix in suffixes)
     replacement = (
         "<clientconfig>\n"
+        f"    <dnssuffixes>{suffix_xml}</dnssuffixes>\n"
         f"    <dnsservers><dnsserver>{DNS_SERVER}</dnsserver></dnsservers>\n"
-        f"    <dnssuffixes><dnssuffix>{DNS_SUFFIX}</dnssuffix></dnssuffixes>\n"
         "  </clientconfig>"
     ).encode("utf-8")
     updated, config_count = re.subn(
         rb"<clientconfig\b[^>]*(?:/>|>.*?</clientconfig>)",
         lambda match: replacement, content, flags=re.DOTALL)
+    profile_name = "smwtarget swutgt Private evidence" if cloud_dns else "smwtarget swutgt Phase 1"
     updated, name_count = re.subn(rb"<name>[^<]*</name>",
-        b"<name>smwtarget swutgt Phase 1</name>", updated)
+        f"<name>{profile_name}</name>".encode("utf-8"), updated)
     if config_count != 1 or name_count != 1:
         raise ValueError("Unsupported export formatting; original VPN material preserved")
     ET.fromstring(updated)
@@ -57,8 +62,13 @@ def prepare(content, settings):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--zip", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--zip", type=Path)
+    source.add_argument("--profile", type=Path, help="Existing genuine profile; only with --cloud-dns")
+    parser.add_argument("--cloud-dns", action="store_true", help="Prepare a separate private-evidence DNS profile")
     args = parser.parse_args()
+    if args.profile and not args.cloud_dns:
+        parser.error("--profile requires --cloud-dns; the original exported-profile path is unchanged")
     lifecycle.context()
     group = lifecycle.az("group", "show", "--name", lifecycle.GROUPS[2])
     lifecycle.assert_owned(group)
@@ -67,12 +77,20 @@ def main():
     settings = gateway["vpnClientConfiguration"]
     if settings["aadTenant"].rstrip("/") != f"https://login.microsoftonline.com/{lifecycle.TENANT}":
         raise ValueError("Target gateway tenant does not match the allowed tenant")
-    with zipfile.ZipFile(args.zip) as archive:
-        info = archive.getinfo("AzureVPN/azurevpnconfig.xml")
-        if info.file_size > 100000 or info.flag_bits & 1:
-            raise ValueError("Unexpected exported VPN archive; nothing extracted")
-        content = prepare(archive.read(info), settings)
-    output = lifecycle.ROOT / ".local" / "operator-vpn" / "azurevpnconfig-preserved.xml"
+    if args.profile:
+        path = args.profile.resolve()
+        if (args.profile.is_symlink() or not path.is_relative_to(lifecycle.ROOT / ".local" / "operator-vpn")
+                or path.stat().st_size > 100000):
+            raise ValueError("Only the bounded existing owner-local Target profile is supported")
+        content = prepare(path.read_bytes(), settings, cloud_dns=True)
+    else:
+        with zipfile.ZipFile(args.zip) as archive:
+            info = archive.getinfo("AzureVPN/azurevpnconfig.xml")
+            if info.file_size > 100000 or info.flag_bits & 1:
+                raise ValueError("Unexpected exported VPN archive; nothing extracted")
+            content = prepare(archive.read(info), settings, cloud_dns=args.cloud_dns)
+    filename = "azurevpnconfig-private-evidence.xml" if args.cloud_dns else "azurevpnconfig-preserved.xml"
+    output = lifecycle.ROOT / ".local" / "operator-vpn" / filename
     if output.is_symlink() or output.parent.is_symlink():
         raise ValueError("Prepared VPN path must not be a symbolic link")
     output.parent.mkdir(parents=True, exist_ok=True)

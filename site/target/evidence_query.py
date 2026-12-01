@@ -1,0 +1,130 @@
+"""Fixed cloud query families with private-address-pinned TLS and no redirects."""
+from datetime import datetime, timezone
+import http.client
+import ipaddress
+import json
+import logging
+import socket
+import ssl
+import uuid
+
+from .evidence import COLUMNS, UTILITY, VM_IDS, normalize, response
+
+HOST = "api.loganalytics.azure.com"
+SCOPE = "https://api.loganalytics.io/.default"
+LOG = logging.getLogger(__name__)
+
+
+class SourceUnavailable(RuntimeError):
+    pass
+
+
+class PrivateConnection(http.client.HTTPSConnection):
+    def connect(self):
+        addresses = {item[4][0] for item in socket.getaddrinfo(self.host, 443, type=socket.SOCK_STREAM)}
+        network = ipaddress.ip_network("10.60.2.0/24")
+        if not addresses or not all(ipaddress.ip_address(value) in network for value in addresses):
+            raise SourceUnavailable("Cloud DNS is not exclusively in the managed private endpoint subnet")
+        raw = socket.create_connection((sorted(addresses)[0], 443), self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+        except (OSError, ssl.SSLError):
+            raw.close()
+            raise
+
+
+def query_text(family, minutes):
+    if type(minutes) is not int or not 1 <= minutes <= 60:
+        raise ValueError("Query window outside bounds")
+    if family in ("process", "audit", "health"):
+        selection = {
+            "process": '(Source == "plant" and Kind == "process")',
+            "audit": '(Source == "hmi" and Kind == "hmi-audit")',
+            "health": '((Source == "hmi" and Kind == "hmi-health") or (Source == "edge" and Kind == "collection-error"))',
+        }[family]
+        return f"""
+TargetEvidence_CL
+| where TimeGenerated > ago(1d) and ObservedAt between (ago({minutes}m) .. now())
+| where UtilityId == "{UTILITY}" and SchemaVersion == "1" and Simulation == true
+| where {selection}
+| extend IngestedAt=ingestion_time()
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by ObservedAt desc
+| project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=""
+"""
+    if family != "hosts":
+        raise ValueError("Unsupported query family")
+    ids = ",".join(json.dumps(value) for value in VM_IDS.values())
+    return f"""
+union
+(Heartbeat | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(), _ResourceId,
+ Kind="heartbeat", Payload=tostring(pack("computer", Computer, "category", Category))),
+(Syslog | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(), _ResourceId,
+ Kind="syslog", Payload=tostring(pack("computer", Computer, "severity", SeverityLevel, "message", SyslogMessage))),
+(Event | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(), _ResourceId,
+ Kind="windows-event", Payload=tostring(pack("computer", Computer, "eventId", EventID, "log", EventLog, "message", RenderedDescription)))
+| where ObservedAt between (ago({minutes}m) .. now()) and _ResourceId in~ ({ids})
+| extend Source=replace_string(tostring(split(tolower(_ResourceId), "/")[-1]), "vm-tgt-", ""),
+ EventId=hash_sha256(strcat(_ResourceId, "|", ObservedAt, "|", Kind, "|", Payload))
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by ObservedAt desc
+| project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=_ResourceId
+"""
+
+
+class MonitorEvidence:
+    def __init__(self, workspace, credential):
+        self.workspace = str(uuid.UUID(workspace))
+        self.credential = credential
+
+    def query(self, family, minutes):
+        connection = PrivateConnection(HOST, timeout=20, context=ssl.create_default_context())
+        try:
+            # Validate and pin private DNS/TLS before obtaining or sending a token.
+            connection.connect()
+            token = self.credential.get_token(SCOPE).token
+            connection.request("POST", f"/v1/workspaces/{self.workspace}/query",
+                               body=json.dumps({"query": query_text(family, minutes), "timespan": "P1D"}),
+                               headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+            result = connection.getresponse()
+            if result.status != 200:
+                raise SourceUnavailable(f"Monitor query failed with HTTP {result.status}")
+            raw = result.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise SourceUnavailable("Monitor response exceeds bounded size")
+            body = json.loads(raw)
+        except (OSError, http.client.HTTPException) as error:
+            raise SourceUnavailable("Private Monitor transport failed; no public fallback") from error
+        finally:
+            connection.close()
+        if not isinstance(body, dict) or body.get("error"):
+            raise SourceUnavailable("Monitor returned an error or partial result")
+        tables = body.get("tables")
+        if (not isinstance(tables, list) or len(tables) != 1
+                or not isinstance(tables[0], dict)
+                or tables[0].get("name") != "PrimaryResult"
+                or not isinstance(tables[0].get("columns"), list)
+                or not all(isinstance(column, dict) for column in tables[0]["columns"])
+                or [c.get("name") for c in tables[0].get("columns", [])] != list(COLUMNS)
+                or not isinstance(tables[0].get("rows"), list)
+                or len(tables[0]["rows"]) > 250):
+            raise SourceUnavailable("Monitor result violates the bounded evidence schema")
+        return tables[0]["rows"]
+
+    def snapshot(self, minutes):
+        now, records, failures = datetime.now(timezone.utc), [], set()
+        for family in ("process", "audit", "health", "hosts"):
+            try:
+                rows = self.query(family, minutes)
+                now = datetime.now(timezone.utc)
+                normalized = [normalize(row, self.workspace, now) for row in rows]
+                allowed = {"process": {"process"}, "audit": {"hmi-audit"},
+                           "health": {"hmi-health", "collection-error"},
+                           "hosts": {"heartbeat", "syslog", "windows-event"}}[family]
+                if any(record["kind"] not in allowed for record in normalized):
+                    raise ValueError("Query returned a record outside its source family")
+                records.extend(normalized)
+            except (SourceUnavailable, ValueError, TypeError, KeyError):
+                LOG.exception("Evidence source failed validation/query: %s", family)
+                failures.add(family)
+        return response(records, self.workspace, minutes, now, failures)

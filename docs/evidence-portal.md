@@ -1,0 +1,820 @@
+# Private evidence portal and source-only IQ/case layers
+
+This implements the contracts, API and process/security views of the working-demo
+list. **Code and offline fixtures are not live deployment or acceptance.** The
+existing plant, HMI, collector, identities, routes and main-workflow federation
+are unchanged. Perception setup and its dependent demonstration are currently
+parked; non-Perception source work continues without substituting fixtures for
+genuine findings. No restart or new deployment is implied.
+
+| Step | Implemented boundary | Still required for live acceptance |
+|---|---|---|
+| 6: evidence/asset contract | Versioned utility/source asset IDs, UTC observation/ingestion times, original record references, units, freshness, delivery and coverage | Review actual asset/host relationships before impact correlation; `seed/context.json` alone is not proof of an approved live mapping |
+| 7: evidence API | Delegated Entra access token, exact tenant/audience/SPA client, reader role/scope and independent server-side utility assignment; four fixed bounded query families | Approved cloud host, app registration/consent, managed-identity read permissions, private DNS/TLS and actual query validation |
+| 8: process view | Read-only tank/pump/sensor/OpenPLC design and collected register values; fresh/timely-only animation; explicit failed/stale/delayed states | Actual authenticated private-cloud display and feed-loss/staleness acceptance |
+| 9: activity/security view | Genuine HMI audit and selected owned-VM Monitor records where queries succeed; distinct source coverage and record references | Actual live queries, reader access and denial checks; approved supported native Defender/Perception finding adapters remain unavailable |
+
+## Workspace navigation and cards
+
+The light workspace uses an icon-and-label left navigation, grouped into
+Observe, Understand and Review. It selects the existing Process overview,
+Security & activity, IQ assets & history, Document review and Case drafts views;
+the page heading and accessible current-page state follow the selection.
+Process measurements, the read-only diagram and feed coverage remain separate
+cards. At narrow widths navigation moves above the content and cards stack.
+A keyboard skip link reaches the main workspace.
+
+This is a presentation change, not new agents, Perception enablement, equipment
+controls or authorization. Existing sign-in, freshness, source-error and
+review-required states remain visible. `scripts/preview_evidence.py` renders a
+clearly labeled disconnected layout preview with sign-in disabled; preview
+readings are fixtures, not deployed telemetry.
+
+## Contract and evidence semantics
+
+`site/target/evidence.py` normalizes records without replacing native source
+tables. Each record identifies `utilityId`, `sourceAssetId`, `sourceKind`,
+`observedAt`, `ingestedAt`, `eventId`, payload, and its original workspace/table
+reference. Observation time determines freshness, not query time. Transport
+delays greater than five minutes are marked **delayed**, not proven replay:
+the current source schema does not carry a replay marker.
+
+Process measurements are simulated even when real OpenPLC/Modbus reads produced
+them. HMI audit is genuine application evidence despite the original pipeline's
+`Simulation=true` lab-envelope field. An HMI login/source address is not an
+Entra sign-in/MFA verdict or VPN session. An intent/HTTP result is not independent
+process readback. Host `Heartbeat`, `Syslog`, and `Event` are not native Defender
+findings. A heartbeat is not proof that PLC/HMI services are functioning.
+
+The logical `plc-01`, `hmi-01` and `edge-01` sources follow the existing lab
+inventory. Host events retain exact owned ARM resource IDs. Equipment/host
+relationships remain `review-required`; this release does not infer a causal
+security-to-plant connection or activate an unreviewed context version.
+
+Four source queries return at most 250 records each, for a user-selected
+1-60-minute observation window within a one-day ingestion scan. Deduplication
+uses source event IDs; host IDs hash selected source fields. This is a bounded
+view, not complete historical or forensic coverage. Missing records are labeled
+`no-records-in-window`. Errors/partial results/invalid records produce explicit
+source errors and HTTP 503, never an empty healthy result.
+
+Native Defender and Perception are explicitly **unavailable** in this API.
+Existing native acceptance does not supply a live adapter, a new connector,
+export authorization, or a Perception finding. Entra/MFA/VPN feeds and utility
+assessments are also explicitly unavailable/not implemented.
+
+## Connected IQ context and history: source only
+
+The **IQ assets & history** tab connects a versioned asset lookup, direct candidate
+relationships and tag-associated process samples through
+`GET /api/utilities/utility-demo-001/iq/assets/<assetId>?contextVersion=1.0.0&windowMinutes=15`.
+This is the first read slice of Utility IQ, **not the full reasoning/document
+retrieval platform or a live rollout**.
+
+`target.iq.CosmosContext` uses only an SDK container's scoped point-read interface
+for `context-<version>` with partition key `utility-demo-001`, matching the existing
+`target/context` container and immutable publication format. It never queries
+across partitions, lists documents, upserts or writes. The document's scope,
+version, schema, canonical SHA-256, typed/tag bindings, bounded labels and
+effective UTC date are revalidated. No `latest`, inferred active version, seed
+fallback or reviewer-authority claim is accepted. Even submitted `approved`
+metadata remains independently **approval-unverified**.
+
+`target.iq.UtilityIQ` combines that context with the existing four fixed Monitor
+KQL queries: 1-60 minutes of observations, one-day ingestion scan, 250 records per
+family. **KQL runs in Log Analytics, not in this Cosmos DB for NoSQL account.**
+Returned samples are chronological and retain minimized original citations,
+observation/ingestion times, freshness and delivery. Pre-context observations
+are marked `outside-context-validity`; other tag associations are
+`review-required`. This is not complete history, interpolation, native security
+finding retrieval or proven causal correlation. Failed families remain explicit
+partial results/HTTP 503, not empty healthy results.
+
+The API reuses the exact private origin, delegated reader and server-side utility
+assignment. It accepts only one explicit bounded version/window; arbitrary KQL,
+foreign scope and writes are rejected. The UI displays candidate mappings,
+relationships, sample/citation tables and the actual fixed KQL plan as text.
+Edits, window changes, sign-out and expiry invalidate its results; late responses
+cannot restore them. Nothing is persisted in browser storage.
+
+**The production environment factory intentionally does not configure the IQ
+backend.** `create_app(..., iq_provider=...)` supplies an explicitly configured
+server-side adapter for source integration/validation; the ordinary factory
+returns HTTP 503 for IQ queries, without consuming seed data. Enabling it later
+requires a separately admitted exact owned Cosmos container/private transport,
+bounded runtime access, approved scope/configuration and newly admitted runtime
+image. The existing context-publisher grant is **context publication only**, not
+portal read authority or case-write authority. No grants, context publication,
+cloud queries, deployment or restart occurred for this source slice.
+
+Rich history, reviewed active-context resolution, durable cases/review/audit,
+document retrieval and advisory roles remain separate unfinished layers.
+The [document knowledge source slice](document-knowledge.md) now provides
+bounded local document/entity-reference extraction and hash-bound cited review
+previews; it does not enable reviewed publishing or live approved retrieval.
+
+## Non-Perception live preparation: not yet deployed
+
+An explicitly approved cloud-only rollout may supply
+`evidencePortal.cloudOnlyDeployment` with `approvalReference`,
+`keepSiteParked: true`, `credentialChanges: false`, `casePersistence: false`
+and `perception: false`. It requires reviewed monthly costs and all existing
+prerequisites except external credential-backup verification, which stays
+unverified. It cannot carry a `liveTrial` admission or use cost deferral.
+The portal checks that the four owned VMs and retained firewall are parked
+before operations and after publication/hosting, and hosting must reuse
+verified existing owned Entra access. Only the separately admitted context
+read role is added; no secret access or native power operation is performed.
+Ordinary native resume, trials and destructive recreation retain their full
+backup gate. Cloud-only acceptance uses stored evidence, not fresh plant
+telemetry, and does not establish backup/restore or full-demo acceptance.: not yet deployed
+Use `deploy --reuse-existing-access` for this admitted hosting-only rollout.: not yet deployed
+
+The runtime can now explicitly bind the existing Cosmos `context` container to
+the IQ asset/history view. This is opt-in: both `EVIDENCE_IQ_COSMOS_ENDPOINT` and
+`EVIDENCE_IQ_CONTEXT_VERSION=1.0.0` are required. Without them the IQ backend
+remains unavailable. Direct REST point reads reuse the Monitor private-address
+TLS connection, validate the managed `10.60.2.0/24` endpoint subnet before
+obtaining an Entra token, reject redirects, and do not retry or fall back to
+public SDK transport. Only `context-1.0.0` in `utility-demo-001` is readable;
+responses are bounded to 128 KB and the existing publication/hash checks apply.
+Submitted approval metadata still does not prove approval or active-version
+authority.
+
+`evidencePortal.iqContextRead` admits exactly `accountName`, `contextVersion`
+(`1.0.0`) and `approvalReference`. Preflight checks the actual owned private
+Cosmos foundation. The optional `evidence-portal` IaC path grants its existing
+query identity metadata/item-read permission on `target/context` only; it
+does not grant item queries, case access, writes or publication. Hosting
+verification independently checks the configured endpoint/version and exact
+Cosmos role definition/assignment.
+
+For a rollout without cost deferral, supply `evidencePortal.monthlyCostPolicy`
+in the existing complete on-demand estimate format. It is mutually exclusive
+with `costReviewDeferredReference` and must pass the same reviewed, within-budget
+monthly checks as protected resume; disposable waivers remain rejected.
+Deployment receipts distinguish reviewed estimated costs from a deferral, and
+neither establishes a spending cap or live acceptance.
+
+The selected next trial is 60 minutes including recovery/acceptance, followed
+by parking the four VMs/firewall. Case persistence and Perception remain off.
+This source change is not a deployment or permission grant. Fresh tested image
+and IaC artifacts, complete cost review, fresh retained-network admission and
+explicit startup of the currently stopped VMs are still required before live
+acceptance. Older pause receipts whose original states were all stopped must
+not be rewritten to claim they were running.
+
+Paused-firewall source upgrades use `firewall_power.revalidate_paused` only
+after verifying the unchanged original plan/receipt, current retained traffic
+policy, resource/VM generations, diagnostics and all-deallocated state. The
+original receipt stays unchanged. A separate recovery receipt records the
+original hashes and independently observed current-source plan; subsequent
+guards check that provenance. Target/firewall IaC changes, prior running
+intent, drift and replacement of a recovery receipt are rejected.
+
+`scripts/live_demo.py` requires a separate exact four-VM startup admission,
+the reviewed monthly policy, and final parking. It records a 60-minute deadline
+before recovery, reserves the second half for cleanup, and does not reinterpret
+old stopped-state receipts as running intent. All four matching VM generations
+are parked in cleanup; the guarded native firewall rollback then parks the
+firewall. Exceptions or expired acceptance time do not skip cleanup. A receipt
+distinguishes acceptance-signal arrival from independently verified live
+acceptance, and explicitly reports incomplete cleanup or a missed planned
+deadline. Azure processing time and billing are not capped by this controller.
+There is no implicit repeat trial, recurring schedule, case persistence or
+Perception invocation.
+
+An unchanged portal origin/API/reader policy can be redeployed with
+`deploy(..., reuse_existing_access=True)` after independent existing-access
+checks before and after hosting deployment. This path performs no Graph
+permission regrant; it fails closed on access drift.
+
+## Source-only case draft preparation: step 11
+
+`target.case_handoff` prepares a minimized, source-cited **offline draft**, not a
+live case service, reviewed finding, Utility IQ assessment or Perception adapter.
+It accepts one input object containing `caseId`, `workspaceId`, `title`, `summary`
+and 1-100 normalized `records` from the evidence contract. Case/workspace IDs
+must be canonical GUIDs. The existing evidence normalizer rechecks utility,
+asset, source, original record reference and timestamps; freshness/delivery are
+recomputed rather than trusting supplied health labels. Duplicate citations,
+empty queries, unsupported findings and supplied approval fields are rejected.
+
+With the application on `PYTHONPATH`, prepare a new local file:
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path site).Path
+python -m target.case_handoff --input <local-input.json> --output <new-local-draft.json>
+```
+
+The output omits raw payloads, actor/session details and hidden reasoning, retains
+original source locators and includes a SHA-256 of the exact draft content.
+Human-authored title/summary are data, not instructions; do not put credentials,
+tokens or unnecessary personal data in them. Structural validation and the
+content hash do **not** verify source authenticity, remote record existence,
+caller authority or an approved equipment relationship. Drafts always require
+human review and never authorize external sharing or claim delivery.
+
+Step 11 remains partial: authenticated case-write/review permissions, durable
+cloud case/audit storage, conditional transitions and genuine Perception handoff
+acceptance are not implemented by this builder. A future rollout must rebuild
+and admit its runtime image after this application-source change.
+
+### Case workspace and stateless preparation: source only
+
+The portal source now includes a **Case drafts** view and
+`POST /api/utilities/utility-demo-001/case-drafts`. This is stateless derivation
+of authorized evidence, **not a case write**: the existing delegated
+`Evidence.Read` / `Evidence.Reader` and server-side utility assignment apply.
+All other non-read API methods remain denied. No case writer/reviewer role,
+cloud store, grant, external send, agent or PLC control is introduced.
+
+The exact request fields are `windowMinutes` (an integer string from 1 to 60),
+`title` (1-200 characters), `summary` (1-2000 characters), and `citations`
+(1-100 unique objects with `workspaceId`, `table`, `recordId`), with an optional
+boolean `includeImpact` (default false). Whitespace-only
+titles/summaries are rejected. Requests are capped at 32 KiB; duplicate JSON
+fields, arbitrary query parameters, foreign workspaces/tables, measurements and
+approval claims are rejected before any cloud query. The HTTPS origin and
+bearer-token boundary remain enforced; no cookie authentication or CORS is added.
+
+The server re-queries the four existing bounded evidence families, finds each
+selected source locator, then reuses the draft validator with a server-issued
+case ID and current UTC time. It does not trust browser-supplied records.
+Incomplete source queries fail with HTTP 503; references no longer present in
+the window fail with HTTP 409 and require refresh/reselection. The response
+retains the original **structure-and-scope-only** validation and unverified
+source-authenticity/review flags: retrieval through Monitor is not independent
+proof of the underlying observation. Empty evidence is not a finding.
+
+The workspace displays the minimized packet as text and permits an explicit
+local JSON download, not case submission or authorized external sharing.
+Changing selection, title, summary or window invalidates the prepared packet;
+sign-out and session expiry clear the packet and author text. Late responses
+cannot restore it. Automatic evidence refresh waits while preparation is in
+flight; manual refresh still invalidates it. No draft or token is stored in
+browser persistence.
+
+This workspace/route is **implemented and locally tested, not deployed or
+live-accepted**. The currently deployed image remains unchanged. Its default
+version-one packet does not perform utility-impact assessment; the caller must
+explicitly request the candidate version-two assessment described below. Durable review/history and approved
+context must be implemented and authorized before claiming a reviewed case.
+
+### Create-only case envelope and creation audit: source only
+
+`target.case_store` adds an **unwired** Cosmos `target/cases` adapter. Its input
+is the existing server-side normalized case contract, not a caller-supplied sealed
+packet, actor, approval or retention policy. It reuses `build_draft` or the
+optional existing version-two impact builder, scoped to the configured workspace.
+The resulting record contains only the minimized unreviewed packet and an initial
+creation-audit record in **one Cosmos item**, partitioned by `utilityId`.
+The packet is stored as canonical JSON text (`packetJson`), so Cosmos numeric
+normalization cannot change a sealed value's representation or invalidate its
+hash. Case and audit metadata remain structured; this adds no Blob write.
+An envelope SHA-256 binds the packet, audit and explicit unresolved-admission
+fields; the existing packet hash continues to bind the draft itself.
+
+The adapter uses `create_item` only. An existing draft ID fails explicitly even
+for identical content: no upsert, overwrite, implicit idempotency, retry-as-a-new-ID
+or automatic conflict resolution. Exact returned content is checked before
+issuing a creation receipt. Transport failures or mismatching responses can mean
+the item exists; the outcome remains unavailable pending independent exact-ID
+verification, not a success-shaped fallback.
+
+The audit uses an application pre-create timestamp, not a claimed database commit
+time. Actor and reviewer authority are unavailable, not inferred from source
+metadata or `Evidence.Reader`. Runtime write admission and retention are
+unresolved. No TTL, owner assignment, approval, review transition, audit append,
+deletion or retention guarantee is introduced. Application create-only behavior
+is **not WORM storage** and does not prove that other principals cannot mutate
+or delete records.
+
+There is no runtime factory, CLI or HTTP write route wired to this adapter.
+Stateless preparation still does not save a case. Actual persistence requires
+separate authenticated write admission, scoped private Cosmos configuration,
+runtime grants, retention/history policy and admitted deployment. None was
+enabled, granted, published, deployed or live-tested by this source work.
+
+## Source-only bounded utility-impact draft: step 12
+
+The offline case builder can be paired with `scripts/utility_impact.py`:
+
+```powershell
+python scripts\utility_impact.py --input <case-input.json> --context seed\context.json --output <new-impact-draft.json>
+```
+
+This reuses the existing context validator and case/evidence contracts. It
+compares simulated tank level and chlorine residual with version-one demo alert
+bounds from `infra/data.bicep`: tank level below 10 or above 95 percent, and
+residual below 0.2 or above 4 mg/L. Values exactly on those bounds are within
+the demo bounds. These are **not drinking-water standards, operating advice,
+proof of equipment health, or confirmed operational harm**.
+
+The resulting version-two case draft includes original evidence references,
+minimal process values/units, recomputed freshness/delivery, context version/hash,
+and candidate equipment mappings. Missing mappings, observations before context
+validity, and historical/delayed-only evidence stay explicit. Context approval
+fields are submitted claims, not verified reviewer authority; even a document
+marked approved does not produce an approved impact or causal cyber finding.
+The current seed remains review-required. No relationship traversal, security
+finding adapter, cloud query/write, case persistence or external sharing is added.
+
+The hash binds the entire resulting case and assessment. Inputs are bounded,
+duplicate JSON fields are rejected and existing output files are not overwritten.
+Step 12 is **partial, source-only**: independently reviewed/version-valid live
+mappings, authorized human review, private case UI and genuine Perception-to-
+utility acceptance remain required. Full Utility IQ is not implemented.
+
+### Candidate-impact option in the case workspace: source only
+
+The **Include unreviewed demo-bound impact draft** checkbox adds
+`includeImpact: true` to the stateless case-preparation request. The server uses
+the **same** pure context validator and impact builder as the offline CLI;
+`scripts/publish_context.py` still exposes the same validation function, and its
+approved publication/credential/lifecycle gates are unchanged. Runtime modules
+do not import the deployment scripts or publication credentials.
+
+`site/Dockerfile` packages `seed/context.json` as
+`target/candidate_context.json`. This is an image-bound **candidate**, not an
+active Cosmos/Blob version, approval receipt or independently reviewed live
+mapping. The API accepts only a currently valid, UTC-qualified, review-required
+candidate with no approval claims, using the existing tag/register/unit/typed
+entity checks. Callers cannot supply context, bounds, reviewer identity or
+approval. Missing, malformed, foreign, future or claimed-approved candidate
+context returns HTTP 503 **before** querying cloud evidence. It never falls
+back to blank or invented context. Ordinary version-one draft preparation
+does not load or require this file.
+
+After re-query, the same source selection becomes a version-two case packet
+whose hash binds both citations and assessment. The UI shows cited simulated
+tank/chlorine values, version-one demo conditions, candidate mapping/review state,
+context version/hash, freshness at preparation and delivery. Historical/delayed
+and no-process coverage remain explicit; a host-only case cannot become a
+process-impact finding. Invalid/approved/foreign response claims are rejected.
+Changing the impact option invalidates the draft just like other edits.
+
+Neither bounds comparisons nor a context hash verify operational harm, water
+safety, equipment health, cyber causation, reviewer authority or a Perception
+finding. The earlier review/persistence/sharing/deployment gates remain. No
+context version is published or activated. Image admission now also compares
+`seed/context.json` with the successful immutable build source; changing the
+candidate requires a newly tested/admitted image, not receipt rebinding.
+
+## Identity and hosting gates
+
+### Current approved deployment path
+
+The user subsequently directed deployment with the monthly cost review
+**deferred**, selected the admin human reader, and approved only dashboard
+identity access, own-API SPA preauthorization, human assignment and separate
+private ACR-pull/bounded query identities. The monthly estimate is still
+unreviewed; no hard spending cap or unattended eight-hour shutdown is claimed.
+These current approvals supersede the historical cost-only hold for this
+particular rollout, not for arbitrary future services or broader access.
+
+The guarded `evidence-portal` and `evidence-permissions` roots are now admitted
+to source-bound Bicep artifacts. From clean committed source and the approved
+human context, `scripts\evidence_portal.py` supports independent `publish`,
+`deploy` and `verify-private` stages using an exact-target manifest. The manifest
+requires separate current hosting/reader/runtime/own-API references and an
+explicit `costReviewDeferredReference`; it never marks costs reviewed.
+
+```powershell
+python scripts\evidence_portal.py publish --manifest <approved-manifest> --archive <verified-image-archive>
+python scripts\evidence_portal.py deploy --manifest <approved-manifest>
+python scripts\evidence_portal.py verify-private --manifest <approved-manifest>
+```
+
+Publication requires the successful immutable image build, unchanged application
+source, verified archive/loaded-image identity, actual limited-listener tests,
+and private DNS/TLS for the owned public-disabled registry and data endpoints.
+Registry login/push uses a temporary isolated Docker credential directory and
+the already selected local engine; it does not replace shared Docker settings
+or retain the registry login.
+Deployment refuses caller-supplied unverified image digests and consumes only
+its private publication receipt. Hosting and scoped runtime roles are Bicep;
+the generated origin is then passed to separately approved owned Graph Bicep.
+Owned Graph configuration runs in two verified stages: define the API scope,
+human role and assignments with `preauthorize=false`, read back the exact scope
+and access boundary, then apply `preauthorize=true` for the existing scope.
+Graph rejected preauthorization when its permission ID was introduced in the
+same application update; that failed update is not scope creation or consent.
+The first stage omits preauthorization rather than clearing an existing approved
+entry. Neither intermediate stage is live acceptance, and unexpected existing
+access remains a blocker.
+After a Graph failure with verified hosting outputs, use
+`python scripts\evidence_portal.py resume-access --manifest <approved-manifest>`.
+This requires the incomplete deployment receipt and independently rechecks the
+actual private host, image and bounded runtime grants before either Graph stage;
+it does not redeploy hosting or republish the image.
+The Log Analytics row attribute uses
+`UtilityId<$key_case_sensitive$>`, as shown in Microsoft's
+[granular-RBAC REST condition example](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/granular-rbac-use-case#build-restrictive-condition).
+Azure rejected the unqualified `record:UtilityId` attribute during the first
+hosting rollout even though the actual table contains a string `UtilityId`
+column. The explicit dictionary-key marker corrects that syntax without
+changing the principal, workspace, allowed tables or utility filter. Artifact
+admission rejects the unqualified form; compilation alone cannot prove a live
+role assignment or query authorization succeeded.
+The two credential-free enterprise applications are assignment-required and
+assigned only to the approved human. Only the SPA is preauthorized for this
+API's delegated scope; no Graph data permission, client secret, general
+tenant-wide consent or application permission is granted.
+
+Successful source admission or deployment is not live acceptance. The helper
+reads back actual app ownership, API/SPA scopes, preauthorization and exact
+human assignments; private verification checks private DNS/trusted HTTPS and
+unauthenticated denial. Actual authorized human sign-in, scoped fresh query
+results, stale/feed-loss behavior and effective no-plant isolation remain
+separate acceptance evidence. Failed Azure permission/condition deployment
+preserves its receipt and never retries with a broader role.
+
+The managed Container Apps infrastructure group is service-created and is not
+an arbitrary addition to the original three managed groups. Do not use the
+original full-destroy path without explicitly accounting for the hosted
+environment and its service-managed infrastructure. Provider registration,
+supported human VPN-client import and applicable licence prerequisites remain
+explicit manual prerequisites, not pretend IaC.
+
+The portal is a separate cloud application, **not a container on the HMI or
+another utility VM**. No host is deployed by this change. Before
+deployment, review the hosting SKU/region/cost, private ingress/routing/DNS,
+outbound Entra signing-key access, and source permissions. New hosting,
+registrations, consent, reader grants and managed-identity permissions require
+approval. Do not deploy these files through `finalize` or the HMI update.
+
+Two-stage Microsoft Graph Bicep follows the existing VPN registration pattern:
+`infra/entra/evidence-registration.bicep` creates the two owned single-tenant app
+registrations; `evidence-permissions.bicep` configures the API v2 access-token
+audience, admin-only delegated `Evidence.Read` scope, user-only `Evidence.Reader`
+role/approved assignments and exact SPA redirect URI. **Only the separately
+approved registration stage has been applied and read-back verified in the
+configured target; permissions and hosting remain undeployed.** Use the intended
+tenant and explicit reviewed parameters; capture
+actual app IDs from the first stage. Admin consent is a separate gated operation,
+not implied by application configuration. No client secret is needed for SPA PKCE.
+
+### Separately approved, non-billable registration stage
+
+The user subsequently approved **only** the two owned, single-tenant,
+credential-free registrations. `infra/evidence-registration.bicep` now admits
+that stage through exact target parameters and a default-false creation gate.
+The Graph module declares the signed-in creator as owner. This does not admit
+hosting, permissions, tenant consent, enterprise applications, provider
+registration or power changes; the paid deployment hold remains.
+
+From clean committed source, using only the separately approved human sign-in:
+
+```powershell
+python scripts\evidence_registration.py --manifest <exact-target-manifest> `
+  --approval-reference <owned-registration-approval-reference> `
+  --confirmation "CREATE swutgt-phase1 TWO OWNED EVIDENCE REGISTRATIONS"
+```
+
+The helper verifies actual registration authority, refuses foreign,
+credentialled, already-configured or differently owned apps, declares only the
+two application objects, and checks actual IDs and creator ownership against
+the IaC outputs. Its receipt distinguishes registration success from hosting,
+consent and reader/runtime grants. Partial failure preserves created objects
+for reviewed idempotent recovery; it never deletes applications or silently
+grants wider permissions. The owner is resolved from the approved current human
+context, not copied from the original tenant when preparing another target.
+
+### Tested image preparation without local Docker
+
+Owner-dispatched `.github/workflows/validate.yml` with `export-evidence-image=true`
+builds the runtime from the dispatched immutable source, runs the actual
+disconnected listener at the proposed CPU/memory limits, and exports that tested
+image with its image ID and archive SHA-256. The option defaults to false and
+does not export on ordinary pushes. Its one-day private repository artifact is preparation,
+not private ACR publication or deployment. It has no Azure login or write
+permissions. Verify the artifact against the successful run's source and
+printed archive hash before loading, repeating the listener checks and
+publishing through the private registry network. Do not enable public registry
+access to work around unavailable local Docker or artifact storage.
+
+For Docker engines that expose a platform config ID after load rather than the
+build engine's OCI index ID, use `verify_evidence_image.py --image <loaded-tag>
+--archive <archive> --archive-sha256 <successful-run-hash> --build-image-id
+<tested-build-id>`. It verifies the immutable archive hash and OCI descriptor
+chain to the saved Linux/amd64 configuration before accepting either identity
+representation; the actual disconnected listener checks still run.
+
+An approved hosting manifest must also declare the host, private HTTPS ingress,
+certificate references, scoped query identity and assignments. Do not silently
+use existing deployment/collector identities or broad subscription Reader.
+Source image must be digest-pinned after validation. No production host manifest
+is admitted to execution while the budget gate remains blocked. The offline
+hosting definitions below are validated separately from lifecycle artifacts.
+
+Required runtime configuration:
+
+| Variable | Meaning |
+|---|---|
+| `EVIDENCE_API_AUDIENCE` | API application GUID; exact audience of v2 access tokens |
+| `EVIDENCE_SPA_CLIENT_ID` | SPA application GUID; required token `azp` |
+| `EVIDENCE_WORKSPACE_ID` | Actual workspace customer GUID, not ARM resource ID |
+| `EVIDENCE_PORTAL_ORIGIN` | Exact reviewed HTTPS origin; direct TLS uses `.swutgt.internal`, ACA mode uses the generated `ca-swutgt-evidence.<environment>.westus3.azurecontainerapps.io` FQDN; no trailing slash |
+| `EVIDENCE_HOSTING_MODE` | `direct-tls` by default; `container-apps` only behind the declared isolated ACA ingress |
+| `EVIDENCE_READERS` | Server-side JSON map of approved Entra user object GUIDs to `["utility-demo-001"]`; role alone does not grant utility scope |
+| `EVIDENCE_TLS_CERT`, `EVIDENCE_TLS_KEY` | Required only for direct TLS; read-only external certificate/key paths, no keys committed |
+
+Run the existing runtime image with `python -m target.evidence_server`. The
+dedicated Gunicorn listener uses TLS on 8443, does not trust forwarded identity
+or scheme headers and disables request access logs to avoid logging OAuth codes.
+The approved ingress must preserve the exact external Host and validated TLS
+scheme, or use an explicitly reviewed adapter; no proxy-trust bypass is provided.
+Certificates must be valid/trusted for the private origin. OAuth callback/code
+queries must be redacted from any separately configured ingress access logs.
+The explicit ACA mode instead listens on HTTP 8080, requires an exact external
+Host plus the ACA-overwritten `X-Forwarded-Proto: https`, and does not rewrite the
+request from forwarded-host/address/identity headers. It is unsafe on an
+arbitrarily reachable HTTP listener: use it only with the declared internal
+environment, VPN ingress restrictions and no direct pod-port exposure.
+
+The API validates RS256 signatures against the fixed tenant's Microsoft signing
+keys, issuer/audience, expiration/not-before, delegated scope, user role, SPA client
+and user-object utility assignment. Missing/invalid authorization stops before
+cloud queries. Signing-key availability failure returns an explicit error. The
+browser uses authorization-code PKCE, keeps access tokens only in memory, clears
+callback parameters, and sign-out clears this view without signing out unrelated
+Microsoft sessions. This release supports assigned **users**, not group expansion
+or application agents. MFA/Conditional Access for this application needs its own
+approved tenant policy and live acceptance; VPN MFA does not prove application MFA.
+
+Only managed identity is used for Monitor queries. The hostname must resolve
+exclusively into `10.60.2.0/24`; TLS connects to that validated private address
+with the original hostname for certificate verification. No proxy, redirects,
+public fallback, CLI credentials, PLC access or arbitrary KQL endpoint exists.
+Reader tokens are never forwarded to Azure Monitor.
+
+## Offline preview and checks
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests\test_evidence.py tests\test_evidence_api.py tests\test_evidence_query.py
+node --test tests\evidence-ui.test.cjs
+.\.venv\Scripts\python.exe scripts\preview_evidence.py
+```
+
+The last command creates `.local/evidence-preview.html`, a self-contained,
+disconnected **fixture preview**, with sign-in disabled and no network calls.
+It does not read credentials, Azure records or the HMI. Fixture values are not
+acceptance evidence. Production files never use fixtures as a failure fallback.
+
+Coding and offline tests need no Target VPN. Human viewing of the deployed
+private portal requires VPN/private DNS and an independently assigned application
+role. Authorized CI runs can query inside approved private networking without the
+operator laptop VPN. Do not change corporate proxy, certificate or DNS settings.
+
+## Proposed live hosting: approval required
+
+The smallest candidate is **one Container App serving the API and both tabs**,
+in a new internal workload-profiles environment with only the Consumption
+profile. This is a proposal, not a deployed service or permission grant.
+The user approved the bounded host/access proposal, then retained the
+**$1,500/month budget and directed offline IaC/cost review only, no deployment**
+after the actual cost check failed. That later decision controls execution:
+no provider registration, app/identity creation, consent or grants have been
+performed for this portal.
+
+Read-only inventory confirms the Target tenant/subscription, the private West
+US 3 workspace, the existing Premium registry
+`acrtgtyrdoxikwabeak` in `rg-swutgt-u001-data`, and cloud VNet `vnet-cloud` in
+`rg-swutgt-platform`. The candidate dedicated subnet `10.60.5.0/27` is currently
+unused; recheck overlap, delegation and quota before deployment. The
+`Microsoft.App` provider is **NotRegistered**: registering this provider in the
+Target subscription is an explicit part of the requested hosting approval,
+not an operation performed by this proposal.
+
+### Hosting and access boundary
+
+- Place the environment, app and two new managed identities in the owned
+  platform group. Declare its dedicated cloud subnet, NSG/routes and private DNS
+  in IaC. No new UtilitySite VM, store, Search service or paid security feature.
+- Set the **environment internal** with public application access disabled.
+  App-level external HTTP ingress is needed for VPN/VNet clients to reach that
+  internal load balancer; app-level internal ingress would restrict access to
+  other apps in the environment. These two settings are not interchangeable.
+- Start at 0.25 vCPU/0.5 GiB, zero minimum and one maximum replica, single-revision
+  mode. Cold starts are accepted. Validate startup/memory/query concurrency before
+  accepting this size; stop for review rather than silently increasing it.
+  Revision transitions can temporarily overlap and incur additional usage.
+- Use the exact generated platform HTTPS FQDN/certificate with a private DNS
+  zone linked to the existing cloud VNet/resolver. Do not expose the application
+  to obtain a free custom-domain certificate. No additional ACA environment
+  private endpoint, Dedicated profile, planned-maintenance feature or NAT gateway.
+- Permit operator VPN HTTPS, required DNS, private Monitor/registry access and
+  documented Entra/platform egress. Explicitly deny application traffic to the
+  site VNet/PLC; do not break required platform health/control-plane ports.
+  Internal hosting still has a platform-managed public IP for **outbound**
+  connectivity; that is not a public application endpoint.
+- Record the ACA-managed infrastructure resource group as part of environment
+  ownership. Azure manages its load balancer and associated resources: do not
+  modify or directly delete this group. Extend lifecycle inventory to verify
+  its cleanup after approved environment deletion; existing teardown alone
+  does not prove this new environment reproducible or fully removed.
+
+### Least-privilege identity proposal
+
+Use a new system-assigned app identity for queries and a separate user-assigned
+identity for image pull. The query identity receives only
+`Microsoft.OperationalInsights/workspaces/query/read` and
+`Microsoft.OperationalInsights/workspaces/tables/data/read` in a custom role,
+assigned **only to the owned workspace**, with mandatory ABAC conditions:
+`TargetEvidence_CL` rows for `UtilityId=utility-demo-001`, plus only `Heartbeat`,
+`Syslog` and `Event`. The API additionally restricts host rows to the four exact
+owned VM ARM IDs. The existing workspace is utility-specific; table permission
+is not itself a host-row isolation guarantee. Validate the conditions with
+positive and excluded-table/utility queries and check for inherited broader
+grants. Do not change existing workspace authorization/protection settings.
+
+The pull identity receives **AcrPull only on the existing registry**, whose
+current permission mode is `LegacyRegistryPermissions`; it has no Monitor role.
+Registry-wide pull is not repository isolation. Do not change the registry's
+permission mode as part of this proposal.
+
+Create only the two single-tenant API/SPA registrations already described above,
+consent the SPA to this API's delegated `Evidence.Read` scope, and assign
+`Evidence.Reader` plus the server-side utility mapping to the explicitly approved
+human reader. No Graph data permissions, client secret, tenant-wide user role,
+Sentinel URBAC activation, Defender or Perception grants are included.
+Application registration/consent and Azure role definition/assignment require
+the respective authorized administrators; Entra Security Administrator alone
+does not establish those authorities. Verify applicable application MFA policy
+and actual sign-in; an absent policy is a blocker, not permission to modify
+tenant-wide Conditional Access.
+
+Initial deployment is owner/operator-run from reviewed exact source using
+existing authorized permissions. New deployment-role grants, CI federation,
+main promotion and existing FIC changes are **not** bundled into this approval.
+Keep privileged bootstrap separate from the application's identities. Runtime
+identities have no deployment, role-assignment, VM, RunCommand, PLC/write,
+workspace-key or security-containment permissions.
+
+### Incremental cost estimate
+
+Public retail estimates in USD, before tax/discounts, assume a 730-hour month.
+No subscription free allowance is assumed available. The demo column means
+**60 actual billed active hours**, including startup/scale-down time, not merely
+60 hours with a browser open.
+
+| Incremental component | 60 billed app hours | App active all 730 hours |
+|---|---:|---:|
+| 0.25 vCPU/0.5 GiB compute | $1.62 | $19.71 |
+| Managed Standard load balancer, $0.025/hour | $18.25 | $18.25 |
+| Standard IPv4 outbound IP, $0.005/hour | $3.65 | $3.65 |
+| Private DNS, requests and processed/transfer data planning allowance | $4.00 | $4.00 |
+| New selected application/system logs, including applicable existing Sentinel ingestion, planning allowance | $10.00 | $10.00 |
+| Estimated incremental subtotal | **$37.52** | **$55.61** |
+
+Request a **$60/month incremental review envelope**, not a hard spending cap.
+The last two rows are allowances, not measured usage or verified subscription
+rates: preflight must validate actual logging/transfer assumptions and the
+account's prices. Keep application access logs off and never log OAuth codes or
+tokens. Networking continues billing at zero replicas. Existing lab costs and
+remaining headroom under the $1,500/month total budget have not been remeasured;
+require an actual cost/forecast check before provisioning. Stop for another
+decision if the complete estimate exceeds the envelope or total budget.
+Cost alerts are delayed and do not guarantee that actual spending stays below it.
+
+Retail includes $0.10/hour management-feature meters. Current official billing
+and pricing documentation applies these to Dedicated profiles, environment
+private endpoints and planned maintenance; **none is selected here**. Verify
+this against the account quote before provisioning: an applicable extra meter
+would add about $73/month and invalidate this proposal's envelope. Do not
+quietly enable one of these features.
+
+Sources: [billing](https://learn.microsoft.com/azure/container-apps/billing),
+[pricing and management-fee applicability](https://azure.microsoft.com/pricing/details/container-apps/),
+[managed networking charges](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks),
+[ingress](https://learn.microsoft.com/azure/container-apps/ingress-overview),
+[granular Monitor permissions](https://learn.microsoft.com/azure/azure-monitor/logs/granular-rbac-log-analytics),
+and the [public retail API](https://prices.azure.com/api/retail/prices).
+
+### Historical offline hosting hold (superseded for this rollout)
+
+Commit `c23935aa4f63e026382e81f01c05b40539c36c14` passed exact-source CI run
+[45921398088](https://github.com/srvenkatms/smwtarget/actions/runs/45921398088),
+including actual OpenPLC, unit/IaC, runner prerequisites and Bicep build.
+That proves source validation, **not deployment**.
+
+That original commit uses direct TLS on 8443 and is not the ACA-adapted source.
+The follow-up supplies the explicit ingress mode described above and
+`infra/evidence-portal.bicep`, with separate environment/DNS/app/pull/read-access
+modules. It declares the internal environment, VPN-only HTTPS restrictions,
+private DNS, zero-to-one Consumption replica, digest-pinned existing runtime
+image, system query identity, separate pull identity and conditional Monitor
+role. It uses the existing runtime image's nonroot user; the portal entry point
+does not start the HMI, collector or PLC. Selected console/system diagnostics
+use Azure Monitor without granting runtime workspace keys.
+
+The root entry point defaults `deployPortal=false` and fails explicitly unless
+enabled in the exact Target tenant/subscription. This is not proof of budget,
+MFA, consent, administrator authority or source admission: those remain
+prerequisites. Mandatory `workspaceName` and `registryName` parameters must come
+from the verified target foundation outputs, not inherited physical names.
+The source profile fixes the tenant/subscription and owned data/site groups;
+capture and review recreated-resource binding changes rather than broadening
+scope. For a different tenant/subscription, follow the
+[sequential target preparation guidance](phase-1.md#sequential-redeployment-to-another-tenant-and-subscription),
+rebuild the scope-bound runtime image, and reauthorize application readers and
+identities. Old images, secrets and consent are not portable merely by changing
+an ARM deployment parameter.
+These definitions compile in CI **outside the published lifecycle artifact**.
+There is no new deployment workflow, CI federation or automatic provider
+registration. Do not run hosting or permission stages while the budget hold
+remains. Only the separately approved non-billable registration stage above is
+admitted; registration does not approve these remaining stages.
+
+Before eventual application, create the approved registration stage, provision
+the admitted host with its actual app IDs, then configure exact generated-origin
+SPA permissions, separately approved consent and the verified human reader.
+The API refuses unassigned/unauthorized requests during configuration; an
+infrastructure deployment is not acceptance. Require applicable MFA before
+accepting human access. Never trust identity headers or use forwarded addresses
+as identity. Validate the new immutable source and registry digest before any
+execution; passing the original commit's tests does not admit this follow-up.
+
+Base network updates must retain the host's `evidenceSubnetNsgId` and
+`evidenceSubnetRouteId` outputs in the corresponding `infra/main.bicep`
+parameters. Both default empty for the existing base environment. Supplying
+only one reference fails; silently omitting both after a portal exists is not an
+approved base update. Providing both also includes the declared managed
+infrastructure group in the base budget filter so its networking costs are not
+silently excluded; this does not make alerts a spending cap.
+Full host lifecycle orchestration, cleanup receipts for
+`rg-swutgt-evidence-managed`, and destructive/recovery acceptance are not yet
+established. Do not directly edit/delete Azure's managed infrastructure group.
+
+`scripts/verify_evidence_image.py --image target-runtime:test` starts the actual
+listener in a disconnected Docker container limited to 0.25 vCPU and 512 MiB,
+checks origin/proxy-header and missing-reader denials, then stops its own process.
+It uses only explicit fixture identity IDs, no credentials or source queries.
+CI builds the actual runtime image before this check. The local shared Docker
+daemon is unavailable and was not started or reconfigured.
+
+Live acceptance must prove private DNS/trusted HTTPS, authorized human access
+and denied unassigned readers, bounded actual Monitor data with source/freshness
+indicators, feed-failure/stale animation behavior, no site access, application
+MFA, and reproducible declared hosting. Genuine Perception remains unavailable
+and excluded from this hosting approval; steps 11-13 remain blocked.
+
+### Historical actual-cost review and deployment hold
+
+`scripts\evidence_preflight.py --manifest <reviewed-manifest> --cost-policy
+<reviewed-on-demand-policy> --output <new-report-path>` performs repeatable,
+read-only readiness inspection using the existing human Azure context. It
+requires the exact source target and owned foundation names discovered from
+that target, checks provider registration and active transitive application-admin
+roles, and refuses foreign or credentialled application registrations.
+Registration authority also admits a Member when the live tenant's
+`allowedToCreateApps` policy is enabled: absence of an application-admin role
+does not prove owned app creation is denied. This does **not** establish
+tenant admin consent, preauthorization or enterprise-app assignment authority;
+those remain independently verified and approved stages.
+Optional `evidencePortal.readerObjectId` selects an explicitly approved enabled
+human; its assigned Premium license and applicable unconditional MFA are checked
+against live directory data. Report-only/risk-only policies, alternate OR grants
+and applicable exclusions are not accepted as unconditional MFA.
+
+The manifest's `evidencePortal` section separately requires `approvalReference`,
+`readerApprovalReference`, `runtimeAccessApprovalReference`,
+`consentApprovalReference` and `runtimeDigest`. Their presence is not a grant or
+proof of image publication. Missing review, old cost waivers and unavailable
+Graph data are explicit blockers, never successful empty inventories. The
+report keeps `deploymentAuthorized=false` and the command exits nonzero:
+actual immutable image/source verification, hosting availability/quota,
+source/artifact admission, consent/configuration and live acceptance remain
+separate stages. It never registers a provider, changes a role/MFA policy,
+deploys a resource or powers down the site.
+
+The read-only Cost Management query on November 27, 2026 covered only the three
+owned lab groups. Month-to-date charges were **$217.36**. The complete November
+24-25 records averaged **$60.12/day**, projecting approximately **$1,804 for a
+30-day month** if that operating pattern continues. Adding the portal's planning
+estimate projects roughly **$1,842-$1,860/month before tax**, not within $1,500.
+
+| Existing service | 30-day run rate from those two days |
+|---|---:|
+| Azure Firewall | $902.88 |
+| VPN Gateway | $302.40 |
+| Azure DNS | $181.12 |
+| Virtual Machines | $214.54 |
+| Other owned services combined | $202.73 |
+
+These are observed-cost extrapolations, **not an official forecast, quote or
+full-month bill**. The forecast API failed with an unsupported `BillingPeriod`
+grouping on both tried API versions. Billing lag, partial days, future usage,
+credits, tax and licensing can change the result. Firewall/VPN/DNS alone account
+for about $1,386/month at this rate; merely scaling the portal to zero cannot
+close the existing gap.
+
+No service was stopped, downgraded or destroyed. Existing resources continue
+accruing charges; the budget is not a hard cap. A supported capacity/operating
+plan must be costed and explicitly reviewed before changing required security,
+access, availability or retention. Do not assume a cheaper firewall SKU,
+registry tier, DNS replacement or destructive daily rebuild is equivalent to
+the approved architecture. At that earlier gate, the decision was **source
+preparation only**; the current narrowly approved rollout defers that review as
+recorded above without claiming the estimate fits the budget.

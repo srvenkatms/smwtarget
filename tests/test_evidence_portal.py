@@ -1,0 +1,528 @@
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import evidence_portal as portal
+import lifecycle
+
+READER = "11111111-1111-4111-8111-111111111111"
+API = "22222222-2222-4222-8222-222222222222"
+SPA = "33333333-3333-4333-8333-333333333333"
+VERIFY_ACCESS = portal.verify_access
+VERIFY_HOSTING = portal.verify_hosting
+
+
+@pytest.fixture
+def target(monkeypatch, tmp_path):
+    approval = {key: "fixture-approved" for key in (
+        "approvalReference", "readerApprovalReference", "runtimeAccessApprovalReference",
+        "consentApprovalReference", "costReviewDeferredReference")}
+    approval.update(readerObjectId=READER, imageSourceSha="a" * 40, imageBuildRunId="12345",
+                    archiveSha256="b" * 64, buildImageId="sha256:" + "c" * 64)
+    manifest = {**lifecycle.CONFIG, "location": "westus3", "evidencePortal": approval}
+    report = {"providersRegistered": {"Microsoft.App": True}, "registrationsPresent": {"api": True, "spa": True},
+              "readerMfaVerified": True, "readerPremiumLicenseVerified": True,
+              "foundations": {"registry": {"id": "fixture-registry-id", "name": "fixtureregistry"},
+                              "workspace": {"name": "fixture-law"}}}
+    control = {"buildSuccess": True, "sourceChanged": False, "changedContext": False, "failure": False, "calls": []}
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    monkeypatch.setattr(portal.session, "source", lambda: "d" * 40)
+    monkeypatch.setattr(portal.evidence_preflight, "inspect", lambda _: report)
+    def run(args):
+        if args[:3] == ["gh", "run", "view"]:
+            return json.dumps({"headSha": "a" * 40, "status": "completed",
+                               "conclusion": "success" if control["buildSuccess"] else "failure"})
+        if args[:2] == ["git", "diff"]:
+            if control["changedContext"] and "seed/context.json" in args:
+                return "changed packaged candidate context"
+            return "changed application source" if control["sourceChanged"] else ""
+        pytest.fail(f"Unexpected command {args}")
+    monkeypatch.setattr(lifecycle, "run", run)
+    monkeypatch.setattr(portal.verify, "private_endpoint", lambda _: None)
+    monkeypatch.setattr(portal, "application_ids", lambda: {
+        "smwtarget-evidence-api": API, "smwtarget-evidence-portal": SPA})
+    monkeypatch.setattr(portal.vpn_access, "get", lambda _: {"id": READER})
+    def deploy(name, manifest, values):
+        control["calls"].append((name, values))
+        if control["failure"]:
+            raise RuntimeError("fixture denied scoped role condition")
+        if name == "evidence-portal":
+            assert values["runtimeDigest"] == "sha256:" + "e" * 64
+            assert values["readerObjectId"] == READER
+            return {"portalOrigin": "https://ca-swutgt-evidence.fixture.azurecontainerapps.io",
+                    "portalPrivateIp": "10.60.5.4"}
+        assert values["accessApproved"] is True and values["readerObjectId"] == READER
+        return {"apiAppId": API, "spaAppId": SPA}
+    monkeypatch.setattr(portal, "deploy_template", deploy)
+    monkeypatch.setattr(portal, "verify_access", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(portal, "verify_hosting", lambda *_: None)
+    local = tmp_path / ".local"
+    local.mkdir()
+    publication = {"privatePublicationVerified": True, "imageSourceSha": "a" * 40,
+                   "archiveSha256": "b" * 64, "registryId": "fixture-registry-id",
+                   "image": "fixtureregistry.azurecr.io/target-runtime@sha256:" + "e" * 64}
+    (local / "evidence-image-publish.json").write_text(json.dumps(publication))
+    return SimpleNamespace(manifest=manifest, report=report, control=control, publication=publication, local=local)
+
+
+def test_packaged_context_change_requires_a_new_successful_image_build(target):
+    target.control["changedContext"] = True
+    with pytest.raises(ValueError, match="Application source differs"):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_approved_deployment_uses_private_digest_and_only_the_selected_reader(target):
+    receipt = portal.deploy(target.manifest)
+    assert [name for name, _ in target.control["calls"]] == [
+        "evidence-portal", "evidence-permissions", "evidence-permissions"]
+    assert [values["preauthorize"] for _, values in target.control["calls"][1:]] == [False, True]
+    assert receipt["status"] == "deployed-awaiting-live-acceptance"
+    assert receipt["costReviewDeferred"] is True and receipt["costWithinBudgetVerified"] is False
+    assert receipt["liveAcceptanceVerified"] is False
+
+
+def test_reviewed_cost_path_does_not_claim_a_deferral(target, monkeypatch):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {"fixture": "reviewed policy"}
+    checked = []
+    monkeypatch.setattr(portal.session, "check_session_budget", lambda manifest, policy: checked.append(policy))
+    monkeypatch.setattr(portal.evidence_preflight, "inspect", lambda manifest, policy: target.report)
+    receipt = portal.deploy(target.manifest)
+    assert checked and receipt["costReviewDeferred"] is False
+    assert receipt["costWithinBudgetVerified"] is True and receipt["liveAcceptanceVerified"] is False
+
+
+def test_reviewed_cost_path_cannot_use_a_waiver_or_missing_coverage(target):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {}
+    with pytest.raises(ValueError):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_actual_monthly_review_guard_accepts_only_complete_nonwaived_estimate(target):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {
+        "billingHours": 720, "sessions": 1, "sessionHours": 0.75, "rebuildHours": 0.25,
+        "retainedMonthlyUSD": 700, "sessionHourlyUSD": 2, "rebuildHourlyUSD": 2,
+        "additionalMonthlyUSD": 500, "costCoverageReviewed": True, "estimateReference": "fixture-reviewed",
+    }
+    target.manifest.update(budgetPeriod="Monthly", budgetAmount=1500,
+                           prerequisites={key: True for key in lifecycle.APPROVALS})
+    assert portal.reviewed(target.manifest) is approval
+    approval["monthlyCostPolicy"]["costCoverageReviewed"] = False
+    with pytest.raises(ValueError, match="Reviewed within-budget"):
+        portal.reviewed(target.manifest)
+    approval["monthlyCostPolicy"]["costCoverageReviewed"] = True
+    target.manifest["costApproval"] = {"mode": "disposable-without-cost-ceiling"}
+    with pytest.raises(ValueError, match="no disposable-cost waiver"):
+        portal.reviewed(target.manifest)
+
+
+def test_cost_deferral_and_reviewed_policy_cannot_be_combined(target):
+    target.manifest["evidencePortal"]["monthlyCostPolicy"] = {}
+    with pytest.raises(ValueError, match="cannot be combined"):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+
+
+def cloud_approval(target):
+    approval = target.manifest["evidencePortal"]
+    del approval["costReviewDeferredReference"]
+    approval["monthlyCostPolicy"] = {
+        "billingHours": 720, "sessions": 1, "sessionHours": 0.75, "rebuildHours": 0.25,
+        "retainedMonthlyUSD": 700, "sessionHourlyUSD": 2, "rebuildHourlyUSD": 2,
+        "additionalMonthlyUSD": 500, "costCoverageReviewed": True, "estimateReference": "fixture-reviewed",
+    }
+    approval["cloudOnlyDeployment"] = {
+        "approvalReference": "fixture-cloud-only", "keepSiteParked": True,
+        "credentialChanges": False, "casePersistence": False, "perception": False,
+    }
+    target.manifest.update(budgetPeriod="Monthly", budgetAmount=1500,
+                           prerequisites={key: True for key in lifecycle.APPROVALS})
+    target.manifest["prerequisites"]["externalSecretBackupVerified"] = False
+    return approval
+
+
+def test_cloud_only_policy_does_not_waive_native_recovery_or_other_prerequisites(target):
+    approval = cloud_approval(target)
+    assert portal.reviewed(target.manifest) is approval
+    with pytest.raises(ValueError, match="externalSecretBackup"):
+        portal.session.check_session_budget(target.manifest, approval["monthlyCostPolicy"])
+    target.manifest["prerequisites"]["vpnAppAssignmentAndMfaVerified"] = False
+    with pytest.raises(ValueError, match="vpnAppAssignment"):
+        portal.reviewed(target.manifest)
+
+
+@pytest.mark.parametrize("field", ["keepSiteParked", "credentialChanges", "casePersistence", "perception", "liveTrial"])
+def test_cloud_only_scope_expansion_is_rejected_before_mutations(target, field):
+    approval = cloud_approval(target)
+    if field == "liveTrial":
+        target.manifest[field] = {}
+    else:
+        approval["cloudOnlyDeployment"][field] = not approval["cloudOnlyDeployment"][field]
+    with pytest.raises(ValueError, match="cloud-only"):
+        portal.reviewed(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_cloud_only_requires_existing_access_and_actual_parked_state(target, monkeypatch):
+    cloud_approval(target)
+    with pytest.raises(ValueError, match="reuse existing"):
+        portal.deploy(target.manifest)
+    monkeypatch.setattr(portal.site_power, "inventory", lambda _: [{"id": "fixture"}])
+    monkeypatch.setattr(portal.site_power, "state", lambda _: "PowerState/running")
+    with pytest.raises(ValueError, match="VMs parked"):
+        portal.verify_cloud_parked(target.manifest)
+    monkeypatch.setattr(portal.site_power, "state", lambda _: "PowerState/deallocated")
+    monkeypatch.setattr(portal.firewall_power, "firewall_state",
+                        lambda: {"provisioningState": "Succeeded", "ipConfigurations": [{"id": "allocated"}]})
+    with pytest.raises(ValueError, match="firewall parked"):
+        portal.verify_cloud_parked(target.manifest)
+    monkeypatch.setattr(portal.firewall_power, "firewall_state",
+                        lambda: {"provisioningState": "Succeeded", "ipConfigurations": []})
+    portal.verify_cloud_parked(target.manifest)
+
+
+def test_cloud_only_rollout_keeps_backup_unverified_and_checks_final_parking(target, monkeypatch):
+    cloud_approval(target)
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployed-awaiting-live-acceptance", "permissions": {"apiAppId": API},
+        "ownerObjectId": READER,
+    }))
+    parked_checks = []
+    monkeypatch.setattr(portal, "verify_cloud_parked", lambda m: parked_checks.append(m))
+    monkeypatch.setattr(portal.evidence_preflight, "inspect", lambda *_: target.report)
+    receipt = portal.deploy(target.manifest, reuse_existing_access=True)
+    assert len(parked_checks) == 2
+    assert [name for name, _ in target.control["calls"]] == ["evidence-portal"]
+    assert receipt["cloudOnlyDeployment"] is True and receipt["siteParkedVerified"] is True
+    assert receipt["externalSecretBackupVerified"] is False and receipt["liveAcceptanceVerified"] is False
+    assert target.manifest["prerequisites"]["externalSecretBackupVerified"] is False
+
+def test_verified_access_reuse_checks_existing_permissions_without_regrant(target, monkeypatch):
+    previous = {"status": "deployed-awaiting-live-acceptance", "permissions": {"apiAppId": API},
+                "ownerObjectId": READER, "hosting": {"portalOrigin": "https://fixture"}}
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps(previous))
+    checked = []
+    monkeypatch.setattr(portal, "verify_access", lambda *args: checked.append(args[1]))
+    receipt = portal.deploy(target.manifest, reuse_existing_access=True)
+    assert len(checked) == 2 and [name for name, _ in target.control["calls"]] == ["evidence-portal"]
+    assert receipt["ownedAccessReused"] is True and receipt["liveAcceptanceVerified"] is False
+
+
+def test_access_drift_blocks_reuse_before_host_mutation(target, monkeypatch):
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployed-awaiting-live-acceptance"}))
+    def deny(*args):
+        raise ValueError("Existing grants differ")
+    monkeypatch.setattr(portal, "verify_access", deny)
+    with pytest.raises(ValueError, match="grants differ"):
+        portal.deploy(target.manifest, reuse_existing_access=True)
+    assert not target.control["calls"]
+
+
+def test_iq_rollout_requires_actual_owned_account_and_explicit_version(target):
+    target.manifest["evidencePortal"]["iqContextRead"] = {
+        "accountName": "cosmos-target-fixture", "contextVersion": "1.0.0",
+        "approvalReference": "fixture-read-only",
+    }
+    with pytest.raises(ValueError, match="actual owned"):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+    target.report["foundations"]["cosmos"] = {"name": "cosmos-target-fixture"}
+    portal.deploy(target.manifest)
+    values = target.control["calls"][0][1]
+    assert values["enableIqContextRead"] is True and values["iqContextVersion"] == "1.0.0"
+    assert values["cosmosAccountName"] == "cosmos-target-fixture"
+
+
+@pytest.mark.parametrize("drift", [False, True])
+def test_access_recovery_verifies_existing_host_without_redeploying_it(target, monkeypatch, drift):
+    hosting = {"portalOrigin": "https://ca-swutgt-evidence.fixture.azurecontainerapps.io",
+               "portalPrivateIp": "10.60.5.4"}
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployment-incomplete", "hosting": hosting}))
+    checked = []
+    def verify_existing(_manifest, _portal, outputs, image, _foundations):
+        checked.append(outputs)
+        assert outputs == hosting and image == target.publication["image"]
+        if drift:
+            raise ValueError("Existing host differs from approved configuration")
+    monkeypatch.setattr(portal, "verify_hosting", verify_existing)
+    if drift:
+        with pytest.raises(ValueError, match="Existing host differs"):
+            portal.deploy(target.manifest, access_only=True)
+        assert not target.control["calls"]
+    else:
+        receipt = portal.deploy(target.manifest, access_only=True)
+        assert [name for name, _ in target.control["calls"]] == [
+            "evidence-permissions", "evidence-permissions"]
+        assert receipt["status"] == "deployed-awaiting-live-acceptance"
+    assert checked == [hosting]
+
+
+def test_access_recovery_requires_existing_partial_hosting_receipt(target):
+    (target.local / "evidence-portal-deployment.json").write_text(json.dumps({
+        "status": "deployment-incomplete"}))
+    with pytest.raises(ValueError, match="hosting outputs required"):
+        portal.deploy(target.manifest, access_only=True)
+    assert not target.control["calls"]
+
+
+@pytest.mark.parametrize("failure", ["reader", "provider", "build", "source", "approval"])
+def test_missing_prerequisite_never_deploys_or_grants(target, failure):
+    if failure == "reader":
+        target.report["readerMfaVerified"] = False
+    elif failure == "provider":
+        target.report["providersRegistered"]["Microsoft.App"] = False
+    elif failure == "build":
+        target.control["buildSuccess"] = False
+    elif failure == "source":
+        target.control["sourceChanged"] = True
+    else:
+        del target.manifest["evidencePortal"]["costReviewDeferredReference"]
+    with pytest.raises(ValueError):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_foreign_or_unverified_published_digest_is_refused(target):
+    target.publication["registryId"] = "foreign"
+    (target.local / "evidence-image-publish.json").write_text(json.dumps(target.publication))
+    with pytest.raises(ValueError, match="publication receipt"):
+        portal.deploy(target.manifest)
+    assert not target.control["calls"]
+
+
+def test_azure_access_failure_is_recorded_without_a_broader_role_fallback(target):
+    target.control["failure"] = True
+    with pytest.raises(RuntimeError, match="denied scoped role"):
+        portal.deploy(target.manifest)
+    receipt = json.loads((target.local / "evidence-portal-deployment.json").read_text())
+    assert receipt["status"] == "deployment-incomplete"
+    assert len(target.control["calls"]) == 1
+
+
+def test_failed_scope_readback_never_submits_preauthorization(target, monkeypatch):
+    def fail_scope(_portal, _receipt, *, preauthorization_required):
+        assert preauthorization_required is False
+        raise ValueError("Created scope readback differs from the admitted permission")
+    monkeypatch.setattr(portal, "verify_access", fail_scope)
+    with pytest.raises(ValueError, match="scope readback differs"):
+        portal.deploy(target.manifest)
+    assert len(target.control["calls"]) == 2
+    assert target.control["calls"][1][1]["preauthorize"] is False
+    receipt = json.loads((target.local / "evidence-portal-deployment.json").read_text())
+    assert receipt["status"] == "deployment-incomplete" and receipt["liveAcceptanceVerified"] is False
+
+
+@pytest.mark.parametrize("drift", [None, "scope", "redirect", "reader", "credential", "preauthorization"])
+@pytest.mark.parametrize("preauthorization_required", [False, True])
+def test_owned_api_readback_rejects_extra_access_or_wrong_origin(monkeypatch, drift, preauthorization_required):
+    origin = "https://ca-swutgt-evidence.fixture.azurecontainerapps.io"
+    scope, role = "fixture-scope", "fixture-role"
+    permissions = {"apiAppId": API, "spaAppId": SPA, "apiPrincipalId": "api-principal",
+                   "spaPrincipalId": "spa-principal", "scopeId": scope, "roleId": role}
+    apps = {
+        API: {"id": "api-object", "uniqueName": "smwtarget-evidence-api", "signInAudience": "AzureADMyOrg",
+              "identifierUris": ["api://" + API], "api": {"requestedAccessTokenVersion": 2,
+                  "oauth2PermissionScopes": [{"id": scope, "value": "Evidence.Read", "type": "Admin", "isEnabled": True}],
+                  "preAuthorizedApplications": [{"appId": SPA, "delegatedPermissionIds": [scope]}]},
+              "appRoles": [{"id": role, "value": "Evidence.Reader", "allowedMemberTypes": ["User"], "isEnabled": True}]},
+        SPA: {"id": "spa-object", "uniqueName": "smwtarget-evidence-portal", "signInAudience": "AzureADMyOrg",
+              "spa": {"redirectUris": [origin + "/"]},
+              "requiredResourceAccess": [{"resourceAppId": API, "resourceAccess": [{"id": scope, "type": "Scope"}]}]},
+    }
+    if drift == "scope":
+        apps[API]["api"]["oauth2PermissionScopes"].append({"value": "extra"})
+    elif drift == "redirect":
+        apps[SPA]["spa"]["redirectUris"] = ["https://public.invalid/"]
+    elif drift == "credential":
+        apps[API]["passwordCredentials"] = [{"keyId": "unexpected"}]
+    elif drift == "preauthorization":
+        apps[API]["api"]["preAuthorizedApplications"] = []
+    def collection(path):
+        if path.startswith("/applications?$filter="):
+            return [apps[path.split("'")[1]]]
+        if path.endswith("/owners"):
+            return [{"id": READER}]
+        principal = path.split("/")[2]
+        grants = [{"principalId": READER, "resourceId": principal, "principalType": "User",
+                   "appRoleId": role if principal == "api-principal" else "00000000-0000-0000-0000-000000000000"}]
+        return grants + ([{"principalId": "unexpected"}] if drift == "reader" else [])
+    monkeypatch.setattr(portal.vpn_access, "collection", collection)
+    monkeypatch.setattr(portal.vpn_access, "get", lambda path: {
+        "appId": API if path.endswith("api-principal") else SPA,
+        "appRoleAssignmentRequired": True, "accountEnabled": True})
+    receipt = {"permissions": permissions, "hosting": {"portalOrigin": origin}, "ownerObjectId": READER}
+    if drift and not (drift == "preauthorization" and not preauthorization_required):
+        with pytest.raises(ValueError):
+            VERIFY_ACCESS({"readerObjectId": READER}, receipt, preauthorization_required=preauthorization_required)
+    else:
+        VERIFY_ACCESS({"readerObjectId": READER}, receipt, preauthorization_required=preauthorization_required)
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_publication_requires_private_endpoints_and_keeps_docker_auth_isolated(target, monkeypatch, private):
+    monkeypatch.setattr(portal, "archive_config_id", lambda *_: "sha256:" + "c" * 64)
+    monkeypatch.setattr(portal.subprocess, "run", lambda *_args, **_kwargs: None)
+    fixture_run = lifecycle.run
+    def run(args):
+        if args[0] != "docker":
+            return fixture_run(args)
+        return "npipe:////./pipe/dockerDesktopLinuxEngine" if "context" in args else "sha256:" + "c" * 64
+    monkeypatch.setattr(lifecycle, "run", run)
+    monkeypatch.setattr(lifecycle, "az", lambda *_: {
+        "publicNetworkAccess": "Disabled", "dataEndpointEnabled": True,
+        "dataEndpointHostNames": ["fixtureregistry.westus3.data.azurecr.io"]})
+    monkeypatch.delenv("DOCKER_HOST", raising=False)
+    monkeypatch.setenv("DOCKER_CONFIG", "original-shared-config")
+    checked, published, auth_paths = [], [], []
+    def endpoint(url):
+        checked.append(url)
+        if not private:
+            raise RuntimeError("registry resolves publicly")
+    def push(registry, source_sha, *, tag_prefix):
+        assert os.environ["DOCKER_CONFIG"] != "original-shared-config"
+        assert os.environ["DOCKER_HOST"].startswith("npipe:")
+        assert tag_prefix == "evidence"
+        auth_paths.append(Path(os.environ["DOCKER_CONFIG"]))
+        assert auth_paths[-1].is_dir()
+        published.append(registry)
+        return registry + "/target-runtime@sha256:" + "e" * 64
+    monkeypatch.setattr(portal.verify, "private_endpoint", endpoint)
+    monkeypatch.setattr(portal.images, "publish_hmi_runtime", push)
+    if private:
+        receipt = portal.publish(target.manifest, target.local / "fixture.tar")
+        assert receipt["privatePublicationVerified"] is True
+        assert len(checked) == 2 and published == ["fixtureregistry.azurecr.io"]
+        assert all(not path.exists() for path in auth_paths)
+    else:
+        with pytest.raises(RuntimeError, match="resolves publicly"):
+            portal.publish(target.manifest, target.local / "fixture.tar")
+        assert not published
+    assert os.environ["DOCKER_CONFIG"] == "original-shared-config" and "DOCKER_HOST" not in os.environ
+
+
+@pytest.mark.parametrize("drift", [
+    None, "cpu", "identity", "audience", "public", "role", "iq",
+    "iq-scope", "iq-extra", "iq-write", "iq-endpoint", "iq-public", "iq-unadmitted", "iq-duplicate",
+])
+def test_hosting_readback_rejects_capacity_identity_audience_or_access_drift(target, monkeypatch, drift):
+    prefix = f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[2]}/providers/"
+    pull_id = prefix + "Microsoft.ManagedIdentity/userAssignedIdentities/id-evidence-pull"
+    env_id = prefix + "Microsoft.App/managedEnvironments/cae-swutgt-evidence"
+    subnet_id = prefix + "Microsoft.Network/virtualNetworks/vnet-cloud/subnets/snet-evidence"
+    origin = "https://ca-swutgt-evidence.fixture.azurecontainerapps.io"
+    image = target.publication["image"]
+    foundations = target.report["foundations"]
+    foundations["workspace"]["id"] = "fixture-workspace-id"
+    outputs = {"queryPrincipalId": "query", "pullPrincipalId": "pull", "portalOrigin": origin,
+               "portalPrivateIp": "10.60.5.4", "evidenceSubnetNsgId": "fixture-nsg",
+               "evidenceSubnetRouteId": "fixture-routes", "queryAssignmentId": "query-assignment",
+               "pullAssignmentId": "pull-assignment"}
+    variables = {"EVIDENCE_READERS": json.dumps({READER: ["utility-demo-001"]}, separators=(",", ":")),
+                 "EVIDENCE_HOSTING_MODE": "container-apps", "EVIDENCE_PORTAL_ORIGIN": origin,
+                 "EVIDENCE_API_AUDIENCE": API, "EVIDENCE_SPA_CLIENT_ID": SPA,
+                 "EVIDENCE_WORKSPACE_ID": "fixture-workspace-guid"}
+    container = {"image": image, "command": ["python", "-m", "target.evidence_server"],
+                 "resources": {"cpu": 0.25, "memory": "0.5Gi"},
+                 "env": [{"name": key, "value": value} for key, value in variables.items()]}
+    app = {"identity": {"principalId": "query", "userAssignedIdentities": {pull_id: {}}},
+           "properties": {"environmentId": env_id,
+               "configuration": {"ingress": {"allowInsecure": False, "external": True,
+                   "ipSecurityRestrictions": [{"action": "Allow", "ipAddressRange": "10.250.0.0/24"}]},
+                   "registries": [{"server": "fixtureregistry.azurecr.io", "identity": pull_id}]},
+               "template": {"containers": [container], "scale": {"minReplicas": 0, "maxReplicas": 1}}}}
+    env = {"properties": {"publicNetworkAccess": "Disabled", "staticIp": "10.60.5.4",
+                          "vnetConfiguration": {"internal": True, "infrastructureSubnetId": subnet_id}}}
+    grants = [{"principalId": "query", "id": "query-assignment", "scope": "fixture-workspace-id",
+               "conditionVersion": "2.0", "condition": "fixture-condition", "roleDefinitionId": "fixture-role"},
+              {"principalId": "pull", "id": "pull-assignment", "scope": "fixture-registry-id",
+               "roleDefinitionId": "/roles/7f951dda-4ed3-4680-a7ca-43fe172d538d"}]
+    resources = {
+        prefix + "Microsoft.App/containerApps/ca-swutgt-evidence": app,
+        env_id: env, "fixture-workspace-id": {"properties": {"customerId": "fixture-workspace-guid"}},
+        subnet_id: {"properties": {"networkSecurityGroup": {"id": "fixture-nsg"},
+                                  "routeTable": {"id": "fixture-routes"}}},
+        "fixture-routes": {"properties": {"routes": [{"properties": {
+            "addressPrefix": "10.50.0.0/16", "nextHopType": "None"}}]}},
+        "fixture-nsg": {"properties": {"securityRules": [{"name": "deny-plant-network", "properties": {
+            "priority": 100, "access": "Deny", "direction": "Outbound", "destinationAddressPrefix": "10.50.0.0/16"}}]}},
+        "fixture-role": {"properties": {"permissions": [{
+            "actions": ["Microsoft.OperationalInsights/workspaces/query/read"], "notActions": [],
+            "dataActions": ["Microsoft.OperationalInsights/workspaces/tables/data/read"], "notDataActions": []}]}},
+    }
+    iq_grants = []
+    if drift and drift.startswith("iq"):
+        account_id = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+                      "/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-target-fixture")
+        endpoint = "https://cosmos-target-fixture.documents.azure.com:443/"
+        outputs.update(iqContextAssignmentId="iq-assignment", iqContextDefinitionId="iq-definition")
+        foundations["cosmos"] = {"id": account_id, "name": "cosmos-target-fixture"}
+        target.manifest["evidencePortal"]["iqContextRead"] = {
+            "accountName": "cosmos-target-fixture", "contextVersion": "1.0.0",
+            "approvalReference": "fixture-read-only",
+        }
+        container["env"].extend([
+            {"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": endpoint},
+            {"name": "EVIDENCE_IQ_CONTEXT_VERSION", "value": "1.0.0"},
+        ])
+        resources[account_id] = {"id": account_id, "name": "cosmos-target-fixture", "properties": {
+            "publicNetworkAccess": "Disabled", "disableLocalAuth": True, "documentEndpoint": endpoint,
+        }}
+        resources["iq-definition"] = {"properties": {
+            "assignableScopes": [account_id], "type": "CustomRole",
+            "permissions": [{"dataActions": [
+                "Microsoft.DocumentDB/databaseAccounts/readMetadata",
+                "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/items/read",
+            ]}],
+        }}
+        iq_grants = [{"id": "iq-assignment", "principalId": "query",
+                      "scope": account_id + "/dbs/target/colls/context", "roleDefinitionId": "iq-definition"}]
+        if drift == "iq-scope":
+            iq_grants[0]["scope"] = account_id
+        elif drift == "iq-extra":
+            iq_grants.append({**iq_grants[0], "id": "extra"})
+        elif drift == "iq-write":
+            resources["iq-definition"]["properties"]["permissions"][0]["dataActions"].append(
+                "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers/items/create")
+        elif drift == "iq-endpoint":
+            container["env"][-2]["value"] = "https://foreign.documents.azure.com/"
+        elif drift == "iq-public":
+            resources[account_id]["properties"]["publicNetworkAccess"] = "Enabled"
+        elif drift == "iq-unadmitted":
+            del target.manifest["evidencePortal"]["iqContextRead"]
+        elif drift == "iq-duplicate":
+            container["env"].append({"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": endpoint})
+    if drift == "cpu":
+        container["resources"]["cpu"] = 1
+    elif drift == "identity":
+        app["identity"]["userAssignedIdentities"]["unexpected-identity"] = {}
+    elif drift == "audience":
+        container["env"].append({"name": "EVIDENCE_API_AUDIENCE", "value": "foreign-api"})
+    elif drift == "public":
+        env["properties"]["publicNetworkAccess"] = "Enabled"
+    elif drift == "role":
+        grants[0]["condition"] = "unbounded"
+    monkeypatch.setattr(portal, "query_condition", lambda: "fixture-condition")
+    def az(*args):
+        if args[0] == "role":
+            return grants
+        if args[:5] == ("cosmosdb", "sql", "role", "assignment", "list"):
+            return iq_grants
+        return resources[args[3]]
+    monkeypatch.setattr(lifecycle, "az", az)
+    if drift not in (None, "iq"):
+        with pytest.raises(ValueError):
+            VERIFY_HOSTING(target.manifest, target.manifest["evidencePortal"], outputs, image, foundations)
+    else:
+        VERIFY_HOSTING(target.manifest, target.manifest["evidencePortal"], outputs, image, foundations)

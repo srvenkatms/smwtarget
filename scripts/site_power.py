@@ -13,6 +13,27 @@ import lifecycle
 ROLES = ("plant", "hmi", "operator", "gateway")
 
 
+def assert_no_network_idle():
+    path = lifecycle.ROOT / ".local" / "network-idle.json"
+    if any(item.is_symlink() or getattr(item, "is_junction", lambda: False)()
+           for item in (path, *path.parents)):
+        raise ValueError("Network-idle receipt cannot traverse links or junctions")
+    receipt = json.loads(path.read_text()) if path.exists() else None
+    if path.exists() and (not isinstance(receipt, dict) or receipt.get("status") != "resumed"):
+        raise ValueError("An active network-idle receipt blocks independent VM power operations")
+
+
+def assert_no_firewall_pause():
+    from firewall_power import receipt_path
+    path = receipt_path()
+    if any(item.is_symlink() or getattr(item, "is_junction", lambda: False)()
+           for item in (path, *path.parents)):
+        raise ValueError("Firewall-power receipt cannot traverse links or junctions")
+    receipt = json.loads(path.read_text()) if path.exists() else None
+    if path.exists() and (not isinstance(receipt, dict) or receipt.get("status") != "resumed"):
+        raise ValueError("An active firewall-power receipt blocks independent power/network operations")
+
+
 def inventory(manifest):
     lifecycle.validate_approval_reference(manifest)
     account = lifecycle.context()
@@ -86,9 +107,29 @@ def save(path, receipt):
         temporary.unlink(missing_ok=True)
 
 
+def verify_paused_receipt(manifest):
+    path = lifecycle.ROOT / ".local" / "site-power.json"
+    if any(item.is_symlink() or getattr(item, "is_junction", lambda: False)()
+           for item in (path, *path.parents)):
+        raise ValueError("VM-only pause receipt cannot traverse links or junctions")
+    receipt = json.loads(path.read_text())
+    vms = inventory(manifest)
+    entries = receipt.get("vms") if isinstance(receipt, dict) else None
+    if (not isinstance(receipt, dict) or receipt.get("version") != 1
+            or receipt.get("status") != "paused"
+            or receipt.get("approvalReference") != manifest["approvalReference"]
+            or not isinstance(entries, list) or not all(isinstance(vm, dict) for vm in entries)
+            or [{key: vm.get(key) for key in ("id", "principalId")} for vm in entries] != vms
+            or any(type(vm.get("wasRunning")) is not bool for vm in entries)
+            or any(state(vm) != "PowerState/deallocated" for vm in vms)):
+        raise ValueError("Completed VM-only pause receipt and unchanged deallocated VMs required")
+
+
 def operate(operation, manifest):
     if operation not in ("pause", "resume"):
         raise ValueError("Expected VM-only pause or resume")
+    assert_no_network_idle()
+    assert_no_firewall_pause()
     vms = inventory(manifest)
     path = lifecycle.ROOT / ".local" / "site-power.json"
     if path.is_symlink():

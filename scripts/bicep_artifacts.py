@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 import re
 import sys
+from target_profile import check as check_target_profile
 
 TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-access",
              "retained-secrets", "runtime-secrets", "runtime-secret-access",
              "workspace-bootstrap", "workspace-access", "tenant-vpn", "site-command",
-             "operator-user-access", "hmi-vpn-access", "hmi-update")
+             "operator-user-access", "hmi-vpn-access", "hmi-update", "session-network", "session-firewall",
+             "evidence-registration", "evidence-portal", "evidence-permissions")
 MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 
@@ -66,6 +68,24 @@ def validate_workspace_writes(value):
             validate_workspace_writes(properties.get("template", {}))
 
 
+def validate_evidence_conditions(value):
+    if isinstance(value, dict):
+        if (value.get("type") == "Microsoft.Authorization/roleAssignments"
+                and isinstance(value.get("properties"), dict)):
+            condition = value["properties"].get("condition")
+            if isinstance(condition, str):
+                columns = re.findall(
+                    r"@Resource\[Microsoft\.OperationalInsights/workspaces/tables/record:([^\]]+)\]",
+                    condition)
+                if any(not column.endswith("<$key_case_sensitive$>") for column in columns):
+                    raise ValueError("Evidence row conditions require the explicit case-sensitive dictionary-key marker")
+        for child in value.values():
+            validate_evidence_conditions(child)
+    elif isinstance(value, list):
+        for child in value:
+            validate_evidence_conditions(child)
+
+
 def template_bytes(directory, name):
     if name not in TEMPLATES:
         raise ValueError("Unknown Bicep deployment entry point")
@@ -78,10 +98,12 @@ def template_bytes(directory, name):
         raise ValueError(f"Invalid compiled ARM template: {name}")
     validate_copy_names(value)
     validate_workspace_writes(value)
+    validate_evidence_conditions(value)
     return raw
 
 
 def package(directory, commit):
+    check_target_profile()
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("An immutable 40-character build commit is required")
     manifest = {"commit": commit, "files": {
@@ -92,6 +114,7 @@ def package(directory, commit):
 
 
 def verify(directory, commit, expected_manifest_sha):
+    check_target_profile()
     if not re.fullmatch(r"[a-f0-9]{40}", commit or ""):
         raise ValueError("Immutable GitHub workflow commit required for a compiled deployment")
     if not re.fullmatch(r"[a-f0-9]{64}", expected_manifest_sha or ""):

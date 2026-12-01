@@ -1,0 +1,445 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const view = require("../site/target/static/evidence.js");
+const {readFileSync} = require("node:fs");
+const vm = require("node:vm");
+const now = Date.parse("2026-11-27T01:00:00Z");
+const snapshot = (secondsAgo, delivery = "timely", status = "fresh") => ({
+  process: {observedAt: new Date(now - secondsAgo * 1000).toISOString(),
+            delivery, payload: {PumpState: 1}}, health: [{kind: "process", status}]
+});
+test("animation follows only fresh timely evidence, then stops as the clock advances", () => {
+  const body = snapshot(10);
+  assert.equal(view.processState(body, now).animate, true);
+  assert.equal(view.processState(body, now + 301000).state, "stale");
+  assert.equal(view.processState(body, now + 301000).animate, false);
+  assert.equal(view.processState(snapshot(10, "delayed"), now).animate, false);
+  assert.equal(view.processState(snapshot(10, "timely", "collection-error"), now).animate, false);
+  assert.equal(view.processState(snapshot(-120), now).animate, false);
+  assert.equal(view.processState(null, now).animate, false);
+});
+test("cross-utility and oversized results cannot be presented as scoped evidence", () => {
+  const valid = {schemaVersion:"1", utilityId:"utility-demo-001", records:[], health:[], coverage:[], sourceErrors:[]};
+  assert.equal(view.validate(valid), valid);
+  assert.throws(() => view.validate({...valid, utilityId:"other"}));
+  assert.throws(() => view.validate({...valid, records:Array(1001)}));
+});
+test("feed freshness expires without another successful query", () => {
+  const feed = {kind:"process", status:"fresh", lastObservedAt:new Date(now - 10000).toISOString()};
+  assert.equal(view.healthState(feed, now), "fresh");
+  assert.equal(view.healthState(feed, now + 300000), "stale");
+  assert.equal(view.healthState({...feed, status:"collection-error"}, now), "collection-error");
+  assert.equal(view.healthState({...feed, kind:"heartbeat"}, now + 300000), "fresh");
+});
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+async function browser() {
+  const nodes = new Map(), intervals = new Map();
+  function element(id) {
+    if (!nodes.has(id)) {
+      const classes = new Set();
+      nodes.set(id, {textContent:"", hidden:false, disabled:false,
+        value:["case-title", "case-summary"].includes(id) ? "" : "15", children:[], events:{}, attributes:{},
+        classList:{toggle:(name, active) => active ? classes.add(name) : classes.delete(name),
+          contains:name => classes.has(name)},
+        replaceChildren(...children) { this.children = children; },
+        append(...children) { this.children.push(...children); },
+        click() { this.clicked = true; },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        addEventListener(name, callback) { this.events[name] = callback; }});
+    }
+    return nodes.get(id);
+  }
+  const body = {
+    schemaVersion:"1", utilityId:"utility-demo-001", generatedAt:new Date(now).toISOString(),
+    windowMinutes:15, sourceErrors:[], records:[], coverage:[], health:[],
+    process: {...snapshot(10).process, payload:{TankLevelPct:62.4, ClResidual:1.22, PumpState:1, DoseRate:1.2}}
+  };
+  const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null,
+    iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket(),
+    knowledgePending:false, knowledgeResolve:null};
+  const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
+    clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope",
+    workspaceId:"11111111-1111-4111-8111-111111111111"};
+  const response = data => ({ok:true, status:200, json:async () => data});
+  const context = vm.createContext({
+    document:{getElementById:element, createElement:tag => element(Symbol(tag)), body:element("body")},
+    window:{location:{search:"?code=fixture&state=fixture-state", pathname:"/", origin:config.origin}},
+    history:{replaceState(){}}, URLSearchParams, AbortSignal, Blob, FormData,
+    URL:{createObjectURL:blob => { state.downloadBlob = blob; return "blob:fixture-local-only"; },
+      revokeObjectURL:url => { state.revokedUrl = url; }},
+    sessionStorage:{getItem:() => JSON.stringify({verifier:"fixture-verifier", state:"fixture-state", createdAt:now}),
+      removeItem(){}},
+    Date:class extends Date { static now() { return state.clock; } },
+    setInterval:(callback, delay) => intervals.set(delay, callback),
+    fetch:async (path, options) => {
+      state.calls.push({path, options});
+      if (path === "/portal-config") return response(config);
+      if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`)
+        return response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
+      if (path === "/api/utilities/utility-demo-001/knowledge-candidates") {
+        const candidate = {utilityId:"utility-demo-001", reviewState:"review-required",
+          approvalVerified:false, publicationAuthorized:false, references:[],
+          chunks:[{id:"review-1.0.0-0000", content:"tank-01 <script>untrusted</script>"}],
+          sourceSha256:"a".repeat(64), candidateSha256:"b".repeat(64)};
+        if (state.knowledgePending)
+          return new Promise(resolve => { state.knowledgeResolve = () => resolve(response(candidate)); });
+        return response(candidate);
+      }
+      if (path === "/api/utilities/utility-demo-001/case-drafts") {
+        const input = JSON.parse(options.body);
+        const packet = input.includeImpact ? impactPacket(input.citations) : draftPacket(input.citations);
+        packet.draft.title = input.title; packet.draft.summary = input.summary;
+        const result = state.draftError ? {ok:false, status:409, json:async () => ({error:state.draftError})} : response(packet);
+        if (state.draftPending) return new Promise(resolve => { state.draftResolve = () => resolve(result); });
+        return result;
+      }
+      if (path.startsWith("/api/utilities/utility-demo-001/iq/assets/")) {
+        const result = state.iqError ? {ok:false, status:503, json:async () => ({error:state.iqError})}
+          : response(state.iqPacket);
+        if (state.iqPending) return new Promise(resolve => { state.iqResolve = () => resolve(result); });
+        return result;
+      }
+      assert.match(path, /^\/api\/utilities\/utility-demo-001\/evidence\?windowMinutes=(15|30|60)$/);
+      if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(body)); });
+      return response(body);
+    }
+  });
+  vm.runInContext(readFileSync(require.resolve("../site/target/static/evidence.js"), "utf8"), context);
+  await settle(); await settle();
+  return {element, state, intervals, body};
+}
+
+test("sidebar navigation selects exactly one view and keeps its heading and accessible state aligned", async () => {
+  const b = await browser();
+  const titles = {process:"Process overview", security:"Security & activity",
+    iq:"IQ assets & history", knowledge:"Document review", case:"Case drafts"};
+  const calls = b.state.calls.length;
+  for (const panel of ["case", "knowledge", "iq", "security", "process"]) {
+    b.element(`${panel}-tab`).events.click();
+    assert.equal(b.element("view-title").textContent, titles[panel]);
+    assert.ok(b.element("view-description").textContent.length > 0);
+    for (const other of Object.keys(titles)) {
+      assert.equal(b.element(`${other}-panel`).hidden, other !== panel);
+      assert.equal(b.element(`${other}-tab`).attributes["aria-pressed"], String(other === panel));
+      assert.equal(b.element(`${other}-tab`).attributes["aria-current"], other === panel ? "page" : "false");
+    }
+  }
+  assert.equal(b.state.calls.length, calls, "navigation must not query or write data");
+});
+
+function iqPacket() {
+  const workspaceId = "11111111-1111-4111-8111-111111111111";
+  const citation = {kind:"process", eventId:"22222222-2222-4222-8222-222222222222",
+    sourceAssetId:"plc-01", observedAt:new Date(now).toISOString(), ingestedAt:new Date(now).toISOString(),
+    freshness:"fresh", delivery:"timely",
+    provenance:{service:"AzureMonitor", workspaceId, table:"TargetEvidence_CL", recordId:"22222222-2222-4222-8222-222222222222"}};
+  return {schemaVersion:"1", utilityId:"utility-demo-001", generatedAt:new Date(now).toISOString(),
+    asset:{id:"tank-01", label:"<script>Candidate tank</script>", type:"Tank"},
+    context:{version:"1.0.0", contentSha256:"b".repeat(64), validFrom:"2026-11-19T00:00:00Z",
+      approvalVerified:false, activeVersionVerified:false, source:"CosmosDB/target/context", submittedReviewState:"review-required"},
+    relationshipApprovalVerified:false, tagMappings:[{name:"TankLevelPct", entity:"tank-01", register:0, scale:100, unit:"percent"}],
+    relationships:[{source:"pump-01", type:"fills", target:"tank-01"}], citations:[citation],
+    history:[{...citation, tag:"TankLevelPct", value:62.4, unit:"percent", simulation:true, mappingStatus:"review-required"}],
+    sourceErrors:[], status:"queried", limitations:["Fixture only; not live acceptance."],
+    queryPlan:{workspaceId, windowMinutes:15, perFamilyLimit:250, ingestionScan:"P1D",
+      kql:{process:"fixture bounded KQL", audit:"fixture bounded KQL", health:"fixture bounded KQL", hosts:"fixture bounded KQL"}}};
+}
+
+test("document review uploads transient source and displays literal results only as text", async () => {
+  const b = await browser();
+  b.element("knowledge-file").files = [new File(["tank-01"], "procedure.txt")];
+  b.element("knowledge-id").value = "review"; b.element("knowledge-version").value = "1.0.0";
+  await b.element("knowledge-extract").events.click();
+  const call = b.state.calls.find(c => c.path.endsWith("/knowledge-candidates"));
+  assert.equal(call.options.body.get("documentId"), "review");
+  assert.equal(call.options.credentials, "omit");
+  assert.equal(b.element("knowledge-search").disabled, false);
+  b.element("knowledge-query").value = "<script>";
+  b.element("knowledge-search").events.click();
+  assert.match(b.element("knowledge-results").textContent, /<script>untrusted/);
+  b.element("knowledge-file").events.change();
+  assert.equal(b.element("knowledge-results").textContent, "");
+  assert.equal(b.element("knowledge-search").disabled, true);
+});
+
+test("document late results cannot revive after sign-out", async () => {
+  const b = await browser();
+  b.element("knowledge-file").files = [new File(["tank-01"], "procedure.txt")];
+  b.state.knowledgePending = true;
+  const pending = b.element("knowledge-extract").events.click();
+  await settle();
+  b.element("sign-out").events.click();
+  b.state.knowledgeResolve(); await pending;
+  assert.equal(b.element("knowledge-search").disabled, true);
+  assert.equal(b.element("knowledge-summary").textContent, "");
+});
+
+test("IQ UI queries explicit asset/version and renders cited candidate data as text without writes", async () => {
+  const b = await browser();
+  b.element("iq-asset").value = "tank-01"; b.element("iq-version").value = "1.0.0";
+  await b.element("iq-load").events.click();
+  const call = b.state.calls.find(c => c.path.includes("/iq/assets/"));
+  assert.equal(call.path, "/api/utilities/utility-demo-001/iq/assets/tank-01?contextVersion=1.0.0&windowMinutes=15");
+  assert.equal(call.options.credentials, "omit");
+  assert.equal(call.options.redirect, "error");
+  assert.equal(b.element("iq-result").hidden, false);
+  assert.match(b.element("iq-heading").textContent, /<script>Candidate tank<\/script>/);
+  assert.match(b.element("iq-history").children[0].children[1].textContent, /62.4 percent/);
+  assert.match(b.element("iq-context").textContent, /not verified/);
+  b.element("iq-version").events.input();
+  assert.equal(b.element("iq-result").hidden, true);
+  assert.equal(b.element("iq-history").children.length, 0);
+});
+
+test("IQ unavailable backend shows failure without candidate or sample fallback", async () => {
+  const b = await browser();
+  b.state.iqError = "IQ context backend is not configured; no seed or fixture fallback";
+  await b.element("iq-load").events.click();
+  assert.equal(b.element("iq-result").hidden, true);
+  assert.match(b.element("iq-notice").textContent, /unavailable.*not configured/);
+});
+
+test("IQ late response cannot restore after edit, window change, sign-out or session expiry", async () => {
+  for (const action of ["edit", "window", "signout", "expiry"]) {
+    const b = await browser();
+    b.element("iq-asset").value = "tank-01"; b.element("iq-version").value = "1.0.0";
+    b.state.iqPending = true;
+    const pending = b.element("iq-load").events.click();
+    await settle();
+    if (action === "edit") b.element("iq-asset").events.input();
+    if (action === "window") { b.element("window").value = "30"; b.element("window").events.change(); }
+    if (action === "signout") b.element("sign-out").events.click();
+    if (action === "expiry") b.state.clock += 3601000;
+    b.state.iqResolve(); await pending;
+    assert.equal(b.element("iq-result").hidden, true);
+    assert.equal(b.element("iq-history").children.length, 0);
+  }
+});
+
+test("IQ validator rejects authority expansion, foreign scope and uncited or altered history", () => {
+  const workspace = iqPacket().queryPlan.workspaceId;
+  assert.equal(view.validateIQ(iqPacket(), "tank-01", "1.0.0", "15", workspace).history.length, 1);
+  for (const change of [
+    body => { body.context.approvalVerified = true; },
+    body => { body.queryPlan.workspaceId = "other"; },
+    body => { body.history[0].provenance.recordId = "uncited"; body.citations = []; },
+    body => { body.history[0].observedAt = "2026-11-27T00:00:00Z"; },
+    body => { body.history[0].mappingStatus = "approved"; },
+    body => { body.history.push(structuredClone(body.history[0])); }
+  ]) {
+    const body = iqPacket(); change(body);
+    assert.throws(() => view.validateIQ(body, "tank-01", "1.0.0", "15", workspace));
+  }
+});
+
+function draftPacket(references) {
+  return {contentSha256:"a".repeat(64), draft:{
+    schemaVersion:"1", utilityId:"utility-demo-001", caseId:"22222222-2222-4222-8222-222222222222",
+    state:"draft", humanReview:"required", sourceAuthenticityVerified:false, perceptionFindingVerified:false,
+    externalSharingAuthorized:false, delivery:"not-performed", assetRelationships:"review-required",
+    utilityImpactAssessment:"not-performed",
+    citations:references.map(reference => ({provenance:{service:"AzureMonitor", ...reference}, freshness:"fresh", delivery:"timely"}))
+  }};
+}
+function impactPacket(references) {
+  const packet = draftPacket(references);
+  packet.draft.schemaVersion = "2";
+  packet.draft.citations.forEach(c => Object.assign(c, {
+    kind:"process", eventId:c.provenance.recordId, sourceAssetId:"plc-01", observedAt:new Date(now).toISOString()
+  }));
+  const observations = packet.draft.citations.flatMap(c => [
+    {tag:"TankLevelPct", value:9, unit:"percent", demoBounds:{minimum:10, maximum:95}},
+    {tag:"ClResidual", value:0.1, unit:"mg/L", demoBounds:{minimum:0.2, maximum:4}}
+  ].map(values => ({...values, eventId:c.eventId, provenance:c.provenance, sourceAssetId:c.sourceAssetId,
+    observedAt:c.observedAt, freshness:c.freshness, delivery:c.delivery, condition:"below-demo-bound",
+    simulation:true, candidateEntityId:"tank-01", mappingStatus:"review-required"})));
+  packet.draft.utilityImpactAssessment = {
+    schemaVersion:"1", state:"draft", method:"deterministic-demo-bounds-v1", humanReview:"required",
+    confirmedUtilityImpact:false, cyberCausation:"not-established", drinkingWaterSafety:"not-assessed", equipmentHealth:"not-assessed",
+    processCoverage:"available-for-review", observations, limitations:["Fixture only; not live acceptance."],
+    context:{utilityId:"utility-demo-001", version:"1.0.0", contentSha256:"b".repeat(64),
+      submittedReviewState:"review-required", approvalVerified:false, sourceAuthenticityVerified:false}
+  };
+  return packet;
+}
+async function selectCase(b, count = 1) {
+  b.body.records = Array.from({length:count}, (_, i) => ({
+    kind:"hmi-audit", sourceKind:"HmiAudit", sourceAssetId:"hmi-01",
+    observedAt:new Date(now).toISOString(), freshness:"fresh", delivery:"timely", eventId:`fixture-event-${i}`,
+    payload:{actor:"fixture-private-actor", session:"fixture-private-session"},
+    provenance:{workspaceId:"11111111-1111-4111-8111-111111111111", table:"TargetEvidence_CL", recordId:`fixture-event-${i}`}
+  }));
+  await b.element("refresh").events.click();
+  b.element("case-title").value = "<script>Unreviewed title</script>";
+  b.element("case-summary").value = "Unreviewed analyst claim";
+  b.element("case-title").events.input();
+  const checkbox = b.element("case-source-rows").children[0].children[0].children[0];
+  checkbox.checked = true; checkbox.events.change();
+  return checkbox;
+}
+
+test("real dashboard initialization reads only cloud API and sign-out prevents stale request revival", async () => {
+  const b = await browser();
+  assert.equal(b.element("tank-value").textContent, "62.40 %");
+  assert.equal(b.element("diagram").classList.contains("running"), true);
+  b.state.pending = true;
+  const pending = b.element("refresh").events.click();
+  await settle();
+  b.element("sign-out").events.click();
+  b.state.resolve();
+  await pending;
+  assert.equal(b.element("tank-value").textContent, "--");
+  assert.equal(b.element("diagram").classList.contains("running"), false);
+  assert.equal(b.element("activity-rows").children.length, 0);
+  assert.equal(b.element("sign-in").hidden, false);
+  assert.equal(b.state.calls.filter(c => /\/token$/.test(c.path)).length, 1);
+  assert.equal(b.state.calls.some(c => /^\/(setpoint|values|login)(?:\/|$)/.test(c.path)), false);
+});
+
+test("in-flight query cannot populate data after reader session expires", async () => {
+  const b = await browser();
+  b.state.pending = true;
+  const pending = b.element("refresh").events.click();
+  await settle();
+  b.state.clock += 3601000; b.state.resolve();
+  await pending;
+  assert.equal(b.element("tank-value").textContent, "--");
+  assert.match(b.element("notice").textContent, /expired/);
+});
+
+test("host activity is rendered as text, never interpreted as HTML or instructions", async () => {
+  const b = await browser();
+  b.body.records = [{kind:"syslog", observedAt:new Date(now).toISOString(), sourceKind:"AzureMonitorHost",
+    sourceAssetId:"fixture-owned-host", payload:{message:"<script>do-not-execute</script>"},
+    provenance:{table:"Syslog"}, eventId:"fixture", delivery:"timely", freshness:"fresh"}];
+  await b.element("refresh").events.click();
+  const row = b.element("activity-rows").children[0];
+  assert.match(row.children[2].children[0].textContent, /<script>do-not-execute<\/script>/);
+  b.state.clock += 301000; b.intervals.get(1000)();
+  assert.equal(b.element("diagram").classList.contains("running"), false);
+  assert.match(b.element("process-time").textContent, /STALE/);
+});
+
+test("case workspace requests references only and displays a minimized unreviewed packet as text", async () => {
+  const b = await browser();
+  await selectCase(b);
+  assert.equal(b.element("case-prepare").disabled, false);
+  await b.element("case-prepare").events.click();
+  const call = b.state.calls.find(c => c.path.endsWith("/case-drafts"));
+  assert.equal(call.options.method, "POST");
+  assert.equal(call.options.credentials, "omit");
+  assert.deepEqual(Object.keys(JSON.parse(call.options.body)).sort(), ["citations", "summary", "title", "windowMinutes"]);
+  assert.equal(call.options.body.includes("fixture-private-actor"), false);
+  assert.equal(b.element("case-result").hidden, false);
+  assert.match(b.element("case-json").textContent, /<script>Unreviewed title<\/script>/);
+  assert.equal(b.element("case-json").textContent.includes("fixture-private-session"), false);
+  assert.match(b.element("case-notice").textContent, /not saved, reviewed or delivered/);
+  assert.equal(b.element("case-download").disabled, false);
+  b.element("case-download").events.click();
+  const downloaded = JSON.parse(await b.state.downloadBlob.text());
+  assert.equal(downloaded.draft.state, "draft");
+  assert.equal(downloaded.draft.delivery, "not-performed");
+  assert.equal(b.state.revokedUrl, "blob:fixture-local-only");
+  assert.match(b.element("case-notice").textContent, /not case submission/);
+  b.element("case-summary").events.input();
+  assert.equal(b.element("case-result").hidden, true);
+  assert.equal(b.element("case-download").disabled, true);
+});
+
+test("draft response cannot revive after sign-out, expiry, selection edits or window changes", async () => {
+  for (const action of ["sign-out", "expiry", "edit", "window"]) {
+    const b = await browser();
+    await selectCase(b);
+    b.state.draftPending = true;
+    const pending = b.element("case-prepare").events.click();
+    await settle();
+    const calls = b.state.calls.length;
+    b.intervals.get(30000)();
+    assert.equal(b.state.calls.length, calls, "Automatic refresh must not interrupt draft preparation");
+    if (action === "sign-out") b.element("sign-out").events.click();
+    else if (action === "expiry") b.state.clock += 3601000;
+    else if (action === "edit") b.element("case-title").events.input();
+    else { b.element("window").value = "30"; b.element("window").events.change(); await settle(); }
+    b.state.draftResolve(); await pending;
+    assert.equal(b.element("case-result").hidden, true);
+    assert.equal(b.element("case-download").disabled, true);
+    assert.equal(b.element("case-json").textContent, "");
+    if (action === "sign-out" || action === "expiry") assert.equal(b.element("case-title").value, "");
+  }
+});
+
+test("case selection is bounded, partial evidence cannot prepare and failed requery is explicit", async () => {
+  const b = await browser();
+  await selectCase(b, 101);
+  for (const tr of b.element("case-source-rows").children) {
+    const checkbox = tr.children[0].children[0];
+    checkbox.checked = true; checkbox.events.change();
+  }
+  assert.match(b.element("case-selection-count").textContent, /^100 of/);
+  assert.equal(b.element("case-source-rows").children[100].children[0].children[0].checked, false);
+  b.state.draftError = "Selected evidence is no longer in this window";
+  await b.element("case-prepare").events.click();
+  assert.match(b.element("case-notice").textContent, /No draft prepared.*no longer/);
+  assert.equal(b.element("case-download").disabled, true);
+  b.body.sourceErrors = ["hosts"];
+  await b.element("refresh").events.click();
+  assert.equal(b.element("case-prepare").disabled, true);
+});
+
+test("case packet rejects changed selection, duplicate citations and unsupported approval claims", () => {
+  const reference = {workspaceId:"fixture-workspace", table:"Syslog", recordId:"a".repeat(64)};
+  assert.equal(view.validateDraft(draftPacket([reference]), [reference]).draft.state, "draft");
+  for (const field of ["sourceAuthenticityVerified", "perceptionFindingVerified", "externalSharingAuthorized"]) {
+    const packet = draftPacket([reference]); packet.draft[field] = true;
+    assert.throws(() => view.validateDraft(packet, [reference]));
+  }
+  assert.throws(() => view.validateDraft(draftPacket([{...reference, workspaceId:"other"}]), [reference]));
+  assert.throws(() => view.validateDraft(draftPacket([reference, reference]), [reference, reference]));
+  const packet = draftPacket([reference]); packet.draft.citations[0].payload = {actor:"not-minimized"};
+  assert.throws(() => view.validateDraft(packet, [reference]));
+});
+
+test("impact option displays candidate conditions, not approved harm, and invalidates on option changes", async () => {
+  const b = await browser();
+  await selectCase(b);
+  b.element("case-impact").checked = true;
+  b.element("case-impact").events.change();
+  await b.element("case-prepare").events.click();
+  const call = b.state.calls.find(c => c.path.endsWith("/case-drafts"));
+  assert.equal(JSON.parse(call.options.body).includeImpact, true);
+  assert.equal(b.element("impact-result").hidden, false);
+  assert.match(b.element("impact-context").textContent, /review required.*approval not verified/);
+  assert.match(b.element("impact-coverage").textContent, /not an equipment-health or water-safety verdict/);
+  assert.equal(b.element("impact-rows").children.length, 2);
+  assert.match(b.element("impact-rows").children[0].children[1].textContent, /below-demo-bound.*10-95/);
+  b.element("case-download").events.click();
+  const saved = JSON.parse(await b.state.downloadBlob.text());
+  assert.equal(saved.draft.schemaVersion, "2");
+  assert.equal(saved.draft.utilityImpactAssessment.confirmedUtilityImpact, false);
+  b.element("case-impact").checked = false; b.element("case-impact").events.change();
+  assert.equal(b.element("impact-result").hidden, true);
+  assert.equal(b.element("impact-rows").children.length, 0);
+  assert.equal(b.element("case-download").disabled, true);
+});
+
+test("impact packet rejects foreign process references, approval, invented coverage and duplicated observations", () => {
+  const reference = {workspaceId:"fixture-workspace", table:"TargetEvidence_CL", recordId:"fixture-record"};
+  assert.equal(view.validateDraft(impactPacket([reference]), [reference], true).draft.schemaVersion, "2");
+  assert.throws(() => view.validateDraft(impactPacket([reference]), [reference], false));
+  for (const mutation of ["approval", "harm", "reference", "coverage", "duplicate", "missing-mapping"]) {
+    const packet = impactPacket([reference]), assessment = packet.draft.utilityImpactAssessment;
+    if (mutation === "approval") assessment.context.approvalVerified = true;
+    else if (mutation === "harm") assessment.confirmedUtilityImpact = true;
+    else if (mutation === "reference") assessment.observations[0].provenance.workspaceId = "foreign";
+    else if (mutation === "coverage") assessment.processCoverage = "historical-or-delayed-only";
+    else if (mutation === "duplicate") assessment.observations[1] = assessment.observations[0];
+    else assessment.observations[0].mappingStatus = "missing-mapping";
+    assert.throws(() => view.validateDraft(packet, [reference], true));
+  }
+  const packet = impactPacket([reference]), assessment = packet.draft.utilityImpactAssessment;
+  for (const c of packet.draft.citations) { c.freshness = "stale"; c.delivery = "delayed"; }
+  for (const observation of assessment.observations) { observation.freshness = "stale"; observation.delivery = "delayed"; }
+  assessment.processCoverage = "historical-or-delayed-only";
+  assert.equal(view.validateDraft(packet, [reference], true).draft.utilityImpactAssessment.processCoverage, "historical-or-delayed-only");
+});

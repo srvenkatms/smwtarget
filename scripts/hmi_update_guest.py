@@ -14,6 +14,7 @@ import ssl
 import subprocess
 import tempfile
 import time
+import uuid
 from urllib.parse import quote, urlencode
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
@@ -69,15 +70,21 @@ def command(*args, stdin=None, env=None, timeout=120):
 
 
 def checked_spec(spec, config):
+    scope = spec.get("targetScope")
+    if (not isinstance(scope, dict) or set(scope) != {"tenantId", "subscriptionId", "resourceGroups"}
+            or any(not isinstance(scope[key], str) or str(uuid.UUID(scope[key])) != scope[key]
+                   for key in ("tenantId", "subscriptionId"))
+            or scope["resourceGroups"] != ["rg-swutgt-u001-site", "rg-swutgt-u001-data", "rg-swutgt-platform"]):
+        raise ValueError("HMI update requires the reviewed dispatch target scope")
+    expected_id = (f"/subscriptions/{scope['subscriptionId']}/resourceGroups/{scope['resourceGroups'][0]}/"
+                   "providers/Microsoft.Compute/virtualMachines/vm-tgt-hmi")
     if (config != spec.get("expectedConfig") or config.get("role") != "hmi"
             or spec.get("previousImage") != config.get("runtimeImage")
             or spec.get("targetImage") == spec.get("previousImage")
             or not re.fullmatch(r"[1-9][0-9]*-[1-9][0-9]*", spec.get("runReference", ""))
             or not re.fullmatch(r"[a-f0-9]{40}", spec.get("sourceSha", ""))
             or not re.fullmatch(r"[a-fA-F0-9-]{36}", spec.get("vmId", ""))
-            or not re.fullmatch(r"/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/"
-                                r"resourceGroups/rg-swutgt-u001-site/providers/Microsoft.Compute/"
-                                r"virtualMachines/vm-tgt-hmi", spec.get("vmResourceId", ""), flags=re.IGNORECASE)
+            or spec.get("vmResourceId", "").casefold() != expected_id.casefold()
             or any(not re.fullmatch(r"[a-f0-9]{64}", spec.get(key, ""))
                    for key in ("helperSha256", "templateSha256"))):
         raise ValueError("HMI update requires the exact original role/configuration and reviewed source")

@@ -114,6 +114,7 @@ def update(manifest_path, archive, archive_sha):
         helper = (lifecycle.ROOT / "scripts" / "hmi_update_guest.py").read_text().encode()
         foundation = lifecycle.outputs()["foundation"]
         spec = {"expectedConfig": config, "vmId": hmi["vmId"], "vmResourceId": hmi["id"],
+                "targetScope": {key: lifecycle.CONFIG[key] for key in ("tenantId", "subscriptionId", "resourceGroups")},
                 "previousImage": config["runtimeImage"], "targetImage": target,
                 "sourceSha": source_sha, "runReference": runner.reference(),
                 "helperSha256": hashlib.sha256(helper).hexdigest(), "templateSha256": code["templates/hmi.html"],

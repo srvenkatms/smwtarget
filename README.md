@@ -74,6 +74,13 @@ independently verified. These are the first four working-demo steps, not full
 Phase 1, internal Windows/RDP, physical equipment or agentic-layer acceptance.
 See the [exact acceptance and boundaries](docs/phase-1.md#verified-external-graphical-hmi-demonstration).
 
+**Read-only cloud portal, steps 6-9:** [contracts, API and process/security
+views](docs/evidence-portal.md) are implemented for offline validation and a
+disconnected fixture preview. Live hosting, app consent/assignments and private
+query/display acceptance are not deployed or claimed. Perception/native Defender
+finding adapters remain explicitly unavailable; the integrated demo still requires
+genuine Perception findings and reviewed handoff.
+
 Four VMs provide the plant (actual OpenPLC plus simulated equipment), separate
 local HMI, Windows operations desktop and **one** DMZ collector/relay host.
 Bicep declares the firewall, two VPN gateways, private networking/ingestion,

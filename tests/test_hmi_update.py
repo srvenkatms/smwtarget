@@ -9,6 +9,7 @@ import pytest
 
 import hmi_update
 import hmi_update_guest as guest
+from target_profile import bindings, check
 
 
 OLD = "owned.azurecr.io/target-runtime@sha256:" + "1" * 64
@@ -94,6 +95,7 @@ def rollout(tmp_path, monkeypatch):
                        ("FAILED", root / "failed")):
         monkeypatch.setattr(guest, name, path)
     spec = {"expectedConfig": config, "previousImage": OLD, "targetImage": NEW,
+            "targetScope": bindings(check()),
             "vmId": "bef6a8b6-0ad5-4a8f-bb07-b4e2cd633105",
             "vmResourceId": "/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/resourceGroups/"
                             "rg-swutgt-u001-site/providers/Microsoft.Compute/virtualMachines/vm-tgt-hmi",
@@ -130,6 +132,14 @@ def test_update_preserves_all_settings_and_audit_and_records_verified_boot_state
     assert "Restart=no" in guest.UNIT.read_text()
     assert "[Service]" not in guest.HOOK.read_text()  # A failed UI unit cannot restart the shared bootstrap.
     assert all("audit/" not in path for method, path in engine.calls if method != "GET")
+
+
+def test_guest_rejects_scope_rebinding_before_docker_mutation(rollout):
+    spec, engine, _ = rollout
+    spec["targetScope"]["subscriptionId"] = "22222222-2222-4222-8222-222222222222"
+    with pytest.raises(ValueError, match="reviewed source"):
+        guest.checked_spec(spec, spec["expectedConfig"])
+    assert engine.calls == []
 
 
 def test_original_service_inspection_returns_no_environment_and_never_mutates(rollout):

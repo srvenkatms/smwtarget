@@ -56,3 +56,28 @@ def test_existing_non_dns_client_configuration_is_preserved_not_discarded():
         b'<clientconfig><includeroutes><route>synthetic-existing-route</route></includeroutes></clientconfig>')
     with pytest.raises(ValueError, match="Other existing client settings are preserved"):
         vpn.prepare(original, SETTINGS)
+
+
+def test_cloud_dns_profile_has_native_member_order_and_preserves_provider_material():
+    edited = PROFILE.replace(b'<clientconfig i:nil="true"/>', b'''<clientconfig>
+<dnsservers><dnsserver>10.60.3.4</dnsserver></dnsservers>
+<dnssuffixes><dnssuffix>.site.swutgt.internal</dnssuffix><dnssuffix>.azurecr.io</dnssuffix><dnssuffix>.azurecontainerapps.io</dnssuffix></dnssuffixes>
+</clientconfig>''')
+    result = vpn.prepare(edited, SETTINGS, cloud_dns=True)
+    root = ET.fromstring(result)
+    tag = lambda name: f"{{{vpn.NS}}}{name}"
+    config = root.find(tag("clientconfig"))
+    assert [item.tag for item in config] == [tag("dnssuffixes"), tag("dnsservers")]
+    assert [item.text for item in config.find(tag("dnssuffixes"))] == list(vpn.CLOUD_DNS_SUFFIXES)
+    assert root.findtext(tag("name")) == "smwtarget swutgt Private evidence"
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, result, re.DOTALL).group() == re.search(pattern, edited, re.DOTALL).group()
+    assert vpn.prepare(result, SETTINGS, cloud_dns=True) == result
+
+
+def test_cloud_dns_does_not_discard_unreviewed_suffixes():
+    edited = PROFILE.replace(b'<clientconfig i:nil="true"/>',
+        b'<clientconfig><dnssuffixes><dnssuffix>.unrelated.internal</dnssuffix></dnssuffixes></clientconfig>')
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(edited, SETTINGS, cloud_dns=True)

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Target cloud evidence</title>
+  <link rel="stylesheet" href="/static/evidence.css">
+  <script src="/static/evidence.js" defer></script>
+</head>
+<body class="stale">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <aside class="sidebar" aria-label="Target workspace">
+    <a class="brand" href="#main-content"><span class="brand-mark" aria-hidden="true">T</span>
+      <span>Target<span class="brand-caption">Water utility workspace</span></span></a>
+    <nav aria-label="Evidence views">
+      <p class="nav-group">Observe</p>
+      <button id="process-tab" aria-pressed="true" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l3-8 4 14 3-6h4"/></svg>
+        <span>Process overview</span></button>
+      <button id="security-tab" aria-pressed="false" aria-current="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-5 8-8 9-3-1-8-5-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg>
+        <span>Security &amp; activity</span></button>
+      <p class="nav-group">Understand</p>
+      <button id="iq-tab" aria-pressed="false" aria-current="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17h7m-3.5-3.5v7"/></svg>
+        <span>IQ assets &amp; history</span></button>
+      <button id="knowledge-tab" aria-pressed="false" aria-current="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Z"/><path d="M14 3v5h5M8 12h8m-8 4h6"/></svg>
+        <span>Document review</span></button>
+      <p class="nav-group">Review</p>
+      <button id="case-tab" aria-pressed="false" aria-current="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 12h18m-11 0v3h4v-3"/></svg>
+        <span>Case drafts</span></button>
+    </nav>
+    <div class="sidebar-note"><strong>Observation only</strong>
+      <p>Human control stays at the local HMI. No equipment controls or automatic containment.</p></div>
+  </aside>
+  <div class="workspace">
+  <header><div><span class="eyebrow">PRIVATE CLOUD / UTILITY-DEMO-001</span>
+    <h1 id="view-title">Process overview</h1>
+    <p id="view-description">Collected water-process readings and feed health. Actual OpenPLC, simulated water process.</p></div>
+    <div class="auth-actions"><span class="scope-badge">Read-only workspace</span>
+      <button id="sign-in" class="primary">Sign in with Entra</button><button id="sign-out" hidden>Sign out of this view</button></div>
+  </header>
+  <main id="main-content" tabindex="-1">
+    <p id="notice" class="notice" role="status" aria-live="polite">Sign in to query authorized cloud evidence. This is not the local HMI.</p>
+    <div class="toolbar evidence-toolbar"><span class="toolbar-label">Evidence window</span>
+      <label class="window-filter">Look back <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
+      <button id="refresh" disabled>Refresh evidence</button></div>
+    <section id="process-panel" class="process-layout" aria-label="Process overview">
+      <div class="metrics">
+        <article><span>TANK LEVEL</span><strong id="tank-value">--</strong></article>
+        <article><span>CHLORINE RESIDUAL</span><strong id="chlorine-value">--</strong></article>
+        <article><span>PUMP OUTPUT</span><strong id="pump-value">--</strong></article>
+        <article><span>DOSING OUTPUT</span><strong id="dose-value">--</strong></article>
+      </div>
+      <article class="card process-card"><span class="card-eyebrow">Process observation</span><h2>Read-only cloud process view</h2>
+        <p id="process-time">No cloud observation. Animations remain stopped.</p>
+        <svg id="diagram" viewBox="0 0 900 360" role="img" aria-labelledby="diagram-title diagram-description">
+          <title id="diagram-title">Cloud view of pump, tank, sensors and OpenPLC</title>
+          <desc id="diagram-description">Logical process layout, not packet capture. Animations follow fresh, timely collected readings only.</desc>
+          <defs><clipPath id="tank-clip"><rect x="490" y="80" width="200" height="205" rx="10"/></clipPath></defs>
+          <path class="pipe" d="M100 215H230V140H490"/>
+          <path class="flow" d="M100 215H230V140H490"/>
+          <circle class="device" cx="165" cy="215" r="43"/>
+          <g id="rotor" class="rotor"><path d="M145 195L185 235M145 235L185 195"/></g>
+          <text x="165" y="285">SIMULATED PUMP</text>
+          <rect class="tank" x="490" y="80" width="200" height="205" rx="10"/>
+          <rect id="water" class="water" x="490" y="285" width="200" height="0" clip-path="url(#tank-clip)"/>
+          <text id="tank-label" class="reading" x="590" y="200">--</text><text x="590" y="315">TANK / SIMULATED PROCESS</text>
+          <rect class="device" x="285" y="30" width="130" height="65" rx="8"/>
+          <text x="350" y="57">OpenPLC</text><text class="small" x="350" y="78">LOGICAL SOURCE plc-01</text>
+          <rect class="device" x="720" y="55" width="150" height="70" rx="8"/>
+          <text x="795" y="82">SENSORS</text><text class="small" x="795" y="105">LEVEL / CHLORINE</text>
+          <path class="signal" d="M690 100H720M720 65H415"/>
+          <text class="small" x="560" y="48">SENSOR FEEDBACK (LOGICAL)</text>
+          <rect class="device" x="290" y="235" width="150" height="70" rx="8"/>
+          <text x="365" y="264">COLLECTOR / RELAY</text><text class="small" x="365" y="287">READ-ONLY MODBUS</text>
+          <path class="signal" d="M350 95V235"/>
+          <text class="small" x="415" y="160">CLOUD COLLECTION</text>
+        </svg>
+        <p>Equipment relationships shown are the lab design, not an approved security-impact mapping. No direct PLC connection from this portal.</p>
+      </article>
+      <article class="card coverage-card"><span class="card-eyebrow">Evidence health</span><h2>Feed freshness and coverage</h2><div class="table-scroll"><table>
+        <thead><tr><th>Feed / source asset</th><th>Status</th><th>Last observed (UTC)</th></tr></thead><tbody id="health-rows"></tbody>
+      </table></div><p>A heartbeat does not prove PLC service health. No records does not mean healthy.</p></article>
+    </section>
+    <section id="security-panel" hidden>
+      <article class="card"><h2>Source coverage</h2><div id="coverage"></div></article>
+      <article class="card"><h2>HMI actions and selected host activity</h2>
+        <p>HMI login, Entra/MFA and VPN sessions are distinct evidence. Nearby events do not establish causation.
+          An intent or HTTP success is not independent process readback.</p>
+        <div class="table-scroll"><table><thead><tr><th>Observed (UTC)</th><th>Source / kind</th><th>Evidence</th><th>Delivery / freshness</th></tr></thead><tbody id="activity-rows"></tbody></table></div>
+        <p id="record-count">No query yet.</p>
+      </article>
+      <article class="card"><h2>Perception and utility assessments</h2>
+        <p><strong>Perception: unavailable.</strong> No live integration or imported finding is enabled. Native Defender findings also have no live adapter in this view.</p>
+        <p>Perception setup is parked. Case drafts can cite selected Monitor evidence, but cannot import genuine Perception findings or confirm utility impact.</p>
+      </article>
+    </section>
+    <section id="iq-panel" hidden>
+      <article class="card"><h2>Utility IQ: versioned asset context and bounded history</h2>
+        <p>Cosmos DB supplies an explicit context version; KQL runs against the scoped Log Analytics workspace.
+          These are separate stores. Relationships remain candidates until independently reviewed.</p>
+        <label class="case-field">Requested asset ID <input id="iq-asset" value="tank-01" maxlength="64" autocomplete="off"></label>
+        <label class="case-field">Explicit context version <input id="iq-version" value="1.0.0" maxlength="20" autocomplete="off"></label>
+        <button id="iq-load" disabled>Load asset context and evidence</button>
+        <p id="iq-notice" class="notice" role="status" aria-live="polite">No IQ lookup. A configured, authorized Cosmos context source is required; no seed fallback.</p>
+      </article>
+      <article id="iq-result" class="card" hidden>
+        <h2 id="iq-heading"></h2><p id="iq-context"></p>
+        <h2>Candidate tag mappings</h2>
+        <div class="table-scroll"><table><thead><tr><th>Tag</th><th>Register / scale</th><th>Unit</th></tr></thead><tbody id="iq-mappings"></tbody></table></div>
+        <h2>Direct candidate relationships</h2>
+        <div class="table-scroll"><table><thead><tr><th>Source asset</th><th>Relationship</th><th>Target asset</th></tr></thead><tbody id="iq-relationships"></tbody></table></div>
+        <h2>Bounded returned process history</h2>
+        <p>No samples does not mean healthy. No interpolation, complete-history or causal-correlation claim.</p>
+        <div class="table-scroll"><table><thead><tr><th>Observed (UTC)</th><th>Tag / value</th><th>Mapping / delivery</th><th>Original evidence</th></tr></thead><tbody id="iq-history"></tbody></table></div>
+        <p id="iq-count"></p><p id="iq-limitations"></p>
+        <details><summary>Minimized source references</summary><pre id="iq-citations"></pre></details>
+        <details><summary>Fixed KQL query plan</summary><pre id="iq-kql"></pre></details>
+      </article>
+    </section>
+    <section id="knowledge-panel" hidden>
+      <article class="card"><h2>Document extraction: unreviewed candidates</h2>
+        <p>Upload only a document you are authorized to process in this utility.
+          No credentials or sensitive personal data. Processing is transient: no Blob upload,
+          Search indexing, Cosmos write or approved publishing. References use pinned Cosmos context 1.0.0,
+          whose reviewer authority remains unverified.</p>
+        <label class="case-field">Document ID <input id="knowledge-id" value="review-document" maxlength="64"></label>
+        <label class="case-field">Document version <input id="knowledge-version" value="1.0.0" maxlength="20"></label>
+        <label class="case-field">Document (up to 128 KiB; .md, .txt, .docx)
+          <input id="knowledge-file" type="file" accept=".md,.txt,.docx"></label>
+        <button id="knowledge-extract" disabled>Extract unreviewed candidate</button>
+        <p id="knowledge-notice" class="notice" role="status">No document processed. Approval and full approved retrieval are not enabled.</p>
+        <label class="case-field">Literal review search <input id="knowledge-query" maxlength="200"></label>
+        <button id="knowledge-search" disabled>Find cited chunks</button>
+        <p id="knowledge-summary"></p>
+        <pre id="knowledge-references"></pre>
+        <pre id="knowledge-results"></pre>
+      </article>
+    </section>
+    <section id="case-panel" hidden>
+      <article class="card"><h2>Prepare a source-cited draft</h2>
+        <p>Select up to 100 references from the current evidence window. The server re-queries the selected
+          references under your existing reader authorization; browser-supplied measurements are not accepted.
+          This prepares a packet only: no saved case, approval, external send or equipment action.</p>
+        <label class="case-field">Draft title <input id="case-title" maxlength="200" autocomplete="off"></label>
+        <label class="case-field">Analyst summary (unreviewed)
+          <textarea id="case-summary" maxlength="2000" rows="3" autocomplete="off"></textarea></label>
+        <p>Do not include credentials, tokens or unnecessary personal data. A summary is a submitted claim, not a verified finding.</p>
+        <label><input id="case-impact" type="checkbox"> Include unreviewed demo-bound impact draft</label>
+        <p>This uses the image-bundled candidate context, not approved live relationships.
+          Demo bounds are not drinking-water standards, operating advice or proof of harm.</p>
+        <p id="case-selection-count">No authorized evidence selected.</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Select</th><th>Observed (UTC)</th><th>Source / kind</th><th>Original reference</th><th>Freshness at query / delivery</th></tr></thead>
+          <tbody id="case-source-rows"></tbody>
+        </table></div>
+        <div class="toolbar"><button id="case-prepare" disabled>Prepare minimized draft</button>
+          <button id="case-download" disabled>Download draft JSON locally</button></div>
+        <p id="case-notice" class="notice" role="status" aria-live="polite">No draft prepared. Human review and source verification remain required.</p>
+      </article>
+      <article id="case-result" class="card" hidden><h2>Unreviewed draft packet</h2>
+        <p id="case-hash"></p>
+        <p>Source references and freshness are rechecked, but remote authenticity, approved asset relationships,
+          cyber causation and operational harm are not established. Downloading is not case submission or authorized external sharing.</p>
+        <section id="impact-result" hidden><h2>Candidate process conditions</h2>
+          <p id="impact-context"></p>
+          <p id="impact-coverage"></p>
+          <div class="table-scroll"><table>
+            <thead><tr><th>Tag / observed value</th><th>Demo condition</th><th>Candidate mapping</th><th>Freshness at preparation / delivery</th><th>Original reference</th></tr></thead>
+            <tbody id="impact-rows"></tbody>
+          </table></div>
+          <p id="impact-limitations"></p>
+        </section>
+        <pre id="case-json"></pre>
+      </article>
+    </section>
+    <footer>Private cloud evidence / bounded read-only queries / no equipment controls / no automatic containment.</footer>
+  </main>
+  </div>
+</body>
+</html>

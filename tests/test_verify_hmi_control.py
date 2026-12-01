@@ -17,7 +17,7 @@ def evidence():
         request = str(uuid.uuid4())
         for second, result in ((0, "intent"), (1, "200")):
             audits.append([str(uuid.uuid4()), f"2026-11-25T18:0{minute}:0{second}Z",
-                           control.USERNAME, result, "10.250.0.2", request, "ClDoseSetpoint", value])
+                           control.operator_username(), result, "10.250.0.2", request, "ClDoseSetpoint", value])
         processes.append([str(uuid.uuid4()), f"2026-11-25T18:0{minute}:45Z", value, value, 1.21, 0])
     return audits, processes
 

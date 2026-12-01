@@ -48,6 +48,26 @@ def build(tmp_path):
     return tmp_path, commit, digest
 
 
+@pytest.mark.parametrize("qualified", [False, True])
+@pytest.mark.parametrize("symbolic", [False, True])
+def test_admitted_nested_evidence_row_condition_requires_dictionary_key_marker(build, qualified, symbolic):
+    directory, commit, _ = build
+    key = "UtilityId<$key_case_sensitive$>" if qualified else "UtilityId"
+    grant = {"type": "Microsoft.Authorization/roleAssignments", "properties": {
+        "condition": f"@Resource[Microsoft.OperationalInsights/workspaces/tables/record:{key}] StringEquals 'utility-demo-001'"}}
+    nested = {"resources": {"grant": grant} if symbolic else [grant]}
+    path = directory / "evidence-portal.json"
+    template = json.loads(path.read_text())
+    template["resources"] = [{"type": "Microsoft.Resources/deployments", "properties": {"template": nested}}]
+    path.write_text(json.dumps(template))
+    if qualified:
+        digest = bicep_artifacts.package(directory, commit)
+        assert bicep_artifacts.verify(directory, commit, digest)["commit"] == commit
+    else:
+        with pytest.raises(ValueError, match="dictionary-key marker"):
+            bicep_artifacts.package(directory, commit)
+
+
 def test_actions_consumes_verified_compiled_template_without_local_compiler(build, monkeypatch):
     directory, commit, digest = build
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
