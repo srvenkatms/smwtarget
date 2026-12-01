@@ -1,4 +1,6 @@
+import base64
 from datetime import timedelta
+import hashlib
 import json
 
 import pytest
@@ -180,3 +182,34 @@ def test_active_generation_blocks_legacy_start_but_allows_exact_candidate_parkin
         lifecycle.guard_azure_command(["az", "vm", "start", "--ids", pair.PREFIX + "vm-tgt-hmi"])
     lifecycle.guard_azure_command(["az", "vm", "deallocate", "--ids",
                                    pair.PREFIX + pair.CANDIDATES["hmi"]])
+
+
+def test_guest_fingerprint_matches_delivered_cloud_init_not_windows_checkout_line_endings(plan):
+    delivered = b"print('staged')\n"
+    config = {"role": "hmi", "runtimeImage": "pinned", "secretUri": "versioned"}
+    document = "#cloud-config\n" + json.dumps({"write_files": [
+        {"path": "/opt/target/bootstrap.py", "encoding": "b64",
+         "content": base64.b64encode(delivered).decode()},
+        {"path": "/opt/target/config.json", "content": json.dumps(config)},
+    ]})
+    plan["vmParameters"] = {"linuxCustomData": {
+        "hmi": base64.b64encode(document.encode()).decode()}}
+    binding = recovery.staged_binding(plan, "hmi")
+    assert binding == {**config, "bootstrapSha256": hashlib.sha256(delivered).hexdigest()}
+    assert binding["bootstrapSha256"] != hashlib.sha256(delivered.replace(b"\n", b"\r\n")).hexdigest()
+
+
+def test_incomplete_retry_cannot_skip_successful_permissions_or_completed_parking(plan, tmp_path, monkeypatch):
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    previous = tmp_path / ".local" / "previous"
+    previous.mkdir(parents=True)
+    plan["templates"] = {}
+    site_power.save(previous / "plan.json", plan)
+    site_power.save(previous / "state.json", {
+        "status": "parked", "candidates": {"hmi": {}, "gateway": {}}})
+    monkeypatch.setattr(recovery, "compiled_templates", lambda *args: {})
+    with pytest.raises(ValueError, match="verified"):
+        recovery.prepare_window(None, previous / "plan.json", tmp_path / ".local" / "next")
+    with pytest.raises(ValueError, match="access deployment"):
+        recovery.prepare_window(None, previous / "plan.json", tmp_path / ".local" / "next",
+                                retry_incomplete=True)

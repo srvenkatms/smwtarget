@@ -496,6 +496,19 @@ def maintenance_result(resource, binding, operation, request, expected_hash, not
     return output
 
 
+def staged_binding(plan, role):
+    document = base64.b64decode(plan["vmParameters"]["linuxCustomData"][role], validate=True).decode()
+    files = json.loads(document.split("\n", 1)[1])["write_files"]
+    sources = [item for item in files if item["path"] == "/opt/target/bootstrap.py"]
+    configs = [item for item in files if item["path"] == "/opt/target/config.json"]
+    if len(sources) != 1 or len(configs) != 1 or sources[0].get("encoding") != "b64":
+        raise ValueError("The exact single staged bootstrap/configuration binding is required")
+    config = json.loads(configs[0]["content"])
+    return {key: config[key] for key in ("role", "runtimeImage", "secretUri")} | {
+        "bootstrapSha256": hashlib.sha256(
+            base64.b64decode(sources[0]["content"], validate=True)).hexdigest()}
+
+
 def maintenance(azure, directory, plan, role, operation):
     binding = candidate(azure, plan, role)
     prior = commands(azure, binding["id"])
@@ -516,9 +529,8 @@ def maintenance(azure, directory, plan, role, operation):
     record(directory, role + "-" + operation + "-resource", resource)
     result = maintenance_result(
         resource, binding, operation, request, plan["expectedHashes"][role], before)
-    if (result.get("role") != role or result.get("runtimeImage") != plan["runtimeImage"]
-            or result.get("bootstrapSha256") != hashlib.sha256(
-                (lifecycle.ROOT / "scripts" / "vm_bootstrap.py").read_bytes()).hexdigest()):
+    expected = staged_binding(plan, role)
+    if expected["role"] != role or any(result.get(key) != value for key, value in expected.items()):
         raise ValueError("Maintenance output differs from the planned role/runtime/bootstrap")
     record(directory, role + "-" + operation + "-receipt", result)
     return result
@@ -588,7 +600,7 @@ def apply(azure, directory, plan, baseline, confirmation):
         park(azure, directory, plan)
 
 
-def prepare_window(azure, previous_path, directory):
+def prepare_window(azure, previous_path, directory, *, retry_incomplete=False):
     previous_path = previous_path.resolve()
     if not previous_path.is_relative_to(lifecycle.ROOT / ".local"):
         raise ValueError("Previous replacement evidence must belong to this worktree")
@@ -598,11 +610,20 @@ def prepare_window(azure, previous_path, directory):
             or previous["templates"] != compiled_templates(directory)):
         raise ValueError("Replacement scope or bootstrap/templates changed; an explicit upgrade review is required")
     old_state = read(state_path(previous_path.parent))
-    if old_state.get("status") != "parked" or old_state.get("replacementVerified") is not True:
+    if (old_state.get("status") != "parked" or old_state.get("pendingDeployment")
+            or set(old_state.get("candidates", {})) != set(pair.ROLES)):
+        raise ValueError("Both unchanged replacement generations and completed parking are required")
+    if old_state.get("replacementVerified") is not True and not retry_incomplete:
         raise ValueError("A verified, successfully parked replacement pair is required")
+    if retry_incomplete:
+        access_results = list(previous_path.parent.glob("*-access-r1-result.json"))
+        if len(access_results) != 1 or read(access_results[0])["properties"]["provisioningState"] != "Succeeded":
+            raise ValueError("An incomplete-run retry requires a successfully completed exact-identity access deployment")
     current = {role: candidate(azure, previous, role) for role in pair.ROLES}
     if current != old_state["candidates"]:
         raise ValueError("Previously verified replacement identities changed")
+    for binding in current.values():
+        commands(azure, binding["id"])
     for binding in [*current.values(), *previous["inspection"]["originals"].values()]:
         pair.original_binding(azure.get(binding["id"]),
                               azure.get(binding["id"] + "/instanceView"), binding)
@@ -613,6 +634,7 @@ def prepare_window(azure, previous_path, directory):
     plan = {**previous, "sourceSha": source(), "createdAt": now().isoformat(),
             "deadline": (now() + timedelta(minutes=90)).isoformat(),
             "resumeOnly": True, "recordedCandidates": current,
+            "retryIncomplete": retry_incomplete,
             "previousPlanSha256": pair.fingerprint(previous),
             "cost": {**previous["cost"], "planningTotalMonthlyUSD": total}}
     site_power.save(directory / "plan.json", plan)
@@ -652,9 +674,16 @@ def resume(azure, directory, plan, confirmation):
                 time.sleep(10)
         comparisons = {role: maintenance(azure, directory, plan, role, "verify-secret") for role in pair.ROLES}
         pair_verified(comparisons)
-        health = {role: maintenance(azure, directory, plan, role, "health") for role in pair.ROLES}
+        operation = "activate" if plan.get("retryIncomplete") else "health"
+        health = {role: maintenance(azure, directory, plan, role, operation) for role in pair.ROLES}
         update(directory, privateComparisons=comparisons, services=health,
                replacementVerified=True, endToEndDemoVerified=False)
+        site_power.save(lifecycle.ROOT / ".local" / "replacement-active.json", {
+            "version": 1, "planPath": str(directory / "plan.json"),
+            "planSha256": pair.fingerprint(plan), "activePair": bindings,
+            "retainedOriginals": plan["inspection"]["originals"],
+            "legacyFourVmLifecycleBlocked": True, "nativeDemoAcceptanceVerified": False,
+        })
     except Exception as error:
         update(directory, operationError={"type": type(error).__name__, "message": str(error)})
         raise
@@ -739,6 +768,7 @@ def main():
     parser.add_argument("--cost-review", type=Path)
     parser.add_argument("--confirm")
     parser.add_argument("--from-plan", type=Path)
+    parser.add_argument("--retry-incomplete", action="store_true")
     args = parser.parse_args()
     extension_path = lifecycle.ROOT / ".local" / "replacement-cli-extensions"
     extension_path.mkdir(exist_ok=True)
@@ -761,7 +791,8 @@ def main():
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         elif args.action == "prepare-window":
-            result = prepare_window(azure, args.from_plan, directory)
+            result = prepare_window(azure, args.from_plan, directory,
+                                    retry_incomplete=args.retry_incomplete)
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         else:

@@ -1678,6 +1678,13 @@ health window. This repeats private comparisons without accumulating command
 names. `park` can explicitly finish a matching interrupted window once its
 provider operations become terminal.
 
+An incomplete initial run is not silently adopted. After successful parking,
+`prepare-window --retry-incomplete` additionally requires both recorded
+replacement identities, a successful exact-identity permission deployment and
+terminal command inventory. The resulting fresh window repeats both private
+comparisons before activation. Bootstrap fingerprints are computed from the
+exact planned cloud-init bytes, not Windows checkout line endings.
+
 This is replacement and private service-path verification, **not** a complete
 plant/operator/native-security demo or proof that queued evidence was migrated.
 Whole-site generation adoption, portal native-host resource bindings, fresh
