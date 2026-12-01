@@ -1606,7 +1606,7 @@ destructive secret-loss recovery drill or full site acceptance. The later
 teardown/recreation test remains mandatory. Utility evidence is lost when its
 stores are destroyed unless separately exported and restored.
 
-### Quota-safe maintenance verification
+### Scope-bound maintenance verification and quota headroom
 
 Azure limits each VM to 25 managed Run Command resources. A new run reference
 creates another resource; a Pending result with exit code zero is not success.
@@ -1617,8 +1617,24 @@ parameters, intended VM identity, and no unarchived output/error. Preserve its
 configuration, fingerprint and prior state in a separate receipt before reuse.
 Other command configurations require independent review, not automatic adoption.
 
+**Live provider limitation observed 2026-11-30:** Azure rejected updates of
+existing commands as well as creation when the VM already held 25 records.
+Reusing a name therefore does not unblock a VM at the limit. Keep the count
+below 25 for updates; a creation that fills the last slot can block the later
+activation update. Plan headroom for the entire verification/restoration
+sequence, not just its first command.
+
+Azure also rejected deletion while the VM was deallocated with
+`OperationNotAllowed: Cannot modify extensions in the VM when the VM is not
+running.` Any necessary cleanup requires independently archived source,
+parameters and execution evidence, explicit approval for exact resource IDs,
+and sufficient authorized running/parking time. Approval to delete records
+while parked does not authorize powering on VMs or extending a maintenance
+window. These helpers do not automatically prune command history.
+
 An explicitly approved maintenance window may reuse the existing verifier name
-through `site-command.bicep`, setting a fresh 32-hex `verificationRequest`.
+through `site-command.bicep` when quota headroom exists, setting a fresh 32-hex
+`verificationRequest`.
 The resulting guest proof binds that request and must have successful execution
 and fresh start/end timestamps; neither an old success nor Pending is accepted.
 `verificationMaintenanceApproved=true` additionally permits stopping only the
