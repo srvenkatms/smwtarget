@@ -59,10 +59,7 @@ def render(output, impact_draft=False):
             '  el("case-hash").textContent = "OFFLINE FIXTURE hash: " + draftPacket.contentSha256;\n'
             '  el("case-result").hidden = false;\n'
             '  el("case-notice").textContent = "OFFLINE IMPACT FIXTURE / NO CLOUD RETRIEVAL / NO REVIEW / NOT DEPLOYED";\n'
-            '  for (const panel of ["process", "security", "iq", "case"]) {\n'
-            '    el(`${panel}-panel`).hidden = panel !== "case";\n'
-            '    el(`${panel}-tab`).setAttribute("aria-pressed", String(panel === "case"));\n'
-            '  }\n'
+            '  showView("case");\n'
             '  syncCaseButtons();')
     script = script.replace(marker, preview)
     template = template.replace('<link rel="stylesheet" href="/static/evidence.css">', f"<style>{css}</style>")

@@ -14,6 +14,22 @@ genuine findings. No restart or new deployment is implied.
 | 8: process view | Read-only tank/pump/sensor/OpenPLC design and collected register values; fresh/timely-only animation; explicit failed/stale/delayed states | Actual authenticated private-cloud display and feed-loss/staleness acceptance |
 | 9: activity/security view | Genuine HMI audit and selected owned-VM Monitor records where queries succeed; distinct source coverage and record references | Actual live queries, reader access and denial checks; approved supported native Defender/Perception finding adapters remain unavailable |
 
+## Workspace navigation and cards
+
+The light workspace uses an icon-and-label left navigation, grouped into
+Observe, Understand and Review. It selects the existing Process overview,
+Security & activity, IQ assets & history, Document review and Case drafts views;
+the page heading and accessible current-page state follow the selection.
+Process measurements, the read-only diagram and feed coverage remain separate
+cards. At narrow widths navigation moves above the content and cards stack.
+A keyboard skip link reaches the main workspace.
+
+This is a presentation change, not new agents, Perception enablement, equipment
+controls or authorization. Existing sign-in, freshness, source-error and
+review-required states remain visible. `scripts/preview_evidence.py` renders a
+clearly labeled disconnected layout preview with sign-in disabled; preview
+readings are fixtures, not deployed telemetry.
+
 ## Contract and evidence semantics
 
 `site/target/evidence.py` normalizes records without replacing native source

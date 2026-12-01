@@ -516,12 +516,23 @@ if (typeof document !== "undefined") {
   el("window").addEventListener("change", () => {
     snapshot = null; renderProcess(); renderCaseSources(); clearIQ(); note("Querying the selected window; prior activity is historical."); refresh();
   });
-  for (const panel of ["process", "security", "iq", "knowledge", "case"]) el(`${panel}-tab`).addEventListener("click", () => {
-    for (const other of ["process", "security", "iq", "knowledge", "case"]) {
+  const views = {
+    process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
+    security: ["Security & activity", "Source coverage, audited HMI actions and selected host evidence."],
+    iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
+    knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],
+    case: ["Case drafts", "Prepare a source-cited packet for human review. Drafts are not saved or sent."]
+  };
+  function showView(panel) {
+    for (const other of Object.keys(views)) {
       el(`${other}-panel`).hidden = other !== panel;
       el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
+      el(`${other}-tab`).setAttribute("aria-current", other === panel ? "page" : "false");
     }
-  });
+    el("view-title").textContent = views[panel][0];
+    el("view-description").textContent = views[panel][1];
+  }
+  for (const panel of Object.keys(views)) el(`${panel}-tab`).addEventListener("click", () => showView(panel));
   setInterval(() => {
     if (accessToken && Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); }
     renderProcess(); syncCaseButtons(); syncIQ();

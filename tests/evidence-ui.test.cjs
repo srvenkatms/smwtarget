@@ -110,6 +110,24 @@ async function browser() {
   return {element, state, intervals, body};
 }
 
+test("sidebar navigation selects exactly one view and keeps its heading and accessible state aligned", async () => {
+  const b = await browser();
+  const titles = {process:"Process overview", security:"Security & activity",
+    iq:"IQ assets & history", knowledge:"Document review", case:"Case drafts"};
+  const calls = b.state.calls.length;
+  for (const panel of ["case", "knowledge", "iq", "security", "process"]) {
+    b.element(`${panel}-tab`).events.click();
+    assert.equal(b.element("view-title").textContent, titles[panel]);
+    assert.ok(b.element("view-description").textContent.length > 0);
+    for (const other of Object.keys(titles)) {
+      assert.equal(b.element(`${other}-panel`).hidden, other !== panel);
+      assert.equal(b.element(`${other}-tab`).attributes["aria-pressed"], String(other === panel));
+      assert.equal(b.element(`${other}-tab`).attributes["aria-current"], other === panel ? "page" : "false");
+    }
+  }
+  assert.equal(b.state.calls.length, calls, "navigation must not query or write data");
+});
+
 function iqPacket() {
   const workspaceId = "11111111-1111-4111-8111-111111111111";
   const citation = {kind:"process", eventId:"22222222-2222-4222-8222-222222222222",
