@@ -213,3 +213,33 @@ def test_incomplete_retry_cannot_skip_successful_permissions_or_completed_parkin
     with pytest.raises(ValueError, match="access deployment"):
         recovery.prepare_window(None, previous / "plan.json", tmp_path / ".local" / "next",
                                 retry_incomplete=True)
+
+
+def test_offline_pending_projection_admits_only_startup_with_unchanged_archived_success(tmp_path, monkeypatch):
+    binding = {"id": pair.PREFIX + pair.CANDIDATES["hmi"], "vmId": "generation"}
+    resource = {"id": binding["id"] + "/runCommands/target-maintenance-v1", "properties": {
+        "provisioningState": "Succeeded",
+        "parameters": [{"name": "request", "value": "original-request"}],
+        "instanceView": {"executionState": "Succeeded", "exitCode": 0,
+                         "output": json.dumps({"vmId": "generation"})}}}
+    site_power.save(tmp_path / "archived-resource.json", resource)
+    parked = json.loads(json.dumps(resource))
+    parked["properties"]["instanceView"] = {"executionState": "Pending", "exitCode": 0}
+    monkeypatch.setattr(recovery, "read_commands", lambda *args: [parked])
+    witness = recovery.parked_commands(None, binding, tmp_path)
+    assert witness[0]["admittedOnlyForVmStartup"]
+    assert witness[0]["freshExecutionVerified"] is False
+    with pytest.raises(pair.CommandInFlight):
+        recovery.commands(None, binding["id"])
+    parked["properties"]["parameters"][0]["value"] = "unobserved-request"
+    with pytest.raises(ValueError, match="unchanged archived"):
+        recovery.parked_commands(None, binding, tmp_path)
+
+
+def test_updating_provider_resource_cannot_use_an_old_success_witness(tmp_path, monkeypatch):
+    binding = {"id": pair.PREFIX + pair.CANDIDATES["hmi"], "vmId": "generation"}
+    monkeypatch.setattr(recovery, "read_commands", lambda *args: [{
+        "id": binding["id"] + "/runCommands/target-maintenance-v1",
+        "properties": {"provisioningState": "Updating"}}])
+    with pytest.raises(ValueError, match="closed provider"):
+        recovery.parked_commands(None, binding, tmp_path)

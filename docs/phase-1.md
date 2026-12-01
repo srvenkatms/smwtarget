@@ -1685,6 +1685,14 @@ terminal command inventory. The resulting fresh window repeats both private
 comparisons before activation. Bootstrap fingerprints are computed from the
 exact planned cloud-init bytes, not Windows checkout line endings.
 
+A parked VM can project `instanceView.executionState=Pending` despite its
+resource remaining `Succeeded`. That is not fresh execution success. Startup
+alone can be admitted using an archived terminal-success response with the
+same resource configuration/request and VM generation, after verified parking.
+Any `Updating` provider resource or changed request still blocks startup.
+The controller then waits for a fresh terminal online view before reusing the
+command; the archived witness never authorizes a command update.
+
 This is replacement and private service-path verification, **not** a complete
 plant/operator/native-security demo or proof that queued evidence was migrated.
 Whole-site generation adoption, portal native-host resource bindings, fresh

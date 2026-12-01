@@ -451,15 +451,66 @@ def addresses_parameters(plan, restore=False):
             "nicConfigurations": configurations}
 
 
-def commands(azure, identifier):
+def read_commands(azure, identifier):
     result = azure.get(identifier + "/runCommands")
     if result.get("nextLink"):
         raise ValueError("Command inventory is incomplete")
     items = result["value"]
     for index, item in enumerate(items):
         items[index] = azure.get(item["id"], query={"$expand": "instanceView"})
+    return items
+
+
+def commands(azure, identifier):
+    items = read_commands(azure, identifier)
     pair.command_admission(items, identifier)
     return items
+
+
+def command_configuration(resource):
+    return pair.fingerprint({
+        key: ({field: value for field, value in child.items()
+               if field not in ("provisioningState", "instanceView")} if key == "properties" else child)
+        for key, child in resource.items() if key not in ("etag", "systemData")})
+
+
+def parked_commands(azure, binding, evidence_directory):
+    items = read_commands(azure, binding["id"])
+    if not items:
+        return []
+    if (len(items) != 1
+            or items[0]["id"].casefold()
+            != (binding["id"] + "/runCommands/target-maintenance-v1").casefold()
+            or items[0]["properties"].get("provisioningState") != "Succeeded"):
+        raise ValueError("Parked startup requires one known, closed provider resource")
+    current = items[0]
+    matches = []
+    for path in evidence_directory.glob("*-resource.json"):
+        archived = read(path)
+        instance = archived.get("properties", {}).get("instanceView") or {}
+        if (archived.get("id", "").casefold() == current["id"].casefold()
+                and archived["properties"].get("provisioningState") == "Succeeded"
+                and instance.get("executionState") == "Succeeded" and instance.get("exitCode") == 0
+                and command_configuration(archived) == command_configuration(current)):
+            output = json.loads(instance.get("output", ""))
+            if output.get("vmId") == binding["vmId"]:
+                matches.append(path.name)
+    if not matches:
+        raise ValueError("Parked command metadata requires an unchanged archived terminal-success witness")
+    return [{"id": current["id"], "configurationSha256": command_configuration(current),
+             "archivedTerminalSuccessWitnesses": matches,
+             "freshExecutionVerified": False, "admittedOnlyForVmStartup": True}]
+
+
+def wait_commands_terminal(azure, identifier):
+    deadline = time.monotonic() + 300
+    while True:
+        try:
+            return commands(azure, identifier)
+        except pair.CommandInFlight:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(5)
 
 
 def candidate(azure, plan, role, missing=False):
@@ -622,11 +673,11 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False):
     current = {role: candidate(azure, previous, role) for role in pair.ROLES}
     if current != old_state["candidates"]:
         raise ValueError("Previously verified replacement identities changed")
-    for binding in current.values():
-        commands(azure, binding["id"])
     for binding in [*current.values(), *previous["inspection"]["originals"].values()]:
         pair.original_binding(azure.get(binding["id"]),
                               azure.get(binding["id"] + "/instanceView"), binding)
+    startup_commands = {role: parked_commands(azure, binding, previous_path.parent)
+                        for role, binding in current.items()}
     total = previous["cost"]["planningTotalMonthlyUSD"] + 3
     if total >= lifecycle.CONFIG["budgetAmount"]:
         raise ValueError("Repeated-window planning allowance exhausted; fresh billing/cost review required")
@@ -634,6 +685,8 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False):
     plan = {**previous, "sourceSha": source(), "createdAt": now().isoformat(),
             "deadline": (now() + timedelta(minutes=90)).isoformat(),
             "resumeOnly": True, "recordedCandidates": current,
+            "previousEvidenceDirectory": str(previous_path.parent),
+            "parkedStartupCommandWitnesses": startup_commands,
             "retryIncomplete": retry_incomplete,
             "previousPlanSha256": pair.fingerprint(previous),
             "cost": {**previous["cost"], "planningTotalMonthlyUSD": total}}
@@ -664,7 +717,7 @@ def resume(azure, directory, plan, confirmation):
         if [item["properties"].get("privateIPAddress") for item in firewall["ipConfigurations"]] != ["10.50.0.4"]:
             raise ValueError("Firewall did not return at its unchanged routed private address")
         for binding in bindings.values():
-            commands(azure, binding["id"])
+            parked_commands(azure, binding, Path(plan["previousEvidenceDirectory"]))
             azure.invoke("vm", "start", "--ids", binding["id"], "--no-wait")
         for binding in bindings.values():
             deadline = time.monotonic() + 600
@@ -672,6 +725,7 @@ def resume(azure, directory, plan, confirmation):
                 if time.monotonic() >= deadline:
                     raise RuntimeError("Replacement startup was not observed within ten minutes")
                 time.sleep(10)
+            wait_commands_terminal(azure, binding["id"])
         comparisons = {role: maintenance(azure, directory, plan, role, "verify-secret") for role in pair.ROLES}
         pair_verified(comparisons)
         operation = "activate" if plan.get("retryIncomplete") else "health"
