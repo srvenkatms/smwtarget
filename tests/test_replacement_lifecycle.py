@@ -1,0 +1,182 @@
+from datetime import timedelta
+import json
+
+import pytest
+
+import lifecycle
+import replacement_lifecycle as recovery
+import replacement_pair as pair
+import site_power
+
+
+@pytest.fixture
+def plan():
+    return {
+        "version": 1, "deadline": (recovery.now() + timedelta(minutes=60)).isoformat(),
+        "scope": {"tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION},
+        "foundation": {"registryName": "registry", "dcrName": "rule"},
+        "accessParameters": {
+            "hmiSecretResourceId": recovery.subscription_resource("Microsoft.KeyVault/vaults",
+                "owned/secrets/hmi", "rg-swutgt-retained-secrets"),
+            "edgeSecretResourceId": recovery.subscription_resource("Microsoft.KeyVault/vaults",
+                "owned/secrets/edge", "rg-swutgt-retained-secrets"),
+        },
+    }
+
+
+def test_what_if_admits_only_original_nic_address_transfer(plan):
+    result = {"status": "Succeeded", "changes": [{
+        "changeType": "Modify",
+        "resourceId": pair.NETWORK_PREFIX + "networkInterfaces/nic-tgt-hmi"}]}
+    recovery.admitted_changes(result, plan, "replacement-addresses")
+    result["changes"][0]["resourceId"] = pair.PREFIX + "vm-tgt-plant"
+    with pytest.raises(ValueError, match="out-of-scope"):
+        recovery.admitted_changes(result, plan, "replacement-addresses")
+
+
+@pytest.mark.parametrize("kind", ["Delete", "Unsupported", "Create"])
+def test_destructive_unknown_or_unrelated_changes_are_not_admitted(plan, kind):
+    with pytest.raises(ValueError, match="out-of-scope"):
+        recovery.admitted_changes({"status": "Succeeded", "changes": [{
+            "changeType": kind, "resourceId": pair.PREFIX + "vm-tgt-operator"}]},
+            plan, "replacement-pair")
+
+
+def test_replacement_does_not_adopt_an_existing_machine(plan):
+    result = {"status": "Succeeded", "changes": [{
+        "changeType": "Modify", "resourceId": pair.PREFIX + pair.CANDIDATES["hmi"]}]}
+    with pytest.raises(ValueError, match="already-existing"):
+        recovery.admitted_changes(result, plan, "replacement-pair")
+
+
+def test_secret_grant_must_remain_under_the_exact_planned_secret(plan):
+    identifier = plan["accessParameters"]["hmiSecretResourceId"] + "/providers/Microsoft.Authorization/roleAssignments/id"
+    result = {"status": "Succeeded", "changes": [{"changeType": "Create", "resourceId": identifier}]}
+    recovery.admitted_changes(result, plan, "replacement-access")
+    result["changes"][0]["resourceId"] = identifier.replace("/secrets/hmi/", "/")
+    with pytest.raises(ValueError, match="out-of-scope"):
+        recovery.admitted_changes(result, plan, "replacement-access")
+
+
+def test_both_private_comparisons_are_required_before_activation():
+    successful = {"privateValueReadVerified": True, "operation": "verify-secret"}
+    with pytest.raises(ValueError, match="Both"):
+        recovery.pair_verified({"hmi": successful})
+    with pytest.raises(ValueError, match="Both"):
+        recovery.pair_verified({"hmi": successful, "gateway": {**successful, "operation": "activate"}})
+    recovery.pair_verified({"hmi": successful, "gateway": successful})
+
+
+@pytest.mark.parametrize("state,execution,request_id", [
+    ("Succeeded", "Pending", "r"), ("Updating", "Succeeded", "r"), ("Succeeded", "Succeeded", "stale")])
+def test_pending_exit_zero_and_stale_results_cannot_satisfy_maintenance(state, execution, request_id):
+    result = {"properties": {"provisioningState": state, "instanceView": {
+        "executionState": execution, "exitCode": 0, "startTime": recovery.now().isoformat(),
+        "output": json.dumps({"vmId": "vm", "requestId": request_id, "operation": "verify-secret",
+                             "payloadSha256": "hash", "privateValueReadVerified": True,
+                             "servicesHealthy": False})}}}
+    with pytest.raises(ValueError):
+        recovery.maintenance_result(result, {"vmId": "vm"}, "verify-secret", "r", "hash",
+                                    recovery.now().isoformat())
+
+
+def test_expired_or_stale_watchdog_blocks_first_write(plan, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        recovery.lease(tmp_path, plan)
+    site_power.save(tmp_path / "watchdog.json", {
+        "planSha256": pair.fingerprint(plan), "status": "armed",
+        "observedAt": (recovery.now() - timedelta(seconds=31)).isoformat()})
+    with pytest.raises(ValueError, match="independently armed"):
+        recovery.lease(tmp_path, plan)
+    site_power.save(tmp_path / "watchdog.json", {
+        "planSha256": pair.fingerprint(plan), "status": "armed",
+        "observedAt": recovery.now().isoformat()})
+    recovery.lease(tmp_path, plan)
+
+
+@pytest.mark.parametrize("provider", [None, {"properties": {"provisioningState": "Running"}}])
+def test_parking_never_preempts_an_inflight_or_unobserved_deployment(tmp_path, plan, provider):
+    site_power.save(tmp_path / "state.json", {"pendingDeployment": "provider-id"})
+
+    class Azure:
+        def get(self, *args, **kwargs):
+            return provider
+
+        def invoke(self, *args, **kwargs):
+            pytest.fail("No power operation may preempt a pending provider deployment")
+
+    with pytest.raises(recovery.ParkingBlocked):
+        recovery.park(Azure(), tmp_path, plan)
+    assert recovery.read(tmp_path / "state.json")["status"] == "parking-blocked"
+
+
+def test_replacement_cost_includes_additional_security_hosts_and_retained_disks():
+    review = {"tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION,
+              "monthlyCostCandidate": {"costCoverageReviewed": True}, "proposedMonthlyTotalUSD": 1365}
+    result = recovery.replacement_cost(review)
+    assert result["planningTotalMonthlyUSD"] == 1408
+    with pytest.raises(ValueError, match="exceeds"):
+        recovery.replacement_cost({**review, "proposedMonthlyTotalUSD": 1460})
+
+
+@pytest.mark.parametrize("fail_gateway", [False, True])
+def test_controller_requires_both_comparisons_and_always_parks(
+        plan, tmp_path, monkeypatch, fail_gateway):
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    directory = tmp_path / ".local" / "replacement"
+    directory.mkdir(parents=True)
+    plan.update(inspection={"originals": {}}, vmParameters={}, originalApprovalReference="original")
+    site_power.save(directory / "what-if-admitted.json", {
+        "planSha256": pair.fingerprint(plan), "allThreeScopesAdmitted": True})
+    monkeypatch.setattr(pair, "inspect", lambda *args: plan["inspection"])
+    monkeypatch.setattr(recovery, "lease", lambda *args: None)
+    monkeypatch.setattr(recovery, "deploy", lambda *args, **kwargs: None)
+    monkeypatch.setattr(recovery, "addresses_parameters", lambda *args: {})
+    monkeypatch.setattr(recovery, "review_scope", lambda *args: None)
+    monkeypatch.setattr(recovery, "candidate", lambda azure, plan, role: {
+        "id": role, "vmId": "generation-" + role, "principalId": "identity-" + role})
+    monkeypatch.setattr(recovery.firewall_power, "checked_firewall", lambda *args: {
+        "provisioningState": "Succeeded", "ipConfigurations": [{"properties": {"privateIPAddress": "10.50.0.4"}}]})
+    actions = []
+
+    def maintenance(azure, directory, plan, role, operation):
+        actions.append((role, operation))
+        if role == "gateway" and operation == "verify-secret" and fail_gateway:
+            raise RuntimeError("Private comparison failed")
+        return {"operation": operation, "privateValueReadVerified": True}
+
+    class Azure:
+        def get(self, *args, **kwargs):
+            return {}
+
+    monkeypatch.setattr(recovery, "maintenance", maintenance)
+    monkeypatch.setattr(recovery, "park", lambda *args: actions.append(("pair", "park")))
+    if fail_gateway:
+        with pytest.raises(RuntimeError, match="Private comparison"):
+            recovery.apply(Azure(), directory, plan, {}, "REPLACE HMI AND GATEWAY " + pair.fingerprint(plan))
+        assert not any(operation == "activate" for role, operation in actions)
+        assert not (tmp_path / ".local" / "replacement-active.json").exists()
+    else:
+        recovery.apply(Azure(), directory, plan, {}, "REPLACE HMI AND GATEWAY " + pair.fingerprint(plan))
+        assert actions[:4] == [("hmi", "verify-secret"), ("gateway", "verify-secret"),
+                               ("hmi", "activate"), ("gateway", "activate")]
+        assert recovery.read(directory / "state.json")["replacementVerified"] is True
+    assert actions[-1] == ("pair", "park")
+
+
+def test_worktree_wide_lock_prevents_different_windows_from_overlapping(tmp_path, monkeypatch):
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    (tmp_path / ".local").mkdir()
+    with recovery.lock(tmp_path / "window-one"):
+        with pytest.raises(BlockingIOError):
+            with recovery.lock(tmp_path / "window-two"):
+                pytest.fail("Different evidence directories must not permit parallel VM/command operations")
+
+
+def test_active_generation_blocks_legacy_start_but_allows_exact_candidate_parking(tmp_path, monkeypatch):
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    site_power.save(tmp_path / ".local" / "replacement-active.json", {"version": 1})
+    with pytest.raises(ValueError, match="superseded"):
+        lifecycle.guard_azure_command(["az", "vm", "start", "--ids", pair.PREFIX + "vm-tgt-hmi"])
+    lifecycle.guard_azure_command(["az", "vm", "deallocate", "--ids",
+                                   pair.PREFIX + pair.CANDIDATES["hmi"]])

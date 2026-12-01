@@ -1608,6 +1608,84 @@ stores are destroyed unless separately exported and restored.
 
 ### Scope-bound maintenance verification and quota headroom
 
+#### Retained HMI/gateway paired replacement
+
+`scripts\replacement_lifecycle.py` provides a separate, exact-generation
+replacement path when the original HMI and gateway command resources cannot
+be reconciled. It does **not** delete either original VM, disk, command history,
+queued local audit/outbox evidence, or retained cloud evidence. Generation `r1`
+creates `vm-tgt-hmi-r1` and `vm-tgt-gateway-r1` through the registered replacement
+Bicep entry points. The originals remain deallocated. Their NIC addresses move
+to `10.50.2.14` and `10.50.4.14`; the candidates inherit service addresses
+`10.50.2.4` and `10.50.4.4`. Existing certificate SANs, the PLC writer allowlist,
+private routes and the collector audit URL therefore remain unchanged.
+
+The controller rejects changed original identities/disks, unexpected NIC
+dependencies, occupied reserved addresses, pre-existing candidates and unknown
+or in-flight maintenance resources. It checks regional SKU/image/quota
+availability and an incremental monthly cost allowance, including two retained
+new disks and two additional Defender P2 host allocations. This uses a reviewed
+baseline plus explicit allowances, **not** a fresh billing forecast or spending
+cap. No security plan, licensing or public ingress is enabled by this path.
+
+Prepare nonsecret local evidence, then preview only the two original NICs, two
+candidate machines and retained firewall:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\replacement_lifecycle.py prepare `
+  --cli-python <existing-Azure-CLI-python> --directory .local\<new-evidence-directory> `
+  --baseline <preserved-original-generation-plan.json> `
+  --manifest <approved-full-deployment-manifest.json> `
+  --recovery <preserved-version-specific-recovery-fingerprints.json> `
+  --cost-review <reviewed-monthly-cost-model.json>
+.\.venv\Scripts\python.exe scripts\replacement_lifecycle.py review `
+  --cli-python <existing-Azure-CLI-python> --directory .local\<new-evidence-directory>
+```
+
+Arm `watch` in an independently surviving process before invoking `apply` in
+another process, with the same CLI and evidence directory. `apply` additionally
+requires the original baseline and
+`--confirm "REPLACE HMI AND GATEWAY <printed-plan-sha256>"`. The watchdog's fresh,
+matching heartbeat is checked before writes. A worktree-wide operating-system
+lock prevents different replacement windows from overlapping. The 90-minute
+deadline includes provisioning, verification and parking; no further maintenance
+operation starts with less than 20 minutes remaining.
+
+VM creation is separate from permission grants: new identities must exist
+before a second, exact-identity RBAC preview can be admitted. Software is staged
+inactive. Both new VM identities must privately retrieve the pinned secret
+versions and match the preserved recovery hashes before either activates.
+The single reusable `target-maintenance-v1` command on each replacement gets
+a fresh request ID for every operation. Previous output is archived before
+reuse. Acceptance requires terminal ARM **and** guest success, a zero exit
+code, fresh execution time and matching request/generation/hash. `Pending`
+with exit code zero remains failure to verify.
+
+The run checks confined pinned containers, bootstrap/Docker/syslog/AMA services,
+HMI TLS and the gateway's authenticated private mTLS audit path, then parks
+the candidates and firewall even on ordinary failure. An unresolved provider
+operation is **not** preempted by shutdown: it blocks parking, is recorded and
+observed separately, and requires intervention if still unresolved after the
+bounded observation period. A timeout is not provider cancellation.
+
+Successful binding is recorded separately in `.local\replacement-active.json`;
+superseded four-VM receipts are not rewritten. The old four-VM deployment and
+inventory-based power/network tools must not be used to overwrite or silently
+adopt this generation. Use `prepare-window --from-plan <previous-plan.json>`
+with a new evidence directory, arm its `watch`, and invoke `resume` with
+`--confirm "RESUME REPLACEMENT PAIR <new-plan-sha256>"` for another bounded paired
+health window. This repeats private comparisons without accumulating command
+names. `park` can explicitly finish a matching interrupted window once its
+provider operations become terminal.
+
+This is replacement and private service-path verification, **not** a complete
+plant/operator/native-security demo or proof that queued evidence was migrated.
+Whole-site generation adoption, portal native-host resource bindings, fresh
+PLC-to-cloud ingestion and operator/security acceptance remain separate gates.
+No automatic rollback reclaims a service IP from an existing candidate NIC:
+even a deallocated VM retains its NIC reservation. Preserve the plan and all
+receipts for any separately reviewed address rollback.
+
 Azure limits each VM to 25 managed Run Command resources. A new run reference
 creates another resource; a Pending result with exit code zero is not success.
 Do not delete historical commands or overwrite their execution evidence merely

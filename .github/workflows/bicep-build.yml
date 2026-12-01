@@ -69,6 +69,10 @@ jobs:
           bicep build infra/evidence-registration.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-registration.json"
           bicep build infra/evidence-permissions.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-permissions.json"
           bicep build infra/evidence-portal.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-portal.json"
+          bicep build infra/replacement-pair.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-pair.json"
+          bicep build infra/replacement-addresses.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-addresses.json"
+          bicep build infra/replacement-maintenance.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-maintenance.json"
+          bicep build infra/replacement-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-access.json"
       - name: Verify alternate tenant/subscription compilation without Azure access
         run: python scripts/verify_target_profile.py --bicep bicep
       - name: Bind compiled templates to this immutable commit

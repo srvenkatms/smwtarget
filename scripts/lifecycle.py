@@ -44,6 +44,9 @@ def guard_azure_command(args):
         if index >= len(args) or Path(args[index]).resolve() not in {
                 bicep_template(name).resolve() for name in bicep_artifacts.TEMPLATES}:
             raise ValueError("Only repository Bicep entry points or their verified Actions build may deploy resources")
+        if (ROOT / ".local" / "replacement-active.json").exists() and Path(args[index]).resolve() in {
+                bicep_template(name).resolve() for name in ("main", "site-command", "hmi-update")}:
+            raise ValueError("Superseded four-VM deployments/commands are blocked by the active replacement binding")
         return
     if command == ["rest"]:
         flags = [arg for arg in args[2:] if arg.startswith("-")]
@@ -67,9 +70,14 @@ def guard_azure_command(args):
             raise ValueError("VM power operations require one exact utility VM ID")
         identifier = args[index]
         prefix = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{GROUPS[0]}/providers/Microsoft.Compute/virtualMachines/"
-        if identifier.casefold() not in {
-                (prefix + "vm-tgt-" + role).casefold() for role in ("plant", "hmi", "operator", "gateway")}:
-            raise ValueError("VM power operations are limited to the four Target utility VMs")
+        if command == ["vm", "start"] and (ROOT / ".local" / "replacement-active.json").exists() and (
+                identifier.casefold() in {(prefix + "vm-tgt-" + role).casefold() for role in ("hmi", "gateway")}):
+            raise ValueError("VM power operations cannot start a superseded retained HMI/gateway generation")
+        names = {"vm-tgt-" + role for role in ("plant", "hmi", "operator", "gateway")}
+        names.update(f"vm-tgt-{role}-r{generation}"
+                     for role in ("hmi", "gateway") for generation in (1, 2, 3))
+        if identifier.casefold() not in {(prefix + name).casefold() for name in names}:
+            raise ValueError("VM power operations require an exact Target original or replacement VM name")
         return
     if command and command[-1] in {
             "show", "list", "exists", "list-skus", "list-usage", "list-effective-nsg",
@@ -415,6 +423,9 @@ def external_assignments(manifest, vms):
 
 
 def deploy(manifest, action, *, foundation_trial=False, workspace_bootstrapped=False):
+    if (ROOT / ".local" / "replacement-active.json").exists():
+        raise ValueError("An active replacement generation blocks the original four-VM deployment; "
+                         "use its generation-bound replacement lifecycle, not stale base parameters")
     pending = "fullDeployment" in manifest and action in ("foundation", "stage")
     if action == "stage" and not pending:
         raise ValueError("Stopped utility-VM staging requires the approved full-deployment policy")
