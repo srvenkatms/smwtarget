@@ -47,9 +47,13 @@ def rollout_current_generation(azure, directory, publication):
     for binding in [*active["activePair"].values(), *active["retainedOriginals"].values()]:
         pair.original_binding(azure.get(binding["id"]), azure.get(binding["id"] + "/instanceView"), binding)
     if (publication.get("sourceSha") != recovery.source()
-            or publication.get("privatePublicationVerified") is not True
-            or publication.get("imageSourceSha") != recovery.source()):
+            or publication.get("privatePublicationVerified") is not True):
         raise ValueError("Current committed and privately published tested runtime required")
+    if not re.fullmatch(r"[a-f0-9]{40}", publication.get("imageSourceSha", "")):
+        raise ValueError("Immutable tested image source required")
+    if lifecycle.run(["git", "diff", publication["imageSourceSha"], recovery.source(),
+                      "--", "site", "seed/context.json"]).strip():
+        raise ValueError("Portal runtime source differs from the exact tested image")
     build = json.loads(lifecycle.run([
         "gh", "run", "view", str(publication["buildRunId"]), "--repo", "srvenkatms/smwtarget",
         "--json", "headSha,status,conclusion"]))

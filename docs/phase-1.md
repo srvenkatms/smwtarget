@@ -1743,6 +1743,15 @@ not inferred from running services. Browser dashboard acceptance, Entra/VPN
 session evidence, native security and Perception remain separate proofs;
 Perception is not enabled by this test path.
 
+The original private-evidence VPN profile routes only site, registry and
+container-app DNS. An operator-side Monitor verifier additionally needs
+`.loganalytics.azure.com` resolved through the existing `10.60.3.4` resolver.
+`prepare_operator_vpn.py --profile <existing-owner-local-profile> --cloud-dns
+--monitor-dns` prepares a separately named Monitoring test profile without
+overwriting the original or changing authentication, server validation, routes
+or gateway settings. The user imports/connects it in Azure VPN Client. Public
+query DNS is never accepted as a fallback.
+
 Azure limits each VM to 25 managed Run Command resources. A new run reference
 creates another resource; a Pending result with exit code zero is not success.
 Do not delete historical commands or overwrite their execution evidence merely

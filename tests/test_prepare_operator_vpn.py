@@ -81,3 +81,19 @@ def test_cloud_dns_does_not_discard_unreviewed_suffixes():
         b'<clientconfig><dnssuffixes><dnssuffix>.unrelated.internal</dnssuffix></dnssuffixes></clientconfig>')
     with pytest.raises(ValueError, match="preserved"):
         vpn.prepare(edited, SETTINGS, cloud_dns=True)
+
+
+def test_monitoring_profile_adds_private_query_dns_without_changing_original_or_auth():
+    original = vpn.prepare(PROFILE, SETTINGS, cloud_dns=True)
+    updated = vpn.prepare(original, SETTINGS, cloud_dns=True, monitor_dns=True)
+    tag = lambda name: f"{{{vpn.NS}}}{name}"
+    root = ET.fromstring(updated)
+    suffixes = root.find(f"{tag('clientconfig')}/{tag('dnssuffixes')}")
+    assert [item.text for item in suffixes] == list(vpn.MONITOR_DNS_SUFFIXES)
+    assert root.findtext(tag("name")) == "smwtarget swutgt Monitoring test"
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, original, re.DOTALL).group()
+    assert vpn.prepare(original, SETTINGS, cloud_dns=True) == original
+    with pytest.raises(ValueError, match="explicit"):
+        vpn.prepare(PROFILE, SETTINGS, monitor_dns=True)
