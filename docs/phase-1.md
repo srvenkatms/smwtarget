@@ -1721,6 +1721,12 @@ plant/operator startup. The bounded read-only `demo_monitor` observer waits
 at most 30 minutes and stops at least 25 minutes before the parking deadline.
 All four active VMs and the firewall are parked on exit. Historical pause,
 trial and provisioning receipts are not rebound.
+If cloud observation fails after paired verification, a new window can use that
+fully parked run as its predecessor only through an unchanged, verified plan
+chain back to the active generation. This preserves the latest command witnesses
+and cumulative window allowance without rewriting the active or historical
+receipts; an unverified run, changed predecessor or pending provider operation
+still blocks preparation.
 
 Portal-only template changes can be reviewed during this explicit adoption:
 committed differences to replacement, firewall, configuration or bootstrap

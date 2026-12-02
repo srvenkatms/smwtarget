@@ -688,6 +688,32 @@ def additional_commands_closed(azure, binding):
             for item in listing["value"]]
 
 
+def active_plan_ancestor(active, path):
+    for _ in range(16):
+        path = path.resolve()
+        if not path.is_relative_to(lifecycle.ROOT / ".local"):
+            raise ValueError("Replacement lineage must remain inside this worktree")
+        previous = read(path)
+        digest = pair.fingerprint(previous)
+        state = read(state_path(path.parent))
+        if (state.get("status") != "parked" or state.get("pendingDeployment")
+                or state.get("replacementVerified") is not True
+                or state.get("planSha256") != digest):
+            raise ValueError("Replacement lineage requires verified, fully parked runs")
+        if digest == active.get("planSha256"):
+            if path != Path(active["planPath"]).resolve():
+                raise ValueError("Replacement lineage does not match the active evidence path")
+            return
+        if previous.get("resumeOnly") is not True:
+            raise ValueError("Replacement lineage does not reach the active generation")
+        parent = (Path(previous["previousEvidenceDirectory"]) / "plan.json").resolve()
+        if (not parent.is_relative_to(lifecycle.ROOT / ".local")
+                or pair.fingerprint(read(parent)) != previous.get("previousPlanSha256")):
+            raise ValueError("Replacement lineage predecessor changed")
+        path = parent
+    raise ValueError("Replacement lineage exceeds the bounded review limit")
+
+
 def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, full_site=False):
     previous_path = previous_path.resolve()
     if not previous_path.is_relative_to(lifecycle.ROOT / ".local"):
@@ -717,8 +743,10 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, f
         raise ValueError("Previously verified replacement identities changed")
     if full_site:
         active = read(lifecycle.replacement_binding_path())
-        if (active.get("planSha256") != pair.fingerprint(previous)
-                or canonical_bindings(active["activePair"]) != canonical_bindings(current)):
+        active_plan_ancestor(active, previous_path)
+        if (canonical_bindings(active["activePair"]) != canonical_bindings(current)
+                or canonical_bindings(active["retainedOriginals"])
+                != canonical_bindings(previous["inspection"]["originals"])):
             raise ValueError("Full-site adoption requires the current verified replacement binding")
     for binding in [*current.values(), *previous["inspection"]["originals"].values()]:
         pair.original_binding(azure.get(binding["id"]),

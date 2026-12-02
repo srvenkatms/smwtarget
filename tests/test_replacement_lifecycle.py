@@ -264,6 +264,47 @@ def test_full_site_without_bounded_observer_cannot_start(plan, tmp_path):
         recovery.resume(None, tmp_path, plan, "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan))
 
 
+@pytest.mark.parametrize("drift", [None, "hash", "unverified", "pending", "outside"])
+def test_parked_observation_failures_keep_a_verified_lineage_without_rebinding_history(
+        tmp_path, monkeypatch, drift):
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    root = tmp_path / ".local" / "active" / "plan.json"
+    original = {"resumeOnly": False}
+    site_power.save(root, original)
+    site_power.save(root.parent / "state.json", {
+        "status": "parked", "replacementVerified": True, "planSha256": pair.fingerprint(original)})
+    active = {"planPath": str(root), "planSha256": pair.fingerprint(original)}
+    previous_path, previous = root, original
+    for name in ("failed-observation-1", "failed-observation-2"):
+        path = tmp_path / ".local" / name / "plan.json"
+        plan = {"resumeOnly": True, "previousEvidenceDirectory": str(previous_path.parent),
+                "previousPlanSha256": pair.fingerprint(previous)}
+        site_power.save(path, plan)
+        site_power.save(path.parent / "state.json", {
+            "status": "parked", "replacementVerified": True, "planSha256": pair.fingerprint(plan),
+            "operationError": {"type": "gaierror", "message": "synthetic query failure"}})
+        previous_path, previous = path, plan
+    if drift in ("hash", "outside"):
+        previous["previousPlanSha256" if drift == "hash" else "previousEvidenceDirectory"] = (
+            "changed" if drift == "hash" else str(tmp_path / "outside"))
+        site_power.save(path, previous)
+        state = recovery.read(path.parent / "state.json")
+        state["planSha256"] = pair.fingerprint(previous)
+        site_power.save(path.parent / "state.json", state)
+    elif drift in ("unverified", "pending"):
+        state = recovery.read(path.parent / "state.json")
+        state["replacementVerified" if drift == "unverified" else "pendingDeployment"] = (
+            False if drift == "unverified" else "unfinished-provider-operation")
+        site_power.save(path.parent / "state.json", state)
+    if drift:
+        with pytest.raises(ValueError, match="lineage"):
+            recovery.active_plan_ancestor(active, path)
+    else:
+        recovery.active_plan_ancestor(active, path)
+        assert recovery.read(root) == original
+        assert active == {"planPath": str(root), "planSha256": pair.fingerprint(original)}
+
+
 def test_additional_command_provider_operation_blocks_power(monkeypatch):
     from types import SimpleNamespace
     binding = {"id": pair.PREFIX + "vm-tgt-plant"}
