@@ -28,6 +28,10 @@ APPROVALS = (
 )
 
 
+def replacement_binding_path():
+    return ROOT / ".local" / "replacement-active.json"
+
+
 def guard_azure_command(args):
     if Path(args[0]).stem.casefold() != "az":
         return
@@ -44,7 +48,7 @@ def guard_azure_command(args):
         if index >= len(args) or Path(args[index]).resolve() not in {
                 bicep_template(name).resolve() for name in bicep_artifacts.TEMPLATES}:
             raise ValueError("Only repository Bicep entry points or their verified Actions build may deploy resources")
-        if (ROOT / ".local" / "replacement-active.json").exists() and Path(args[index]).resolve() in {
+        if replacement_binding_path().exists() and Path(args[index]).resolve() in {
                 bicep_template(name).resolve() for name in ("main", "site-command", "hmi-update")}:
             raise ValueError("Superseded four-VM deployments/commands are blocked by the active replacement binding")
         return
@@ -70,7 +74,7 @@ def guard_azure_command(args):
             raise ValueError("VM power operations require one exact utility VM ID")
         identifier = args[index]
         prefix = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{GROUPS[0]}/providers/Microsoft.Compute/virtualMachines/"
-        if command == ["vm", "start"] and (ROOT / ".local" / "replacement-active.json").exists() and (
+        if command == ["vm", "start"] and replacement_binding_path().exists() and (
                 identifier.casefold() in {(prefix + "vm-tgt-" + role).casefold() for role in ("hmi", "gateway")}):
             raise ValueError("VM power operations cannot start a superseded retained HMI/gateway generation")
         names = {"vm-tgt-" + role for role in ("plant", "hmi", "operator", "gateway")}
@@ -423,7 +427,7 @@ def external_assignments(manifest, vms):
 
 
 def deploy(manifest, action, *, foundation_trial=False, workspace_bootstrapped=False):
-    if (ROOT / ".local" / "replacement-active.json").exists():
+    if replacement_binding_path().exists():
         raise ValueError("An active replacement generation blocks the original four-VM deployment; "
                          "use its generation-bound replacement lifecycle, not stale base parameters")
     pending = "fullDeployment" in manifest and action in ("foundation", "stage")

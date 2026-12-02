@@ -529,6 +529,13 @@ def candidate(azure, plan, role, missing=False):
             "osDiskId": vm["properties"]["storageProfile"]["osDisk"]["managedDisk"]["id"]}
 
 
+def canonical_bindings(bindings):
+    return {
+        role: {key: value.casefold() if key in ("id", "osDiskId") else value
+               for key, value in binding.items()}
+        for role, binding in bindings.items()}
+
+
 def maintenance_result(resource, binding, operation, request, expected_hash, not_before):
     properties = resource.get("properties", {})
     instance = properties.get("instanceView") or {}
@@ -625,7 +632,8 @@ def apply(azure, directory, plan, baseline, confirmation):
         access = {**plan["accessParameters"], "principalIds": [
             bindings[role]["principalId"] for role in pair.ROLES]}
         review_scope(azure, directory, plan, "replacement-access", "access-r1", access, "sub")
-        if bindings != {role: candidate(azure, plan, role) for role in pair.ROLES}:
+        if canonical_bindings(bindings) != canonical_bindings({
+                role: candidate(azure, plan, role) for role in pair.ROLES}):
             raise ValueError("Replacement identities changed during permission preview")
         deploy(azure, directory, plan, "replacement-access", "access-r1", access,
                level="sub", allocated=True)
@@ -671,7 +679,7 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False):
         if len(access_results) != 1 or read(access_results[0])["properties"]["provisioningState"] != "Succeeded":
             raise ValueError("An incomplete-run retry requires a successfully completed exact-identity access deployment")
     current = {role: candidate(azure, previous, role) for role in pair.ROLES}
-    if current != old_state["candidates"]:
+    if canonical_bindings(current) != canonical_bindings(old_state["candidates"]):
         raise ValueError("Previously verified replacement identities changed")
     for binding in [*current.values(), *previous["inspection"]["originals"].values()]:
         pair.original_binding(azure.get(binding["id"]),
@@ -700,7 +708,7 @@ def resume(azure, directory, plan, confirmation):
             or state_path(directory).exists()):
         raise ValueError("A fresh, single-use replacement window and exact confirmation are required")
     bindings = {role: candidate(azure, plan, role) for role in pair.ROLES}
-    if bindings != plan["recordedCandidates"]:
+    if canonical_bindings(bindings) != canonical_bindings(plan["recordedCandidates"]):
         raise ValueError("Replacement generations changed before resume")
     for binding in [*bindings.values(), *plan["inspection"]["originals"].values()]:
         pair.original_binding(azure.get(binding["id"]),

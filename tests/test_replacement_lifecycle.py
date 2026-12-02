@@ -243,3 +243,16 @@ def test_updating_provider_resource_cannot_use_an_old_success_witness(tmp_path, 
         "properties": {"provisioningState": "Updating"}}])
     with pytest.raises(ValueError, match="closed provider"):
         recovery.parked_commands(None, binding, tmp_path)
+
+
+@pytest.mark.parametrize("drift", ["none", "generation", "disk"])
+def test_resource_id_casing_is_not_identity_drift_but_recreated_vm_or_disk_is(drift):
+    original = {"hmi": {"id": pair.PREFIX + pair.CANDIDATES["hmi"], "vmId": "generation",
+                       "principalId": "identity", "osDiskId": "/resourceGroups/owned/disks/original"}}
+    actual = json.loads(json.dumps(original))
+    actual["hmi"]["osDiskId"] = "/resourceGroups/OWNED/disks/original"
+    if drift == "generation":
+        actual["hmi"]["vmId"] = "new-generation"
+    elif drift == "disk":
+        actual["hmi"]["osDiskId"] = "/resourceGroups/OWNED/disks/different"
+    assert (recovery.canonical_bindings(actual) == recovery.canonical_bindings(original)) is (drift == "none")
