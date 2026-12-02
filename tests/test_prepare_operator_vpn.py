@@ -90,10 +90,27 @@ def test_monitoring_profile_adds_private_query_dns_without_changing_original_or_
     root = ET.fromstring(updated)
     suffixes = root.find(f"{tag('clientconfig')}/{tag('dnssuffixes')}")
     assert [item.text for item in suffixes] == list(vpn.MONITOR_DNS_SUFFIXES)
-    assert root.findtext(tag("name")) == "smwtarget swutgt Monitoring test"
+    for hostname in ("api.loganalytics.azure.com", "api.monitor.azure.com",
+                     "api.privatelink.monitor.azure.com"):
+        assert any(hostname.endswith(item.text) for item in suffixes)
+    assert root.findtext(tag("name")) == "smwtarget swutgt Monitoring test v2"
     for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
         pattern = fr"<{field}>.*?</{field}>".encode()
         assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, original, re.DOTALL).group()
     assert vpn.prepare(original, SETTINGS, cloud_dns=True) == original
+    assert vpn.prepare(updated, SETTINGS, cloud_dns=True, monitor_dns=True) == updated
     with pytest.raises(ValueError, match="explicit"):
         vpn.prepare(PROFILE, SETTINGS, monitor_dns=True)
+
+
+def test_previous_monitoring_profile_can_be_upgraded_without_silently_downgrading_it():
+    legacy = vpn.prepare(PROFILE, SETTINGS, cloud_dns=True, monitor_dns=True).replace(
+        b"<dnssuffix>.monitor.azure.com</dnssuffix>", b"").replace(
+        b"Monitoring test v2", b"Monitoring test")
+    updated = vpn.prepare(legacy, SETTINGS, cloud_dns=True, monitor_dns=True)
+    assert b"<dnssuffix>.monitor.azure.com</dnssuffix>" in updated
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, legacy, re.DOTALL).group()
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(legacy, SETTINGS, cloud_dns=True)

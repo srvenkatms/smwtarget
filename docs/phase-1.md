@@ -1745,12 +1745,23 @@ Perception is not enabled by this test path.
 
 The original private-evidence VPN profile routes only site, registry and
 container-app DNS. An operator-side Monitor verifier additionally needs
-`.loganalytics.azure.com` resolved through the existing `10.60.3.4` resolver.
+`.loganalytics.azure.com` and `.monitor.azure.com` resolved through the existing
+`10.60.3.4` resolver. The latter covers the canonical aliases
+`api.monitor.azure.com` and `api.privatelink.monitor.azure.com`; resolving only
+the initial query name is insufficient for the Windows client path.
 `prepare_operator_vpn.py --profile <existing-owner-local-profile> --cloud-dns
 --monitor-dns` prepares a separately named Monitoring test profile without
 overwriting the original or changing authentication, server validation, routes
-or gateway settings. The user imports/connects it in Azure VPN Client. Public
-query DNS is never accepted as a fallback.
+or gateway settings. The corrected connection is **smwtarget swutgt Monitoring
+test v2**, in `.local\operator-vpn\azurevpnconfig-private-monitoring-v2.xml`.
+The original private-evidence and first Monitoring test profiles are retained;
+the helper also accepts the exact first Monitoring test profile as input.
+The user imports/connects v2 in Azure VPN Client. Before starting a fresh bounded
+window, verify normal Windows resolution of all three query/alias names returns
+only the owned private endpoint addresses and an authenticated private Monitor
+query succeeds. An explicit successful query to `10.60.3.4` alone does not prove
+the normal Windows resolver is working. Public query DNS is never accepted as a
+fallback. Preparing a profile does not apply it or restart parked VMs.
 
 Azure limits each VM to 25 managed Run Command resources. A new run reference
 creates another resource; a Pending result with exit code zero is not success.

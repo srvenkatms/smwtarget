@@ -12,7 +12,8 @@ XSI = "http://www.w3.org/2001/XMLSchema-instance"
 DNS_SERVER = "10.60.3.4"
 DNS_SUFFIX = ".site.swutgt.internal"
 CLOUD_DNS_SUFFIXES = (DNS_SUFFIX, ".azurecr.io", ".azurecontainerapps.io")
-MONITOR_DNS_SUFFIXES = (*CLOUD_DNS_SUFFIXES, ".loganalytics.azure.com")
+MONITOR_DNS_SUFFIXES_V1 = (*CLOUD_DNS_SUFFIXES, ".loganalytics.azure.com")
+MONITOR_DNS_SUFFIXES = (*MONITOR_DNS_SUFFIXES_V1, ".monitor.azure.com")
 
 
 def prepare(content, settings, *, cloud_dns=False, monitor_dns=False):
@@ -36,9 +37,11 @@ def prepare(content, settings, *, cloud_dns=False, monitor_dns=False):
             or any(child.tag not in {tag("dnsservers"), tag("dnssuffixes")} for child in config)):
         raise ValueError("Other existing client settings are preserved; DNS-only preparation is unsupported")
     suffixes = MONITOR_DNS_SUFFIXES if monitor_dns else CLOUD_DNS_SUFFIXES if cloud_dns else (DNS_SUFFIX,)
+    allowed_suffixes = ([DNS_SUFFIX], list(suffixes))
+    if monitor_dns:
+        allowed_suffixes += (list(CLOUD_DNS_SUFFIXES), list(MONITOR_DNS_SUFFIXES_V1))
     for parent, allowed in (("dnsservers", ([DNS_SERVER],)),
-                            ("dnssuffixes", ([DNS_SUFFIX], list(suffixes),
-                                            list(CLOUD_DNS_SUFFIXES) if monitor_dns else list(suffixes)))):
+                            ("dnssuffixes", allowed_suffixes)):
         existing = config.find(tag(parent))
         if existing is not None:
             if [entry.text for entry in existing] not in allowed:
@@ -57,7 +60,7 @@ def prepare(content, settings, *, cloud_dns=False, monitor_dns=False):
         lambda match: replacement, content, flags=re.DOTALL)
     profile_name = "smwtarget swutgt Private evidence" if cloud_dns else "smwtarget swutgt Phase 1"
     if monitor_dns:
-        profile_name = "smwtarget swutgt Monitoring test"
+        profile_name = "smwtarget swutgt Monitoring test v2"
     updated, name_count = re.subn(rb"<name>[^<]*</name>",
         f"<name>{profile_name}</name>".encode("utf-8"), updated)
     if config_count != 1 or name_count != 1:
@@ -72,7 +75,8 @@ def main():
     source.add_argument("--zip", type=Path)
     source.add_argument("--profile", type=Path, help="Existing genuine profile; only with --cloud-dns")
     parser.add_argument("--cloud-dns", action="store_true", help="Prepare a separate private-evidence DNS profile")
-    parser.add_argument("--monitor-dns", action="store_true", help="Also resolve the Monitor query API through private DNS")
+    parser.add_argument("--monitor-dns", action="store_true",
+                        help="Also resolve the Monitor query API and its canonical aliases through private DNS")
     args = parser.parse_args()
     if args.profile and not args.cloud_dns:
         parser.error("--profile requires --cloud-dns; the original exported-profile path is unchanged")
@@ -98,7 +102,7 @@ def main():
             content = prepare(archive.read(info), settings, cloud_dns=args.cloud_dns, monitor_dns=args.monitor_dns)
     filename = "azurevpnconfig-private-evidence.xml" if args.cloud_dns else "azurevpnconfig-preserved.xml"
     if args.monitor_dns:
-        filename = "azurevpnconfig-private-monitoring.xml"
+        filename = "azurevpnconfig-private-monitoring-v2.xml"
     output = lifecycle.ROOT / ".local" / "operator-vpn" / filename
     if output.is_symlink() or output.parent.is_symlink():
         raise ValueError("Prepared VPN path must not be a symbolic link")
