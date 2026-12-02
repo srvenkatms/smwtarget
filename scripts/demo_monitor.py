@@ -44,9 +44,10 @@ class QueryIdentity:
         return SimpleNamespace(token=result["accessToken"])
 
 
-def observe_once(identity, workspace, start, end, report):
+def observe_once(identity, workspace, start, end, report, *, on_diagnostic=None):
     expected = {("plant", "process"), ("hmi", "hmi-health")}
-    rows = verify_ingestion.query(identity, workspace, verify_ingestion.EVIDENCE_QUERY)
+    rows = verify_ingestion.query(
+        identity, workspace, verify_ingestion.EVIDENCE_QUERY, on_diagnostic=on_diagnostic)
     if any(not isinstance(row, list) or len(row) != 4 for row in rows):
         raise ValueError("Unexpected collection summary schema")
     summaries = {(row[0], row[1]): row for row in rows}
@@ -60,14 +61,15 @@ def observe_once(identity, workspace, start, end, report):
                         else "waiting-for-fresh-cloud-records")
     logins = verify_ingestion.query(
         identity, workspace, verify_hmi_login.query_text(start, end),
-        columns=verify_hmi_login.COLUMNS)
+        columns=verify_hmi_login.COLUMNS, on_diagnostic=on_diagnostic)
     if logins:
         report.update(humanLoginVerified=True,
                       logins=verify_hmi_login.verified_records(logins, start, end))
     if report["freshProcessAndHmiCollectionVerified"] and report["humanLoginVerified"]:
         report["status"] = "waiting-for-human-dose-change-and-restoration"
         try:
-            report["humanDoseDemo"] = verify_hmi_control.check(identity, workspace, start, end)
+            report["humanDoseDemo"] = verify_hmi_control.check(
+                identity, workspace, start, end, on_diagnostic=on_diagnostic)
         except RuntimeError as error:
             if not str(error).startswith((
                     "Requires exactly the human change", "No recent baseline process",
@@ -86,7 +88,8 @@ def observe_once(identity, workspace, start, end, report):
                     ' | extend CloudIngestedAt=ingestion_time()'
                     ' | summarize arg_max(CloudIngestedAt, *) by EventId'
                     ' | project EventId, ObservedAt, CloudIngestedAt | take 5')
-            measured = verify_ingestion.query(identity, workspace, text, columns=LATENCY_COLUMNS)
+            measured = verify_ingestion.query(
+                identity, workspace, text, columns=LATENCY_COLUMNS, on_diagnostic=on_diagnostic)
             report["operatorEventIngestionLatencySeconds"] = latency_records(measured, event_ids)
             report.update(humanControlVerified=True, status="human-control-cloud-evidence-verified",
                           verifiedAt=recovery.now().isoformat())
@@ -109,11 +112,16 @@ def observe(azure, directory, plan):
         "perceptionVerified": False, "physicalEquipmentAcceptance": False,
     }
     path = directory / "demo-progress.json"
+
+    def diagnostic_receipt(value):
+        recovery.record(directory, "monitor-query-" + value["attemptId"], value)
+
     retry_until = None
     last_dns_error = None
     while recovery.now() < stop:
         try:
-            observe_once(identity, workspace, start, recovery.now(), report)
+            observe_once(identity, workspace, start, recovery.now(), report,
+                         on_diagnostic=diagnostic_receipt)
         except socket.gaierror as error:
             last_dns_error = error
             observed = recovery.now()

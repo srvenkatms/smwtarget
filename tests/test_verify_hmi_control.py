@@ -33,6 +33,22 @@ def test_requires_human_intent_completion_process_response_and_restoration():
     assert report["chlorineSettledVerified"] is False
 
 
+def test_both_control_queries_forward_the_optional_diagnostic_sink(monkeypatch):
+    audits, processes = evidence()
+    sink = lambda receipt: None
+    columns = []
+
+    def query(identity, workspace, text, **kwargs):
+        assert kwargs["on_diagnostic"] is sink
+        columns.append(kwargs["columns"])
+        return audits if kwargs["columns"] == control.AUDIT_COLUMNS else processes
+
+    monkeypatch.setattr(control.verify_ingestion, "query", query)
+    report = control.check(None, "workspace", START, END, on_diagnostic=sink)
+    assert report["operatorControlVerified"] is True
+    assert columns == [control.AUDIT_COLUMNS, control.PROCESS_COLUMNS]
+
+
 def test_actual_slow_simulator_response_is_accepted_without_claiming_settling():
     from target.plant import step
     audits, processes = evidence()

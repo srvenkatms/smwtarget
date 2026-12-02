@@ -1746,8 +1746,22 @@ numeric errno, never raw exception content that could contain credentials.
 Failed observations durably clear current cloud-query availability rather than
 leaving the last successful status looking current. A historical generic
 transport error without its underlying reason is not proof of a DNS failure.
-All four active VMs and the firewall are parked on exit. Historical pause,
-trial and provisioning receipts are not rebound.
+Each observer query also writes an exclusive, flushed diagnostic receipt
+(`*-monitor-query-<attempt-id>.json`). It records the last request phase
+(request setup, private validation, token acquisition, HTTP open/headers, body
+read or result validation), monotonic total/phase elapsed seconds, and exception
+type/numeric errno when present. Wrapped transport errors retain their safe reason type.
+Only canonical GUID values from `x-ms-request-id` and
+`x-ms-correlation-request-id` are admitted as Azure request identifiers;
+missing or malformed identifiers are omitted. No exception messages,
+credentials, tokens, complete headers, query/response bodies or input values
+are included. A receipt-write failure is explicit and terminal, not a successful
+query or a DNS retry; the observer still attempts its durable unavailable
+status. These diagnostics do not identify the cause of earlier timeouts and
+do not alter private validation, query timeouts, retry policy or deadlines.
+Exit triggers guarded parking of all four active VMs and the firewall;
+controller exit alone is not proof that provider cleanup completed.
+Historical pause, trial and provisioning receipts are not rebound.
 If cloud observation fails after paired verification, a new window can use that
 fully parked run as its predecessor only through an unchanged, verified plan
 chain back to the active generation. This preserves the latest command witnesses
