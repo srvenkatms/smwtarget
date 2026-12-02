@@ -1730,6 +1730,15 @@ reported and polled for at most ten minutes, never treated as running;
 ambiguous power states still fail closed. Provider-command closure has a
 separate five-minute bound. The observer waits
 at most 30 minutes and stops at least 25 minutes before the parking deadline.
+Only DNS-resolution errors in read-only observation get bounded recovery:
+the observer records an explicitly unavailable cloud-query state and retries
+every five seconds for at most 60 seconds, capped by the unchanged observation
+end. Each attempt still performs the normal private-endpoint check. It never
+substitutes cached results, a hosts override or a public endpoint; public-address,
+authorization and other query failures are not retried. Persistent DNS failure
+still ends observation and triggers guarded parking. This handles a measured
+transient original-name lookup failure, not proof that its underlying DNS cause
+or human-operated acceptance has been resolved.
 All four active VMs and the firewall are parked on exit. Historical pause,
 trial and provisioning receipts are not rebound.
 If cloud observation fails after paired verification, a new window can use that
