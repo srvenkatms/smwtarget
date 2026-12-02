@@ -2,8 +2,10 @@ from datetime import datetime, timedelta, timezone
 import io
 import json
 import socket
+import ssl
 from unittest.mock import MagicMock
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPSHandler, ProxyHandler
 
 import pytest
 
@@ -23,6 +25,109 @@ def window(tmp_path, monkeypatch):
     plan = {"deadline": (start + timedelta(minutes=25, seconds=16)).isoformat(),
             "foundation": {"workspaceCustomerId": "workspace"}}
     return tmp_path, plan, start, clock
+
+
+@pytest.mark.parametrize("seconds,expected_seconds", [(16, 16), (3000, 1800)])
+def test_hmi_first_uses_only_private_trusted_gets_and_unchanged_bounds(
+        window, monkeypatch, seconds, expected_seconds):
+    directory, plan, start, clock = window
+    plan.update(observationMode="hmi-first", fullSiteBindings={"plant": {}},
+                deadline=(start + timedelta(minutes=25, seconds=seconds)).isoformat())
+    deadline = plan["deadline"]
+    query = MagicMock(side_effect=AssertionError("Cloud queries must not gate HMI-first"))
+    monkeypatch.setattr(monitor.verify_ingestion, "query", query)
+    identity = MagicMock(side_effect=AssertionError("No observer token acquisition"))
+    monkeypatch.setattr(monitor, "QueryIdentity", identity)
+    opener = MagicMock()
+    opener.open.return_value.__enter__.return_value.status = 200
+    handlers = []
+
+    def build(*values):
+        handlers.extend(values)
+        return opener
+
+    monkeypatch.setattr(monitor, "build_opener", build)
+    report = monitor.observe_hmi_first(None, directory, plan)
+    assert clock[0] == start + timedelta(seconds=expected_seconds)
+    assert report["observeUntil"] == clock[0].isoformat() and plan["deadline"] == deadline
+    assert report["status"] == "bounded-hmi-observation-ended"
+    assert report["hmiHttpsAvailable"] is False
+    assert report["cloudObservationPerformed"] is report["cloudQueryAvailable"] is False
+    assert report["freshProcessAndHmiCollectionVerified"] is report["humanControlVerified"] is False
+    assert report["humanLoginVerified"] is report["agentSignedIn"] is report["agentControlPosted"] is False
+    query.assert_not_called()
+    identity.assert_not_called()
+    assert isinstance(handlers[0], ProxyHandler) and handlers[0].proxies == {}
+    assert isinstance(handlers[1], HTTPSHandler)
+    assert handlers[1]._context.verify_mode == ssl.CERT_REQUIRED
+    assert handlers[1]._context.check_hostname is True
+    assert isinstance(handlers[2], monitor.verify_ingestion.NoRedirect)
+    assert handlers[2].redirect_request(None, None, 302, "", {}, "https://example.com") is None
+    for call in opener.open.call_args_list:
+        assert call.args == ("https://10.50.2.4/",) and 0 < call.kwargs["timeout"] <= 5
+    opener.open.return_value.__enter__.return_value.read.assert_not_called()
+    assert json.loads((directory / "demo-progress.json").read_text()) == report
+
+
+@pytest.mark.parametrize("failure", [
+    TimeoutError("sensitive exception text"),
+    ssl.SSLCertVerificationError("sensitive exception text"),
+    HTTPError("https://10.50.2.4/", 403, "sensitive exception text", {}, None),
+    HTTPError("https://10.50.2.4/", 302, "sensitive exception text", {}, None),
+])
+@pytest.mark.parametrize("prior_success", [False, True])
+def test_hmi_first_local_failure_is_terminal_durable_and_not_cloud_acceptance(
+        window, monkeypatch, failure, prior_success):
+    directory, plan, start, clock = window
+    plan.update(observationMode="hmi-first", fullSiteBindings={"plant": {}},
+                deadline=(start + timedelta(minutes=26)).isoformat())
+    deadline = plan["deadline"]
+    response = MagicMock()
+    response.__enter__.return_value.status = 200
+    opener = MagicMock()
+    opener.open.side_effect = ([response] if prior_success else []) + [failure]
+    monkeypatch.setattr(monitor, "build_opener", lambda *args: opener)
+    with pytest.raises(type(failure)):
+        monitor.observe_hmi_first(None, directory, plan)
+    report = json.loads((directory / "demo-progress.json").read_text())
+    assert report["status"] == "hmi-observation-failed" and report["hmiHttpsAvailable"] is False
+    assert report["failureType"] == type(failure).__name__
+    assert report["cloudQueryAvailable"] is report["humanControlVerified"] is False
+    assert "sensitive exception text" not in json.dumps(report)
+    assert opener.open.call_count == 1 + prior_success
+    assert clock[0] == start + timedelta(seconds=20 if prior_success else 0)
+    assert plan["deadline"] == deadline
+    assert not list(directory.glob("*-demo-dns-resolution-failure.json"))
+
+
+def test_hmi_first_does_not_ignore_progress_write_failure(window, monkeypatch):
+    directory, plan, start, clock = window
+    plan.update(observationMode="hmi-first", fullSiteBindings={"plant": {}})
+    opener = MagicMock()
+    opener.open.return_value.__enter__.return_value.status = 200
+    monkeypatch.setattr(monitor, "build_opener", lambda *args: opener)
+    monkeypatch.setattr(monitor.recovery.site_power, "save", MagicMock(side_effect=OSError("disk full")))
+    with pytest.raises(OSError, match="disk full"):
+        monitor.observe_hmi_first(None, directory, plan)
+    assert opener.open.call_count == 1 and clock[0] == start
+
+
+def test_hmi_first_rejects_non_landing_page_success_status(window, monkeypatch):
+    directory, plan, start, clock = window
+    plan.update(observationMode="hmi-first", fullSiteBindings={"plant": {}})
+    opener = MagicMock()
+    opener.open.return_value.__enter__.return_value.status = 202
+    monkeypatch.setattr(monitor, "build_opener", lambda *args: opener)
+    with pytest.raises(RuntimeError, match="HTTP 200"):
+        monitor.observe_hmi_first(None, directory, plan)
+    assert json.loads((directory / "demo-progress.json").read_text())["hmiHttpsAvailable"] is False
+    assert opener.open.call_count == 1
+
+
+def test_hmi_first_cannot_be_selected_without_explicit_full_site_mode(window):
+    directory, plan, start, clock = window
+    with pytest.raises(ValueError, match="explicitly admitted"):
+        monitor.observe_hmi_first(None, directory, plan)
 
 
 @pytest.mark.parametrize("failure_call", [1, 2])

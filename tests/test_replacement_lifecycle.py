@@ -11,6 +11,92 @@ import replacement_pair as pair
 import site_power
 
 
+@pytest.mark.parametrize("mode,full_site,expected", [
+    (None, False, "cloud"), ("cloud", True, "cloud"),
+    ("hmi-first", True, "hmi-first"), ("hmi-first", False, None),
+    ("ignore-all-failures", True, None),
+])
+def test_observation_mode_defaults_strict_and_rejects_unscoped_policy(mode, full_site, expected):
+    value = {}
+    if mode is not None:
+        value["observationMode"] = mode
+    if full_site:
+        value["fullSiteBindings"] = {"plant": {"id": "plant"}}
+    if expected is None:
+        with pytest.raises(ValueError, match="Observation mode"):
+            recovery.observation_mode(value)
+    else:
+        assert recovery.observation_mode(value) == expected
+
+
+def test_hmi_first_prepare_requires_full_site_before_any_inventory(tmp_path):
+    with pytest.raises(ValueError, match="explicitly requested full-site"):
+        recovery.prepare_window(None, None, tmp_path, hmi_first=True)
+
+
+@pytest.mark.parametrize("arguments", [
+    ["prepare-window", "--hmi-first"], ["resume", "--full-site", "--hmi-first"],
+])
+def test_cli_rejects_hmi_policy_switch_outside_fresh_full_site_preparation(
+        tmp_path, monkeypatch, arguments):
+    import sys
+    from unittest.mock import MagicMock
+    azure = MagicMock(side_effect=AssertionError("No Azure access before explicit policy admission"))
+    monkeypatch.setattr(pair, "AzureRead", azure)
+    monkeypatch.setattr(sys, "argv", ["replacement_lifecycle.py", *arguments,
+                                   "--cli-python", "python.exe", "--directory", str(tmp_path)])
+    with pytest.raises(SystemExit) as result:
+        recovery.main()
+    assert result.value.code == 2
+    azure.assert_not_called()
+
+
+@pytest.mark.parametrize("hmi_first", [False, True])
+def test_fresh_window_pins_explicit_mode_instead_of_inheriting_hmi_first(
+        tmp_path, monkeypatch, hmi_first):
+    root = tmp_path / ".local"
+    previous_dir = root / "previous"
+    previous_dir.mkdir(parents=True)
+
+    def binding(name):
+        return {"id": pair.PREFIX + name, "vmId": name, "principalId": name, "osDiskId": "disk-" + name}
+
+    current = {role: binding(name) for role, name in pair.CANDIDATES.items()}
+    originals = {role: binding("vm-tgt-" + role) for role in ("hmi", "gateway", "plant", "operator")}
+    previous = {"scope": {"tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION},
+                "templates": {}, "inspection": {"originals": originals},
+                "cost": {"planningTotalMonthlyUSD": lifecycle.CONFIG["budgetAmount"] - 20},
+                "observationMode": "hmi-first"}
+    site_power.save(previous_dir / "plan.json", previous)
+    site_power.save(previous_dir / "state.json", {
+        "status": "parked", "replacementVerified": True, "candidates": current})
+    active_path = root / "active.json"
+    site_power.save(active_path, {"activePair": current, "retainedOriginals": originals})
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    monkeypatch.setattr(lifecycle, "replacement_binding_path", lambda: active_path)
+    monkeypatch.setattr(recovery, "compiled_templates", lambda *args: {})
+    monkeypatch.setattr(recovery, "source", lambda: "a" * 40)
+    monkeypatch.setattr(recovery, "candidate", lambda azure, plan, role: current[role])
+    monkeypatch.setattr(recovery, "active_plan_ancestor", lambda *args: None)
+    monkeypatch.setattr(pair, "original_binding", lambda *args: None)
+    monkeypatch.setattr(recovery, "parked_commands", lambda *args: [])
+    monkeypatch.setattr(recovery, "additional_commands_closed", lambda *args: [])
+
+    class Azure:
+        def get(self, identifier):
+            return {"value": [*current.values(), *originals.values()]}
+
+    directory = root / "next"
+    result = recovery.prepare_window(
+        Azure(), previous_dir / "plan.json", directory, full_site=True, hmi_first=hmi_first)
+    assert result["observationMode"] == ("hmi-first" if hmi_first else "cloud")
+    assert recovery.read(directory / "plan.json") == result
+    assert result["fullSiteBindings"] == {key: originals[key] for key in ("plant", "operator")}
+    assert result["cost"]["planningTotalMonthlyUSD"] == lifecycle.CONFIG["budgetAmount"] - 17
+    assert datetime.fromisoformat(result["deadline"]) - datetime.fromisoformat(
+        result["createdAt"]) <= timedelta(minutes=90, seconds=1)
+
+
 @pytest.fixture
 def plan():
     return {

@@ -1769,6 +1769,26 @@ and cumulative window allowance without rewriting the active or historical
 receipts; an unverified run, changed predecessor or pending provider operation
 still blocks preparation.
 
+An explicitly authorized **HMI-first** test instead uses
+`prepare-window --full-site --hmi-first` with a fresh evidence directory and
+the same parked predecessor, independently armed watchdog and exact-hash
+resume confirmation. This mode is pinned in the plan; it is not inherited
+unless explicitly requested again. It runs the existing four-role site and
+unchanged collector, but the observer performs only unauthenticated GETs of
+the private HMI landing page with normal certificate/hostname verification,
+proxies disabled and redirects refused. An unsuccessful HMI check fails
+immediately and triggers the same guarded parking. Cloud queries are not
+performed by this observer and therefore cannot cause an early shutdown.
+The existing cloud observer remains the default with its unchanged fail-fast
+policy. Both modes retain the 30-minute observation bound, 25-minute cleanup
+reserve, 90-minute plan limit, identity/generation/provider-command guards
+and independent watchdog. HMI-first readiness means only private HTTPS
+reachability: cloud availability, fresh PLC collection, human login/control,
+restoration and agent acceptance are explicitly unverified. Separate authorized
+read-only Azure/Cosmos checks may report their actual outcome without becoming
+this mode's local-availability gate; they must never relabel missing or stale
+cloud evidence as fresh. A receipt-write failure is not ignored.
+
 Portal-only template changes can be reviewed during this explicit adoption:
 committed differences to replacement, firewall, configuration or bootstrap
 sources still block it. `evidence-rollout.bicep` updates only the existing

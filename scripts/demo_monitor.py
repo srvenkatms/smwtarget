@@ -2,8 +2,10 @@
 from datetime import datetime, timedelta
 import json
 import socket
+import ssl
 import time
 from types import SimpleNamespace
+from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 import lifecycle
 import replacement_lifecycle as recovery
@@ -95,12 +97,58 @@ def observe_once(identity, workspace, start, end, report, *, on_diagnostic=None)
                           verifiedAt=recovery.now().isoformat())
 
 
-def observe(azure, directory, plan):
+def observation_bounds(plan):
     start = recovery.now()
     stop = min(start + timedelta(minutes=30),
                datetime.fromisoformat(plan["deadline"]) - timedelta(minutes=25))
     if stop <= start:
         raise ValueError("Insufficient bounded observation time remains before mandatory parking")
+    return start, stop
+
+
+def observe_hmi_first(azure, directory, plan):
+    if recovery.observation_mode(plan) != "hmi-first":
+        raise ValueError("HMI-first observation requires an explicitly admitted full-site plan")
+    start, stop = observation_bounds(plan)
+    report = {
+        "mode": "hmi-first", "startedAt": start.isoformat(), "observeUntil": stop.isoformat(),
+        "status": "checking-private-hmi", "hmiHttpsAvailable": False,
+        "cloudObservationPerformed": False, "cloudQueryAvailable": False,
+        "freshProcessAndHmiCollectionVerified": False,
+        "humanLoginVerified": False, "humanControlVerified": False,
+        "agentSignedIn": False, "agentControlPosted": False,
+        "perceptionVerified": False, "physicalEquipmentAcceptance": False,
+    }
+    path = directory / "demo-progress.json"
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()),
+                          verify_ingestion.NoRedirect())
+    while recovery.now() < stop:
+        remaining = (stop - recovery.now()).total_seconds()
+        if remaining <= 0:
+            break
+        try:
+            with opener.open("https://10.50.2.4/", timeout=min(5, remaining)) as response:
+                if response.status != 200:
+                    raise RuntimeError("Private HMI did not return HTTP 200")
+        except (OSError, RuntimeError, ValueError) as error:
+            report.update(status="hmi-observation-failed", hmiHttpsAvailable=False,
+                          completedAt=recovery.now().isoformat(),
+                          failureType=type(error).__name__)
+            recovery.site_power.save(path, report)
+            raise
+        report.update(status="hmi-ready-cloud-not-evaluated", hmiHttpsAvailable=True,
+                      lastObservedAt=recovery.now().isoformat())
+        recovery.site_power.save(path, report)
+        print(json.dumps(report), flush=True)
+        time.sleep(min(20, max(0, (stop - recovery.now()).total_seconds())))
+    report.update(status="bounded-hmi-observation-ended", hmiHttpsAvailable=False,
+                  completedAt=recovery.now().isoformat())
+    recovery.site_power.save(path, report)
+    return report
+
+
+def observe(azure, directory, plan):
+    start, stop = observation_bounds(plan)
     workspace = plan["foundation"]["workspaceCustomerId"]
     identity = QueryIdentity(azure)
     report = {

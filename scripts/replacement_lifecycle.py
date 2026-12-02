@@ -239,6 +239,13 @@ def replacement_cost(review):
             "estimateNotQuoteOrHardCap": True}
 
 
+def observation_mode(plan):
+    mode = plan.get("observationMode", "cloud")
+    if mode not in ("cloud", "hmi-first") or (mode == "hmi-first" and not plan.get("fullSiteBindings")):
+        raise ValueError("Observation mode must be cloud or an explicitly admitted full-site hmi-first window")
+    return mode
+
+
 def checked_plan(path):
     plan = read(path)
     if (plan.get("version") != 1 or plan.get("scope") != {
@@ -250,6 +257,7 @@ def checked_plan(path):
         raise ValueError("Replacement parking deadline must not exceed the 90-minute window")
     if plan["templates"] != compiled_templates(Path(path).parent):
         raise ValueError("Replacement template sources/build artifacts changed")
+    observation_mode(plan)
     return plan
 
 
@@ -744,7 +752,10 @@ def active_plan_ancestor(active, path):
     raise ValueError("Replacement lineage exceeds the bounded review limit")
 
 
-def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, full_site=False):
+def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, full_site=False,
+                   hmi_first=False):
+    if hmi_first and not full_site:
+        raise ValueError("HMI-first requires an explicitly requested full-site window")
     previous_path = previous_path.resolve()
     if not previous_path.is_relative_to(lifecycle.ROOT / ".local"):
         raise ValueError("Previous replacement evidence must belong to this worktree")
@@ -803,6 +814,7 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, f
             "resumeOnly": True, "recordedCandidates": current, "templates": templates,
             "previousEvidenceDirectory": str(previous_path.parent),
             "parkedStartupCommandWitnesses": startup_commands,
+            "observationMode": "hmi-first" if hmi_first else "cloud",
             "retryIncomplete": retry_incomplete,
             "previousPlanSha256": pair.fingerprint(previous),
             "cost": {**previous["cost"], "planningTotalMonthlyUSD": total}}
@@ -815,6 +827,7 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, f
 
 
 def resume(azure, directory, plan, confirmation, *, acceptance=None):
+    observation_mode(plan)
     if (plan.get("resumeOnly") is not True
             or confirmation != "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan)
             or state_path(directory).exists()):
@@ -984,7 +997,11 @@ def main():
     parser.add_argument("--retry-incomplete", action="store_true")
     parser.add_argument("--full-site", action="store_true",
                         help="Adopt the current pair plus unchanged plant/operator for one bounded human demo")
+    parser.add_argument("--hmi-first", action="store_true",
+                        help="Explicit full-site local-HMI window; cloud queries are not an early-parking gate")
     args = parser.parse_args()
+    if args.hmi_first and (args.action != "prepare-window" or not args.full_site):
+        parser.error("--hmi-first requires prepare-window --full-site")
     extension_path = lifecycle.ROOT / ".local" / "replacement-cli-extensions"
     extension_path.mkdir(exist_ok=True)
     os.environ["AZURE_EXTENSION_DIR"] = str(extension_path)
@@ -1007,7 +1024,8 @@ def main():
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         elif args.action == "prepare-window":
             result = prepare_window(azure, args.from_plan, directory,
-                                    retry_incomplete=args.retry_incomplete, full_site=args.full_site)
+                                    retry_incomplete=args.retry_incomplete, full_site=args.full_site,
+                                    hmi_first=args.hmi_first)
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         else:
@@ -1022,9 +1040,10 @@ def main():
                     if args.action == "apply":
                         apply(azure, directory, plan, read(args.baseline), args.confirm)
                     elif args.action == "resume":
-                        from demo_monitor import observe
+                        from demo_monitor import observe, observe_hmi_first
+                        observer = observe_hmi_first if observation_mode(plan) == "hmi-first" else observe
                         resume(azure, directory, plan, args.confirm,
-                               acceptance=observe if plan.get("fullSiteBindings") else None)
+                               acceptance=observer if plan.get("fullSiteBindings") else None)
                     else:
                         park(azure, directory, plan)
                 print(json.dumps(read(state_path(directory)), indent=2))
