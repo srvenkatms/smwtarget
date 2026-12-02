@@ -49,7 +49,7 @@ def guard_azure_command(args):
                 bicep_template(name).resolve() for name in bicep_artifacts.TEMPLATES}:
             raise ValueError("Only repository Bicep entry points or their verified Actions build may deploy resources")
         if replacement_binding_path().exists() and Path(args[index]).resolve() in {
-                bicep_template(name).resolve() for name in ("main", "site-command", "hmi-update")}:
+                bicep_template(name).resolve() for name in ("main", "site-command", "hmi-update", "evidence-portal")}:
             raise ValueError("Superseded four-VM deployments/commands are blocked by the active replacement binding")
         return
     if command == ["rest"]:

@@ -1,0 +1,41 @@
+targetScope = 'subscription'
+import { TargetTenant, TargetSubscription } from 'target-profile.bicep'
+param allowedTenantId TargetTenant
+param allowedSubscriptionId TargetSubscription
+param rolloutApproved bool = false
+@allowed(['westus3'])
+param location string
+@allowed(['r1', 'r2', 'r3'])
+param replacementGeneration string
+@description('Existing reviewed app settings, independently read before preview; no grants or identity replacement.')
+param settings object
+@minLength(71)
+@maxLength(71)
+param runtimeDigest string
+
+var target = loadJsonContent('../config/environment.json')
+var approved = rolloutApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
+resource platform 'Microsoft.Resources/resourceGroups@2024-03-01' existing = {
+  name: approved ? target.resourceGroups[2] : fail('Explicit rollout approval and exact target context required.')
+}
+module app 'evidence-app.bicep' = {
+  name: 'evidence-adopted-app'
+  scope: platform
+  params: {
+    location: location
+    tags: settings.tags
+    environmentName: settings.environmentName
+    pullIdentityId: settings.pullIdentityId
+    apiAppId: settings.apiAppId
+    spaAppId: settings.spaAppId
+    readerObjectId: settings.readerObjectId
+    workspaceGuid: settings.workspaceGuid
+    runtimeDigest: runtimeDigest
+    registryName: settings.registryName
+    iqCosmosEndpoint: settings.iqCosmosEndpoint
+    iqContextVersion: settings.iqContextVersion
+    replacementGeneration: replacementGeneration
+  }
+}
+output queryPrincipalId string = app.outputs.queryPrincipalId
+output portalOrigin string = app.outputs.origin

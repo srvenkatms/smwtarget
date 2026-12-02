@@ -55,6 +55,9 @@ TargetEvidence_CL
     if family != "hosts":
         raise ValueError("Unsupported query family")
     ids = ",".join(json.dumps(value) for value in VM_IDS.values())
+    sources = ",".join(
+        f"_ResourceId =~ {json.dumps(identifier)},{json.dumps(role)}"
+        for role, identifier in VM_IDS.items())
     return f"""
 union
 (Heartbeat | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(), _ResourceId,
@@ -64,7 +67,7 @@ union
 (Event | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(), _ResourceId,
  Kind="windows-event", Payload=tostring(pack("computer", Computer, "eventId", EventID, "log", EventLog, "message", RenderedDescription)))
 | where ObservedAt between (ago({minutes}m) .. now()) and _ResourceId in~ ({ids})
-| extend Source=replace_string(tostring(split(tolower(_ResourceId), "/")[-1]), "vm-tgt-", ""),
+| extend Source=case({sources},"unowned"),
  EventId=hash_sha256(strcat(_ResourceId, "|", ObservedAt, "|", Kind, "|", Payload))
 | summarize arg_max(IngestedAt, *) by EventId
 | top 250 by ObservedAt desc

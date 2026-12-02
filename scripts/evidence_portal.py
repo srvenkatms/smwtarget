@@ -25,6 +25,120 @@ import vpn_access
 from verify_evidence_image import archive_config_id
 
 
+def rollout_current_generation(azure, directory, publication):
+    """Update only the existing app; preserve its identities, private ingress and grants."""
+    import replacement_lifecycle as recovery
+    import replacement_pair as pair
+    active = session.read(lifecycle.replacement_binding_path())
+    plan_path = session.safe_path(active["planPath"])
+    if not plan_path.is_relative_to(lifecycle.ROOT / ".local"):
+        raise ValueError("Current generation evidence must belong to this worktree")
+    plan = session.read(plan_path)
+    state = session.read(plan_path.parent / "state.json")
+    if (active.get("planSha256") != pair.fingerprint(plan)
+            or state.get("replacementVerified") is not True or state.get("status") != "parked"
+            or recovery.canonical_bindings(active["activePair"])
+            != recovery.canonical_bindings(state["candidates"])):
+        raise ValueError("An unchanged, verified and parked replacement generation is required")
+    for role, binding in active["activePair"].items():
+        if recovery.canonical_bindings({role: recovery.candidate(azure, plan, role)}) != (
+                recovery.canonical_bindings({role: binding})):
+            raise ValueError("Current replacement identity changed before portal adoption")
+    for binding in [*active["activePair"].values(), *active["retainedOriginals"].values()]:
+        pair.original_binding(azure.get(binding["id"]), azure.get(binding["id"] + "/instanceView"), binding)
+    if (publication.get("sourceSha") != recovery.source()
+            or publication.get("privatePublicationVerified") is not True
+            or publication.get("imageSourceSha") != recovery.source()):
+        raise ValueError("Current committed and privately published tested runtime required")
+    build = json.loads(lifecycle.run([
+        "gh", "run", "view", str(publication["buildRunId"]), "--repo", "srvenkatms/smwtarget",
+        "--json", "headSha,status,conclusion"]))
+    if (build.get("headSha") != publication["imageSourceSha"] or build.get("status") != "completed"
+            or build.get("conclusion") != "success"):
+        raise ValueError("Exact successful image build required for generation rollout")
+    identifier = recovery.subscription_resource(
+        "Microsoft.App/containerApps", "ca-swutgt-evidence", lifecycle.GROUPS[2])
+    before = azure.get(identifier, "2025-07-01")
+    props = before["properties"]
+    containers = props["template"]["containers"]
+    if (before["tags"].get("managedBy") != "smwtarget"
+            or before["tags"].get("environment") != lifecycle.CONFIG["environment"]
+            or props["provisioningState"] != "Succeeded"
+            or props["latestRevisionName"] != props["latestReadyRevisionName"]
+            or len(containers) != 1
+            or len(before["identity"].get("userAssignedIdentities", {})) != 1):
+        raise ValueError("Existing owned, ready single-container portal required")
+    variables = {item["name"]: item["value"] for item in containers[0]["env"]}
+    if len(variables) != len(containers[0]["env"]):
+        raise ValueError("Duplicate portal environment bindings")
+    registries = props["configuration"]["registries"]
+    if len(registries) != 1:
+        raise ValueError("One unchanged private registry required")
+    registry = registries[0]["server"]
+    prefix = registry + "/target-runtime@"
+    if not re.fullmatch(re.escape(prefix) + r"sha256:[a-f0-9]{64}", publication.get("image", "")):
+        raise ValueError("Tested image must use the current registry and immutable digest")
+    readers = json.loads(variables["EVIDENCE_READERS"])
+    if len(readers) != 1 or next(iter(readers.values())) != ["utility-demo-001"]:
+        raise ValueError("The existing single-utility reader assignment must be retained")
+    values = {
+        "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
+        "rolloutApproved": True, "location": "westus3", "replacementGeneration": "r1",
+        "runtimeDigest": publication["image"][len(prefix):],
+        "settings": {
+            "tags": before["tags"], "environmentName": props["environmentId"].split("/")[-1],
+            "pullIdentityId": registries[0]["identity"], "registryName": registry.split(".")[0],
+            "apiAppId": variables["EVIDENCE_API_AUDIENCE"],
+            "spaAppId": variables["EVIDENCE_SPA_CLIENT_ID"],
+            "readerObjectId": next(iter(readers)), "workspaceGuid": variables["EVIDENCE_WORKSPACE_ID"],
+            "iqCosmosEndpoint": variables["EVIDENCE_IQ_COSMOS_ENDPOINT"],
+            "iqContextVersion": variables["EVIDENCE_IQ_CONTEXT_VERSION"],
+        },
+    }
+    directory.mkdir(parents=True, exist_ok=False)
+    recovery.record(directory, "portal-before", before)
+    parameter_path = recovery.parameters(directory, "rollout", values)
+    args = ["deployment", "sub", "--name", "smwtarget-evidence-generation",
+            "--location", "westus3", "--template-file", str(lifecycle.bicep_template("evidence-rollout")),
+            "--parameters", "@" + str(parameter_path)]
+    preview = azure.invoke(*args[:2], "what-if", *args[2:], "--result-format",
+                           "FullResourcePayloads", "--no-pretty-print", timeout=240)
+    recovery.record(directory, "what-if", preview)
+    allowed = {identifier.casefold(), recovery.subscription_resource(
+        "Microsoft.Resources/deployments", "evidence-adopted-app", lifecycle.GROUPS[2]).casefold()}
+    if (preview.get("status") != "Succeeded" or preview.get("error")
+            or not isinstance(preview.get("changes"), list)):
+        raise ValueError("Portal generation preview failed")
+    for change in preview["changes"]:
+        if change["changeType"] in ("Ignore", "NoChange"):
+            continue
+        if (change["changeType"] not in ("Create", "Modify", "Deploy")
+                or change["resourceId"].casefold() not in allowed):
+            raise ValueError("Portal rollout preview contains an out-of-scope change")
+    result = azure.invoke(*args[:2], "create", *args[2:], timeout=600)
+    recovery.record(directory, "deployment-result", result)
+    if result["properties"]["provisioningState"] != "Succeeded":
+        raise RuntimeError("Portal rollout did not succeed")
+    after = azure.get(identifier, "2025-07-01")
+    recovery.record(directory, "portal-after", after)
+    actual = after["properties"]
+    expected_variables = {**variables, "EVIDENCE_REPLACEMENT_GENERATION": "r1"}
+    if (after["identity"] != before["identity"]
+            or after["tags"] != before["tags"]
+            or actual["environmentId"] != props["environmentId"]
+            or actual["configuration"] != props["configuration"]
+            or actual["latestRevisionName"] != actual["latestReadyRevisionName"]
+            or actual["template"]["containers"][0]["image"] != publication["image"]
+            or {item["name"]: item["value"] for item in actual["template"]["containers"][0]["env"]}
+            != expected_variables):
+        raise RuntimeError("Portal rollout changed a protected binding or is not ready")
+    return {"sourceSha": recovery.source(), "replacementGeneration": "r1",
+            "revision": actual["latestReadyRevisionName"], "image": publication["image"],
+            "queryPrincipalId": after["identity"]["principalId"],
+            "oldGenerationReceiptsUnchanged": True, "newGrantsCreated": False,
+            "liveAcceptanceVerified": False}
+
+
 def reviewed(manifest):
     if (manifest.get("tenantId") != lifecycle.TENANT or manifest.get("subscriptionId") != lifecycle.SUBSCRIPTION
             or manifest.get("resourceGroups") != lifecycle.GROUPS):

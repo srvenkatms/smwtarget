@@ -659,15 +659,49 @@ def apply(azure, directory, plan, baseline, confirmation):
         park(azure, directory, plan)
 
 
-def prepare_window(azure, previous_path, directory, *, retry_incomplete=False):
+def compatible_demo_sources(previous):
+    if not re.fullmatch(r"[a-f0-9]{40}", previous.get("sourceSha", "")):
+        raise ValueError("Historical committed source is required for generation adoption")
+    result = subprocess.run(
+        ["git", "diff", "--name-only", previous["sourceSha"], "HEAD", "--", "infra", "config",
+         "scripts/bootstrap.py", "scripts/vm_bootstrap.py", "scripts/site_command.py",
+         "scripts/replacement_guest.py"], cwd=lifecycle.ROOT, capture_output=True,
+        text=True, timeout=15, check=True)
+    changed = set(result.stdout.splitlines())
+    if changed - {"infra/evidence-app.bicep", "infra/evidence-rollout.bicep"}:
+        raise ValueError("Replacement/firewall/bootstrap changes require a separate upgrade review")
+    return {"fromSourceSha": previous["sourceSha"], "toSourceSha": source(),
+            "portalOnlyTemplateChanges": sorted(changed)}
+
+
+def additional_commands_closed(azure, binding):
+    listing = azure.get(binding["id"] + "/runCommands")
+    if listing.get("nextLink") or not isinstance(listing.get("value"), list):
+        raise ValueError("Additional VM command inventory is incomplete")
+    for item in listing["value"]:
+        if (not item.get("id", "").casefold().startswith(
+                (binding["id"] + "/runCommands/").casefold())
+                or item.get("properties", {}).get("provisioningState")
+                not in ("Succeeded", "Failed", "Canceled")):
+            raise pair.CommandInFlight("An additional VM has an unresolved provider command")
+    return [{"id": item["id"], "provisioningState": item["properties"]["provisioningState"]}
+            for item in listing["value"]]
+
+
+def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, full_site=False):
     previous_path = previous_path.resolve()
     if not previous_path.is_relative_to(lifecycle.ROOT / ".local"):
         raise ValueError("Previous replacement evidence must belong to this worktree")
     previous = read(previous_path)
-    if (previous.get("scope") != {
-            "tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION}
-            or previous["templates"] != compiled_templates(directory)):
-        raise ValueError("Replacement scope or bootstrap/templates changed; an explicit upgrade review is required")
+    templates = compiled_templates(directory)
+    if previous.get("scope") != {
+            "tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION}:
+        raise ValueError("Replacement scope changed")
+    compatibility = None
+    if previous["templates"] != templates:
+        if not full_site:
+            raise ValueError("Replacement bootstrap/templates changed; an explicit upgrade review is required")
+        compatibility = compatible_demo_sources(previous)
     old_state = read(state_path(previous_path.parent))
     if (old_state.get("status") != "parked" or old_state.get("pendingDeployment")
             or set(old_state.get("candidates", {})) != set(pair.ROLES)):
@@ -681,32 +715,54 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False):
     current = {role: candidate(azure, previous, role) for role in pair.ROLES}
     if canonical_bindings(current) != canonical_bindings(old_state["candidates"]):
         raise ValueError("Previously verified replacement identities changed")
+    if full_site:
+        active = read(lifecycle.replacement_binding_path())
+        if (active.get("planSha256") != pair.fingerprint(previous)
+                or canonical_bindings(active["activePair"]) != canonical_bindings(current)):
+            raise ValueError("Full-site adoption requires the current verified replacement binding")
     for binding in [*current.values(), *previous["inspection"]["originals"].values()]:
         pair.original_binding(azure.get(binding["id"]),
                               azure.get(binding["id"] + "/instanceView"), binding)
     startup_commands = {role: parked_commands(azure, binding, previous_path.parent)
                         for role, binding in current.items()}
+    additional = ({role: previous["inspection"]["originals"][role]
+                   for role in ("plant", "operator")} if full_site else {})
+    additional_commands = {role: additional_commands_closed(azure, binding)
+                           for role, binding in additional.items()}
+    if full_site:
+        listing = azure.get(pair.PREFIX.rstrip("/"))
+        expected = {b["id"].casefold() for b in
+                    [*current.values(), *previous["inspection"]["originals"].values()]}
+        if (listing.get("nextLink")
+                or {item["id"].casefold() for item in listing["value"]} != expected):
+            raise ValueError("Full-site startup requires exactly the six retained/current VM resources")
     total = previous["cost"]["planningTotalMonthlyUSD"] + 3
     if total >= lifecycle.CONFIG["budgetAmount"]:
         raise ValueError("Repeated-window planning allowance exhausted; fresh billing/cost review required")
     directory.mkdir(parents=True, exist_ok=False)
     plan = {**previous, "sourceSha": source(), "createdAt": now().isoformat(),
             "deadline": (now() + timedelta(minutes=90)).isoformat(),
-            "resumeOnly": True, "recordedCandidates": current,
+            "resumeOnly": True, "recordedCandidates": current, "templates": templates,
             "previousEvidenceDirectory": str(previous_path.parent),
             "parkedStartupCommandWitnesses": startup_commands,
             "retryIncomplete": retry_incomplete,
             "previousPlanSha256": pair.fingerprint(previous),
             "cost": {**previous["cost"], "planningTotalMonthlyUSD": total}}
+    if full_site:
+        plan.update(fullSiteBindings=additional, additionalProviderCommands=additional_commands,
+                    templateCompatibility=compatibility, humanControlOnly=True,
+                    perception=False, casePersistence=False)
     site_power.save(directory / "plan.json", plan)
     return plan
 
 
-def resume(azure, directory, plan, confirmation):
+def resume(azure, directory, plan, confirmation, *, acceptance=None):
     if (plan.get("resumeOnly") is not True
             or confirmation != "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan)
             or state_path(directory).exists()):
         raise ValueError("A fresh, single-use replacement window and exact confirmation are required")
+    if plan.get("fullSiteBindings") and acceptance is None:
+        raise ValueError("Full-site startup requires a bounded read-only acceptance observer")
     bindings = {role: candidate(azure, plan, role) for role in pair.ROLES}
     if canonical_bindings(bindings) != canonical_bindings(plan["recordedCandidates"]):
         raise ValueError("Replacement generations changed before resume")
@@ -740,6 +796,25 @@ def resume(azure, directory, plan, confirmation):
         health = {role: maintenance(azure, directory, plan, role, operation) for role in pair.ROLES}
         update(directory, privateComparisons=comparisons, services=health,
                replacementVerified=True, endToEndDemoVerified=False)
+        if plan.get("fullSiteBindings"):
+            for binding in plan["fullSiteBindings"].values():
+                lease(directory, plan)
+                pair.original_binding(azure.get(binding["id"]),
+                                      azure.get(binding["id"] + "/instanceView"), binding)
+                additional_commands_closed(azure, binding)
+                azure.invoke("vm", "start", "--ids", binding["id"], "--no-wait")
+            for binding in plan["fullSiteBindings"].values():
+                deadline = time.monotonic() + 600
+                while pair.power(azure.get(binding["id"] + "/instanceView")) != "PowerState/running":
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Additional VM startup was not observed within ten minutes")
+                    time.sleep(10)
+            update(directory, status="observing-demo", activeSiteRunningAt=now().isoformat())
+            result = acceptance(azure, directory, plan)
+            if not isinstance(result, dict):
+                raise ValueError("The demo observer must return explicit evidence, not an acceptance signal")
+            record(directory, "demo-observation", result)
+            update(directory, demoObservation=result)
         site_power.save(lifecycle.ROOT / ".local" / "replacement-active.json", {
             "version": 1, "planPath": str(directory / "plan.json"),
             "planSha256": pair.fingerprint(plan), "activePair": bindings,
@@ -761,6 +836,17 @@ def park(azure, directory, plan):
             update(directory, status="parking-blocked", parkingError="Provider deployment remains in flight")
             raise ParkingBlocked("Parking will not preempt an in-flight or unobserved provider operation")
     update(directory, status="parking")
+    for binding in plan.get("fullSiteBindings", {}).values():
+        pair.unchanged_generation(azure.get(binding["id"]), binding)
+        if pair.power(azure.get(binding["id"] + "/instanceView")) == "PowerState/deallocated":
+            continue
+        additional_commands_closed(azure, binding)
+        azure.invoke("vm", "deallocate", "--ids", binding["id"], "--no-wait")
+        deadline = time.monotonic() + 600
+        while pair.power(azure.get(binding["id"] + "/instanceView")) != "PowerState/deallocated":
+            if time.monotonic() >= deadline:
+                raise ParkingBlocked("Additional VM parking incomplete; preserve firewall for recovery")
+            time.sleep(10)
     for role in pair.ROLES:
         binding = candidate(azure, plan, role, missing=True)
         if binding is None:
@@ -831,6 +917,8 @@ def main():
     parser.add_argument("--confirm")
     parser.add_argument("--from-plan", type=Path)
     parser.add_argument("--retry-incomplete", action="store_true")
+    parser.add_argument("--full-site", action="store_true",
+                        help="Adopt the current pair plus unchanged plant/operator for one bounded human demo")
     args = parser.parse_args()
     extension_path = lifecycle.ROOT / ".local" / "replacement-cli-extensions"
     extension_path.mkdir(exist_ok=True)
@@ -854,7 +942,7 @@ def main():
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         elif args.action == "prepare-window":
             result = prepare_window(azure, args.from_plan, directory,
-                                    retry_incomplete=args.retry_incomplete)
+                                    retry_incomplete=args.retry_incomplete, full_site=args.full_site)
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         else:
@@ -869,7 +957,9 @@ def main():
                     if args.action == "apply":
                         apply(azure, directory, plan, read(args.baseline), args.confirm)
                     elif args.action == "resume":
-                        resume(azure, directory, plan, args.confirm)
+                        from demo_monitor import observe
+                        resume(azure, directory, plan, args.confirm,
+                               acceptance=observe if plan.get("fullSiteBindings") else None)
                     else:
                         park(azure, directory, plan)
                 print(json.dumps(read(state_path(directory)), indent=2))

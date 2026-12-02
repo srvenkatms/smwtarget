@@ -69,6 +69,7 @@ jobs:
           bicep build infra/evidence-registration.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-registration.json"
           bicep build infra/evidence-permissions.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-permissions.json"
           bicep build infra/evidence-portal.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-portal.json"
+          bicep build infra/evidence-rollout.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-rollout.json"
           bicep build infra/replacement-pair.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-pair.json"
           bicep build infra/replacement-addresses.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-addresses.json"
           bicep build infra/replacement-maintenance.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-maintenance.json"

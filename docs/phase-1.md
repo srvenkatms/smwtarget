@@ -1697,9 +1697,51 @@ This is replacement and private service-path verification, **not** a complete
 plant/operator/native-security demo or proof that queued evidence was migrated.
 Whole-site generation adoption, portal native-host resource bindings, fresh
 PLC-to-cloud ingestion and operator/security acceptance remain separate gates.
+The explicit adoption/test path below addresses these gates without changing
+historical receipts or enabling the legacy four-VM deployment.
 No automatic rollback reclaims a service IP from an existing candidate NIC:
 even a deallocated VM retains its NIC reservation. Preserve the plan and all
 receipts for any separately reviewed address rollback.
+
+#### Two-site end-to-end testing after replacement
+
+The two experiences stay separate: a human uses the private HTTPS HMI through
+the authorized Entra/MFA VPN, while the Azure evidence portal observes collected
+process data and HMI audits. The monitoring app has no plant route or control
+API. It is near-real-time collection, ingestion and UI polling, not a hard
+real-time control loop; measure actual event ingestion timestamps.
+
+For a newly authorized test, use `prepare-window --full-site` with the current
+active replacement plan and a new evidence directory, then arm the independent
+`watch` and invoke `resume` as above. The plan explicitly binds the unchanged
+plant/operator generations and both replacements, requires exactly six VM
+resources with the originals retained, and checks closed additional provider
+commands. Both fresh private comparisons and paired service checks precede
+plant/operator startup. The bounded read-only `demo_monitor` observer waits
+at most 30 minutes and stops at least 25 minutes before the parking deadline.
+All four active VMs and the firewall are parked on exit. Historical pause,
+trial and provisioning receipts are not rebound.
+
+Portal-only template changes can be reviewed during this explicit adoption:
+committed differences to replacement, firewall, configuration or bootstrap
+sources still block it. `evidence-rollout.bicep` updates only the existing
+private app, using the exact successful tested/published image and existing
+settings. `evidence_portal.rollout_current_generation` checks the current
+parked generation, admits only the app/module preview, and verifies unchanged
+identity, ingress, reader and context bindings afterward. It creates no grants.
+`EVIDENCE_REPLACEMENT_GENERATION` selects an exact owned host generation;
+native host queries map its resource IDs back to logical roles. Original host
+records are not relabeled as replacement records.
+
+The human signs in to the HMI and, for the existing simulated dosing test,
+changes `ClDoseSetpoint` from `1.2` to `1.3`, waits for an observed rising
+residual, then restores `1.2`. The agent never signs in or submits controls.
+Acceptance requires actual cloud login audit, matching durable intent/result
+pairs, baseline/process response/restoration and ingestion timestamps for those
+same event IDs. Missing human action or records is explicitly incomplete,
+not inferred from running services. Browser dashboard acceptance, Entra/VPN
+session evidence, native security and Perception remain separate proofs;
+Perception is not enabled by this test path.
 
 Azure limits each VM to 25 managed Run Command resources. A new run reference
 creates another resource; a Pending result with exit code zero is not success.

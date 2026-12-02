@@ -101,16 +101,21 @@ def retained_nic(nic, role):
     }
 
 
-def original_binding(vm, view, expected):
+def unchanged_generation(vm, expected):
     if (vm.get("id", "").casefold() != expected["id"].casefold()
             or vm.get("properties", {}).get("vmId") != expected["vmId"]
-            or vm.get("identity", {}).get("principalId") != expected["principalId"]
-            or power(view) != "PowerState/deallocated"):
-        raise ValueError("Original VM generation/identity must be unchanged and deallocated")
+            or vm.get("identity", {}).get("principalId") != expected["principalId"]):
+        raise ValueError("Original VM generation/identity must be unchanged")
     if ("osDiskId" in expected
             and vm.get("properties", {}).get("storageProfile", {}).get("osDisk", {})
             .get("managedDisk", {}).get("id", "").casefold() != expected["osDiskId"].casefold()):
         raise ValueError("Preserved VM OS disk binding changed")
+
+
+def original_binding(vm, view, expected):
+    unchanged_generation(vm, expected)
+    if power(view) != "PowerState/deallocated":
+        raise ValueError("Original VM generation/identity must be unchanged and deallocated")
     return {key: expected[key] for key in ("id", "vmId", "principalId")}
 
 

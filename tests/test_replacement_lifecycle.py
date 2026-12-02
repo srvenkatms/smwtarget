@@ -256,3 +256,98 @@ def test_resource_id_casing_is_not_identity_drift_but_recreated_vm_or_disk_is(dr
     elif drift == "disk":
         actual["hmi"]["osDiskId"] = "/resourceGroups/OWNED/disks/different"
     assert (recovery.canonical_bindings(actual) == recovery.canonical_bindings(original)) is (drift == "none")
+
+
+def test_full_site_without_bounded_observer_cannot_start(plan, tmp_path):
+    plan.update(resumeOnly=True, fullSiteBindings={"plant": {"id": "plant"}})
+    with pytest.raises(ValueError, match="observer"):
+        recovery.resume(None, tmp_path, plan, "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan))
+
+
+def test_additional_command_provider_operation_blocks_power(monkeypatch):
+    from types import SimpleNamespace
+    binding = {"id": pair.PREFIX + "vm-tgt-plant"}
+    azure = SimpleNamespace(get=lambda *args: {"value": [{
+        "id": binding["id"] + "/runCommands/old",
+        "properties": {"provisioningState": "Updating"}}]})
+    with pytest.raises(pair.CommandInFlight, match="unresolved"):
+        recovery.additional_commands_closed(azure, binding)
+
+
+@pytest.mark.parametrize("changed", ["infra/replacement-machines.bicep", "scripts/vm_bootstrap.py"])
+def test_demo_adoption_cannot_silently_upgrade_replacement_or_bootstrap(changed, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(recovery.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(stdout=changed + "\n"))
+    with pytest.raises(ValueError, match="upgrade review"):
+        recovery.compatible_demo_sources({"sourceSha": "a" * 40})
+
+
+def test_measured_latency_cannot_substitute_an_unrelated_cloud_event():
+    from demo_monitor import latency_records
+    row = ["one", "2026-12-02T00:00:00Z", "2026-12-02T00:00:04Z"]
+    assert latency_records([row], ["one"]) == {"one": 4.0}
+    with pytest.raises(ValueError, match="verified operator"):
+        latency_records([row], ["different"])
+    with pytest.raises(RuntimeError, match="missing"):
+        latency_records([], ["one"])
+
+
+@pytest.mark.parametrize("fail_comparison", [False, True])
+def test_full_site_starts_only_after_both_private_comparisons_and_always_parks(
+        plan, tmp_path, monkeypatch, fail_comparison):
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    bindings = {role: {"id": pair.PREFIX + name, "vmId": role, "principalId": role}
+                for role, name in pair.CANDIDATES.items()}
+    extra = {role: {"id": pair.PREFIX + "vm-tgt-" + role, "vmId": role, "principalId": role}
+             for role in ("plant", "operator")}
+    plan.update(resumeOnly=True, recordedCandidates=bindings, fullSiteBindings=extra,
+                originalApprovalReference="original",
+                inspection={"originals": extra}, previousEvidenceDirectory=str(tmp_path))
+    actions = []
+    monkeypatch.setattr(recovery, "candidate", lambda azure, plan, role: bindings[role])
+    monkeypatch.setattr(pair, "original_binding", lambda *args: None)
+    monkeypatch.setattr(recovery, "lease", lambda *args: None)
+    monkeypatch.setattr(recovery, "review_scope", lambda *args: None)
+    monkeypatch.setattr(recovery, "deploy", lambda *args, **kwargs: None)
+    monkeypatch.setattr(recovery, "parked_commands", lambda *args: [])
+    monkeypatch.setattr(recovery, "wait_commands_terminal", lambda *args: [])
+    monkeypatch.setattr(recovery, "additional_commands_closed", lambda *args: [])
+    monkeypatch.setattr(recovery.firewall_power, "checked_firewall", lambda *args: {
+        "ipConfigurations": [{"properties": {"privateIPAddress": "10.50.0.4"}}]})
+    monkeypatch.setattr(recovery, "park", lambda *args: actions.append("park"))
+
+    def maintenance(azure, directory, plan, role, operation):
+        actions.append(role + ":" + operation)
+        if fail_comparison and role == "gateway" and operation == "verify-secret":
+            raise RuntimeError("comparison failure")
+        return {"operation": operation, "privateValueReadVerified": True}
+
+    monkeypatch.setattr(recovery, "maintenance", maintenance)
+
+    class Azure:
+        def get(self, *args, **kwargs):
+            return {"statuses": [{"code": "PowerState/running"}]}
+
+        def invoke(self, *args):
+            actions.append(args[args.index("--ids") + 1])
+
+    def observer(*args):
+        actions.append("observe")
+        return {"humanControlVerified": False}
+
+    if fail_comparison:
+        with pytest.raises(RuntimeError, match="comparison"):
+            recovery.resume(Azure(), tmp_path, plan,
+                            "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan), acceptance=observer)
+        assert not any(binding["id"] in actions for binding in extra.values())
+        assert "observe" not in actions
+    else:
+        recovery.resume(Azure(), tmp_path, plan,
+                        "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan), acceptance=observer)
+        assert actions.index(extra["plant"]["id"]) > actions.index("gateway:health")
+        assert actions.index("observe") > actions.index(extra["operator"]["id"])
+        state = recovery.read(tmp_path / "state.json")
+        assert state["demoObservation"]["humanControlVerified"] is False
+        assert state["endToEndDemoVerified"] is False
+    assert actions[-1] == "park"
