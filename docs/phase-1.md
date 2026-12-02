@@ -1830,6 +1830,22 @@ query succeeds. An explicit successful query to `10.60.3.4` alone does not prove
 the normal Windows resolver is working. Public query DNS is never accepted as a
 fallback. Preparing a profile does not apply it or restart parked VMs.
 
+Native Cosmos Data Explorer also requires `.documents.azure.com` through the
+same resolver, covering both global and regional account endpoints.
+Explicitly adding `--cosmos-dns` to the `--cloud-dns --monitor-dns` preparation
+command produces the separate **smwtarget swutgt Azure data v3** profile at
+`.local\operator-vpn\azurevpnconfig-private-azure-data-v3.xml`. Existing profiles
+are retained; the user imports the new profile once and connects it manually.
+Authentication, provider framing, certificate validation and gateway settings
+are preserved. The helper does not change global DNS, connect the VPN or grant
+Cosmos data-plane roles. Verify normal client resolution of both account
+endpoints is private after connection; a direct query to the resolver alone is
+not sufficient. Native Data Explorer must use existing authorized Entra access,
+not re-enabled keys or public networking. Failed reads and blank error tabs
+are not evidence that a container is empty. The `context` container holds
+versioned utility context, not raw telemetry; the provisioned `cases` container
+does not imply an implemented or accepted case-publishing workflow.
+
 Azure limits each VM to 25 managed Run Command resources. A new run reference
 creates another resource; a Pending result with exit code zero is not success.
 Do not delete historical commands or overwrite their execution evidence merely
