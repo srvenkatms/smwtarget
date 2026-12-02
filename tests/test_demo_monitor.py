@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta, timezone
+import io
 import json
 import socket
+from unittest.mock import MagicMock
+from urllib.error import URLError
 
 import pytest
 
@@ -87,6 +90,66 @@ def test_endpoint_or_authorization_failure_is_not_retried(window, monkeypatch, e
         monitor.observe(None, directory, plan)
     assert clock[0] == start
     assert not list(directory.glob("*-demo-dns-resolution-failure.json"))
+    report = json.loads((directory / "demo-progress.json").read_text())
+    assert report["status"] == "observation-failed"
+    assert report["cloudQueryAvailable"] is False
+    assert report["failureType"] == type(error).__name__
+
+
+def test_https_wrapped_dns_failure_revalidates_private_endpoint_before_recovery(window, monkeypatch):
+    directory, plan, start, clock = window
+    plan["foundation"]["workspaceCustomerId"] = "12345678-1234-1234-1234-123456789abc"
+    identity = MagicMock()
+    identity.get_token.return_value.token = "dummy-test-token"
+    monkeypatch.setattr(monitor, "QueryIdentity", lambda azure: identity)
+    private = MagicMock()
+    monkeypatch.setattr(monitor.verify_ingestion.verify, "private_endpoint", private)
+    opener = MagicMock()
+
+    def payload(columns):
+        return io.BytesIO(json.dumps({"tables": [{
+            "name": "PrimaryResult",
+            "columns": [{"name": column} for column in columns],
+            "rows": [],
+        }]}).encode())
+
+    opener.open.side_effect = [
+        URLError(socket.gaierror(11001, "No such host is known")),
+        payload(("Source", "Kind", "Records", "LastSeen")),
+        payload(monitor.verify_hmi_login.COLUMNS),
+    ]
+    monkeypatch.setattr(monitor.verify_ingestion, "build_opener", lambda *handlers: opener)
+    report = monitor.observe(None, directory, plan)
+    assert opener.open.call_count == private.call_count == 3
+    assert report["dnsRecoveredAt"] == (start + timedelta(seconds=5)).isoformat()
+    assert report["cloudQueryAvailable"] is True
+    assert report["humanControlVerified"] is False
+    assert report["observeUntil"] == (start + timedelta(seconds=16)).isoformat()
+
+
+def test_query_failure_clears_previous_successful_availability(window, monkeypatch):
+    directory, plan, start, clock = window
+    plan["deadline"] = (start + timedelta(minutes=25, seconds=36)).isoformat()
+    calls = []
+
+    def query(*args, **kwargs):
+        calls.append(True)
+        if len(calls) == 3:
+            previous = json.loads((directory / "demo-progress.json").read_text())
+            assert previous["cloudQueryAvailable"] is True
+            raise RuntimeError("Private cloud-record query transport failed")
+        return []
+
+    monkeypatch.setattr(monitor.verify_ingestion, "query", query)
+    with pytest.raises(RuntimeError, match="transport failed"):
+        monitor.observe(None, directory, plan)
+    report = json.loads((directory / "demo-progress.json").read_text())
+    assert len(calls) == 3
+    assert report["status"] == "observation-failed"
+    assert report["cloudQueryAvailable"] is False
+    assert report["lastObservedAt"] == start.isoformat()
+    assert report["completedAt"] == (start + timedelta(seconds=20)).isoformat()
+    assert report["humanControlVerified"] is False
 
 
 def test_dns_during_final_latency_query_cannot_accept_partial_human_evidence(window, monkeypatch):

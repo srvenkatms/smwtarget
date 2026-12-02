@@ -1739,6 +1739,13 @@ authorization and other query failures are not retried. Persistent DNS failure
 still ends observation and triggers guarded parking. This handles a measured
 transient original-name lookup failure, not proof that its underlying DNS cause
 or human-operated acceptance has been resolved.
+HTTPS transport can also wrap a `socket.gaierror` inside `URLError`; the query
+helper preserves that DNS classification for the same bounded recovery. Other
+transport failures remain fail-fast and report only their reason type and
+numeric errno, never raw exception content that could contain credentials.
+Failed observations durably clear current cloud-query availability rather than
+leaving the last successful status looking current. A historical generic
+transport error without its underlying reason is not proof of a DNS failure.
 All four active VMs and the firewall are parked on exit. Historical pause,
 trial and provisioning receipts are not rebound.
 If cloud observation fails after paired verification, a new window can use that

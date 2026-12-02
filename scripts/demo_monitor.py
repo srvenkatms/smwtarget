@@ -132,6 +132,12 @@ def observe(azure, directory, plan):
                 raise
             time.sleep(min(5, (retry_until - observed).total_seconds()))
             continue
+        except (RuntimeError, ValueError, OSError) as error:
+            report.update(status="observation-failed", cloudQueryAvailable=False,
+                          completedAt=recovery.now().isoformat(),
+                          failureType=type(error).__name__)
+            recovery.site_power.save(path, report)
+            raise
         if retry_until is not None:
             report["dnsRecoveredAt"] = recovery.now().isoformat()
         retry_until = None

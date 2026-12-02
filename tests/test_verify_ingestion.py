@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 import io
 import json
+import socket
+import ssl
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler
 
 import pytest
@@ -89,6 +91,31 @@ def test_query_http_errors_have_no_token_leak_or_success_fallback(private_query,
     opener.open.side_effect = HTTPError(ingestion.API, code, "dummy-test-token", {}, None)
     with pytest.raises(RuntimeError, match=f"HTTP {code}") as error:
         ingestion.query(identity, WORKSPACE, ingestion.EVIDENCE_QUERY)
+    assert "dummy-test-token" not in str(error.value)
+
+
+def test_query_preserves_dns_error_wrapped_by_https_transport(private_query):
+    identity, opener = private_query
+    reason = socket.gaierror(11001, "No such host is known")
+    opener.open.side_effect = URLError(reason)
+    with pytest.raises(socket.gaierror) as error:
+        ingestion.query(identity, WORKSPACE, ingestion.EVIDENCE_QUERY)
+    assert error.value is reason
+
+
+@pytest.mark.parametrize("reason", [
+    TimeoutError(10060, "dummy-test-token"),
+    ssl.SSLError(1, "dummy-test-token"),
+    "dummy-test-token",
+])
+def test_other_transport_errors_report_safe_reason_type_without_secrets(private_query, reason):
+    identity, opener = private_query
+    opener.open.side_effect = URLError(reason)
+    with pytest.raises(RuntimeError, match="transport failed") as error:
+        ingestion.query(identity, WORKSPACE, ingestion.EVIDENCE_QUERY)
+    assert type(reason).__name__ in str(error.value)
+    if isinstance(reason, OSError):
+        assert f"errno {reason.errno}" in str(error.value)
     assert "dummy-test-token" not in str(error.value)
 
 

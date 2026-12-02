@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 import json
+import socket
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 import uuid
@@ -54,8 +55,15 @@ def query(identity, workspace, text, *, columns=("Source", "Kind", "Records", "L
             payload = json.load(response)
     except HTTPError as error:
         raise RuntimeError(f"Private cloud-record query failed: HTTP {error.code}; no permissions changed") from None
-    except URLError:
-        raise RuntimeError("Private cloud-record query transport failed; no public fallback") from None
+    except URLError as error:
+        reason = error.reason
+        if isinstance(reason, socket.gaierror):
+            raise reason from None
+        details = type(reason).__name__
+        if isinstance(reason, OSError) and isinstance(reason.errno, int):
+            details += f", errno {reason.errno}"
+        raise RuntimeError(
+            f"Private cloud-record query transport failed ({details}); no public fallback") from None
     if not isinstance(payload, dict) or payload.get("error"):
         raise RuntimeError("Cloud-record query returned an error or partial result")
     tables = [table for table in payload.get("tables", []) if table.get("name") == "PrimaryResult"]
