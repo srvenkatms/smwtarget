@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -123,20 +124,46 @@ def rollout_current_generation(azure, directory, publication):
     recovery.record(directory, "deployment-result", result)
     if result["properties"]["provisioningState"] != "Succeeded":
         raise RuntimeError("Portal rollout did not succeed")
-    after = azure.get(identifier, "2025-07-01")
-    recovery.record(directory, "portal-after", after)
-    actual = after["properties"]
+    return verify_generation_rollout(azure, directory, before, publication)
+
+
+def verify_generation_rollout(azure, directory, before, publication, *, timeout=300):
+    """Read back an admitted rollout without repeating the deployment."""
+    import replacement_lifecycle as recovery
+    identifier = recovery.subscription_resource(
+        "Microsoft.App/containerApps", "ca-swutgt-evidence", lifecycle.GROUPS[2])
+    if before["id"].casefold() != identifier.casefold():
+        raise ValueError("Expected owned portal rollout baseline")
+    props = before["properties"]
+    variables = {item["name"]: item["value"] for item in props["template"]["containers"][0]["env"]}
     expected_variables = {**variables, "EVIDENCE_REPLACEMENT_GENERATION": "r1"}
-    if (after["identity"] != before["identity"]
-            or after["tags"] != before["tags"]
-            or actual["environmentId"] != props["environmentId"]
-            or actual["configuration"] != props["configuration"]
-            or actual["latestRevisionName"] != actual["latestReadyRevisionName"]
-            or actual["template"]["containers"][0]["image"] != publication["image"]
-            or {item["name"]: item["value"] for item in actual["template"]["containers"][0]["env"]}
-            != expected_variables):
-        raise RuntimeError("Portal rollout changed a protected binding or is not ready")
-    return {"sourceSha": recovery.source(), "replacementGeneration": "r1",
+    deadline = time.monotonic() + timeout
+    while True:
+        after = azure.get(identifier, "2025-07-01")
+        recovery.record(directory, "portal-after", after)
+        actual = after["properties"]
+        containers = actual["template"]["containers"]
+        if (after["identity"] != before["identity"]
+                or after["tags"] != before["tags"]
+                or actual["environmentId"] != props["environmentId"]
+                or actual["configuration"] != props["configuration"]
+                or len(containers) != 1
+                or containers[0]["image"] != publication["image"]
+                or len(containers[0]["env"]) != len(expected_variables)
+                or {item["name"]: item["value"] for item in containers[0]["env"]}
+                != expected_variables):
+            raise RuntimeError("Portal rollout changed a protected binding")
+        status = actual.get("provisioningState")
+        if status in ("Failed", "Canceled", "Cancelled"):
+            raise RuntimeError("Portal rollout entered a failed provider state")
+        if (status == "Succeeded" and actual.get("latestRevisionName")
+                and actual["latestRevisionName"] == actual.get("latestReadyRevisionName")):
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("Portal rollout readiness timed out; inspect before retrying deployment")
+        time.sleep(min(5, remaining))
+    return {"sourceSha": publication["sourceSha"], "replacementGeneration": "r1",
             "revision": actual["latestReadyRevisionName"], "image": publication["image"],
             "queryPrincipalId": after["identity"]["principalId"],
             "oldGenerationReceiptsUnchanged": True, "newGrantsCreated": False,

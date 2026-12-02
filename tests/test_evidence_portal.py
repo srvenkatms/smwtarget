@@ -1,5 +1,6 @@
 import json
 import os
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,50 @@ API = "22222222-2222-4222-8222-222222222222"
 SPA = "33333333-3333-4333-8333-333333333333"
 VERIFY_ACCESS = portal.verify_access
 VERIFY_HOSTING = portal.verify_hosting
+
+
+@pytest.mark.parametrize("outcome", ["ready", "delayed", "drift", "failed", "timeout"])
+def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, monkeypatch, outcome):
+    import replacement_lifecycle as recovery
+    identifier = recovery.subscription_resource(
+        "Microsoft.App/containerApps", "ca-swutgt-evidence", lifecycle.GROUPS[2])
+    before = {"id": identifier, "identity": {"principalId": "unchanged"},
+              "tags": {"managedBy": "smwtarget"},
+              "properties": {"environmentId": "existing-private-environment",
+                  "configuration": {"ingress": {"external": False}},
+                  "template": {"containers": [{"env": [{"name": "EVIDENCE_READERS", "value": "same"}]}]}}}
+    publication = {"sourceSha": "a" * 40, "image": "registry/target-runtime@sha256:" + "b" * 64}
+    after = deepcopy(before)
+    after["properties"].update(provisioningState="Succeeded", latestRevisionName="new",
+                               latestReadyRevisionName="old")
+    after["properties"]["template"]["containers"][0].update(
+        image=publication["image"], env=[{"name": "EVIDENCE_READERS", "value": "same"},
+                                       {"name": "EVIDENCE_REPLACEMENT_GENERATION", "value": "r1"}])
+    clock, calls = [0], []
+    monkeypatch.setattr(portal.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(portal.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(recovery, "record", lambda *_: None)
+    def get(resource, version):
+        assert resource == identifier and version == "2025-07-01"
+        calls.append(resource)
+        result = deepcopy(after)
+        if outcome == "ready" or outcome == "delayed" and len(calls) > 1:
+            result["properties"]["latestReadyRevisionName"] = "new"
+        elif outcome == "drift":
+            result["identity"]["principalId"] = "unexpected"
+        elif outcome == "failed":
+            result["properties"]["provisioningState"] = "Failed"
+        return result
+    azure = SimpleNamespace(get=get)
+    if outcome in ("ready", "delayed"):
+        receipt = portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5)
+        assert receipt["revision"] == "new" and receipt["liveAcceptanceVerified"] is False
+        assert len(calls) == (1 if outcome == "ready" else 2)
+    else:
+        with pytest.raises(RuntimeError, match={"drift": "protected binding", "failed": "failed provider",
+                                              "timeout": "readiness timed out"}[outcome]):
+            portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5)
+        assert len(calls) == (2 if outcome == "timeout" else 1)
 
 
 @pytest.fixture
