@@ -1667,6 +1667,12 @@ the candidates and firewall even on ordinary failure. An unresolved provider
 operation is **not** preempted by shutdown: it blocks parking, is recorded and
 observed separately, and requires intervention if still unresolved after the
 bounded observation period. A timeout is not provider cancellation.
+This watchdog is a recovery attempt, not a parking guarantee. Additional-VM
+command guards remain enforced during cleanup; a blocked attempt stays alive
+and records `parking-blocked`, the affected VM and its unchanged retry limit.
+After the existing 30-minute post-deadline provider-observation bound it records
+`parking-failed` durably and requires intervention, without interrupting the
+unresolved command or extending the approved operating window.
 
 Successful binding is recorded separately in `.local\replacement-active.json`;
 superseded four-VM receipts are not rewritten. The old four-VM deployment and
@@ -1717,7 +1723,12 @@ active replacement plan and a new evidence directory, then arm the independent
 plant/operator generations and both replacements, requires exactly six VM
 resources with the originals retained, and checks closed additional provider
 commands. Both fresh private comparisons and paired service checks precede
-plant/operator startup. The bounded read-only `demo_monitor` observer waits
+plant/operator startup. The controller waits for explicit running power states
+and closed plant/operator provider commands
+before human observation begins. A temporarily absent startup power state is
+reported and polled for at most ten minutes, never treated as running;
+ambiguous power states still fail closed. Provider-command closure has a
+separate five-minute bound. The observer waits
 at most 30 minutes and stops at least 25 minutes before the parking deadline.
 All four active VMs and the firewall are parked on exit. Historical pause,
 trial and provisioning receipts are not rebound.

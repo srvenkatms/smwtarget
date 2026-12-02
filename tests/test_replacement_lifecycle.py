@@ -1,5 +1,5 @@
 import base64
-from datetime import timedelta
+from datetime import datetime, timedelta
 import hashlib
 import json
 
@@ -313,6 +313,115 @@ def test_additional_command_provider_operation_blocks_power(monkeypatch):
         "properties": {"provisioningState": "Updating"}}]})
     with pytest.raises(pair.CommandInFlight, match="unresolved"):
         recovery.additional_commands_closed(azure, binding)
+
+
+def test_missing_startup_power_is_observed_until_explicit_running(monkeypatch, capsys):
+    from types import SimpleNamespace
+    views = iter([
+        {"statuses": [{"code": "ProvisioningState/updating"}]},
+        {"statuses": [{"code": "PowerState/starting"}]},
+        {"statuses": [{"code": "PowerState/running"}]},
+    ])
+    sleeps = []
+    monkeypatch.setattr(recovery.time, "sleep", sleeps.append)
+    recovery.wait_running(SimpleNamespace(get=lambda *args: next(views)), "owned-vm")
+    assert sleeps == [10, 10]
+    assert "waiting-for-vm-power-state" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_missing_power_times_out_but_ambiguous_power_fails_closed(monkeypatch, ambiguous):
+    from types import SimpleNamespace
+    ticks = iter([0, 601])
+    monkeypatch.setattr(recovery.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(recovery.time, "sleep", lambda *args: pytest.fail("No unbounded power wait"))
+    statuses = ([{"code": "PowerState/running"}, {"code": "PowerState/stopped"}]
+                if ambiguous else [])
+    azure = SimpleNamespace(get=lambda *args: {"statuses": statuses})
+    with pytest.raises(ValueError if ambiguous else RuntimeError,
+                       match="unambiguous" if ambiguous else "explicit running"):
+        recovery.wait_running(azure, "owned-vm")
+
+
+def test_additional_boot_commands_must_close_before_observation(monkeypatch):
+    from types import SimpleNamespace
+    states = iter(["Updating", "Succeeded"])
+    binding = {"id": pair.PREFIX + "vm-tgt-plant"}
+    azure = SimpleNamespace(get=lambda *args: {"value": [{
+        "id": binding["id"] + "/runCommands/old",
+        "properties": {"provisioningState": next(states)}}]})
+    sleeps = []
+    monkeypatch.setattr(recovery.time, "sleep", sleeps.append)
+    result = recovery.wait_additional_commands_terminal(azure, binding)
+    assert sleeps == [5]
+    assert result[0]["provisioningState"] == "Succeeded"
+
+
+def test_additional_provider_block_is_durable_and_never_deallocated(plan, tmp_path, monkeypatch):
+    binding = {"id": pair.PREFIX + "vm-tgt-plant"}
+    plan["fullSiteBindings"] = {"plant": binding}
+    monkeypatch.setattr(pair, "unchanged_generation", lambda *args: None)
+
+    class Azure:
+        def get(self, identifier):
+            if identifier.endswith("/instanceView"):
+                return {"statuses": [{"code": "PowerState/running"}]}
+            return {"value": [{"id": binding["id"] + "/runCommands/old",
+                               "properties": {"provisioningState": "Updating"}}]}
+
+        def invoke(self, *args, **kwargs):
+            pytest.fail("An unresolved command must never be interrupted")
+
+    with pytest.raises(recovery.ParkingBlocked, match="vm-tgt-plant"):
+        recovery.park(Azure(), tmp_path, plan)
+    assert recovery.read(tmp_path / "state.json")["status"] == "parking-blocked"
+
+
+@pytest.mark.parametrize("error_type", [recovery.ParkingBlocked, pair.CommandInFlight])
+def test_watchdog_retries_provider_guard_without_changing_deadline(
+        plan, tmp_path, monkeypatch, error_type):
+    import contextlib
+    observed = recovery.now()
+    plan["deadline"] = (observed - timedelta(minutes=1)).isoformat()
+    digest = pair.fingerprint(plan)
+    attempts = []
+    monkeypatch.setattr(recovery, "now", lambda: observed)
+    monkeypatch.setattr(recovery, "lock", lambda *args: contextlib.nullcontext())
+    monkeypatch.setattr(recovery.time, "sleep", lambda *args: None)
+
+    def park(*args):
+        attempts.append(True)
+        if len(attempts) == 1:
+            raise error_type("vm-tgt-plant provider command remains unresolved")
+        assert recovery.read(tmp_path / "state.json")["status"] == "parking-blocked"
+
+    monkeypatch.setattr(recovery, "park", park)
+    recovery.watch(None, tmp_path, plan)
+    assert len(attempts) == 2
+    assert recovery.read(tmp_path / "watchdog.json")["status"] == "parked"
+    assert list(tmp_path.glob("*-watchdog-waiting-provider.json"))
+    assert pair.fingerprint(plan) == digest
+
+
+def test_watchdog_persists_failed_cleanup_after_existing_retry_bound(plan, tmp_path, monkeypatch):
+    import contextlib
+    observed = recovery.now()
+    plan["deadline"] = (observed - timedelta(minutes=31)).isoformat()
+    monkeypatch.setattr(recovery, "now", lambda: observed)
+    monkeypatch.setattr(recovery, "lock", lambda *args: contextlib.nullcontext())
+
+    def park(*args):
+        raise pair.CommandInFlight("vm-tgt-plant provider command remains unresolved")
+
+    monkeypatch.setattr(recovery, "park", park)
+    with pytest.raises(recovery.ParkingBlocked, match="intervention required"):
+        recovery.watch(None, tmp_path, plan)
+    report = recovery.read(tmp_path / "watchdog.json")
+    assert report["status"] == "parking-failed"
+    assert report["retryUntil"] == (
+        datetime.fromisoformat(plan["deadline"]) + timedelta(minutes=30)).isoformat()
+    assert "vm-tgt-plant" in report["message"]
+    assert list(tmp_path.glob("*-watchdog-parking-failed.json"))
 
 
 @pytest.mark.parametrize("changed", ["infra/replacement-machines.bicep", "scripts/vm_bootstrap.py"])

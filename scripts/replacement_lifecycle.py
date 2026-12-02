@@ -513,6 +513,22 @@ def wait_commands_terminal(azure, identifier):
             time.sleep(5)
 
 
+def wait_running(azure, identifier):
+    deadline = time.monotonic() + 600
+    while True:
+        view = azure.get(identifier + "/instanceView")
+        if any(item.get("code", "").startswith("PowerState/")
+               for item in view.get("statuses", [])):
+            if pair.power(view) == "PowerState/running":
+                return
+        else:
+            print(json.dumps({"status": "waiting-for-vm-power-state", "vm": identifier,
+                              "observedAt": now().isoformat()}), flush=True)
+        if time.monotonic() >= deadline:
+            raise RuntimeError("VM startup did not reach an explicit running state within ten minutes")
+        time.sleep(10)
+
+
 def candidate(azure, plan, role, missing=False):
     identifier = pair.PREFIX + pair.CANDIDATES[role]
     vm = azure.get(identifier, missing=missing)
@@ -683,9 +699,23 @@ def additional_commands_closed(azure, binding):
                 (binding["id"] + "/runCommands/").casefold())
                 or item.get("properties", {}).get("provisioningState")
                 not in ("Succeeded", "Failed", "Canceled")):
-            raise pair.CommandInFlight("An additional VM has an unresolved provider command")
+            raise pair.CommandInFlight(
+                "An additional VM has an unresolved provider command: " + binding["id"])
     return [{"id": item["id"], "provisioningState": item["properties"]["provisioningState"]}
             for item in listing["value"]]
+
+
+def wait_additional_commands_terminal(azure, binding):
+    deadline = time.monotonic() + 300
+    while True:
+        try:
+            return additional_commands_closed(azure, binding)
+        except pair.CommandInFlight:
+            if time.monotonic() >= deadline:
+                raise
+            print(json.dumps({"status": "waiting-for-additional-vm-provider",
+                              "vm": binding["id"], "observedAt": now().isoformat()}), flush=True)
+            time.sleep(5)
 
 
 def active_plan_ancestor(active, path):
@@ -812,11 +842,7 @@ def resume(azure, directory, plan, confirmation, *, acceptance=None):
             parked_commands(azure, binding, Path(plan["previousEvidenceDirectory"]))
             azure.invoke("vm", "start", "--ids", binding["id"], "--no-wait")
         for binding in bindings.values():
-            deadline = time.monotonic() + 600
-            while pair.power(azure.get(binding["id"] + "/instanceView")) != "PowerState/running":
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("Replacement startup was not observed within ten minutes")
-                time.sleep(10)
+            wait_running(azure, binding["id"])
             wait_commands_terminal(azure, binding["id"])
         comparisons = {role: maintenance(azure, directory, plan, role, "verify-secret") for role in pair.ROLES}
         pair_verified(comparisons)
@@ -832,11 +858,8 @@ def resume(azure, directory, plan, confirmation, *, acceptance=None):
                 additional_commands_closed(azure, binding)
                 azure.invoke("vm", "start", "--ids", binding["id"], "--no-wait")
             for binding in plan["fullSiteBindings"].values():
-                deadline = time.monotonic() + 600
-                while pair.power(azure.get(binding["id"] + "/instanceView")) != "PowerState/running":
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("Additional VM startup was not observed within ten minutes")
-                    time.sleep(10)
+                wait_running(azure, binding["id"])
+                wait_additional_commands_terminal(azure, binding)
             update(directory, status="observing-demo", activeSiteRunningAt=now().isoformat())
             result = acceptance(azure, directory, plan)
             if not isinstance(result, dict):
@@ -868,7 +891,11 @@ def park(azure, directory, plan):
         pair.unchanged_generation(azure.get(binding["id"]), binding)
         if pair.power(azure.get(binding["id"] + "/instanceView")) == "PowerState/deallocated":
             continue
-        additional_commands_closed(azure, binding)
+        try:
+            additional_commands_closed(azure, binding)
+        except pair.CommandInFlight as error:
+            update(directory, status="parking-blocked", parkingError=str(error))
+            raise ParkingBlocked(str(error)) from error
         azure.invoke("vm", "deallocate", "--ids", binding["id"], "--no-wait")
         deadline = time.monotonic() + 600
         while pair.power(azure.get(binding["id"] + "/instanceView")) != "PowerState/deallocated":
@@ -924,11 +951,21 @@ def watch(azure, directory, plan):
                 return
             except BlockingIOError:
                 pass
-            except ParkingBlocked as error:
-                record(directory, "watchdog-waiting-provider", {
-                    "message": str(error), "observedAt": now().isoformat()})
-                if now() > datetime.fromisoformat(plan["deadline"]) + timedelta(minutes=30):
-                    raise ParkingBlocked("Parking still blocked after 30-minute provider observation; intervention required")
+            except (ParkingBlocked, pair.CommandInFlight) as error:
+                observed = now()
+                retry_until = datetime.fromisoformat(plan["deadline"]) + timedelta(minutes=30)
+                failed = observed > retry_until
+                report = {
+                    "status": "parking-failed" if failed else "parking-blocked",
+                    "planSha256": pair.fingerprint(plan), "observedAt": observed.isoformat(),
+                    "retryUntil": retry_until.isoformat(), "message": str(error),
+                }
+                update(directory, status="parking-blocked", parkingError=str(error))
+                site_power.save(directory / "watchdog.json", report)
+                record(directory, "watchdog-parking-failed" if failed else "watchdog-waiting-provider", report)
+                if failed:
+                    raise ParkingBlocked(
+                        "Parking still blocked after 30-minute provider observation; intervention required") from error
                 time.sleep(25)
         time.sleep(5)
 
