@@ -1812,6 +1812,9 @@ release evidence; a source hash alone is not CI success or live acceptance.
 The controller requires unchanged runtime source relative to that commit, and
 each guest independently checks the pulled image's application/context file
 hashes in an isolated, credential-free, network-disabled container.
+On Windows, atomic receipt replacement retries temporary reader locks for at
+most one second. Persistent write failures still propagate and a stale parking
+watchdog still blocks startup; this does not relax its lease or parking deadline.
 
 The new plan binds both exact VM IDs, principals, OS disks, private NICs/IPs,
 network snapshot, previous/new image, bootstrap/configuration fingerprints,

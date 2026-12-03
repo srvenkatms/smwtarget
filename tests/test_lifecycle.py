@@ -1,7 +1,9 @@
 import base64
 import copy
 import json
+import os
 import re
+from threading import Timer
 import uuid
 from pathlib import Path
 
@@ -13,6 +15,67 @@ import site_power
 from publish_context import validate
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_power_receipt_retries_transient_windows_reader_lock(monkeypatch, tmp_path, winerror):
+    path = tmp_path / "watchdog.json"
+    path.write_text('{"status":"old"}', encoding="utf-8")
+    replace = os.replace
+    waits = []
+
+    def blocked_once(*args, **kwargs):
+        if not waits:
+            assert json.loads(path.read_text()) == {"status": "old"}
+            error = PermissionError("Temporary Windows reader lock")
+            error.winerror = winerror
+            raise error
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(site_power.os, "replace", blocked_once)
+    monkeypatch.setattr(site_power, "sleep", waits.append)
+    site_power.save(path, {"status": "armed"})
+    assert json.loads(path.read_text()) == {"status": "armed"}
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("winerror", [None, 5, 13])
+def test_power_receipt_write_failure_remains_explicit_and_preserves_old_receipt(
+        monkeypatch, tmp_path, winerror):
+    path = tmp_path / "watchdog.json"
+    path.write_text('{"status":"old"}', encoding="utf-8")
+    waits = []
+    error = PermissionError("Persistent write failure")
+    if winerror is not None:
+        error.winerror = winerror
+
+    def blocked(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(site_power.os, "replace", blocked)
+    monkeypatch.setattr(site_power, "sleep", waits.append)
+    with pytest.raises(PermissionError) as caught:
+        site_power.save(path, {"status": "armed"})
+    assert caught.value is error
+    assert sum(waits) <= 1.01
+    assert bool(waits) == (winerror == 5)
+    assert json.loads(path.read_text()) == {"status": "old"}
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires actual Windows reader sharing semantics")
+def test_power_receipt_survives_actual_temporary_windows_read_handle(tmp_path):
+    path = tmp_path / "watchdog.json"
+    path.write_text('{"status":"old"}', encoding="utf-8")
+    reader = path.open("r", encoding="utf-8")
+    release = Timer(0.1, reader.close)
+    release.start()
+    try:
+        site_power.save(path, {"status": "armed"})
+    finally:
+        reader.close()
+        release.join()
+    assert json.loads(path.read_text()) == {"status": "armed"}
 
 
 @pytest.fixture
