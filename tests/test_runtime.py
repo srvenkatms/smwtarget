@@ -206,6 +206,52 @@ def test_hmi_auth_csrf_audit_and_no_gateway_control_api(hmi):
     assert all("test-only-password" not in e["Payload"] for e in events)
 
 
+def test_concurrent_hmi_audits_cannot_overrun_capacity(hmi, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import sqlite3
+    from threading import Barrier
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    connect = sqlite3.connect
+    path = os.environ["HMI_AUDIT_DB"]
+    with connect(path) as db:
+        db.execute("CREATE TABLE audit (id INTEGER PRIMARY KEY, body TEXT)")
+        db.execute("""WITH RECURSIVE rows(n) AS
+                   (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n<99999)
+                   INSERT INTO audit(body) SELECT '{}' FROM rows""")
+    simultaneous_counts = Barrier(2)
+
+    class ConcurrentCount(sqlite3.Connection):
+        def execute(self, statement, *args, **kwargs):
+            cursor = super().execute(statement, *args, **kwargs)
+            if statement == "SELECT COUNT(*) FROM audit":
+                row = cursor.fetchone()
+                if not self.in_transaction:
+                    simultaneous_counts.wait(timeout=2)
+                return SimpleNamespace(fetchone=lambda: row)
+            return cursor
+
+    monkeypatch.setattr(hmi.sqlite3, "connect",
+                        lambda *args, **kwargs: connect(*args, factory=ConcurrentCount, **kwargs))
+
+    def attempt(_):
+        with hmi.app.test_request_context("/session", base_url="https://hmi.local"):
+            hmi.g.request_id = str(uuid4())
+            try:
+                hmi.audit(200)
+            except RuntimeError as error:
+                assert str(error) == "HMI audit store full; export/archive required before more actions"
+                return "full"
+            return "recorded"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, range(2)))
+    assert sorted(results) == ["full", "recorded"]
+    with connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 100000
+
+
 def test_named_hmi_write_has_durable_intent_before_command(hmi, monkeypatch):
     import sqlite3
     from unittest.mock import MagicMock

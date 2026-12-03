@@ -34,6 +34,7 @@ def audit(status):
         "source": request.remote_addr, "requestId": g.request_id,
         "action": getattr(g, "action", None)})
     with sqlite3.connect(os.environ.get("HMI_AUDIT_DB", "/data/audit.db")) as db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, body TEXT)")
         if db.execute("SELECT COUNT(*) FROM audit").fetchone()[0] >= 100000:
             raise RuntimeError("HMI audit store full; export/archive required before more actions")

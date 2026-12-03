@@ -1769,6 +1769,31 @@ and cumulative window allowance without rewriting the active or historical
 receipts; an unverified run, changed predecessor or pending provider operation
 still blocks preparation.
 
+The HMI HTTPS server uses one Gunicorn threaded worker with four request threads.
+A three-second socket idle timeout bounds stalled TLS handshakes and incomplete
+requests; this is not a total request deadline or protection against every slow
+client. A local Docker regression exercises the actual server with a verified
+fixture certificate, an idle TLS preconnection, a partial TLS record, and a
+saturated thread pool. The previous single synchronous worker blocked a normal
+`/session` GET while one completed TLS connection sent no HTTP request, then
+recovered when that connection closed. This reproduces a blocking defect locally;
+it does not establish the cause of an earlier Azure/VPN timeout or prove the
+updated image deployed. Concurrent audit writers serialize the capacity check
+and insert in one SQLite write transaction; durable intent-before-control remains
+required. No private routing, authentication, operator controls or parking policy
+is relaxed.
+
+Actual operator evidence follows **human HMI action -> durable local audit ->
+authenticated collector pull -> durable edge outbox -> private Monitor ingestion ->
+`TargetEvidence_CL`**, queryable in the Sentinel-onboarded workspace. Correlate
+`Kind == "hmi-audit"` intent/completion by `Payload.requestId`, named actor,
+tag/value and observation time with the read-only PLC process samples.
+`scripts/verify_hmi_control.py` checks the separately authorized human dosing
+change and restoration; it performs no control writes. Seeded Cosmos
+`target/context` describes assets/registers and is not operator activity.
+This flow does not create Cosmos cases or authorize new Cosmos permissions.
+Local fixtures are not a successful live human-operated demonstration.
+
 An explicitly authorized **HMI-first** test instead uses
 `prepare-window --full-site --hmi-first` with a fresh evidence directory and
 the same parked predecessor, independently armed watchdog and exact-hash
