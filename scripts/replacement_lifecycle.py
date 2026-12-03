@@ -255,7 +255,11 @@ def checked_plan(path):
     duration = datetime.fromisoformat(plan["deadline"]) - datetime.fromisoformat(plan["createdAt"])
     if not timedelta(0) < duration <= timedelta(minutes=90, seconds=1):
         raise ValueError("Replacement parking deadline must not exceed the 90-minute window")
-    if plan["templates"] != compiled_templates(Path(path).parent):
+    expected_templates = compiled_templates(Path(path).parent)
+    if "runtimeMigration" in plan:
+        import paired_runtime_lifecycle as migration
+        expected_templates[migration.ENTRY] = migration.template_binding()
+    if plan["templates"] != expected_templates:
         raise ValueError("Replacement template sources/build artifacts changed")
     observation_mode(plan)
     return plan
@@ -400,6 +404,10 @@ def admitted_changes(result, plan, entry):
             allowed.add("/".join(pieces[:5])
                         + "/providers/Microsoft.Resources/deployments/replacement-"
                         + ("hmi" if secret.startswith("hmi") else "edge") + "-secret-r1")
+    elif entry == "paired-runtime-maintenance" and "runtimeMigration" in plan:
+        allowed = {binding["id"] + "/runCommands/target-maintenance-v1"
+                   for binding in plan["runtimeMigration"]["bindings"].values()}
+        prefixes = set()
     else:
         raise ValueError("Unknown replacement what-if entry point")
     allowed = {item.casefold() for item in allowed}
@@ -753,7 +761,9 @@ def active_plan_ancestor(active, path):
 
 
 def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, full_site=False,
-                   hmi_first=False):
+                   hmi_first=False, upgrade_review=None, save_plan=True):
+    import paired_runtime_lifecycle as migration
+    migration.guard_pending()
     if hmi_first and not full_site:
         raise ValueError("HMI-first requires an explicitly requested full-site window")
     previous_path = previous_path.resolve()
@@ -768,7 +778,8 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, f
     if previous["templates"] != templates:
         if not full_site:
             raise ValueError("Replacement bootstrap/templates changed; an explicit upgrade review is required")
-        compatibility = compatible_demo_sources(previous)
+        compatibility = (migration.source_review(previous, upgrade_review) if upgrade_review is not None
+                         else compatible_demo_sources(previous))
     old_state = read(state_path(previous_path.parent))
     if (old_state.get("status") != "parked" or old_state.get("pendingDeployment")
             or set(old_state.get("candidates", {})) != set(pair.ROLES)):
@@ -818,21 +829,34 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, f
             "retryIncomplete": retry_incomplete,
             "previousPlanSha256": pair.fingerprint(previous),
             "cost": {**previous["cost"], "planningTotalMonthlyUSD": total}}
+    plan.pop("runtimeMigration", None)
+    plan.pop("maintenanceOnly", None)
     if full_site:
         plan.update(fullSiteBindings=additional, additionalProviderCommands=additional_commands,
                     templateCompatibility=compatibility, humanControlOnly=True,
                     perception=False, casePersistence=False)
-    site_power.save(directory / "plan.json", plan)
+    if save_plan:
+        site_power.save(directory / "plan.json", plan)
     return plan
 
 
 def resume(azure, directory, plan, confirmation, *, acceptance=None):
+    import paired_runtime_lifecycle as migration
+    migration.guard_pending()
+    migrating = "runtimeMigration" in plan
+    if migrating:
+        migration.validate_window(plan)
+        review_receipt = read(directory / "what-if-admitted.json")
+        if (review_receipt.get("planSha256") != pair.fingerprint(plan)
+                or review_receipt.get("coordinatedRuntimeScopesAdmitted") is not True):
+            raise ValueError("Both migration command scopes and firewall require prior what-if review")
     observation_mode(plan)
     if (plan.get("resumeOnly") is not True
-            or confirmation != "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan)
+            or confirmation != ("MIGRATE REPLACEMENT PAIR " if migrating
+                                else "RESUME REPLACEMENT PAIR ") + pair.fingerprint(plan)
             or state_path(directory).exists()):
         raise ValueError("A fresh, single-use replacement window and exact confirmation are required")
-    if plan.get("fullSiteBindings") and acceptance is None:
+    if plan.get("fullSiteBindings") and acceptance is None and not migrating:
         raise ValueError("Full-site startup requires a bounded read-only acceptance observer")
     bindings = {role: candidate(azure, plan, role) for role in pair.ROLES}
     if canonical_bindings(bindings) != canonical_bindings(plan["recordedCandidates"]):
@@ -863,7 +887,9 @@ def resume(azure, directory, plan, confirmation, *, acceptance=None):
         health = {role: maintenance(azure, directory, plan, role, operation) for role in pair.ROLES}
         update(directory, privateComparisons=comparisons, services=health,
                replacementVerified=True, endToEndDemoVerified=False)
-        if plan.get("fullSiteBindings"):
+        if migrating:
+            migration.execute(azure, directory, plan)
+        elif plan.get("fullSiteBindings"):
             for binding in plan["fullSiteBindings"].values():
                 lease(directory, plan)
                 pair.original_binding(azure.get(binding["id"]),
@@ -879,17 +905,22 @@ def resume(azure, directory, plan, confirmation, *, acceptance=None):
                 raise ValueError("The demo observer must return explicit evidence, not an acceptance signal")
             record(directory, "demo-observation", result)
             update(directory, demoObservation=result)
-        site_power.save(lifecycle.ROOT / ".local" / "replacement-active.json", {
-            "version": 1, "planPath": str(directory / "plan.json"),
-            "planSha256": pair.fingerprint(plan), "activePair": bindings,
-            "retainedOriginals": plan["inspection"]["originals"],
-            "legacyFourVmLifecycleBlocked": True, "nativeDemoAcceptanceVerified": False,
-        })
+        if not migrating:
+            site_power.save(lifecycle.ROOT / ".local" / "replacement-active.json", {
+                "version": 1, "planPath": str(directory / "plan.json"),
+                "planSha256": pair.fingerprint(plan), "activePair": bindings,
+                "retainedOriginals": plan["inspection"]["originals"],
+                "legacyFourVmLifecycleBlocked": True, "nativeDemoAcceptanceVerified": False,
+            })
     except Exception as error:
         update(directory, operationError={"type": type(error).__name__, "message": str(error)})
         raise
     finally:
         park(azure, directory, plan)
+        if migrating and migration.pending_path().exists():
+            pending = read(migration.pending_path())
+            if pending.get("status") == "pending" and pending.get("windowPlanSha256") == pair.fingerprint(plan):
+                migration.finish_parked(azure, directory, plan)
 
 
 def park(azure, directory, plan):
@@ -999,9 +1030,14 @@ def main():
                         help="Adopt the current pair plus unchanged plant/operator for one bounded human demo")
     parser.add_argument("--hmi-first", action="store_true",
                         help="Explicit full-site local-HMI window; cloud queries are not an early-parking gate")
+    parser.add_argument("--migration-image-approval", type=Path,
+                        help="One-time shared-image/source/review JSON; never inherited by normal resume")
     args = parser.parse_args()
     if args.hmi_first and (args.action != "prepare-window" or not args.full_site):
         parser.error("--hmi-first requires prepare-window --full-site")
+    if args.migration_image_approval and (
+            args.action != "prepare-window" or not args.full_site or args.retry_incomplete):
+        parser.error("--migration-image-approval requires a verified prepare-window --full-site")
     extension_path = lifecycle.ROOT / ".local" / "replacement-cli-extensions"
     extension_path.mkdir(exist_ok=True)
     os.environ["AZURE_EXTENSION_DIR"] = str(extension_path)
@@ -1023,16 +1059,27 @@ def main():
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         elif args.action == "prepare-window":
-            result = prepare_window(azure, args.from_plan, directory,
-                                    retry_incomplete=args.retry_incomplete, full_site=args.full_site,
-                                    hmi_first=args.hmi_first)
+            if args.migration_image_approval:
+                import paired_runtime_lifecycle as migration
+                result = migration.prepare_window(
+                    azure, args.from_plan, directory, read(args.migration_image_approval),
+                    hmi_first=args.hmi_first)
+            else:
+                result = prepare_window(azure, args.from_plan, directory,
+                                        retry_incomplete=args.retry_incomplete, full_site=args.full_site,
+                                        hmi_first=args.hmi_first)
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         else:
             plan = checked_plan(directory / "plan.json")
             if args.action == "review":
-                review(azure, directory, plan)
-                print("All replacement what-if scopes admitted; no infrastructure writes.")
+                if "runtimeMigration" in plan:
+                    import paired_runtime_lifecycle as migration
+                    migration.review_window(azure, directory, plan)
+                    print("Both runtime command scopes and firewall admitted; no infrastructure writes.")
+                else:
+                    review(azure, directory, plan)
+                    print("All replacement what-if scopes admitted; no infrastructure writes.")
             elif args.action == "watch":
                 watch(azure, directory, plan)
             else:

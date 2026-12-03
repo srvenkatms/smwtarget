@@ -73,6 +73,7 @@ jobs:
           bicep build infra/replacement-pair.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-pair.json"
           bicep build infra/replacement-addresses.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-addresses.json"
           bicep build infra/replacement-maintenance.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-maintenance.json"
+          bicep build infra/paired-runtime-maintenance.bicep --outfile "$RUNNER_TEMP/target-bicep-build/paired-runtime-maintenance.json"
           bicep build infra/replacement-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-access.json"
       - name: Verify alternate tenant/subscription compilation without Azure access
         run: python scripts/verify_target_profile.py --bicep bicep

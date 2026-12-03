@@ -1794,6 +1794,64 @@ change and restoration; it performs no control writes. Seeded Cosmos
 This flow does not create Cosmos cases or authorize new Cosmos permissions.
 Local fixtures are not a successful live human-operated demonstration.
 
+### One-time paired runtime repair (separate approval required)
+
+The replacement updater preserves the existing **one shared image for both
+replacement hosts** contract: HMI web/audit and gateway collector/relay all move
+together. It never targets retained original VMs or adds a per-role override.
+The original-generation HMI updater continues to reject replacement VMs.
+This is maintenance software, not a daily-startup build, reinstall or reseed.
+Offline implementation/testing is not permission to publish an image or run it.
+
+After separate release and powered-window approval, prepare a fresh
+`replacement_lifecycle.py prepare-window --full-site` plan with
+`--migration-image-approval <JSON path>`. The release JSON has exactly `image`
+(immutable private `target-runtime@sha256:` reference), `sourceSha` (reviewed
+40-character image-source commit) and `approvalReference`. Supply actual tested
+release evidence; a source hash alone is not CI success or live acceptance.
+The controller requires unchanged runtime source relative to that commit, and
+each guest independently checks the pulled image's application/context file
+hashes in an isolated, credential-free, network-disabled container.
+
+The new plan binds both exact VM IDs, principals, OS disks, private NICs/IPs,
+network snapshot, previous/new image, bootstrap/configuration fingerprints,
+private-recovery payload and source bundle. Run its normal `review` action,
+arm the independently matching watchdog, then use its **separate**
+`MIGRATE REPLACEMENT PAIR <plan SHA-256>` confirmation with `resume`.
+Do not reuse an expired plan or the ordinary resume confirmation.
+This maintenance-only window starts the pair and firewall, not plant/operator;
+it performs no operator controls or equipment-read acceptance.
+
+Both guests stage before either is changed. Old containers/images remain
+available; new containers inherit the exact existing configuration,
+confinement, environment and persistent mounts. Runtime secrets are not
+reinstalled or emitted in receipts. Each role's shared configuration, bootstrap
+image marker and existing verified-secret binding move together. Guest absolute
+UTC expiry is checked after preparation and before forward mutations; rollback
+has a separate, bounded deadline. Overlapping/unresolved guest transactions,
+stale generations, foreign containers and uncertain provider operations fail
+closed. Rollback failure is explicit, never reported as restored.
+
+A durable pending marker blocks ordinary preparation/resume until both roles
+have verified health and the existing parking path has demonstrably deallocated
+all retained/current VMs and unallocated the firewall. Only then is a **new**
+accepted-plan directory/pointer created, with matching declarative customData,
+image/boot/health bindings and archived command witnesses. Historical plans and
+receipts are not rewritten. A completely verified pair rollback instead keeps
+the old shared image; incomplete evidence leaves startup blocked for reviewed
+reconciliation. Parking remains available. Preserve accepted-plan artifacts
+alongside the original deployment records for reproduction.
+
+Normal later windows inherit the accepted image, not the one-time migration
+operation. Offline regressions cover partial-host failure, lost Docker responses,
+late commands, rollback failure, immutable adoption and real Linux file/lock
+operations. They do **not** prove live equipment reads, human action/restoration
+or fresh ingestion. Historical `/values` 503 remains a separate diagnostic;
+successful HTTPS alone is not PLC health. This is a functional POC, not a
+production high-availability project. Acceptance must demonstrate working
+equipment reads, a human operator change/restoration reaching Log Analytics,
+and normal stop/start without rebuilding/reseeding/manual repair.
+
 An explicitly authorized **HMI-first** test instead uses
 `prepare-window --full-site --hmi-first` with a fresh evidence directory and
 the same parked predecessor, independently armed watchdog and exact-hash

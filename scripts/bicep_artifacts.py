@@ -12,7 +12,8 @@ TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-a
              "workspace-bootstrap", "workspace-access", "tenant-vpn", "site-command",
              "operator-user-access", "hmi-vpn-access", "hmi-update", "session-network", "session-firewall",
              "evidence-registration", "evidence-portal", "evidence-permissions", "evidence-rollout",
-             "replacement-pair", "replacement-addresses", "replacement-maintenance", "replacement-access")
+             "replacement-pair", "replacement-addresses", "replacement-maintenance", "replacement-access",
+             "paired-runtime-maintenance")
 MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 
