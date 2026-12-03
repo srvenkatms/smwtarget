@@ -95,14 +95,16 @@ def network_snapshot(azure):
     return result
 
 
-def prepare_window(azure, previous_path, directory, approval, *, hmi_first=False):
+def prepare_window(azure, previous_path, directory, approval, *, hmi_first=False,
+                   manual_shutdown_approval=None):
     guard_pending()
     if (not isinstance(approval, dict) or set(approval) != {"image", "sourceSha", "approvalReference"}
             or not re.fullmatch(r"[a-f0-9]{40}", approval.get("sourceSha", ""))):
         raise ValueError("An explicit reviewed immutable image/source/approval artifact is required")
     plan = recovery.prepare_window(
         azure, previous_path, directory, full_site=True, hmi_first=hmi_first,
-        upgrade_review=approval["approvalReference"], save_plan=False)
+        upgrade_review=approval["approvalReference"], save_plan=False,
+        manual_shutdown_approval=manual_shutdown_approval)
     plan.update(maintenanceOnly=True)
     plan["templates"][ENTRY] = template_binding()
     bindings = {}

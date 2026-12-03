@@ -262,6 +262,7 @@ def checked_plan(path):
     if plan["templates"] != expected_templates:
         raise ValueError("Replacement template sources/build artifacts changed")
     observation_mode(plan)
+    shutdown_mode(plan)
     return plan
 
 
@@ -280,8 +281,22 @@ def budget_time(plan, minimum_seconds=0):
         raise ValueError("Replacement window expired or insufficient time remains; park, do not launch another operation")
 
 
+def shutdown_mode(plan):
+    mode = plan.get("shutdownMode", "automatic")
+    approval = plan.get("manualShutdownApprovalReference")
+    if mode not in ("automatic", "manual") or (
+            mode == "manual" and (
+                plan.get("resumeOnly") is not True or not isinstance(approval, str)
+                or not approval.strip() or len(approval) > 256)) or (
+            mode == "automatic" and approval is not None):
+        raise ValueError("Manual shutdown requires a fresh resume window and explicit owner approval reference")
+    return mode
+
+
 def lease(directory, plan):
     budget_time(plan, 1200)
+    if shutdown_mode(plan) == "manual":
+        return
     watchdog = read(directory / "watchdog.json")
     if (watchdog.get("planSha256") != pair.fingerprint(plan)
             or watchdog.get("status") != "armed"
@@ -761,9 +776,13 @@ def active_plan_ancestor(active, path):
 
 
 def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, full_site=False,
-                   hmi_first=False, upgrade_review=None, save_plan=True):
+                   hmi_first=False, upgrade_review=None, save_plan=True,
+                   manual_shutdown_approval=None):
     import paired_runtime_lifecycle as migration
     migration.guard_pending()
+    if manual_shutdown_approval is not None:
+        shutdown_mode({"resumeOnly": True, "shutdownMode": "manual",
+                       "manualShutdownApprovalReference": manual_shutdown_approval})
     if hmi_first and not full_site:
         raise ValueError("HMI-first requires an explicitly requested full-site window")
     previous_path = previous_path.resolve()
@@ -831,6 +850,10 @@ def prepare_window(azure, previous_path, directory, *, retry_incomplete=False, f
             "cost": {**previous["cost"], "planningTotalMonthlyUSD": total}}
     plan.pop("runtimeMigration", None)
     plan.pop("maintenanceOnly", None)
+    plan.pop("shutdownMode", None)
+    plan.pop("manualShutdownApprovalReference", None)
+    if manual_shutdown_approval is not None:
+        plan.update(shutdownMode="manual", manualShutdownApprovalReference=manual_shutdown_approval)
     if full_site:
         plan.update(fullSiteBindings=additional, additionalProviderCommands=additional_commands,
                     templateCompatibility=compatibility, humanControlOnly=True,
@@ -916,11 +939,15 @@ def resume(azure, directory, plan, confirmation, *, acceptance=None):
         update(directory, operationError={"type": type(error).__name__, "message": str(error)})
         raise
     finally:
-        park(azure, directory, plan)
-        if migrating and migration.pending_path().exists():
-            pending = read(migration.pending_path())
-            if pending.get("status") == "pending" and pending.get("windowPlanSha256") == pair.fingerprint(plan):
-                migration.finish_parked(azure, directory, plan)
+        if shutdown_mode(plan) == "manual":
+            update(directory, status="awaiting-manual-shutdown",
+                   manualShutdownRequired=True, parkingVerified=False)
+        else:
+            park(azure, directory, plan)
+            if migrating and migration.pending_path().exists():
+                pending = read(migration.pending_path())
+                if pending.get("status") == "pending" and pending.get("windowPlanSha256") == pair.fingerprint(plan):
+                    migration.finish_parked(azure, directory, plan)
 
 
 def park(azure, directory, plan):
@@ -930,11 +957,24 @@ def park(azure, directory, plan):
         if result is None or result["properties"]["provisioningState"] not in ("Succeeded", "Failed", "Canceled"):
             update(directory, status="parking-blocked", parkingError="Provider deployment remains in flight")
             raise ParkingBlocked("Parking will not preempt an in-flight or unobserved provider operation")
+    manual = shutdown_mode(plan) == "manual"
+    if manual:
+        update(directory, status="awaiting-manual-shutdown",
+               manualShutdownRequired=True, parkingVerified=False)
+        bindings = {binding["id"]: binding for binding in [
+            *plan["recordedCandidates"].values(), *plan["inspection"]["originals"].values()]}
+        for binding in bindings.values():
+            pair.unchanged_generation(azure.get(binding["id"]), binding)
+            if pair.power(azure.get(binding["id"] + "/instanceView")) != "PowerState/deallocated":
+                raise ParkingBlocked("Owner must deallocate all six VMs; manual mode performs no VM power writes")
     update(directory, status="parking")
     for binding in plan.get("fullSiteBindings", {}).values():
         pair.unchanged_generation(azure.get(binding["id"]), binding)
         if pair.power(azure.get(binding["id"] + "/instanceView")) == "PowerState/deallocated":
             continue
+        if manual:
+            update(directory, status="awaiting-manual-shutdown")
+            raise ParkingBlocked("VM restarted during manual shutdown verification; no VM power writes")
         try:
             additional_commands_closed(azure, binding)
         except pair.CommandInFlight as error:
@@ -952,6 +992,9 @@ def park(azure, directory, plan):
             continue
         if pair.power(azure.get(binding["id"] + "/instanceView")) == "PowerState/deallocated":
             continue
+        if manual:
+            update(directory, status="awaiting-manual-shutdown")
+            raise ParkingBlocked("VM restarted during manual shutdown verification; no VM power writes")
         try:
             commands(azure, binding["id"])
         except pair.CommandInFlight as error:
@@ -976,9 +1019,13 @@ def park(azure, directory, plan):
     if final["provisioningState"] != "Succeeded" or final["ipConfigurations"]:
         raise RuntimeError("Firewall parking has not been verified")
     update(directory, status="parked", parkedAt=now().isoformat(), pendingDeployment=None)
+    if manual:
+        update(directory, manualShutdownRequired=False, parkingVerified=True)
 
 
 def watch(azure, directory, plan):
+    if shutdown_mode(plan) == "manual":
+        raise ValueError("Automatic VM parking is disabled by the reviewed manual-shutdown plan")
     while True:
         expired = now() >= datetime.fromisoformat(plan["deadline"])
         site_power.save(directory / "watchdog.json", {
@@ -1032,12 +1079,16 @@ def main():
                         help="Explicit full-site local-HMI window; cloud queries are not an early-parking gate")
     parser.add_argument("--migration-image-approval", type=Path,
                         help="One-time shared-image/source/review JSON; never inherited by normal resume")
+    parser.add_argument("--manual-shutdown-approval",
+                        help="Owner approval reference for manual VM shutdown; software deadlines still apply")
     args = parser.parse_args()
     if args.hmi_first and (args.action != "prepare-window" or not args.full_site):
         parser.error("--hmi-first requires prepare-window --full-site")
     if args.migration_image_approval and (
             args.action != "prepare-window" or not args.full_site or args.retry_incomplete):
         parser.error("--migration-image-approval requires a verified prepare-window --full-site")
+    if args.manual_shutdown_approval is not None and args.action != "prepare-window":
+        parser.error("--manual-shutdown-approval requires a fresh prepare-window")
     extension_path = lifecycle.ROOT / ".local" / "replacement-cli-extensions"
     extension_path.mkdir(exist_ok=True)
     os.environ["AZURE_EXTENSION_DIR"] = str(extension_path)
@@ -1063,15 +1114,18 @@ def main():
                 import paired_runtime_lifecycle as migration
                 result = migration.prepare_window(
                     azure, args.from_plan, directory, read(args.migration_image_approval),
-                    hmi_first=args.hmi_first)
+                    hmi_first=args.hmi_first, manual_shutdown_approval=args.manual_shutdown_approval)
             else:
                 result = prepare_window(azure, args.from_plan, directory,
                                         retry_incomplete=args.retry_incomplete, full_site=args.full_site,
-                                        hmi_first=args.hmi_first)
+                                        hmi_first=args.hmi_first,
+                                        manual_shutdown_approval=args.manual_shutdown_approval)
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         else:
             plan = checked_plan(directory / "plan.json")
+            if args.action == "apply" and shutdown_mode(plan) == "manual":
+                raise ValueError("Manual shutdown is supported only for reviewed resume windows")
             if args.action == "review":
                 if "runtimeMigration" in plan:
                     import paired_runtime_lifecycle as migration
@@ -1093,6 +1147,13 @@ def main():
                                acceptance=observer if plan.get("fullSiteBindings") else None)
                     else:
                         park(azure, directory, plan)
+                        if "runtimeMigration" in plan:
+                            import paired_runtime_lifecycle as migration
+                            if migration.pending_path().exists():
+                                pending = read(migration.pending_path())
+                                if (pending.get("status") == "pending"
+                                        and pending.get("windowPlanSha256") == pair.fingerprint(plan)):
+                                    migration.finish_parked(azure, directory, plan)
                 print(json.dumps(read(state_path(directory)), indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as error:
         if directory.exists() and args.action != "prepare":

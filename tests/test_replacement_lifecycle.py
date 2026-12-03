@@ -36,6 +36,7 @@ def test_hmi_first_prepare_requires_full_site_before_any_inventory(tmp_path):
 
 @pytest.mark.parametrize("arguments", [
     ["prepare-window", "--hmi-first"], ["resume", "--full-site", "--hmi-first"],
+    ["resume", "--manual-shutdown-approval", "owner-approved"],
 ])
 def test_cli_rejects_hmi_policy_switch_outside_fresh_full_site_preparation(
         tmp_path, monkeypatch, arguments):
@@ -52,8 +53,9 @@ def test_cli_rejects_hmi_policy_switch_outside_fresh_full_site_preparation(
 
 
 @pytest.mark.parametrize("hmi_first", [False, True])
+@pytest.mark.parametrize("manual_shutdown_approval", [None, "owner-approved-manual"])
 def test_fresh_window_pins_explicit_mode_instead_of_inheriting_hmi_first(
-        tmp_path, monkeypatch, hmi_first):
+        tmp_path, monkeypatch, hmi_first, manual_shutdown_approval):
     root = tmp_path / ".local"
     previous_dir = root / "previous"
     previous_dir.mkdir(parents=True)
@@ -66,7 +68,8 @@ def test_fresh_window_pins_explicit_mode_instead_of_inheriting_hmi_first(
     previous = {"scope": {"tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION},
                 "templates": {}, "inspection": {"originals": originals},
                 "cost": {"planningTotalMonthlyUSD": lifecycle.CONFIG["budgetAmount"] - 20},
-                "observationMode": "hmi-first"}
+                "observationMode": "hmi-first", "shutdownMode": "manual",
+                "manualShutdownApprovalReference": "previous-owner-approval"}
     site_power.save(previous_dir / "plan.json", previous)
     site_power.save(previous_dir / "state.json", {
         "status": "parked", "replacementVerified": True, "candidates": current})
@@ -88,11 +91,14 @@ def test_fresh_window_pins_explicit_mode_instead_of_inheriting_hmi_first(
 
     directory = root / "next"
     result = recovery.prepare_window(
-        Azure(), previous_dir / "plan.json", directory, full_site=True, hmi_first=hmi_first)
+        Azure(), previous_dir / "plan.json", directory, full_site=True, hmi_first=hmi_first,
+        manual_shutdown_approval=manual_shutdown_approval)
     assert result["observationMode"] == ("hmi-first" if hmi_first else "cloud")
     assert recovery.read(directory / "plan.json") == result
     assert result["fullSiteBindings"] == {key: originals[key] for key in ("plant", "operator")}
     assert result["cost"]["planningTotalMonthlyUSD"] == lifecycle.CONFIG["budgetAmount"] - 17
+    assert recovery.shutdown_mode(result) == ("manual" if manual_shutdown_approval else "automatic")
+    assert result.get("manualShutdownApprovalReference") == manual_shutdown_approval
     assert datetime.fromisoformat(result["deadline"]) - datetime.fromisoformat(
         result["createdAt"]) <= timedelta(minutes=90, seconds=1)
 
@@ -180,6 +186,88 @@ def test_expired_or_stale_watchdog_blocks_first_write(plan, tmp_path):
         "planSha256": pair.fingerprint(plan), "status": "armed",
         "observedAt": recovery.now().isoformat()})
     recovery.lease(tmp_path, plan)
+
+
+def test_manual_admission_needs_no_cost_watchdog_but_still_expires(plan, tmp_path):
+    plan.update(resumeOnly=True, shutdownMode="manual",
+                manualShutdownApprovalReference="owner-approved")
+    recovery.lease(tmp_path, plan)
+    assert not (tmp_path / "watchdog.json").exists()
+    plan["deadline"] = (recovery.now() + timedelta(minutes=19)).isoformat()
+    with pytest.raises(ValueError, match="expired or insufficient"):
+        recovery.lease(tmp_path, plan)
+
+
+@pytest.mark.parametrize("change", [
+    {"manualShutdownApprovalReference": ""},
+    {"manualShutdownApprovalReference": False},
+    {"resumeOnly": False},
+    {"shutdownMode": "ignore-checks"},
+    {"shutdownMode": "automatic"},
+])
+def test_manual_shutdown_cannot_be_implicit_or_used_for_initial_replacement(plan, change):
+    plan.update(resumeOnly=True, shutdownMode="manual",
+                manualShutdownApprovalReference="owner-approved")
+    plan.update(change)
+    with pytest.raises(ValueError, match="Manual shutdown requires"):
+        recovery.shutdown_mode(plan)
+
+
+def test_manual_window_rejects_automatic_watch_before_any_receipt_or_azure_access(plan, tmp_path):
+    plan.update(resumeOnly=True, shutdownMode="manual",
+                manualShutdownApprovalReference="owner-approved")
+    with pytest.raises(ValueError, match="Automatic VM parking is disabled"):
+        recovery.watch(None, tmp_path, plan)
+    assert not (tmp_path / "watchdog.json").exists()
+
+
+@pytest.mark.parametrize("running", [True, False, "candidate-restarted", "additional-restarted"])
+def test_manual_parking_requires_owner_deallocation_and_never_issues_vm_power(
+        plan, tmp_path, monkeypatch, running):
+    bindings = {role: {"id": pair.PREFIX + name, "vmId": name, "principalId": name}
+                for role, name in pair.CANDIDATES.items()}
+    originals = {role: {"id": pair.PREFIX + "vm-tgt-" + role,
+                        "vmId": role, "principalId": role}
+                 for role in ("plant", "hmi", "operator", "gateway")}
+    plan.update(resumeOnly=True, shutdownMode="manual",
+                manualShutdownApprovalReference="owner-approved",
+                recordedCandidates=bindings, inspection={"originals": originals},
+                fullSiteBindings={role: originals[role] for role in ("plant", "operator")})
+    known = {binding["id"]: binding for binding in [*bindings.values(), *originals.values()]}
+    monkeypatch.setattr(recovery, "candidate", lambda azure, plan, role, **kwargs: bindings[role])
+    monkeypatch.setattr(recovery.firewall_power, "checked_firewall", lambda value: value)
+
+    class Azure:
+        reads = {}
+
+        def get(self, identifier, *args, **kwargs):
+            if identifier.endswith("/instanceView"):
+                self.reads[identifier] = self.reads.get(identifier, 0) + 1
+                restarted = ((running == "candidate-restarted"
+                              and identifier == bindings["hmi"]["id"] + "/instanceView")
+                             or (running == "additional-restarted"
+                                 and identifier == originals["plant"]["id"] + "/instanceView"))
+                active = running is True or (restarted and self.reads[identifier] > 1)
+                return {"statuses": [{"code": "PowerState/running" if active
+                                      else "PowerState/deallocated"}]}
+            if "/azureFirewalls/" in identifier:
+                return {"provisioningState": "Succeeded", "ipConfigurations": []}
+            binding = known[identifier]
+            return {"id": identifier, "properties": {"vmId": binding["vmId"]},
+                    "identity": {"principalId": binding["principalId"]}}
+
+        def invoke(self, *args, **kwargs):
+            pytest.fail("Manual shutdown must never issue VM power operations")
+
+    if running:
+        with pytest.raises(recovery.ParkingBlocked, match="Owner must deallocate|VM restarted"):
+            recovery.park(Azure(), tmp_path, plan)
+        state = recovery.read(tmp_path / "state.json")
+        assert state["parkingVerified"] is False
+        assert state["status"] == "awaiting-manual-shutdown"
+    else:
+        recovery.park(Azure(), tmp_path, plan)
+        assert recovery.read(tmp_path / "state.json")["parkingVerified"] is True
 
 
 @pytest.mark.parametrize("provider", [None, {"properties": {"provisioningState": "Running"}}])
@@ -530,8 +618,11 @@ def test_measured_latency_cannot_substitute_an_unrelated_cloud_event():
 
 
 @pytest.mark.parametrize("fail_comparison", [False, True])
-def test_full_site_starts_only_after_both_private_comparisons_and_always_parks(
-        plan, tmp_path, monkeypatch, fail_comparison):
+@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize("migrating", [False, True])
+def test_full_site_starts_after_private_comparisons_and_respects_shutdown_owner(
+        plan, tmp_path, monkeypatch, fail_comparison, manual, migrating):
+    import paired_runtime_lifecycle as migration
     monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
     bindings = {role: {"id": pair.PREFIX + name, "vmId": role, "principalId": role}
                 for role, name in pair.CANDIDATES.items()}
@@ -540,7 +631,17 @@ def test_full_site_starts_only_after_both_private_comparisons_and_always_parks(
     plan.update(resumeOnly=True, recordedCandidates=bindings, fullSiteBindings=extra,
                 originalApprovalReference="original",
                 inspection={"originals": extra}, previousEvidenceDirectory=str(tmp_path))
+    if manual:
+        plan.update(shutdownMode="manual", manualShutdownApprovalReference="owner-approved")
     actions = []
+    if migrating:
+        plan.update(runtimeMigration={}, maintenanceOnly=True)
+        site_power.save(tmp_path / "what-if-admitted.json", {
+            "planSha256": pair.fingerprint(plan), "coordinatedRuntimeScopesAdmitted": True})
+        monkeypatch.setattr(migration, "validate_window", lambda *args: None)
+        monkeypatch.setattr(migration, "execute", lambda *args: actions.append("migration"))
+        monkeypatch.setattr(migration, "finish_parked",
+                            lambda *args: pytest.fail("No migration adoption without real parked evidence"))
     monkeypatch.setattr(recovery, "candidate", lambda azure, plan, role: bindings[role])
     monkeypatch.setattr(pair, "original_binding", lambda *args: None)
     monkeypatch.setattr(recovery, "lease", lambda *args: None)
@@ -572,18 +673,30 @@ def test_full_site_starts_only_after_both_private_comparisons_and_always_parks(
         actions.append("observe")
         return {"humanControlVerified": False}
 
+    confirmation = ("MIGRATE REPLACEMENT PAIR " if migrating
+                    else "RESUME REPLACEMENT PAIR ") + pair.fingerprint(plan)
     if fail_comparison:
         with pytest.raises(RuntimeError, match="comparison"):
-            recovery.resume(Azure(), tmp_path, plan,
-                            "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan), acceptance=observer)
+            recovery.resume(Azure(), tmp_path, plan, confirmation, acceptance=observer)
         assert not any(binding["id"] in actions for binding in extra.values())
         assert "observe" not in actions
     else:
-        recovery.resume(Azure(), tmp_path, plan,
-                        "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan), acceptance=observer)
-        assert actions.index(extra["plant"]["id"]) > actions.index("gateway:health")
-        assert actions.index("observe") > actions.index(extra["operator"]["id"])
+        recovery.resume(Azure(), tmp_path, plan, confirmation, acceptance=observer)
+        if migrating:
+            assert "migration" in actions
+            assert "observe" not in actions
+            assert not (tmp_path / ".local" / "replacement-active.json").exists()
+        else:
+            assert actions.index(extra["plant"]["id"]) > actions.index("gateway:health")
+            assert actions.index("observe") > actions.index(extra["operator"]["id"])
         state = recovery.read(tmp_path / "state.json")
-        assert state["demoObservation"]["humanControlVerified"] is False
+        if not migrating:
+            assert state["demoObservation"]["humanControlVerified"] is False
         assert state["endToEndDemoVerified"] is False
-    assert actions[-1] == "park"
+    if manual:
+        assert "park" not in actions
+        state = recovery.read(tmp_path / "state.json")
+        assert state["status"] == "awaiting-manual-shutdown"
+        assert state["parkingVerified"] is False
+    else:
+        assert actions[-1] == "park"

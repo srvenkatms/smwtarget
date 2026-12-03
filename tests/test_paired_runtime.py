@@ -341,8 +341,8 @@ def test_pending_migration_blocks_prepare_and_resume_but_not_parking_entry(tmp_p
         recovery.resume(None, tmp_path, {}, "")
 
 
-@pytest.fixture
-def parked_migration(migration, tmp_path, monkeypatch):
+@pytest.fixture(params=[False, True])
+def parked_migration(migration, tmp_path, monkeypatch, request):
     root = tmp_path / "host"
     directory = root / ".local" / "window"
     directory.mkdir(parents=True)
@@ -365,6 +365,9 @@ def parked_migration(migration, tmp_path, monkeypatch):
     plan = {"runtimeMigration": migration.spec, "maintenanceOnly": True,
             "templates": {controller.ENTRY: {}}, "recordedCandidates": candidates,
             "inspection": {"originals": {}}, "vmParameters": {"linuxCustomData": configurations}}
+    if request.param:
+        plan.update(resumeOnly=True, shutdownMode="manual",
+                    manualShutdownApprovalReference="owner-approved")
     site_power.save(directory / "plan.json", plan)
     site_power.save(directory / "state.json", {
         "status": "parked", "pendingDeployment": None, "planSha256": contract.fingerprint(plan)})

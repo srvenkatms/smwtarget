@@ -1825,6 +1825,25 @@ Do not reuse an expired plan or the ordinary resume confirmation.
 This maintenance-only window starts the pair and firewall, not plant/operator;
 it performs no operator controls or equipment-read acceptance.
 
+For owner-controlled VM shutdown, explicitly prepare the new window with
+`--manual-shutdown-approval <owner-approval-reference>`. This mode is never
+inherited silently from a previous window. It removes only the automatic
+cost-parking watchdog requirement: software-operation deadlines, guest forward
+and rollback expiry, real command closure, shared-image and exact-generation
+checks remain enforced. Do not arm `watch` for this mode; it is rejected.
+Success or failure leaves the controller in `awaiting-manual-shutdown`, without
+automatically stopping VMs or claiming parking, image adoption or human acceptance.
+The owner must use Azure **Stop** and verify **Stopped (deallocated)** for all
+six retained/current VMs. VM compute charges continue until deallocation;
+disk/storage charges remain afterward and the firewall is billed separately.
+After owner VM shutdown, explicitly run the window's `park` action:
+it refuses any VM power writes in manual mode, verifies
+all six exact identities are already deallocated, then completes the existing
+declarative firewall parking and verified migration/rollback adoption.
+An unresolved deployment, failed rollback or changed identity still blocks
+completion. Manual shutdown does not make an expired or unconfirmed-command
+window usable again, and does not authorize a new live run.
+
 Both guests stage before either is changed. Old containers/images remain
 available; new containers inherit the exact existing configuration,
 confinement, environment and persistent mounts. Runtime secrets are not
