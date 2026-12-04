@@ -6,6 +6,7 @@ import json
 import pytest
 
 import lifecycle
+import paired_runtime_lifecycle as migration
 import replacement_lifecycle as recovery
 import replacement_pair as pair
 import site_power
@@ -29,7 +30,8 @@ def test_observation_mode_defaults_strict_and_rejects_unscoped_policy(mode, full
         assert recovery.observation_mode(value) == expected
 
 
-def test_hmi_first_prepare_requires_full_site_before_any_inventory(tmp_path):
+def test_hmi_first_prepare_requires_full_site_before_any_inventory(tmp_path, monkeypatch):
+    monkeypatch.setattr(migration, "pending_path", lambda: tmp_path / "migration.json")
     with pytest.raises(ValueError, match="explicitly requested full-site"):
         recovery.prepare_window(None, None, tmp_path, hmi_first=True)
 
@@ -553,7 +555,8 @@ def test_resource_id_casing_is_not_identity_drift_but_recreated_vm_or_disk_is(dr
     assert (recovery.canonical_bindings(actual) == recovery.canonical_bindings(original)) is (drift == "none")
 
 
-def test_full_site_without_bounded_observer_cannot_start(plan, tmp_path):
+def test_full_site_without_bounded_observer_cannot_start(plan, tmp_path, monkeypatch):
+    monkeypatch.setattr(migration, "pending_path", lambda: tmp_path / "migration.json")
     plan.update(resumeOnly=True, fullSiteBindings={"plant": {"id": "plant"}})
     with pytest.raises(ValueError, match="observer"):
         recovery.resume(None, tmp_path, plan, "RESUME REPLACEMENT PAIR " + pair.fingerprint(plan))

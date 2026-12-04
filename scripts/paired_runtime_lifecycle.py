@@ -95,6 +95,38 @@ def network_snapshot(azure):
     return result
 
 
+def verify_parked_network(azure, directory, spec):
+    current = network_snapshot(azure)
+    if pair.fingerprint(current) == spec["networkSha256"]:
+        return {"networkSha256": spec["networkSha256"], "firewallAttachmentRemoved": False}
+    before_path = directory / "network-before.json"
+    if not before_path.exists():
+        raise ValueError("Private network changed; original network snapshot is required for parking comparison")
+    before = recovery.read(before_path)
+    if pair.fingerprint(before) != spec["networkSha256"]:
+        raise ValueError("Original private network snapshot does not match the migration")
+    expected = copy.deepcopy(before)
+    vnet_id = pair.NETWORK_PREFIX + "virtualNetworks/vnet-site"
+    subnet_id = vnet_id + "/subnets/AzureFirewallSubnet"
+    subnets = [item for item in expected.get(vnet_id.casefold(), {}).get("properties", {}).get("subnets", [])
+               if item.get("id", "").casefold() == subnet_id.casefold()]
+    attachment_id = pair.NETWORK_PREFIX + "azureFirewalls/fw-site/azureFirewallIpConfigurations/firewall"
+    if len(subnets) != 1:
+        raise ValueError("Exact firewall subnet is required for parking comparison")
+    properties = subnets[0]["properties"]
+    attachments = properties.get("ipConfigurations")
+    if (not isinstance(attachments, list) or len(attachments) != 1
+            or not isinstance(attachments[0], dict)
+            or set(attachments[0]) != {"id"}
+            or attachments[0]["id"].casefold() != attachment_id.casefold()):
+        raise ValueError("Only the declared firewall attachment may disappear during parking")
+    del properties["ipConfigurations"]
+    if pair.fingerprint(current) != pair.fingerprint(expected):
+        raise ValueError("Private network changed beyond the parked firewall attachment; do not adopt the new runtime")
+    return {"networkSha256": pair.fingerprint(current), "originalNetworkSha256": spec["networkSha256"],
+            "firewallAttachmentRemoved": True, "subnetId": subnet_id, "attachmentId": attachment_id}
+
+
 def prepare_window(azure, previous_path, directory, approval, *, hmi_first=False,
                    manual_shutdown_approval=None):
     guard_pending()
@@ -151,6 +183,8 @@ def prepare_window(azure, previous_path, directory, approval, *, hmi_first=False
         runtime_files[name] = hashlib.sha256(blob).hexdigest()
     expires = min(created + timedelta(minutes=60),
                   contract.instant(plan["deadline"]) - timedelta(minutes=20))
+    network = network_snapshot(azure)
+    site_power.save(directory / "network-before.json", network)
     spec = {
         "version": 1, "scope": plan["scope"], "transactionId": uuid.uuid4().hex,
         "sourceSha": plan["sourceSha"], "imageSourceSha": approval["sourceSha"],
@@ -159,7 +193,7 @@ def prepare_window(azure, previous_path, directory, approval, *, hmi_first=False
         "previousImage": images.pop(), "targetImage": approval["image"],
         "imageApprovalReference": approval["approvalReference"],
         "registryDataEndpoints": [registry.removesuffix(".azurecr.io") + ".westus3.data.azurecr.io"],
-        "networkSha256": pair.fingerprint(network_snapshot(azure)), "bindings": bindings,
+        "networkSha256": pair.fingerprint(network), "bindings": bindings,
         "runtimeFiles": runtime_files, "guestBundleSha256": hashlib.sha256(guest_bundle()).hexdigest()}
     contract.checked(spec, plan["scope"], recovery.now())
     plan["runtimeMigration"] = spec
@@ -291,12 +325,12 @@ def finish_parked(azure, directory, plan):
             contract.validate_receipt(spec, role, action, receipts[0]["requestId"], receipts[0])
     for binding in [*plan["recordedCandidates"].values(), *plan["inspection"]["originals"].values()]:
         pair.original_binding(azure.get(binding["id"]), azure.get(binding["id"] + "/instanceView"), binding)
-    if pair.fingerprint(network_snapshot(azure)) != spec["networkSha256"]:
-        raise ValueError("Private network changed; do not adopt the new runtime")
     firewall = recovery.firewall_power.checked_firewall(
         azure.get(pair.NETWORK_PREFIX + "azureFirewalls/fw-site", "2023-11-01"))
     if firewall["ipConfigurations"] or firewall["provisioningState"] != "Succeeded":
         raise ValueError("Firewall must be demonstrably unallocated before runtime adoption")
+    network_proof = verify_parked_network(azure, directory, spec)
+    site_power.save(directory / "network-parking-verification.json", network_proof)
     accepted = copy.deepcopy(plan)
     accepted.pop("runtimeMigration")
     accepted.pop("maintenanceOnly")

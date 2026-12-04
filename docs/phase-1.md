@@ -1844,6 +1844,18 @@ An unresolved deployment, failed rollback or changed identity still blocks
 completion. Manual shutdown does not make an expired or unconfirmed-command
 window usable again, and does not authorize a new live run.
 
+Migration preparation preserves the original network inventory in
+`network-before.json`, bound by the immutable migration fingerprint. After
+verified firewall deallocation, finalization permits only removal of the
+declared firewall IP-configuration reference from `AzureFirewallSubnet`.
+It still compares every other network field exactly, including routes, NSGs,
+NIC bindings and policy rules. A missing or altered original snapshot blocks
+this comparison; never replace the migration fingerprint with a new baseline.
+For older plans without that file, an independently reconstructed snapshot
+is usable only if its complete fingerprint exactly matches the original
+immutable fingerprint and its provenance is preserved. Parking and local
+adoption do not extend expired guest-update authority.
+
 After owner recovery of an existing running pair, a failed-but-terminal managed
 command is not a successful startup witness. For separately approved verification
 only, use `prepare-verification --from-plan <historical-plan>

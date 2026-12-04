@@ -411,6 +411,63 @@ def test_adoption_creates_new_immutable_lineage_only_after_verified_parking(park
     assert accepted["migrationAcceptance"]["equipmentReadsVerified"] is False
 
 
+@pytest.mark.parametrize("fault", [None, "route", "nsg", "wrong-attachment",
+                                  "extra-attachment", "missing-before", "changed-before"])
+def test_parked_adoption_allows_only_hash_bound_firewall_attachment_removal(
+        parked_migration, monkeypatch, fault):
+    _, directory, plan, azure = parked_migration
+    vnet_id = controller.pair.NETWORK_PREFIX + "virtualNetworks/vnet-site"
+    attachment_id = (controller.pair.NETWORK_PREFIX
+                     + "azureFirewalls/FW-SITE/azureFirewallIpConfigurations/FIREWALL")
+    before = {
+        vnet_id.casefold(): {"properties": {"subnets": [{
+            "id": vnet_id + "/subnets/AzureFirewallSubnet",
+            "properties": {"addressPrefix": "10.50.0.0/26",
+                           "ipConfigurations": [{"id": attachment_id}]}}]}},
+        "routes": {"nextHopIpAddress": "10.50.0.4"},
+        "nsg": {"access": "Deny"},
+    }
+    if fault == "wrong-attachment":
+        before[vnet_id.casefold()]["properties"]["subnets"][0]["properties"][
+            "ipConfigurations"][0]["id"] = attachment_id + "-foreign"
+    if fault == "extra-attachment":
+        before[vnet_id.casefold()]["properties"]["subnets"][0]["properties"][
+            "ipConfigurations"].append({"id": attachment_id + "-foreign"})
+    after = copy.deepcopy(before)
+    del after[vnet_id.casefold()]["properties"]["subnets"][0]["properties"]["ipConfigurations"]
+    plan["runtimeMigration"]["networkSha256"] = contract.fingerprint(before)
+    for path in (directory / "state.json", controller.pending_path(), directory / "runtime-migration.json"):
+        data = recovery.read(path)
+        if "planSha256" in data:
+            data["planSha256"] = contract.fingerprint(plan)
+        if "windowPlanSha256" in data:
+            data["windowPlanSha256"] = contract.fingerprint(plan)
+        if "specSha256" in data:
+            data["specSha256"] = contract.fingerprint(plan["runtimeMigration"])
+        for receipt in data.get("receipts", []):
+            receipt["specSha256"] = contract.fingerprint(plan["runtimeMigration"])
+        site_power.save(path, data)
+    if fault == "route":
+        after["routes"]["nextHopIpAddress"] = "10.50.0.5"
+    if fault == "nsg":
+        after["nsg"]["access"] = "Allow"
+    if fault == "changed-before":
+        before["nsg"]["access"] = "Allow"
+    if fault != "missing-before":
+        site_power.save(directory / "network-before.json", before)
+    monkeypatch.setattr(controller, "network_snapshot", lambda azure: after)
+    if fault is None:
+        controller.finish_parked(azure, directory, plan)
+        proof = recovery.read(directory / "network-parking-verification.json")
+        assert proof["firewallAttachmentRemoved"] is True
+        assert recovery.read(controller.pending_path())["status"] == "accepted"
+    else:
+        with pytest.raises(ValueError):
+            controller.finish_parked(azure, directory, plan)
+        assert not lifecycle.replacement_binding_path().exists()
+        assert recovery.read(controller.pending_path())["status"] == "pending"
+
+
 @pytest.mark.parametrize("fault", ["running", "missing-receipt", "pending-deployment"])
 def test_adoption_never_accepts_partial_or_unparked_evidence(parked_migration, fault):
     migration, directory, plan, azure = parked_migration
