@@ -73,8 +73,21 @@ increment below does not add native findings or identity correlation.
 the exact-source image workflow, including actual OpenPLC validation, succeeded.
 App identities, private ingress, all nine environment bindings, resources,
 scaling and probes were independently verified unchanged.
-The scoped read condition and four **disabled** candidate rules were deployed;
-the existing native Fusion rule was unchanged.
+The scoped read condition and four initially **disabled** candidate rules were
+deployed; the existing native Fusion rule was unchanged.
+
+**Activation update, 20:12 UTC December 4:** the owner explicitly approved
+enabling all four candidates. A fresh IaC preview and independent readback
+confirmed that only their `enabled` values changed to `true`. Queries,
+five-minute frequency/lookback, thresholds, severity and incident settings
+were unchanged, as were Fusion and the Target application. Matches can now
+produce Sentinel alerts/incidents; no attack was generated to claim live
+alert acceptance. There is no automatic containment, PLC action or new
+connector. Target's native Sentinel incident adapter remains unimplemented.
+The safe template default remains disabled: subsequent deliberate
+reconciliation/recreation must explicitly preserve the approved
+`deployDetections=true` and `enableDetections=true` state rather than
+unintentionally reverting the current lab to the default.
 
 At 18:49 UTC, read-only queries inside the deployed app using its own
 system-assigned identity returned 94 Windows, 250 Linux, 250 firewall and 67 VPN

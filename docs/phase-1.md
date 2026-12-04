@@ -789,6 +789,51 @@ Do not destroy retained evidence or claim recoverability on this basis.
 
 ## Native firewall on-demand pause and protected resume
 
+### Routine pause guidance for the deployed lab
+
+The December 4 read-only inventory confirms Standard Firewall, two VpnGw1AZ
+gateways, Basic Search at one replica/one partition, Premium ACR, a DNS resolver,
+serverless Cosmos and a Consumption-profile Target app with minimum replicas 0.
+No shutdown, deletion, tier change or retention change was performed for this
+cost review.
+
+For short breaks, manually stop the utility VMs in Azure and verify
+**Stopped (deallocated)**. Shutting down inside the guest can leave compute
+allocated and billable. Retain the original HMI/gateway recovery disks; their
+deallocated VMs still incur disk charges. Once all dependent site VMs are
+deallocated, the next meaningful retained-data saving is a separately approved,
+guarded firewall deallocation using this section's workflow. This interrupts
+inspected site connectivity; it is not permission to bypass the firewall.
+Resume must restore/verify the firewall and its expected private IP/routes
+before site testing.
+
+Close Target browser tabs when idle so their requests do not keep the app
+active; it already supports scale-to-zero. This does not stop retained
+networking, storage or other fixed charges. Keep evidence, private endpoints,
+security collection configuration and retention intact. The four custom
+Sentinel rules were owner-enabled on December 4; they need not be disabled
+for an ordinary VM pause. A stopped lab has an expected collection gap,
+not proof that equipment is healthy or that threats are absent.
+
+Both VPN gateways continue billing while provisioned, even with no clients.
+They have no VM-style deallocation option. The DNS resolver/endpoints,
+private endpoints, retained public IPs, Premium ACR, Search and disks also
+remain cost items. Search is already at its minimum Basic capacity and
+[cannot be paused](https://learn.microsoft.com/en-us/azure/search/search-faq-frequently-asked-questions);
+deleting it deletes its indexes. Serverless Cosmos avoids provisioned
+throughput while idle, but stored data still costs money.
+
+For a longer break, a separately reviewed IaC removal/recreation plan for
+always-on networking or unused services can save more, but disconnects
+VPN/private DNS and introduces restore prerequisites and downtime. Do not
+delete gateways, Search, stores or recovery disks ad hoc, downgrade ACR out of
+private-endpoint support, remove security boundaries, or shorten evidence
+retention just to reduce the bill. Such a plan is not a routine safe stop or
+an already-proven full restore. No current billing export was used, so this
+guidance is not a dollar savings estimate; budget alerts are not a spending cap.
+
+### Guarded firewall lifecycle
+
 `scripts\firewall_power.py` implements a smaller idle mode than network
 deletion/recreation: park the four dependent utility VMs and **deallocate the
 existing Standard firewall without deleting it**. Keep both gateways/tunnels,

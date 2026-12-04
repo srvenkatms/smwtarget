@@ -2,8 +2,8 @@
 
 **Security-signals increment deployed (December 4):** bounded Windows, Linux,
 firewall, VPN and HMI visibility, source filters and scoped log access are live
-in Target. Reads using the actual app managed identity are verified. Four
-Sentinel candidate rules are created but **remain disabled**. See
+in Target. Reads using the actual app managed identity are verified. The four
+Sentinel candidate rules were **enabled with owner approval at 20:12 UTC**. See
 [the security increment](docs/evidence-portal.md#security-signals-increment-five-existing-feeds).
 The app-only rollout preserved identities, private ingress and configuration.
 It did not enable new connectors, grant tenant permissions, change utility VMs
