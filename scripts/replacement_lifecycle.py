@@ -263,6 +263,12 @@ def checked_plan(path):
         raise ValueError("Replacement template sources/build artifacts changed")
     observation_mode(plan)
     shutdown_mode(plan)
+    if plan.get("verificationOnly"):
+        if (plan["verificationOnly"] is not True or plan.get("resumeOnly") is not False
+                or "runtimeMigration" in plan or plan.get("fullSiteBindings")
+                or shutdown_mode(plan) != "manual"
+                or duration > timedelta(minutes=30, seconds=1)):
+            raise ValueError("Verification requires a separate manual, non-startup window of at most 30 minutes")
     return plan
 
 
@@ -286,7 +292,8 @@ def shutdown_mode(plan):
     approval = plan.get("manualShutdownApprovalReference")
     if mode not in ("automatic", "manual") or (
             mode == "manual" and (
-                plan.get("resumeOnly") is not True or not isinstance(approval, str)
+                not (plan.get("resumeOnly") is True or plan.get("verificationOnly") is True)
+                or not isinstance(approval, str)
                 or not approval.strip() or len(approval) > 256)) or (
             mode == "automatic" and approval is not None):
         raise ValueError("Manual shutdown requires a fresh resume window and explicit owner approval reference")
@@ -353,6 +360,10 @@ def deploy_arguments(plan, directory, entry, label, values, level):
 
 
 def deploy(azure, directory, plan, entry, label, values, *, level="group", allocated=False):
+    if plan.get("verificationOnly"):
+        if (entry != "replacement-maintenance" or level != "group"
+                or values.get("operation") not in ("verify-secret", "health")):
+            raise ValueError("Verification permits only existing-pair private verification and health commands")
     if allocated:
         lease(directory, plan)
     name, arguments = deploy_arguments(plan, directory, entry, label, values, level)
@@ -365,7 +376,11 @@ def deploy(azure, directory, plan, entry, label, values, *, level="group", alloc
     record(directory, label + "-submission", {"deploymentId": identifier, "entry": entry,
                                                "submittedAt": now().isoformat()})
     azure.invoke(*arguments[:2], "create", *arguments[2:], "--no-wait", timeout=120)
-    deadline = time.monotonic() + 2100
+    observation_seconds = 2100
+    if plan.get("verificationOnly"):
+        observation_seconds = min(
+            observation_seconds, max(0, (datetime.fromisoformat(plan["deadline"]) - now()).total_seconds()))
+    deadline = time.monotonic() + observation_seconds
     while True:
         result = azure.get(identifier, "2022-09-01", missing=True)
         if result is not None:
@@ -422,6 +437,10 @@ def admitted_changes(result, plan, entry):
     elif entry == "paired-runtime-maintenance" and "runtimeMigration" in plan:
         allowed = {binding["id"] + "/runCommands/target-maintenance-v1"
                    for binding in plan["runtimeMigration"]["bindings"].values()}
+        prefixes = set()
+    elif entry == "replacement-maintenance" and plan.get("verificationOnly") is True:
+        allowed = {binding["id"] + "/runCommands/target-maintenance-v1"
+                   for binding in plan["recordedCandidates"].values()}
         prefixes = set()
     else:
         raise ValueError("Unknown replacement what-if entry point")
@@ -615,7 +634,11 @@ def staged_binding(plan, role):
 
 
 def maintenance(azure, directory, plan, role, operation):
+    if plan.get("verificationOnly") and operation not in ("verify-secret", "health"):
+        raise ValueError("Verification must not activate or install software")
     binding = candidate(azure, plan, role)
+    if plan.get("verificationOnly"):
+        pair.unchanged_generation(azure.get(binding["id"]), plan["recordedCandidates"][role])
     prior = commands(azure, binding["id"])
     record(directory, role + "-command-before-reuse", prior)
     request = uuid.uuid4().hex
@@ -627,6 +650,10 @@ def maintenance(azure, directory, plan, role, operation):
         "expectedPayloadSha256": plan["expectedHashes"][role],
         "replacementApprovalReference": plan["approvalReference"],
     }
+    if plan.get("verificationOnly"):
+        lease(directory, plan)
+        review_scope(azure, directory, plan, "replacement-maintenance",
+                     role + "-" + operation, values, "group")
     deploy(azure, directory, plan, "replacement-maintenance", role + "-" + operation,
            values, allocated=True)
     resource = azure.get(binding["id"] + "/runCommands/target-maintenance-v1",
@@ -646,6 +673,70 @@ def pair_verified(comparisons):
             item.get("privateValueReadVerified") is not True
             or item.get("operation") != "verify-secret" for item in comparisons.values()):
         raise ValueError("Both new identities must complete private recovery comparison before either activates")
+
+
+def prepare_verification(azure, previous_path, directory, approval):
+    import paired_runtime_lifecycle as migration
+    migration.guard_pending()
+    shutdown_mode({"verificationOnly": True, "shutdownMode": "manual",
+                   "manualShutdownApprovalReference": approval})
+    previous_path = previous_path.resolve()
+    if not previous_path.is_relative_to(lifecycle.ROOT / ".local"):
+        raise ValueError("Previous replacement evidence must belong to this worktree")
+    previous = read(previous_path)
+    if previous.get("scope") != {
+            "tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION}:
+        raise ValueError("Replacement scope changed")
+    migration.source_review(previous, approval)
+    current = {role: candidate(azure, previous, role) for role in pair.ROLES}
+    if canonical_bindings(current) != canonical_bindings(previous["recordedCandidates"]):
+        raise ValueError("Verification requires the exact recorded replacement generations")
+    for binding in current.values():
+        view = azure.get(binding["id"] + "/instanceView")
+        if (pair.power(view) != "PowerState/running" or not any(
+                item.get("code", "").casefold() == "provisioningstate/succeeded"
+                for item in view.get("vmAgent", {}).get("statuses", []))):
+            raise ValueError("Verification requires both existing VMs running with ready agents; no power writes")
+        commands(azure, binding["id"])
+    created = now()
+    plan = {
+        "version": 1, "scope": previous["scope"], "sourceSha": source(),
+        "createdAt": created.isoformat(), "deadline": (created + timedelta(minutes=30)).isoformat(),
+        "verificationOnly": True, "resumeOnly": False, "shutdownMode": "manual",
+        "manualShutdownApprovalReference": approval,
+        "approvalReference": previous["approvalReference"],
+        "previousEvidenceDirectory": str(previous_path.parent),
+        "previousPlanSha256": pair.fingerprint(previous),
+        "recordedCandidates": current, "expectedHashes": previous["expectedHashes"],
+        "vmParameters": previous["vmParameters"], "templates": compiled_templates(directory),
+    }
+    directory.mkdir(parents=True, exist_ok=False)
+    site_power.save(directory / "plan.json", plan)
+    return plan
+
+
+def verify_running(azure, directory, plan, confirmation):
+    if (plan.get("verificationOnly") is not True
+            or confirmation != "VERIFY RUNNING REPLACEMENT PAIR " + pair.fingerprint(plan)
+            or state_path(directory).exists()):
+        raise ValueError("An exact fresh single-use verification plan and confirmation are required")
+    lease(directory, plan)
+    update(directory, status="verifying", planSha256=pair.fingerprint(plan),
+           manualShutdownRequired=True, parkingVerified=False,
+           softwareInstalled=False, endToEndDemoVerified=False)
+    try:
+        comparisons = {role: maintenance(azure, directory, plan, role, "verify-secret")
+                       for role in pair.ROLES}
+        pair_verified(comparisons)
+        update(directory, privateComparisons=comparisons)
+        health = {role: maintenance(azure, directory, plan, role, "health")
+                  for role in pair.ROLES}
+        update(directory, status="verification-succeeded", services=health,
+               replacementVerified=True)
+    except Exception as error:
+        update(directory, status="verification-failed",
+               operationError={"type": type(error).__name__, "message": str(error)})
+        raise
 
 
 def apply(azure, directory, plan, baseline, confirmation):
@@ -1063,7 +1154,9 @@ def watch(azure, directory, plan):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "prepare-window", "review", "apply", "resume", "park", "watch"))
+    parser.add_argument("action", choices=(
+        "prepare", "prepare-window", "prepare-verification", "verify",
+        "review", "apply", "resume", "park", "watch"))
     parser.add_argument("--cli-python", type=Path, required=True)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
@@ -1087,8 +1180,12 @@ def main():
     if args.migration_image_approval and (
             args.action != "prepare-window" or not args.full_site or args.retry_incomplete):
         parser.error("--migration-image-approval requires a verified prepare-window --full-site")
-    if args.manual_shutdown_approval is not None and args.action != "prepare-window":
-        parser.error("--manual-shutdown-approval requires a fresh prepare-window")
+    if args.manual_shutdown_approval is not None and args.action not in ("prepare-window", "prepare-verification"):
+        parser.error("--manual-shutdown-approval requires a fresh preparation")
+    if args.action == "prepare-verification" and (
+            args.manual_shutdown_approval is None or args.from_plan is None
+            or args.full_site or args.retry_incomplete):
+        parser.error("prepare-verification requires --from-plan and explicit manual shutdown approval only")
     extension_path = lifecycle.ROOT / ".local" / "replacement-cli-extensions"
     extension_path.mkdir(exist_ok=True)
     os.environ["AZURE_EXTENSION_DIR"] = str(extension_path)
@@ -1096,7 +1193,7 @@ def main():
     if not directory.is_relative_to(lifecycle.ROOT / ".local"):
         parser.exit(1, "BLOCKED: replacement evidence must remain inside this worktree's .local directory\n")
     try:
-        if args.action in ("apply", "resume"):
+        if args.action in ("apply", "resume", "verify"):
             dirty = subprocess.run(
                 ["git", "status", "--porcelain", "--untracked-files=normal", "--",
                  "infra", "scripts", "config", ".github/workflows/bicep-build.yml"],
@@ -1107,6 +1204,11 @@ def main():
         if args.action == "prepare":
             result = prepare(azure, read(args.baseline), read(args.manifest), read(args.recovery),
                              read(args.cost_review), directory)
+            print(json.dumps({"planPath": str(directory / "plan.json"),
+                              "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
+        elif args.action == "prepare-verification":
+            result = prepare_verification(
+                azure, args.from_plan, directory, args.manual_shutdown_approval)
             print(json.dumps({"planPath": str(directory / "plan.json"),
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         elif args.action == "prepare-window":
@@ -1124,6 +1226,8 @@ def main():
                               "planSha256": pair.fingerprint(result), "azureMutationsAttempted": 0}))
         else:
             plan = checked_plan(directory / "plan.json")
+            if bool(plan.get("verificationOnly")) != (args.action == "verify"):
+                raise ValueError("Verification plans permit only verify, not startup, parking or installation")
             if args.action == "apply" and shutdown_mode(plan) == "manual":
                 raise ValueError("Manual shutdown is supported only for reviewed resume windows")
             if args.action == "review":
@@ -1138,7 +1242,9 @@ def main():
                 watch(azure, directory, plan)
             else:
                 with lock(directory):
-                    if args.action == "apply":
+                    if args.action == "verify":
+                        verify_running(azure, directory, plan, args.confirm)
+                    elif args.action == "apply":
                         apply(azure, directory, plan, read(args.baseline), args.confirm)
                     elif args.action == "resume":
                         from demo_monitor import observe, observe_hmi_first

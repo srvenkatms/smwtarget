@@ -103,6 +103,127 @@ def test_fresh_window_pins_explicit_mode_instead_of_inheriting_hmi_first(
         result["createdAt"]) <= timedelta(minutes=90, seconds=1)
 
 
+@pytest.mark.parametrize("fault", [None, "agent-unready", "pending-command", "generation"])
+def test_fresh_running_verification_does_not_reuse_expiry_or_start_vms(
+        tmp_path, monkeypatch, fault):
+    import paired_runtime_lifecycle as migration
+    directory = tmp_path / ".local" / "old"
+    directory.mkdir(parents=True)
+    bindings = {role: {"id": pair.PREFIX + name, "vmId": role, "principalId": role}
+                for role, name in pair.CANDIDATES.items()}
+    previous = {"scope": {"tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION},
+                "sourceSha": "a" * 40, "recordedCandidates": bindings,
+                "approvalReference": "original-replacement", "expectedHashes": {},
+                "vmParameters": {}, "runtimeMigration": {"expired": True},
+                "deadline": (recovery.now() - timedelta(hours=4)).isoformat()}
+    site_power.save(directory / "plan.json", previous)
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    monkeypatch.setattr(migration, "guard_pending", lambda: None)
+    monkeypatch.setattr(migration, "source_review", lambda *args: {})
+    monkeypatch.setattr(recovery, "compiled_templates", lambda *args: {})
+    monkeypatch.setattr(recovery, "source", lambda: "b" * 40)
+    monkeypatch.setattr(recovery, "candidate", lambda azure, plan, role: {
+        **bindings[role], "vmId": "changed" if fault == "generation" else role})
+
+    def commands(azure, identifier):
+        if fault == "pending-command":
+            raise pair.CommandInFlight("Pending")
+        return []
+    monkeypatch.setattr(recovery, "commands", commands)
+
+    class Azure:
+        def get(self, identifier):
+            return {"statuses": [{"code": "PowerState/running"}], "vmAgent": {
+                "statuses": [{"code": "ProvisioningState/Unavailable" if fault == "agent-unready"
+                              else "ProvisioningState/succeeded"}]}}
+
+        def invoke(self, *args, **kwargs):
+            pytest.fail("Preparation must not perform power or maintenance writes")
+
+    target = tmp_path / ".local" / "verification"
+    if fault:
+        with pytest.raises(ValueError):
+            recovery.prepare_verification(Azure(), directory / "plan.json", target, "new-owner-approval")
+        assert not target.exists()
+    else:
+        plan = recovery.prepare_verification(
+            Azure(), directory / "plan.json", target, "new-owner-approval")
+        assert plan["verificationOnly"] is True and plan["resumeOnly"] is False
+        assert "runtimeMigration" not in plan
+        assert recovery.shutdown_mode(plan) == "manual"
+        assert plan["sourceSha"] == "b" * 40
+        assert plan["manualShutdownApprovalReference"] == "new-owner-approval"
+        assert datetime.fromisoformat(plan["deadline"]) - datetime.fromisoformat(
+            plan["createdAt"]) == timedelta(minutes=30)
+        assert recovery.read(directory / "plan.json") == previous
+
+
+@pytest.mark.parametrize("fail_health", [False, True])
+def test_running_verification_is_single_use_and_never_parks_or_installs(
+        plan, tmp_path, monkeypatch, fail_health):
+    plan.update(verificationOnly=True, resumeOnly=False, shutdownMode="manual",
+                manualShutdownApprovalReference="owner-approved")
+    calls = []
+
+    def maintenance(azure, directory, plan, role, operation):
+        calls.append((role, operation))
+        if fail_health and operation == "health":
+            raise RuntimeError("Host services unhealthy")
+        return {"operation": operation, "privateValueReadVerified": True}
+
+    monkeypatch.setattr(recovery, "maintenance", maintenance)
+    monkeypatch.setattr(recovery, "park", lambda *args: pytest.fail("No automatic shutdown"))
+    confirmation = "VERIFY RUNNING REPLACEMENT PAIR " + pair.fingerprint(plan)
+    if fail_health:
+        with pytest.raises(RuntimeError, match="unhealthy"):
+            recovery.verify_running(None, tmp_path, plan, confirmation)
+    else:
+        recovery.verify_running(None, tmp_path, plan, confirmation)
+    state = recovery.read(tmp_path / "state.json")
+    assert state["status"] == ("verification-failed" if fail_health else "verification-succeeded")
+    assert state["parkingVerified"] is False and state["softwareInstalled"] is False
+    assert state["manualShutdownRequired"] is True
+    assert calls[:2] == [(role, "verify-secret") for role in pair.ROLES]
+    with pytest.raises(ValueError, match="single-use"):
+        recovery.verify_running(None, tmp_path, plan, confirmation)
+
+
+@pytest.mark.parametrize("entry,operation,level", [
+    ("replacement-maintenance", "activate", "group"),
+    ("replacement-pair", "health", "sub"),
+    ("session-firewall", "health", "sub"),
+    ("replacement-maintenance", "health", "sub"),
+])
+def test_verification_deploy_rejects_nonverification_writes_before_azure(
+        tmp_path, entry, operation, level):
+    with pytest.raises(ValueError, match="Verification permits only"):
+        recovery.deploy(None, tmp_path, {"verificationOnly": True}, entry, "test",
+                        {"operation": operation}, level=level)
+
+
+def test_verification_what_if_admits_only_known_maintenance_command():
+    identifier = pair.PREFIX + pair.CANDIDATES["hmi"]
+    plan = {"verificationOnly": True, "recordedCandidates": {"hmi": {"id": identifier}}}
+    result = {"status": "Succeeded", "changes": [{
+        "changeType": "Modify", "resourceId": identifier + "/runCommands/target-maintenance-v1"}]}
+    recovery.admitted_changes(result, plan, "replacement-maintenance")
+    result["changes"][0]["resourceId"] = identifier
+    with pytest.raises(ValueError, match="out-of-scope"):
+        recovery.admitted_changes(result, plan, "replacement-maintenance")
+
+
+def test_verification_cannot_activate_guest_or_launch_after_deadline(plan, tmp_path):
+    plan.update(verificationOnly=True, resumeOnly=False, shutdownMode="manual",
+                manualShutdownApprovalReference="owner-approved")
+    with pytest.raises(ValueError, match="must not activate"):
+        recovery.maintenance(None, tmp_path, plan, "hmi", "activate")
+    plan["deadline"] = (recovery.now() - timedelta(seconds=1)).isoformat()
+    with pytest.raises(ValueError, match="expired"):
+        recovery.verify_running(None, tmp_path, plan,
+                                "VERIFY RUNNING REPLACEMENT PAIR " + pair.fingerprint(plan))
+    assert not (tmp_path / "state.json").exists()
+
+
 @pytest.fixture
 def plan():
     return {

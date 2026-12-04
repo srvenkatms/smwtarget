@@ -1844,6 +1844,22 @@ An unresolved deployment, failed rollback or changed identity still blocks
 completion. Manual shutdown does not make an expired or unconfirmed-command
 window usable again, and does not authorize a new live run.
 
+After owner recovery of an existing running pair, a failed-but-terminal managed
+command is not a successful startup witness. For separately approved verification
+only, use `prepare-verification --from-plan <historical-plan>
+--manual-shutdown-approval <new-approval>` with the usual CLI/evidence-directory
+arguments, then `verify --confirm "VERIFY RUNNING REPLACEMENT PAIR <plan-sha256>"`.
+This creates a new, single-use, source-bound window of at most 30 minutes. It
+requires the exact recorded running generations, ready agents and truly terminal
+commands; it reviews and submits only the existing `verify-secret` and `health`
+maintenance operations. No activation, image update, VM power operation,
+firewall/RBAC change, active-lineage adoption or automatic shutdown is allowed.
+Private verification refreshes the existing guest verification receipt but
+never exposes the secret. An unsuccessful check is reported as failure, not
+repaired silently. Software/guest health does not prove plant readings or human
+control acceptance. Existing normal installation/startup/parking admission
+remains separate, and prior expired plans remain immutable historical evidence.
+
 Both guests stage before either is changed. Old containers/images remain
 available; new containers inherit the exact existing configuration,
 confinement, environment and persistent mounts. Runtime secrets are not
