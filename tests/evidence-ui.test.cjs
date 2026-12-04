@@ -165,7 +165,9 @@ function securityPacket() {
         message:"<script>untrusted diagnostic</script>"},
       provenance:{service:"AzureMonitor", workspaceId, table:"AzureDiagnostics", recordId:eventId}}],
     coverage:[{source:"firewall", status:"records-returned", returnedRecords:1, limitReached:false},
-      {source:"vpn", status:"unavailable", returnedRecords:0, limitReached:false}],
+      {source:"vpn", status:"unavailable", returnedRecords:0, limitReached:false},
+      ...["windows", "linux", "hmi"].map(source => ({
+        source, status:"no-records-in-window", returnedRecords:0, limitReached:false}))],
     limitations:["Fixture only; not live evidence."]};
 }
 
@@ -197,6 +199,20 @@ test("network queries are explicit, safely render partial evidence and never hid
   b.element("sign-out").events.click();
   assert.equal(b.element("security-rows").children.length, 0);
   assert.equal(b.element("security-load").disabled, true);
+});
+
+test("integrated source filter keeps HMI audit selectable alongside network diagnostics", async () => {
+  const b = await browser(), body = b.state.securityPacket;
+  const eventId = "22222222-2222-4222-8222-222222222222";
+  body.records.push({...body.records[0], eventId, family:"hmi", kind:"hmi-audit", sourceKind:"HmiAudit",
+    sourceAssetId:"hmi-01", payload:{path:"/setpoint", result:200, action:{tag:"PumpLowSetpoint", value:50}},
+    provenance:{...body.records[0].provenance, table:"TargetEvidence_CL", recordId:eventId}});
+  Object.assign(body.coverage.find(item => item.source === "hmi"), {status:"records-returned", returnedRecords:1});
+  await b.element("security-load").events.click();
+  assert.equal(b.element("security-rows").children.length, 2);
+  b.element("security-family").value = "hmi"; b.element("security-family").events.change();
+  assert.equal(b.element("security-rows").children.length, 1);
+  assert.match(b.element("security-rows").children[0].children[2].textContent, /PumpLowSetpoint/);
 });
 
 test("old network responses cannot repopulate after logout or selected-window change", async () => {

@@ -64,7 +64,7 @@ export authorization, or a Perception finding. Entra/MFA correlation and utility
 assessments remain unavailable/not implemented. The separate network-diagnostic
 increment below does not add native findings or identity correlation.
 
-## Security signals increment: source ready, rollout not authorized
+## Security signals increment: five existing feeds
 
 Most of this increment is Azure-side configuration and the read-only Target
 application, **not PLC/HMI control changes**. The existing collector already
@@ -73,13 +73,32 @@ supplies process and HMI audit; AMA supplies selected Windows `Event` and Linux
 Do not install duplicate agents/connectors to obtain those same feeds.
 Cosmos remains versioned context, not a periodic telemetry/security-log copy.
 
+| Source | Available security evidence | Business / operational data |
+|---|---|---|
+| Windows | Selected Security records; configured logon, privilege, process-creation and audit-log-clearing events | Operator-desktop activity; no separate business-application feed. Configuration does not prove each OS audit policy is active or each event type has arrived. |
+| Linux | Authentication and security-relevant service Syslog | Service starts/failures and runtime diagnostics supporting availability; not a business-system feed |
+| Azure Firewall | Network, application and DNS diagnostics | Communication paths, destinations and allowed/denied access, not business transactions |
+| VPN | Point-to-site connection diagnostics | Remote operator connectivity, not proof of HMI identity/MFA |
+| HMI | Login attempts and audited operator commands, with actor, request ID, intent and HTTP outcome | Pump thresholds, chlorine setpoint, mode and override changes; acknowledgement is separate from independent PLC readback |
+| Plant / OpenPLC | Timestamped read-only register observations | Tank level, chlorine residual, outlet flow, pump state, dosing output, thresholds, chlorine setpoint, mode and override; simulated water process, not physical sensors |
+| Collection health | Heartbeats, audit cursor and collection errors | Data freshness/continuity, not equipment-health or water-safety assurance |
+| Seeded utility context, not live-collected | Versioned context and source references | Asset inventory, tag/register mappings and candidate asset relationships; approval remains unverified |
+
+Live telemetry and logs go to Log Analytics. Cosmos holds versioned utility
+context. No customer, billing, ERP, work-order, maintenance-system or financial
+impact feed is collected. The operational data above is not a full business
+data platform or automatic utility-impact assessment.
+
 The new authenticated endpoint is
 `GET /api/utilities/utility-demo-001/security?windowMinutes=15`. It uses the same
 private HTTPS, delegated reader, tenant/utility authorization and
 private-address-pinned Monitor transport as the existing evidence endpoint.
 It accepts one 1-60-minute window, no resource IDs or arbitrary client KQL.
-Two fixed families independently query only the owned `fw-site`, `vpn-site` and
-`vpn-cloud` resources. Source, exact resource, category, payload bounds and UTC
+Five fixed families independently query Windows Security, selected Linux
+authentication/service events, the owned `fw-site`, `vpn-site`/`vpn-cloud`, and
+HMI login/operator audit. Native host IDs follow the configured active replacement
+generation; retired hosts are excluded. HMI reuses the existing utility-scoped
+audit query. Source, exact resource, category, payload bounds and UTC
 timestamps are revalidated. Each returned record preserves observed/ingested
 times, table/workspace, resource ID and a deterministic selected-field record
 fingerprint; it is not presented as a native Defender finding.
@@ -87,14 +106,18 @@ Legacy messages and a labeled projection of structured AZFW protocol,
 destination, action, DNS and rule fields are supported; structured records do
 not silently become blank messages just because they lack `msg_s`.
 
-**Security & activity → Load firewall and VPN logs** explicitly requests these
-two feeds. It does not add background queries. A separate table and family
-filter keep firewall volume from displacing HMI intent/completion records.
-All returned rows are available, at most 250 per family/500 total. Reaching a
+**Security & activity → Load security signals** explicitly requests these five
+feeds. It does not add background queries. A separate table and source filter
+keep network volume from displacing HMI or host authentication records.
+Windows selects configured Security IDs 4624, 4625, 4634, 4672, 4688 and 1102.
+Linux selects auth/authpriv, warning/error severities and named Target/OpenPLC
+systemd service context, rather than letting routine daemon samples consume its
+whole result. These are source events, not automatically classified attacks.
+All returned rows are available, at most 250 per family/1,250 total. Reaching a
 limit is disclosed, not treated as complete history. Overlapping legacy/new
 diagnostic categories are retained as source records, not counted as distinct
 connections or attacks. Query failures discard that entire family and return
-explicit partial coverage/HTTP 503 while preserving the other family.
+explicit partial coverage/HTTP 503 while preserving the other families.
 Successful empty queries mean `no-records-in-window`, never healthy.
 Raw diagnostic text is rendered as text, not HTML or instructions.
 Logout, token expiry and window changes invalidate results and late responses.
@@ -128,13 +151,15 @@ Deploying the ordinary portal template with its default access parameters
 does **not** opt into this permission; later access reconciliation must retain
 the separately approved network opt-in deliberately.
 
-For an approved detection-resource change, `deployDetections=true` prepares three
-disabled Scheduled Sentinel rules using `infra/detections/*.kql`:
+For an approved detection-resource change, `deployDetections=true` prepares four
+disabled Scheduled Sentinel rules using `infra/detections/*.kql`. Set the
+independently verified active `replacementGeneration` for Linux source IDs:
 
 | Candidate detection | Available source / lab threshold | Important boundary |
 |---|---|---|
 | Repeated local HMI login failures | At least 5 distinct `/login` POST HTTP 401 completions from one reported address in 5 minutes | Explicit utility/lab schema; duplicates deduplicated by EventId; intent/success and historical offline replay excluded; not Entra/MFA |
 | Repeated Windows operator login failures | At least 5 deduplicated Security Event 4625 records on the exact operator VM in 5 minutes | Uses the existing `Event` table, not an assumed `SecurityEvent` connector; no inferred account or attacker |
+| Repeated Linux SSH password failures | At least 5 deduplicated sshd `Failed password` records from one reported address on one current owned host in 5 minutes | Authentication facilities only; companion `Invalid user` records are not double-counted; no automatic compromise or account attribution |
 | Repeated firewall-denied OT access | At least 5 distinct legacy network-rule denials from one parsed IPv4 source to plant:502 or HMI:443/8443 in 5 minutes | Only canonical `AzureFirewallNetworkRule` to avoid duplicate AZFW-category counts; conservative timestamp/message deduplication; not all protocols, NSG drops or same-subnet traffic |
 
 These are deterministic candidate signals with initial lab thresholds, not a
@@ -144,6 +169,8 @@ late arrivals outside the scheduled window and split bursts can be missed.
 No entity association, automatic response, playbook or equipment control is
 configured. Enabled rules may create Sentinel alerts/incidents for human triage.
 Existing default Fusion rules are not edited.
+VPN records provide connection context; a normal connect/disconnect is not
+promoted into an attack or an inferred association with an HMI action.
 
 Rollout remains separate: review exact compiled artifact/diff and actual
 resource/principal bindings; preview the access/rules scopes independently;

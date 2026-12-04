@@ -37,7 +37,9 @@ class PrivateConnection(http.client.HTTPSConnection):
 def query_text(family, minutes):
     if type(minutes) is not int or not 1 <= minutes <= 60:
         raise ValueError("Query window outside bounds")
-    if family in security_evidence.CATEGORIES:
+    if family == "hmi":
+        family = "audit"
+    if family in ("windows", "linux", *security_evidence.CATEGORIES):
         return security_evidence.query_text(family, minutes)
     if family in ("process", "audit", "health"):
         selection = {
@@ -137,7 +139,7 @@ class MonitorEvidence:
 
     def security_snapshot(self, minutes):
         records, failures = [], set()
-        for family in security_evidence.CATEGORIES:
+        for family in security_evidence.FAMILIES:
             try:
                 rows = self.query(family, minutes)
                 now = datetime.now(timezone.utc)

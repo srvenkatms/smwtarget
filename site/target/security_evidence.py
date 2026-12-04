@@ -1,9 +1,9 @@
-"""Owned network diagnostics only; observations are not attack or impact findings."""
+"""Five owned security feeds; observations are not attack or impact findings."""
 import json
 import re
 from datetime import timedelta
 
-from .evidence import COLUMNS, SCOPE, SUBSCRIPTION, UTILITY, invalid_constant, utc
+from .evidence import COLUMNS, SCOPE, SUBSCRIPTION, UTILITY, VM_IDS, invalid_constant, normalize as normalize_evidence, utc
 
 PREFIX = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/"
 RESOURCES = {
@@ -18,11 +18,45 @@ CATEGORIES = {
             "IKEDiagnosticLog", "P2SDiagnosticLog"),
 }
 KINDS = {"firewall": "firewall-diagnostic", "vpn": "vpn-diagnostic"}
+FAMILIES = ("windows", "linux", "firewall", "vpn", "hmi")
+WINDOWS_EVENTS = (4624, 4625, 4634, 4672, 4688, 1102)
 
 
 def query_text(family, minutes):
-    if family not in CATEGORIES or type(minutes) is not int or not 1 <= minutes <= 60:
+    if family not in FAMILIES or type(minutes) is not int or not 1 <= minutes <= 60:
         raise ValueError("Unsupported bounded security query")
+    if family in ("windows", "linux"):
+        resources = {name: identifier for name, identifier in VM_IDS.items()
+                     if (name == "operator") == (family == "windows")}
+        identifiers = ",".join(json.dumps(value) for value in resources.values())
+        sources = ",".join(f"_ResourceId =~ {json.dumps(value)},{json.dumps(name)}"
+                           for name, value in resources.items())
+        selection = (
+            'Event\n| where EventLog == "Security" and EventID in ('
+            + ",".join(str(value) for value in WINDOWS_EVENTS) + ')\n'
+            '| extend Kind="windows-event", Payload=tostring(pack("computer", Computer, "eventId", EventID, '
+            '"log", EventLog, "message", substring(RenderedDescription, 0, 4096))), '
+            'IdentityFields=tostring(pack_array(Computer, EventID, EventLog, RenderedDescription, '
+            'tostring(column_ifexists("EventOriginId", ""))))'
+            if family == "windows" else
+            'Syslog\n| where Facility in~ ("auth", "authpriv") '
+            'or SeverityLevel in~ ("emerg", "alert", "crit", "err", "error", "warning") '
+            'or (ProcessName =~ "systemd" and (SyslogMessage contains "target-" or SyslogMessage contains "openplc"))\n'
+            '| extend Kind="syslog", Payload=tostring(pack("computer", Computer, "severity", SeverityLevel, '
+            '"facility", Facility, "process", ProcessName, "message", substring(SyslogMessage, 0, 4096))), '
+            'IdentityFields=tostring(pack_array(Computer, SeverityLevel, Facility, ProcessName, SyslogMessage))'
+        )
+        return f"""
+{selection}
+| where TimeGenerated between (ago({minutes}m) .. now()) and _ResourceId in~ ({identifiers})
+| extend IngestedAt=ingestion_time(), Source=case({sources},"unowned"),
+ EventId=hash_sha256(tostring(pack_array(_ResourceId, TimeGenerated, Kind, IdentityFields)))
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by TimeGenerated desc
+| project EventId, ObservedAt=TimeGenerated, IngestedAt, Source, Kind, Payload, ResourceId=_ResourceId
+"""
+    if family == "hmi":
+        raise ValueError("HMI security uses the existing audited evidence query")
     resources = {name: identifier for name, identifier in RESOURCES.items()
                  if (name == "firewall") == (family == "firewall")}
     identifiers = ",".join(json.dumps(value) for value in resources.values())
@@ -59,6 +93,27 @@ AzureDiagnostics
 
 
 def normalize(row, workspace, now, family):
+    if family in ("windows", "linux", "hmi"):
+        result = normalize_evidence(row, workspace, now)
+        if result["kind"] != {"windows": "windows-event", "linux": "syslog", "hmi": "hmi-audit"}[family]:
+            raise ValueError("Security evidence is outside its source family")
+        payload = result["payload"]
+        if family == "windows" and (
+                set(payload) != {"computer", "eventId", "log", "message"}
+                or type(payload["eventId"]) is not int or payload["eventId"] not in WINDOWS_EVENTS
+                or payload["log"] != "Security"
+                or any(not isinstance(payload[key], str) or len(payload[key]) > 4096
+                       for key in ("computer", "message"))):
+            raise ValueError("Unexpected selected Windows Security evidence")
+        if family == "linux" and (
+                set(payload) != {"computer", "severity", "facility", "process", "message"}
+                or not all(isinstance(value, str) and len(value) <= 4096 for value in payload.values())
+                or not (payload["facility"].casefold() in ("auth", "authpriv")
+                        or payload["severity"].casefold() in ("emerg", "alert", "crit", "err", "error", "warning")
+                        or payload["process"].casefold() == "systemd"
+                        and any(value in payload["message"].casefold() for value in ("target-", "openplc")))):
+            raise ValueError("Unexpected selected Linux security/service evidence")
+        return {**result, "family": family}
     if (family not in CATEGORIES or not isinstance(row, list) or len(row) != len(COLUMNS)
             or not all(isinstance(value, str) for value in row)):
         raise ValueError("Invalid security evidence row")
@@ -93,7 +148,7 @@ def normalize(row, workspace, now, family):
 
 def response(records, workspace, minutes, now, failures):
     coverage = []
-    for family in CATEGORIES:
+    for family in FAMILIES:
         matches = [record for record in records if record["family"] == family]
         coverage.append({
             "source": family,
@@ -113,7 +168,9 @@ def response(records, workspace, minutes, now, failures):
             "No records is not proof of health; unavailable is not an empty successful query.",
             "VPN diagnostics do not establish Entra identity or MFA for an HMI action.",
             "No native Defender/Perception findings or Sentinel incident adapter is enabled here.",
-            "Network evidence is not yet selectable in case drafts or mapped through IQ.",
+            "The integrated security slice is not yet selectable in case drafts or mapped through IQ.",
+            "Linux selection is authentication, warning/error severity and named Target/OpenPLC systemd service context, not all Syslog.",
+            "Configured Windows event IDs do not prove each OS audit policy is active or every event type has arrived.",
             "No attack, causal utility impact, automatic containment or equipment-control claim.",
         ],
     }

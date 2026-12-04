@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from target.evidence import UTILITY
+from target.evidence import UTILITY, VM_IDS
 from target.evidence_query import MonitorEvidence, SourceUnavailable, query_text
 from target import security_evidence as security
 from test_evidence import WORKSPACE
@@ -85,14 +85,65 @@ def test_network_failure_drops_whole_family_preserves_other_and_never_appears_he
             if failure == "denied":
                 raise SourceUnavailable("Fixture access denied")
             return [network_row(), []]
-        return [network_row("vpn-site")]
+        return [network_row("vpn-site")] if family == "vpn" else []
     monkeypatch.setattr(provider, "query", query)
     body = provider.security_snapshot(15)
-    assert calls == [("firewall", 15), ("vpn", 15)]
+    assert calls == [(family, 15) for family in security.FAMILIES]
     assert body["status"] == "partial" and body["sourceErrors"] == ["firewall"]
     assert [record["family"] for record in body["records"]] == ["vpn"]
-    assert body["coverage"][0]["status"] == "unavailable"
-    assert body["coverage"][1]["status"] == "records-returned"
+    coverage = {item["source"]: item["status"] for item in body["coverage"]}
+    assert coverage["firewall"] == "unavailable" and coverage["vpn"] == "records-returned"
+
+
+def host_row(family):
+    stamp = datetime.now(timezone.utc).isoformat()
+    payload = ({"computer": "fixture-operator", "eventId": 4625, "log": "Security", "message": "Fixture failed logon"}
+               if family == "windows" else
+               {"computer": "fixture-hmi", "severity": "info", "facility": "authpriv",
+                "process": "sshd", "message": "Fixture authentication record"})
+    source = "operator" if family == "windows" else "hmi"
+    return ["b" * 64, stamp, stamp, source, "windows-event" if family == "windows" else "syslog",
+            json.dumps(payload), VM_IDS[source]]
+
+
+@pytest.mark.parametrize("family", ["windows", "linux"])
+def test_security_host_feeds_preserve_native_scope_and_reject_non_security_noise(family):
+    now = datetime.now(timezone.utc)
+    row = host_row(family)
+    record = security.normalize(row, WORKSPACE, now, family)
+    assert record["family"] == family and record["sourceKind"] == "AzureMonitorHost"
+    row[-1] += "-foreign"
+    with pytest.raises(ValueError, match="owned"):
+        security.normalize(row, WORKSPACE, now, family)
+    row = host_row(family)
+    payload = json.loads(row[5])
+    if family == "windows":
+        payload["log"] = "Application"
+    else:
+        payload.update(facility="daemon", process="python3", message="ordinary sample", severity="info")
+    row[5] = json.dumps(payload)
+    with pytest.raises(ValueError, match="selected"):
+        security.normalize(row, WORKSPACE, now, family)
+
+
+def test_five_feeds_are_independent_and_hmi_reuses_audit_query(monkeypatch):
+    provider = MonitorEvidence(WORKSPACE, None)
+    calls = []
+    def query(family, minutes):
+        calls.append(family)
+        if family in ("windows", "linux"):
+            return [host_row(family)]
+        if family == "firewall":
+            raise SourceUnavailable("Fixture denied")
+        return []
+    monkeypatch.setattr(provider, "query", query)
+    body = provider.security_snapshot(30)
+    assert calls == list(security.FAMILIES)
+    assert {record["family"] for record in body["records"]} == {"windows", "linux"}
+    assert {item["source"] for item in body["coverage"]} == set(security.FAMILIES)
+    assert query_text("hmi", 30) == query_text("audit", 30)
+    assert "authpriv" in query_text("linux", 30)
+    assert "EventID in (" in query_text("windows", 30)
 
 
 def test_successful_empty_security_query_is_no_records_not_healthy(monkeypatch):

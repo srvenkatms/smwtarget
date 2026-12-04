@@ -13,6 +13,8 @@ param queryPrincipalId string = ''
 param deployDetections bool = false
 @description('Disabled by default, even when rule resources are deliberately created. Requires separate reviewed enablement/cost approval.')
 param enableDetections bool = false
+@allowed(['', 'r1', 'r2', 'r3'])
+param replacementGeneration string = ''
 
 var target = loadJsonContent('../config/environment.json')
 var approved = configurationApproved && !empty(approvalReference) && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
@@ -34,6 +36,7 @@ module detections 'security-detections.bicep' = if (deployDetections) {
   params: {
     workspaceName: workspaceName
     enabled: enableDetections
+    replacementGeneration: replacementGeneration
   }
 }
 output approval string = approvalReference

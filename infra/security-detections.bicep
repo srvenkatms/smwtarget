@@ -1,9 +1,12 @@
 param workspaceName string
 param enabled bool = false
+@allowed(['', 'r1', 'r2', 'r3'])
+param replacementGeneration string = ''
 
 var target = loadJsonContent('../config/environment.json')
 var operatorId = resourceId(target.resourceGroups[0], 'Microsoft.Compute/virtualMachines', 'vm-tgt-operator')
 var firewallId = resourceId(target.resourceGroups[0], 'Microsoft.Network/azureFirewalls', 'fw-site')
+var linuxIds = [for role in ['plant', 'hmi', 'gateway']: resourceId(target.resourceGroups[0], 'Microsoft.Compute/virtualMachines', 'vm-tgt-${role}${role != 'plant' && !empty(replacementGeneration) ? '-${replacementGeneration}' : ''}')]
 var rules = [
   {
     key: 'hmi-repeated-login-failure-v1'
@@ -18,6 +21,13 @@ var rules = [
     description: 'At least five selected Windows Security Event 4625 records on the owned operator VM in five minutes. Does not establish an attacker, account identity or utility impact; human triage required.'
     severity: 'Medium'
     query: replace(loadTextContent('detections/operator-login-failures.kql'), '__OPERATOR_RESOURCE_ID__', operatorId)
+  }
+  {
+    key: 'linux-repeated-login-failure-v1'
+    title: 'Target lab: repeated failed Linux SSH passwords'
+    description: 'At least five deduplicated sshd Failed password records from one reported address on one owned current-generation Linux host in five minutes. Does not count Invalid user companion messages; not confirmed compromise. Human triage required.'
+    severity: 'Medium'
+    query: replace(loadTextContent('detections/linux-login-failures.kql'), '__LINUX_VM_IDS__', string(linuxIds))
   }
   {
     key: 'firewall-denied-ot-access-v1'

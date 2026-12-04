@@ -93,19 +93,23 @@
         <div class="table-scroll"><table><thead><tr><th>Observed (UTC)</th><th>Source / kind</th><th>Evidence</th><th>Delivery / freshness</th></tr></thead><tbody id="activity-rows"></tbody></table></div>
         <p id="record-count">No query yet.</p>
       </article>
-      <article class="card"><h2>Firewall and VPN security signals</h2>
-        <p>Separate, read-only queries of the owned firewall and two VPN gateways in Log Analytics.
-          Requires a reviewed AzureDiagnostics read grant; no new connector or collection is enabled here.</p>
-        <button id="security-load" disabled>Load firewall and VPN logs</button>
-        <label>Diagnostic family <select id="security-family">
-          <option value="all">All network diagnostics</option>
+      <article class="card"><h2>Integrated security signals</h2>
+        <p>Separate, read-only queries of Windows Security, Linux authentication/service, firewall,
+          VPN and HMI audit evidence. Each feed has its own limit and failure state.
+          Firewall/VPN requires reviewed AzureDiagnostics access; no new connector or collection is enabled here.</p>
+        <button id="security-load" disabled>Load security signals</button>
+        <label>Evidence source <select id="security-family">
+          <option value="all">All five security feeds</option>
+          <option value="windows">Windows Security</option>
+          <option value="linux">Linux authentication / services</option>
           <option value="firewall">Firewall</option><option value="vpn">VPN</option>
+          <option value="hmi">HMI login / operator actions</option>
         </select></label>
         <p id="security-notice" class="notice" role="status" aria-live="polite">Not queried. These logs do not refresh automatically.</p>
         <div id="security-coverage"></div>
         <div class="table-scroll"><table><thead><tr><th>Observed / ingested (UTC)</th><th>Owned source / category</th>
           <th>Diagnostic evidence</th><th>Provenance / delivery</th></tr></thead><tbody id="security-rows"></tbody></table></div>
-        <p id="security-count">No network query yet.</p><p id="security-limitations"></p>
+        <p id="security-count">No security query yet.</p><p id="security-limitations"></p>
       </article>
       <article class="card"><h2>Perception and utility assessments</h2>
         <p><strong>Perception: unavailable.</strong> No live integration or imported finding is enabled. Native Defender findings also have no live adapter in this view.</p>

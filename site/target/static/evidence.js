@@ -24,29 +24,35 @@ const EvidenceView = (() => {
     return Number.isFinite(age) && age >= -60 && age <= (feed.kind === "heartbeat" ? 900 : 300) ? "fresh" : "stale";
   }
   function validateSecurity(body, minutes, workspace) {
-    const families = ["firewall", "vpn"];
+    const families = ["firewall", "hmi", "linux", "vpn", "windows"];
+    const kinds = {windows:"windows-event", linux:"syslog", firewall:"firewall-diagnostic", vpn:"vpn-diagnostic", hmi:"hmi-audit"};
+    const tables = {windows:"Event", linux:"Syslog", firewall:"AzureDiagnostics", vpn:"AzureDiagnostics", hmi:"TargetEvidence_CL"};
     if (!body || body.schemaVersion !== "1" || body.utilityId !== "utility-demo-001"
         || body.workspaceId !== workspace || body.windowMinutes !== Number(minutes)
         || !Number.isFinite(Date.parse(body.generatedAt))
-        || !Array.isArray(body.records) || body.records.length > 500
+        || !Array.isArray(body.records) || body.records.length > 1250
         || !Array.isArray(body.sourceErrors) || new Set(body.sourceErrors).size !== body.sourceErrors.length
         || !body.sourceErrors.every(family => families.includes(family))
         || body.status !== (body.sourceErrors.length ? "partial" : "queried")
-        || !Array.isArray(body.coverage) || body.coverage.length !== 2
-        || body.coverage.map(item => item.source).sort().join(",") !== "firewall,vpn"
+        || !Array.isArray(body.coverage) || body.coverage.length !== 5
+        || body.coverage.map(item => item.source).sort().join(",") !== families.join(",")
         || !Array.isArray(body.limitations) || !body.limitations.every(item => typeof item === "string"))
       throw new Error("Unexpected scoped security response");
     for (const record of body.records) {
-      if (!families.includes(record.family) || record.kind !== `${record.family}-diagnostic`
-          || body.sourceErrors.includes(record.family) || !/^[a-f0-9]{64}$/.test(record.eventId)
-          || record.sourceKind !== "AzureNetworkDiagnostic" || typeof record.sourceAssetId !== "string"
+      const network = ["firewall", "vpn"].includes(record.family);
+      const validId = record.family === "hmi" ? /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i : /^[a-f0-9]{64}$/;
+      if (!families.includes(record.family) || record.kind !== kinds[record.family]
+          || body.sourceErrors.includes(record.family) || !validId.test(record.eventId)
+          || record.sourceKind !== (network ? "AzureNetworkDiagnostic" : record.family === "hmi" ? "HmiAudit" : "AzureMonitorHost")
+          || typeof record.sourceAssetId !== "string"
           || !Number.isFinite(Date.parse(record.observedAt)) || !Number.isFinite(Date.parse(record.ingestedAt))
           || !["fresh", "stale"].includes(record.freshness) || !["timely", "delayed"].includes(record.delivery)
-          || !record.payload || Object.keys(record.payload).sort().join(",") !== "action,category,message,operation,sourceIp"
-          || !Object.values(record.payload).every(value => typeof value === "string" && value.length <= 4096)
+          || !record.payload || typeof record.payload !== "object" || Array.isArray(record.payload)
+          || network && (Object.keys(record.payload).sort().join(",") !== "action,category,message,operation,sourceIp"
+              || !Object.values(record.payload).every(value => typeof value === "string" && value.length <= 4096))
           || record.provenance?.service !== "AzureMonitor" || record.provenance.workspaceId !== workspace
-          || record.provenance.table !== "AzureDiagnostics" || record.provenance.recordId !== record.eventId)
-        throw new Error("Invalid network diagnostic evidence");
+          || record.provenance.table !== tables[record.family] || record.provenance.recordId !== record.eventId)
+        throw new Error("Invalid security evidence");
     }
     for (const coverage of body.coverage) {
       const count = body.records.filter(record => record.family === coverage.source).length;
@@ -200,9 +206,9 @@ if (typeof document !== "undefined") {
   function clearSecurity() {
     securityRevision++; securitySnapshot = null;
     el("security-rows").replaceChildren(); el("security-coverage").replaceChildren();
-    el("security-count").textContent = "No current network query.";
+    el("security-count").textContent = "No current security query.";
     el("security-limitations").textContent = "";
-    el("security-notice").textContent = "Not queried for this session/window. Network logs do not refresh automatically.";
+    el("security-notice").textContent = "Not queried for this session/window. Security logs do not refresh automatically.";
   }
   function renderSecurity() {
     if (!securitySnapshot) return;
@@ -210,7 +216,7 @@ if (typeof document !== "undefined") {
     const records = securitySnapshot.records.filter(record => family === "all" || record.family === family);
     el("security-rows").replaceChildren(...records.map(record => row([
       `${record.observedAt} / ${record.ingestedAt}`,
-      `${record.sourceAssetId} / ${record.payload.category}`,
+      `${record.family} / ${record.sourceAssetId} / ${record.payload.category || record.kind}`,
       JSON.stringify(record.payload),
       `${record.provenance.table} / ${record.eventId} / ${record.delivery} / ${record.freshness} at query time`
     ])));
@@ -219,7 +225,7 @@ if (typeof document !== "undefined") {
       paragraph.textContent = `${coverage.source}: ${coverage.status}; ${coverage.returnedRecords} returned${coverage.limitReached ? "; 250-row limit reached" : ""}.`;
       return paragraph;
     }));
-    el("security-count").textContent = `${records.length} displayed / ${securitySnapshot.records.length} returned network records. Not complete history or unique connections.`;
+    el("security-count").textContent = `${records.length} displayed / ${securitySnapshot.records.length} returned security records. Not complete history or unique connections.`;
     el("security-limitations").textContent = securitySnapshot.limitations.join(" ");
   }
   async function loadSecurity() {
@@ -228,11 +234,11 @@ if (typeof document !== "undefined") {
     clearSecurity();
     const revision = securityRevision, admittedGeneration = generation, minutes = el("window").value;
     securityBusy = true; syncIQ();
-    el("security-notice").textContent = "Querying owned network diagnostics...";
+    el("security-notice").textContent = "Querying five owned security feeds...";
     try {
       const response = await fetch(`/api/utilities/utility-demo-001/security?windowMinutes=${encodeURIComponent(minutes)}`, {
         headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
-        signal:AbortSignal.timeout(65000)
+        signal:AbortSignal.timeout(125000)
       });
       if (generation !== admittedGeneration || revision !== securityRevision || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during security lookup."); return; }
@@ -247,7 +253,7 @@ if (typeof document !== "undefined") {
       el("security-notice").textContent = `${body.status === "partial" ? `PARTIAL / unavailable: ${body.sourceErrors.join(", ")}. ` : ""}Queried at ${body.generatedAt}. Historical snapshot; no automatic refresh or attack/health verdict.`;
     } catch (error) {
       if (generation !== admittedGeneration || revision !== securityRevision) return;
-      clearSecurity(); el("security-notice").textContent = `Network evidence unavailable: ${error.message}`;
+      clearSecurity(); el("security-notice").textContent = `Security evidence unavailable: ${error.message}`;
     } finally {
       securityBusy = false; syncIQ();
     }
@@ -613,7 +619,7 @@ if (typeof document !== "undefined") {
   });
   const views = {
     process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
-    security: ["Security & activity", "Audited HMI actions, selected host evidence and separately queried firewall/VPN diagnostics."],
+    security: ["Security & activity", "Five existing feeds: Windows Security, Linux authentication/services, firewall, VPN and HMI actions."],
     iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
     knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],
     case: ["Case drafts", "Prepare a source-cited packet for human review. Drafts are not saved or sent."]
