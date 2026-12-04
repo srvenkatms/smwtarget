@@ -132,6 +132,40 @@ context. No customer, billing, ERP, work-order, maintenance-system or financial
 impact feed is collected. The operational data above is not a full business
 data platform or automatic utility-impact assessment.
 
+### Historical security records during a compute pause
+
+Already-ingested records reside in Azure Log Analytics independently of the
+utility VMs and firewall. Stopping/deallocating those sources does not delete
+their stored history. Windows uses `Event`, Linux uses `Syslog`, firewall and
+VPN use `AzureDiagnostics`, and HMI audit uses `TargetEvidence_CL`.
+
+Read-only Azure verification at **22:39 UTC December 4** confirmed records for
+all five feeds in the preceding 24 hours while all six site VMs were deallocated
+and the firewall had successfully deallocated with empty IP configurations.
+The four tables each had **30-day Analytics retention and 30-day total
+retention**, with no additional archive period. Workspace and custom-table
+30-day retention are declared in `infra/workspace.bicep` and `infra/data.bicep`;
+native tables currently inherit workspace retention.
+This proves existing historical records are queryable while sources are off,
+not that every final event was uploaded before shutdown or that data is kept
+indefinitely. Locally queued/unuploaded events are not cloud evidence; inspect
+and drain available collection queues before a planned stop when possible.
+VPN gateways remain running and may continue producing connection diagnostics.
+
+**The current Target UI/API security window is only 1-60 minutes.** This is a
+query/display bound, not a deletion setting or the retention period. Use the
+workspace's Log Analytics / Sentinel Logs with a longer time range to inspect
+older records. No broader historical Target browser/API view is implemented by
+this verification. An empty current-hour view must not be interpreted as lost
+history, healthy equipment or the absence of threats.
+
+Retain the workspace and evidence stores during ordinary cost-saving pauses.
+Deleting/purging them or destroying their resource groups is different from
+VM/firewall deallocation. Retention is not an independent backup; destruction
+and restoration still require the separately reviewed export/restore plan.
+Longer retention or archival would require an explicit policy/cost decision;
+none was enabled or shortened for this check.
+
 The new authenticated endpoint is
 `GET /api/utilities/utility-demo-001/security?windowMinutes=15`. It uses the same
 private HTTPS, delegated reader, tenant/utility authorization and
