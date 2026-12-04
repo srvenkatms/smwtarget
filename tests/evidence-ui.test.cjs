@@ -39,7 +39,8 @@ async function browser() {
     if (!nodes.has(id)) {
       const classes = new Set();
       nodes.set(id, {textContent:"", hidden:false, disabled:false,
-        value:["case-title", "case-summary"].includes(id) ? "" : "15", children:[], events:{}, attributes:{},
+        value:id === "security-family" ? "all" : ["case-title", "case-summary"].includes(id) ? "" : "15",
+        children:[], events:{}, attributes:{},
         classList:{toggle:(name, active) => active ? classes.add(name) : classes.delete(name),
           contains:name => classes.has(name)},
         replaceChildren(...children) { this.children = children; },
@@ -57,7 +58,8 @@ async function browser() {
   };
   const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null,
     iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket(),
-    knowledgePending:false, knowledgeResolve:null};
+    knowledgePending:false, knowledgeResolve:null,
+    securityPending:false, securityResolve:null, securityPacket:securityPacket()};
   const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
     clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope",
     workspaceId:"11111111-1111-4111-8111-111111111111"};
@@ -77,6 +79,12 @@ async function browser() {
       if (path === "/portal-config") return response(config);
       if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`)
         return response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
+      if (path.startsWith("/api/utilities/utility-demo-001/security?")) {
+        const result = {...response(state.securityPacket),
+          ok:state.securityPacket.sourceErrors.length === 0, status:state.securityPacket.sourceErrors.length ? 503 : 200};
+        if (state.securityPending) return new Promise(resolve => { state.securityResolve = () => resolve(result); });
+        return result;
+      }
       if (path === "/api/utilities/utility-demo-001/knowledge-candidates") {
         const candidate = {utilityId:"utility-demo-001", reviewState:"review-required",
           approvalVerified:false, publicationAuthorized:false, references:[],
@@ -145,6 +153,64 @@ function iqPacket() {
     queryPlan:{workspaceId, windowMinutes:15, perFamilyLimit:250, ingestionScan:"P1D",
       kql:{process:"fixture bounded KQL", audit:"fixture bounded KQL", health:"fixture bounded KQL", hosts:"fixture bounded KQL"}}};
 }
+
+function securityPacket() {
+  const workspaceId = "11111111-1111-4111-8111-111111111111", eventId = "a".repeat(64);
+  return {schemaVersion:"1", utilityId:"utility-demo-001", workspaceId, windowMinutes:15,
+    generatedAt:new Date(now).toISOString(), status:"partial", sourceErrors:["vpn"],
+    records:[{eventId, family:"firewall", kind:"firewall-diagnostic", sourceKind:"AzureNetworkDiagnostic",
+      sourceAssetId:"/fixture-owned-firewall", observedAt:new Date(now).toISOString(), ingestedAt:new Date(now).toISOString(),
+      freshness:"fresh", delivery:"timely",
+      payload:{category:"AzureFirewallNetworkRule", action:"Deny", sourceIp:"", operation:"",
+        message:"<script>untrusted diagnostic</script>"},
+      provenance:{service:"AzureMonitor", workspaceId, table:"AzureDiagnostics", recordId:eventId}}],
+    coverage:[{source:"firewall", status:"records-returned", returnedRecords:1, limitReached:false},
+      {source:"vpn", status:"unavailable", returnedRecords:0, limitReached:false}],
+    limitations:["Fixture only; not live evidence."]};
+}
+
+test("security results reject cross-workspace, wrong window, fabricated health and foreign table contracts", () => {
+  const body = securityPacket(), workspace = body.workspaceId;
+  assert.equal(view.validateSecurity(body, "15", workspace), body);
+  assert.throws(() => view.validateSecurity(body, "30", workspace));
+  assert.throws(() => view.validateSecurity(body, "15", "foreign-workspace"));
+  const wrongCoverage = structuredClone(body); wrongCoverage.coverage[1].status = "healthy";
+  assert.throws(() => view.validateSecurity(wrongCoverage, "15", workspace));
+  const wrongTable = structuredClone(body); wrongTable.records[0].provenance.table = "SecurityAlert";
+  assert.throws(() => view.validateSecurity(wrongTable, "15", workspace));
+});
+
+test("network queries are explicit, safely render partial evidence and never hide HMI activity", async () => {
+  const b = await browser();
+  assert.equal(b.state.calls.filter(call => call.path.includes("/security?")).length, 0);
+  const activity = b.element("activity-rows").children;
+  await b.element("security-load").events.click();
+  assert.match(b.element("security-notice").textContent, /PARTIAL.*vpn/);
+  assert.equal(b.element("security-rows").children.length, 1);
+  const row = b.element("security-rows").children[0];
+  assert.match(row.children[2].textContent, /<script>untrusted diagnostic<\/script>/);
+  assert.equal(row.children[2].innerHTML, undefined);
+  assert.equal(b.element("activity-rows").children, activity);
+  b.element("security-family").value = "vpn"; b.element("security-family").events.change();
+  assert.equal(b.element("security-rows").children.length, 0);
+  assert.match(b.element("security-count").textContent, /0 displayed \/ 1 returned/);
+  b.element("sign-out").events.click();
+  assert.equal(b.element("security-rows").children.length, 0);
+  assert.equal(b.element("security-load").disabled, true);
+});
+
+test("old network responses cannot repopulate after logout or selected-window change", async () => {
+  for (const action of ["logout", "window"]) {
+    const b = await browser(); b.state.securityPending = true;
+    const pending = b.element("security-load").events.click();
+    await settle();
+    if (action === "logout") b.element("sign-out").events.click();
+    else { b.element("window").value = "30"; b.element("window").events.change(); }
+    b.state.securityResolve(); await pending;
+    assert.equal(b.element("security-rows").children.length, 0);
+    assert.doesNotMatch(b.element("security-notice").textContent, /Queried at/);
+  }
+});
 
 test("document review uploads transient source and displays literal results only as text", async () => {
   const b = await browser();

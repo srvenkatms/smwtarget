@@ -1,5 +1,11 @@
 # Small Water Utility Target
 
+**Security-signals increment (source only):** bounded firewall/VPN visibility in
+Target, opt-in scoped log access and disabled-by-default Sentinel detections are
+implemented in [the security increment](docs/evidence-portal.md#security-signals-increment-source-ready-rollout-not-authorized).
+This does not deploy over the running lab, enable paid connectors, grant tenant
+permissions, change PLC controls or copy telemetry into Cosmos.
+
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
 are deployed; Search schema and reviewed context are initialized, and actual

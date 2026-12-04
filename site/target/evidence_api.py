@@ -167,6 +167,24 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             abort(503, "IQ context/evidence lookup unavailable or invalid; no sample fallback")
         return jsonify(body), 503 if body["sourceErrors"] else 200
 
+    @app.get("/api/utilities/<utility>/security")
+    def network_security(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if set(request.args) - {"windowMinutes"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
+            abort(400, "Only one bounded windowMinutes parameter is accepted")
+        try:
+            minutes = bounded_minutes(request.args.get("windowMinutes", "15"))
+        except ValueError as error:
+            LOG.warning("Rejected out-of-contract security query")
+            abort(400, str(error))
+        try:
+            body = provider.security_snapshot(minutes)
+        except AzureError:
+            LOG.exception("Security evidence authorization unavailable")
+            abort(503, "Security evidence authorization unavailable; no credential fallback")
+        return jsonify(body), 503 if body["sourceErrors"] else 200
+
     @app.post("/api/utilities/<utility>/knowledge-candidates")
     def knowledge_extract(utility):
         if utility != UTILITY:

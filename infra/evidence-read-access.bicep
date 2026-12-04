@@ -1,5 +1,22 @@
 param principalId string
 param workspaceName string
+@description('Separate reviewed opt-in; default evidence deployments do not add network-diagnostic access.')
+param includeNetworkDiagnostics bool = false
+
+var target = loadJsonContent('../config/environment.json')
+var firewallId = resourceId(target.resourceGroups[0], 'Microsoft.Network/azureFirewalls', 'fw-site')
+var siteVpnId = resourceId(target.resourceGroups[0], 'Microsoft.Network/virtualNetworkGateways', 'vpn-site')
+var cloudVpnId = resourceId(target.resourceGroups[2], 'Microsoft.Network/virtualNetworkGateways', 'vpn-cloud')
+var networkCondition = includeNetworkDiagnostics ? replace(replace(replace('''
+        OR (
+          @Resource[Microsoft.OperationalInsights/workspaces/tables:name] StringEquals 'AzureDiagnostics'
+          AND (
+            @Resource[Microsoft.OperationalInsights/workspaces/tables/record:_ResourceId<$key_case_sensitive$>] StringEqualsIgnoreCase '__FIREWALL_ID__'
+            OR @Resource[Microsoft.OperationalInsights/workspaces/tables/record:_ResourceId<$key_case_sensitive$>] StringEqualsIgnoreCase '__SITE_VPN_ID__'
+            OR @Resource[Microsoft.OperationalInsights/workspaces/tables/record:_ResourceId<$key_case_sensitive$>] StringEqualsIgnoreCase '__CLOUD_VPN_ID__'
+          )
+        )
+''', '__FIREWALL_ID__', firewallId), '__SITE_VPN_ID__', siteVpnId), '__CLOUD_VPN_ID__', cloudVpnId) : ''
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: workspaceName
@@ -27,7 +44,7 @@ resource grant 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     principalType: 'ServicePrincipal'
     roleDefinitionId: role.id
     conditionVersion: '2.0'
-    condition: '''
+    condition: replace('''
     (
       !(ActionMatches{'Microsoft.OperationalInsights/workspaces/tables/data/read'})
       OR
@@ -37,9 +54,10 @@ resource grant 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
           AND @Resource[Microsoft.OperationalInsights/workspaces/tables/record:UtilityId<$key_case_sensitive$>] StringEquals 'utility-demo-001'
         )
         OR @Resource[Microsoft.OperationalInsights/workspaces/tables:name] ForAllOfAnyValues:StringEquals {'Heartbeat', 'Syslog', 'Event'}
+        __NETWORK_CONDITION__
       )
     )
-    '''
+    ''', '__NETWORK_CONDITION__', networkCondition)
   }
 }
 output assignmentId string = grant.id

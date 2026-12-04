@@ -9,6 +9,7 @@ import ssl
 import uuid
 
 from .evidence import COLUMNS, UTILITY, VM_IDS, normalize, response
+from . import security_evidence
 
 HOST = "api.loganalytics.azure.com"
 SCOPE = "https://api.loganalytics.io/.default"
@@ -36,6 +37,8 @@ class PrivateConnection(http.client.HTTPSConnection):
 def query_text(family, minutes):
     if type(minutes) is not int or not 1 <= minutes <= 60:
         raise ValueError("Query window outside bounds")
+    if family in security_evidence.CATEGORIES:
+        return security_evidence.query_text(family, minutes)
     if family in ("process", "audit", "health"):
         selection = {
             "process": '(Source == "plant" and Kind == "process")',
@@ -131,3 +134,17 @@ class MonitorEvidence:
                 LOG.exception("Evidence source failed validation/query: %s", family)
                 failures.add(family)
         return response(records, self.workspace, minutes, now, failures)
+
+    def security_snapshot(self, minutes):
+        records, failures = [], set()
+        for family in security_evidence.CATEGORIES:
+            try:
+                rows = self.query(family, minutes)
+                now = datetime.now(timezone.utc)
+                normalized = [security_evidence.normalize(row, self.workspace, now, family) for row in rows]
+                records.extend(normalized)
+            except (SourceUnavailable, ValueError, TypeError, KeyError):
+                LOG.exception("Security evidence source unavailable or invalid: %s", family)
+                failures.add(family)
+        return security_evidence.response(
+            records, self.workspace, minutes, datetime.now(timezone.utc), failures)

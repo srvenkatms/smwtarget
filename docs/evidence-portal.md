@@ -60,8 +60,130 @@ source errors and HTTP 503, never an empty healthy result.
 
 Native Defender and Perception are explicitly **unavailable** in this API.
 Existing native acceptance does not supply a live adapter, a new connector,
-export authorization, or a Perception finding. Entra/MFA/VPN feeds and utility
-assessments are also explicitly unavailable/not implemented.
+export authorization, or a Perception finding. Entra/MFA correlation and utility
+assessments remain unavailable/not implemented. The separate network-diagnostic
+increment below does not add native findings or identity correlation.
+
+## Security signals increment: source ready, rollout not authorized
+
+Most of this increment is Azure-side configuration and the read-only Target
+application, **not PLC/HMI control changes**. The existing collector already
+supplies process and HMI audit; AMA supplies selected Windows `Event` and Linux
+`Syslog`; existing firewall/VPN diagnostic settings supply `AzureDiagnostics`.
+Do not install duplicate agents/connectors to obtain those same feeds.
+Cosmos remains versioned context, not a periodic telemetry/security-log copy.
+
+The new authenticated endpoint is
+`GET /api/utilities/utility-demo-001/security?windowMinutes=15`. It uses the same
+private HTTPS, delegated reader, tenant/utility authorization and
+private-address-pinned Monitor transport as the existing evidence endpoint.
+It accepts one 1-60-minute window, no resource IDs or arbitrary client KQL.
+Two fixed families independently query only the owned `fw-site`, `vpn-site` and
+`vpn-cloud` resources. Source, exact resource, category, payload bounds and UTC
+timestamps are revalidated. Each returned record preserves observed/ingested
+times, table/workspace, resource ID and a deterministic selected-field record
+fingerprint; it is not presented as a native Defender finding.
+Legacy messages and a labeled projection of structured AZFW protocol,
+destination, action, DNS and rule fields are supported; structured records do
+not silently become blank messages just because they lack `msg_s`.
+
+**Security & activity → Load firewall and VPN logs** explicitly requests these
+two feeds. It does not add background queries. A separate table and family
+filter keep firewall volume from displacing HMI intent/completion records.
+All returned rows are available, at most 250 per family/500 total. Reaching a
+limit is disclosed, not treated as complete history. Overlapping legacy/new
+diagnostic categories are retained as source records, not counted as distinct
+connections or attacks. Query failures discard that entire family and return
+explicit partial coverage/HTTP 503 while preserving the other family.
+Successful empty queries mean `no-records-in-window`, never healthy.
+Raw diagnostic text is rendered as text, not HTML or instructions.
+Logout, token expiry and window changes invalidate results and late responses.
+Freshness is labeled **at query time**; this view is a historical snapshot.
+
+Network records are not yet imported into IQ/case drafts, mapped to physical
+assets, correlated with Entra/MFA, or promoted into attack/impact findings.
+The existing four-family IQ/case contracts and their authorization are unchanged.
+Native Sentinel incidents/alerts still need a separately reviewed read adapter;
+creating analytics rules does not make their results appear in Target.
+
+### Declarative Azure changes and approval gates
+
+`infra/security-configuration.bicep` is an additional checksum-packaged Bicep
+entry point. `configurationApproved=false`, `deployNetworkReadAccess=false`,
+`deployDetections=false` and `enableDetections=false` are the defaults.
+It requires the exact configured tenant/subscription and an explicit new
+approval reference; **an expired startup/maintenance approval is not sufficient**.
+It does not start/stop VMs, modify routes, enable a connector, change equipment,
+grant tenant roles, create licensing, or deploy application software.
+
+For an approved access-only change, use the actual independently read workspace
+name and adopted Target API managed-identity principal. The existing conditional
+workspace reader assignment gets an opt-in `AzureDiagnostics` clause restricted
+by the case-sensitive `_ResourceId` dictionary key to the three owned resources,
+with case-insensitive ARM-ID comparison. Existing process/host permissions are
+preserved. There is no workspace-wide Reader grant or security-table wildcard.
+The record-condition service behavior and exact identity still require actual
+read/foreign-resource denial checks after an approved preview and deployment.
+Deploying the ordinary portal template with its default access parameters
+does **not** opt into this permission; later access reconciliation must retain
+the separately approved network opt-in deliberately.
+
+For an approved detection-resource change, `deployDetections=true` prepares three
+disabled Scheduled Sentinel rules using `infra/detections/*.kql`:
+
+| Candidate detection | Available source / lab threshold | Important boundary |
+|---|---|---|
+| Repeated local HMI login failures | At least 5 distinct `/login` POST HTTP 401 completions from one reported address in 5 minutes | Explicit utility/lab schema; duplicates deduplicated by EventId; intent/success and historical offline replay excluded; not Entra/MFA |
+| Repeated Windows operator login failures | At least 5 deduplicated Security Event 4625 records on the exact operator VM in 5 minutes | Uses the existing `Event` table, not an assumed `SecurityEvent` connector; no inferred account or attacker |
+| Repeated firewall-denied OT access | At least 5 distinct legacy network-rule denials from one parsed IPv4 source to plant:502 or HMI:443/8443 in 5 minutes | Only canonical `AzureFirewallNetworkRule` to avoid duplicate AZFW-category counts; conservative timestamp/message deduplication; not all protocols, NSG drops or same-subnet traffic |
+
+These are deterministic candidate signals with initial lab thresholds, not a
+production-tuned correlation engine. A normal setpoint change is not an attack.
+Each rule runs every five minutes over five minutes when separately enabled;
+late arrivals outside the scheduled window and split bursts can be missed.
+No entity association, automatic response, playbook or equipment control is
+configured. Enabled rules may create Sentinel alerts/incidents for human triage.
+Existing default Fusion rules are not edited.
+
+Rollout remains separate: review exact compiled artifact/diff and actual
+resource/principal bindings; preview the access/rules scopes independently;
+obtain authorization for any grants, image publication/application revision and
+later detector enablement; verify the new private endpoint with the **actual API
+identity**, source failure/denial states and human sign-in. Test candidate
+detections using synthetic **query-local datatables**, not live failed-logon
+bursts, firewall changes or equipment commands. Review log volume, table plans,
+retention, query/ingestion/Sentinel costs and alert noise before enablement.
+Budget alerts are not a spending cap. No live rollout is implied by these files.
+
+### Entra and Defender readiness: still separate
+
+The December 4 read-only inventory found actual selected host, firewall and VPN
+rows, zero configured Sentinel data connectors and the default Fusion rule.
+The presence of `SigninLogs`, `AuditLogs`, `SecurityAlert`, `SecurityIncident` or
+`Device*` table schemas did not establish current ingestion; no rows were returned
+for those families in the bounded inventory window. Zero alerts is not proof of
+health. Successful private queries by the existing CLI reader do **not** establish
+Target managed-identity access or a deployed UI.
+
+Before any new connector, an authorized administrator must verify:
+
+| Source | Documented requirements / actual acceptance still needed |
+|---|---|
+| Entra sign-in and audit | For the Sentinel connector, Microsoft documents Sentinel Contributor on the workspace, Security Administrator or equivalent on the tenant, and Entra diagnostic-setting read/write. Sign-in ingestion requires Entra ID P1/P2; other log types have their own licensing (ordinary audit can use a Free/O365 license; risky service-principal feeds require Workload ID Premium). Verify the intended licensed users/features, permitted categories, tenant-data export and costs; never infer readiness from one successful MFA sign-in. |
+| Defender XDR alerts/incidents | Microsoft documents a valid Defender XDR license, Security Administrator or equivalent in the source tenant, workspace read/write, the XDR solution and same-tenant membership for connector changes. Check whether Defender-portal onboarding already manages the connector before attempting manual configuration or duplicating component connectors. |
+| Defender advanced hunting / `Device*` | Raw event collection is a separate choice from incident/alert synchronization. Verify supported products, licensed/onboarded devices, exact tables, connector configuration, volume and costs. A ready VM Defender extension proves neither XDR ingestion nor an active Target findings adapter. |
+| Native Defender for Cloud | Check the actual subscription plan, supported OS/onboarding and intended alert export/connector independently. Do not equate paid Defender for Servers, MDE/XDR entitlements, Sentinel onboarding and data collection. |
+
+Entitlement, admin authorization, tenant export approval and actual current
+findings remain **unverified prerequisites**, not simulated successes or grants
+this increment makes. Minimize categories and retention after review; installing
+new paid/security services, tenant-wide permissions and Perception remain gated.
+
+Microsoft prerequisites checked against
+[Entra ID to Sentinel](https://learn.microsoft.com/en-us/azure/sentinel/connect-azure-active-directory)
+and [Defender XDR to Sentinel](https://learn.microsoft.com/en-us/azure/sentinel/connect-microsoft-365-defender).
+Consult the current product docs and tenant configuration before live changes;
+license availability and roles are not inferred from these repository files.
 
 ## Connected IQ context and history: source only
 

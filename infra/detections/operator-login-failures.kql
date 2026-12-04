@@ -1,0 +1,8 @@
+Event
+| where TimeGenerated > ago(5m)
+| where _ResourceId =~ "__OPERATOR_RESOURCE_ID__" and EventLog == "Security" and EventID == 4625
+| extend EvidenceId=hash_sha256(strcat(_ResourceId, "|", TimeGenerated, "|", tostring(column_ifexists("EventOriginId", "")), "|", RenderedDescription))
+| summarize arg_max(TimeGenerated, *) by EvidenceId
+| summarize FailedAttempts=count(), FirstObserved=min(TimeGenerated), LastObserved=max(TimeGenerated) by Computer
+| where FailedAttempts >= 5
+| project TimeGenerated=LastObserved, FirstObserved, Computer, FailedAttempts
