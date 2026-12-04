@@ -66,6 +66,36 @@ increment below does not add native findings or identity correlation.
 
 ## Security signals increment: five existing feeds
 
+**Deployed December 4, 2026.** The owner-approved app-only rollout of source
+`80c7b60185ee2cfa0f2e88f48b5c3876a87ce1d0` reached ready revision
+`ca-swutgt-evidence--0000005`. The immutable image is
+`target-runtime@sha256:3fb0ce7b9297be0be5ba02de1edfe99f9cb602a235bdd09230ba805378c988f6`;
+the exact-source image workflow, including actual OpenPLC validation, succeeded.
+App identities, private ingress, all nine environment bindings, resources,
+scaling and probes were independently verified unchanged.
+The scoped read condition and four **disabled** candidate rules were deployed;
+the existing native Fusion rule was unchanged.
+
+At 18:49 UTC, read-only queries inside the deployed app using its own
+system-assigned identity returned 94 Windows, 250 Linux, 250 firewall and 67 VPN
+records in a 60-minute window, with no source errors. Linux/firewall hit their
+individual limits. HMI correctly returned no records in that window; a separate
+count-only check found eight permitted HMI audit records in the last day.
+This is not continuous feed-health assurance: an earlier query had a transient
+Windows source failure, and initial network visibility lagged the permission
+update. Partial failures remain explicit; they are not silently empty sources.
+
+The private page and committed JavaScript were checked against the live
+revision. Missing and invalid bearer tokens returned HTTP 401 on the security
+endpoint. Count-only scope checks returned no excluded network resources, but
+the control reader also found none in that period, so **denial against an
+existing foreign-resource record remains unproven**. Human authenticated browser
+acceptance remains separate. No credentials were submitted or exported.
+Refresh the existing Target page, sign in if needed, select **Security & activity**,
+choose the evidence window, then **Load security signals**. The source filter
+does not issue another query. Native Sentinel incident display, detector
+enablement/tuning and full POC acceptance are not implied by this rollout.
+
 Most of this increment is Azure-side configuration and the read-only Target
 application, **not PLC/HMI control changes**. The existing collector already
 supplies process and HMI audit; AMA supplies selected Windows `Event` and Linux
@@ -145,8 +175,10 @@ workspace reader assignment gets an opt-in `AzureDiagnostics` clause restricted
 by the case-sensitive `_ResourceId` dictionary key to the three owned resources,
 with case-insensitive ARM-ID comparison. Existing process/host permissions are
 preserved. There is no workspace-wide Reader grant or security-table wildcard.
-The record-condition service behavior and exact identity still require actual
-read/foreign-resource denial checks after an approved preview and deployment.
+For each new principal or recreation, verify actual reads and foreign-resource
+denial after the approved preview/deployment; control-plane success is not
+proof of data access. The dated rollout note records the current read proof
+and remaining populated-foreign-record test limitation.
 Deploying the ordinary portal template with its default access parameters
 does **not** opt into this permission; later access reconciliation must retain
 the separately approved network opt-in deliberately.

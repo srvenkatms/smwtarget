@@ -1,11 +1,13 @@
 # Small Water Utility Target
 
-**Security-signals increment (source only):** bounded firewall/VPN visibility in
-Target alongside Windows/Linux/HMI source filters, opt-in scoped log access and
-disabled-by-default Sentinel detections are implemented in
+**Security-signals increment deployed (December 4):** bounded Windows, Linux,
+firewall, VPN and HMI visibility, source filters and scoped log access are live
+in Target. Reads using the actual app managed identity are verified. Four
+Sentinel candidate rules are created but **remain disabled**. See
 [the security increment](docs/evidence-portal.md#security-signals-increment-five-existing-feeds).
-This does not deploy over the running lab, enable paid connectors, grant tenant
-permissions, change PLC controls or copy telemetry into Cosmos.
+The app-only rollout preserved identities, private ingress and configuration.
+It did not enable new connectors, grant tenant permissions, change utility VMs
+or PLC controls, or copy telemetry into Cosmos. Full POC acceptance remains open.
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
