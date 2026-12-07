@@ -426,6 +426,10 @@ Optional procedure references and settings-file backup/restore are collapsed.
 The inactive cloud page hides the unavailable review/publish controls and shows
 plain-language save status and a readable recent-changes list. Switching utilities
 or reloading warns before discarding unsaved edits.
+Save failures and unfinished-form errors include their reason beside **Save changes**,
+not only above the long form. A version conflict explains that newer settings
+already exist and asks the operator to copy edits before reloading; the page does
+not automatically reload, retry or overwrite a newer draft.
 
 The guided screen was deployed as an image-only update; existing access grants,
 identity, ingress, resources, probes and scaling were preserved. In the signed-in

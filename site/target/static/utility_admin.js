@@ -236,6 +236,13 @@ if (typeof document !== "undefined") (() => {
   let config, token = "", expiry = 0, assignments = [], current = null, dirty = false, busy = false, loaded = false;
   let selectedController;
   const note = message => { el("status").textContent = message; };
+  const saveError = error => {
+    const message = error.status === 409
+      ? "A newer version of these settings is already saved. Copy your edits before reloading."
+      : error.message;
+    el("save-state").textContent = `Save needs attention: ${message}`;
+    note(`${message} Your edits are still on this page. Copy them before reloading to check the saved settings.`);
+  };
   const changed = () => { dirty = true; el("save-state").textContent = "Unsaved changes"; buttons(); };
   const editors = UtilityAdministration.createEditors(document, changed, note);
   const permissions = () => assignments.find(item => item.utilityId === selection.utility)?.permissions || [];
@@ -374,8 +381,7 @@ if (typeof document !== "undefined") (() => {
     } catch (error) {
       if (selection.accepts(ticket)) {
         dirty = true;
-        el("save-state").textContent = "Changes not saved";
-        note(`${error.message} Reload saved settings and check them before trying again.`);
+        saveError(error);
       }
     } finally { busy = false; el("utility").disabled = !token; buttons(); }
   }
@@ -455,7 +461,7 @@ if (typeof document !== "undefined") (() => {
   });
   el("configuration").addEventListener("submit", event => {
     event.preventDefault();
-    try { mutate(current ? "save" : "create", formValue()); } catch (error) { note(error.message); }
+    try { mutate(current ? "save" : "create", formValue()); } catch (error) { saveError(error); }
   });
   el("approve").addEventListener("click", () => mutate("approve"));
   el("publish").addEventListener("click", () => mutate("publish"));

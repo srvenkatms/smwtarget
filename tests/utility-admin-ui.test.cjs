@@ -104,7 +104,10 @@ async function browser(cloud = false, draft = initial("utility-01")) {
           utilityId, permissions: ["view", "edit", "approve", "publish"],
         }))});
       if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(packet("utility-01"))); });
-      if (state.failure) return {ok: false, status: 503, json: async () => ({error: "Storage unavailable"})};
+      if (state.failure) {
+        const failure = state.failure === true ? {status: 503, error: "Storage unavailable"} : state.failure;
+        return {ok: false, status: failure.status, json: async () => ({error: failure.error})};
+      }
       if (options.body) {
         const body = JSON.parse(options.body), utility = path.split("/").at(-2);
         return response({...packet(utility), revision: 2, draft: body.configuration});
@@ -174,6 +177,45 @@ test("mounted cloud script saves disabled drafts on the mounted API without publ
   assert.equal(JSON.parse(save.options.body).configuration.monitoring.enabled, false);
   assert.match(b.element("status").textContent, /changes have been saved/);
   assert.equal(b.element("publish").disabled, true);
+});
+
+test("failed save shows the actual reason beside Save and preserves edited fields", async () => {
+  const b = await browser(true, configured());
+  b.element("maintenance").value = "Water tank inspection planned for 8 December.";
+  b.element("configuration").events.input();
+  b.state.failure = true;
+  b.element("configuration").events.submit({preventDefault() {}});
+  await settle(); await settle();
+  assert.equal(b.element("save-state").textContent, "Save needs attention: Storage unavailable");
+  assert.match(b.element("status").textContent, /Copy them before reloading/);
+  assert.equal(b.element("maintenance").value, "Water tank inspection planned for 8 December.");
+  assert.equal(controls(b.element("assets"), "Lowest normal value")[0].value, "10");
+  assert.equal(b.element("editor").disabled, false);
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/save")).length, 1);
+});
+
+test("unfinished form explains the correction beside Save without sending a write", async () => {
+  const b = await browser(true, configured());
+  controls(b.element("assets"), "Lowest normal value")[0].value = "99";
+  b.element("configuration").events.submit({preventDefault() {}});
+  assert.match(b.element("save-state").textContent, /Save needs attention:.*normal range/);
+  assert.equal(controls(b.element("assets"), "Lowest normal value")[0].value, "99");
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/save")).length, 0);
+});
+
+test("stale save explains recovery beside Save without reloading or retrying over edited fields", async () => {
+  const b = await browser(true, configured());
+  b.element("maintenance").value = "Water tank inspection planned for 8 December.";
+  b.element("configuration").events.input();
+  b.state.failure = {status: 409, error: "Draft changed. Reload before writing."};
+  const readsBeforeSave = b.state.calls.filter(call => call.path.endsWith("/utility-01")).length;
+  b.element("configuration").events.submit({preventDefault() {}});
+  await settle(); await settle();
+  assert.match(b.element("save-state").textContent, /newer version.*Copy your edits before reloading/);
+  assert.equal(b.element("maintenance").value, "Water tank inspection planned for 8 December.");
+  assert.equal(b.element("utility").value, "utility-01");
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/save")).length, 1);
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/utility-01")).length, readsBeforeSave);
 });
 
 function controls(parent, caption) {
