@@ -2,14 +2,15 @@
 
 Concise working design, seeded 7 December 2026. **Detection is broader than
 Sentinel:** it covers cyber signals, plant/process conditions and loss of
-visibility. Deterministic rules detect; agents investigate and explain.
+visibility. Deterministic rules detect known conditions; Monitoring can also
+identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
 ## Step 1: Non-agentic detection and notification
 
 **Source -> deterministic rule -> alert -> operator notification.**
 Establish and verify this foundation before adding agent assessment. Monitoring,
-Perception and model availability are not dependencies for alert delivery.
+Perception and model availability are not dependencies for rule-based alert delivery.
 The plan below does not mean notification delivery is already implemented
 or accepted for every rule.
 
@@ -66,10 +67,36 @@ telemetry, not customer, billing or ERP data.
 
 ## Step 2: Agent assessment and guidance
 
-Step 1 delivers the initial notification. Step 2 adds assessment and guidance
-to the same alert context for applicable alerts, without blocking that delivery.
+For rule-triggered alerts, Step 1 delivers the initial notification and Step 2
+adds assessment and guidance without blocking that delivery. Monitoring can also
+originate a contextual concern and notification through the agreed flow below.
 
 **Proposed integration, not deployed:**
+
+### Agreed Monitoring-led contextual flow
+
+```text
+Evidence + asset context + approved operating limits
+  → Monitoring Agent identifies a concern
+  → Sends “potential issue; investigation in progress”
+  → Retrieves additional evidence and assesses impact
+  → Updates the same alert with findings and playbook guidance
+```
+
+A scheduled or event-triggered invocation supplies fresh, scoped evidence and
+reviewed context; the agent does not wake itself. The initial notification cites
+observations and labels the concern as preliminary, not a confirmed cause or
+cyberattack. Further assessment updates the same durable alert/case rather than
+creating repeated notifications for the same concern. The Operator Coach supplies
+applicable approved, versioned playbook guidance.
+
+This is an additional detection path, not merely enrichment of existing rule
+alerts. If Monitoring fails before identifying a concern, this path cannot
+promise a notification; if assessment fails after notification, the alert remains
+visible with assessment unavailable. Deterministic known-limit alarms and local
+PLC protection remain independent of AI availability.
+
+### Rule-triggered assessment flow
 
 1. A deterministic rule produces an alert with source ID, affected asset,
    condition, severity and evidence times.
@@ -90,17 +117,17 @@ to the same alert context for applicable alerts, without blocking that delivery.
 
 | Capability | Responsibility |
 |---|---|
-| Monitoring Agent | Investigate process anomalies, assess evidence quality and operational impact; add evidence-backed context to rule alerts, not replace deterministic alarms |
+| Monitoring Agent | Identify contextual process/evidence-quality concerns, notify and continue assessing operational impact; also investigate rule alerts, without replacing deterministic alarms |
 | Operator Coach | Retrieve approved, versioned playbooks and provide cited guidance |
 | Response Coordinator | Case ownership, acknowledgement, follow-up and approved escalation |
 | Exposure Assessor | Approved periodic/configuration reviews; not invoked for every alert |
 | Perception | Separate Microsoft-managed cyber investigation for supported inputs, only after tenant/licensing/integration acceptance; otherwise an authorized analyst handles cyber triage |
 
-**Two outputs, not competing responsibilities:** a rule says "tank level is below
+**For the rule-triggered path, two outputs are complementary:** a rule says "tank level is below
 the configured limit"; Monitoring assesses the trend, pump/flow observations and
 data freshness to explain what is supported and what remains unknown. The Coach
-then supplies the applicable approved procedure. The initial alert still reaches
-the operator if the agent fails; a successful agent adds an assessment rather
+then supplies the applicable approved procedure. The initial rule-based alert
+still reaches the operator if the agent fails; a successful agent adds an assessment rather
 than presenting the original threshold crossing as an AI discovery.
 
 Cyber and process are separate lanes. A reviewed cyber finding can admit a
