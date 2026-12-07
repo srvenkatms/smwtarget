@@ -191,6 +191,34 @@ wake-up signal. Log Analytics retains observations; Cosmos holds reviewed
 context and case/workflow state. No copy of every log into Cosmos is required
 before detection. Agents use scoped evidence/context tools, not PLC credentials.
 
+## Developer tasks: Monitoring-led contextual flow
+
+**Backlog only; all tasks below are not started.** Scope is the agreed
+Utility IQ pull -> contextual concern -> notification -> continued assessment
+flow. Reuse existing scoped evidence, context and case contracts where suitable;
+do not implement a duplicate platform. Perception integration, a rule-authoring
+admin UI and changes to existing native detections are separate work.
+
+| ID | Developer task / deliverable | Depends on | Acceptance criteria |
+|---|---|---|---|
+| MON-01 | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | None | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
+| MON-02 | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
+| MON-03 | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
+| MON-04 | Implement the Monitoring Agent's initial contextual evaluation with bounded IQ tools and structured outcomes: no concern, potential concern, or insufficient evidence | MON-02, MON-03 | A contextual fixture produces a cited concern without a prior native alert; normal/maintenance and missing-data fixtures avoid unsupported attack/healthy-state claims. Validate model output and authority; evidence/document text cannot grant tools or notification permissions |
+| MON-05 | Persist concern/alert identity and lifecycle through the authorized case API; atomically create notification and follow-up work using an outbox or equivalent durable mechanism | MON-01 | Duplicate/concurrent concern submissions update one alert; creation/restart cannot lose notification or assessment work. Track concern, delivery and assessment states separately; preserve rule/source links without incorrectly merging unrelated incidents |
+| MON-06 | Connect the initial concern to approved operator notification delivery: preliminary wording, cited observations, severity, alert ID and investigation status | MON-04, MON-05 | Approved test recipient receives the initial message before a deliberately delayed assessment completes. Failed/unknown receipt is visible; retries are bounded and idempotent where supported, with uncertain sends held for review. Continuing concern does not notify on every poll |
+| MON-07 | Continue assessment as durable follow-up work: retrieve additional scoped evidence, assess impact/uncertainty, invoke authorized Coach playbook retrieval and update the same alert | MON-02, MON-04, MON-05 | Assessment can run independently of delivery success; failure leaves the initial alert intact with assessment unavailable. Ground findings/guidance in evidence and approved document versions; missing playbook is explicit. No PLC/host actions |
+| MON-08 | Extend the private operator view and case workflow for preliminary concerns, delivery/assessment status, cited findings/guidance and authenticated acknowledgement | MON-05 | Show pending/failed assessment separately from notification delivery and human acknowledgement; an acknowledgement is not resolution. Deny unauthorized access/updates; never render AI output as verified equipment action |
+| MON-09 | Declare the selected scheduler, workers, queues/state, identities, private connectivity, model configuration and diagnostics in IaC; externalize secrets and monitor failures/queue age | MON-01, MON-03, MON-05 | Offline build/configuration checks pass; enabled-resource tenant/subscription guards and least privilege remain intact. Define cost/concurrency/token limits and replay-safe recovery; deployment needs separate approved prerequisites. Recreation preserves or explicitly restores reviewed policy and required durable state |
+| MON-10 | Execute end-to-end acceptance and document measured latency/cost, notification evidence, outage behavior and remaining limits | MON-06, MON-07, MON-08, MON-09 | Prove concern discovery -> initial delivery -> same-alert assessment/guidance, plus no-concern, stale context, replay, restart, poison work, model/tool outage and failed notification cases. Measure source-to-notification and assessment latency separately; no one-minute guarantee or full POC claim |
+
+MON-02, MON-03 and MON-05 can proceed independently after their stated
+prerequisites. MON-06 and MON-07 are separate durable work paths: notification
+is requested immediately after concern persistence, while assessment continues
+without waiting for a delivery receipt. Live notification/model provisioning,
+new spend and plant testing require their own approved prerequisites; creating
+this backlog authorizes none of those operations.
+
 ## Timing, quality and acceptance
 
 - Current rules evaluate every five minutes; collection, ingestion, dispatch
