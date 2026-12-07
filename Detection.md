@@ -5,7 +5,41 @@ Sentinel:** it covers cyber signals, plant/process conditions and loss of
 visibility. Deterministic rules detect; agents investigate and explain.
 This document does not deploy rules, enable agents or change plant thresholds.
 
-## Detection inventory
+## Step 1: Non-agentic detection and notification
+
+**Source -> deterministic rule -> alert -> operator notification.**
+Establish and verify this foundation before adding agent assessment. Monitoring,
+Perception and model availability are not dependencies for alert delivery.
+The plan below does not mean notification delivery is already implemented
+or accepted for every rule.
+
+### Implementation plan
+
+| Work | Required definition / outcome |
+|---|---|
+| Alert catalogue | Stable alert ID, source/table, affected utility/assets, purpose and existing/proposed status |
+| Rule specification | Condition, threshold/units, severity, evaluation frequency, persistence, recovery, maintenance suppression and duplicate/late-data handling |
+| Notification routing | Approved operator/on-call recipients and channels by severity, acknowledgement and escalation policy |
+| Delivery implementation | Azure Monitor Action Groups for process/health alerts; separately configured Sentinel automation for security notifications. Creating a Sentinel incident alone does not notify the operator |
+| Acceptance | Safe tests proving triggering, actual delivery, recovery, deduplication and visible notification failures; no equipment changes or attack generation implied |
+
+First complete the source/rule/notification catalogue, recording undecided
+thresholds, recipients and channels explicitly rather than guessing. Then
+implement the agreed gaps through IaC and verify end-to-end delivery.
+
+### Initial source coverage
+
+| Source | Initial rules / review scope |
+|---|---|
+| Plant process records (`TargetEvidence_CL`) | Existing tank/chlorine bounds; review additional flow/pump consistency rules |
+| Plant/HMI collection (`TargetEvidence_CL`) | Existing missing-data rule; review per-feed freshness coverage |
+| HMI audit (`TargetEvidence_CL`) | Existing repeated login failures; specify unexpected control-change criteria |
+| Windows events (`Event`) | Existing repeated failed logins |
+| Linux logs (`Syslog`) | Existing repeated SSH password failures |
+| Azure Firewall (`AzureDiagnostics`) | Existing repeated denied OT access |
+| VPN diagnostics (`AzureDiagnostics`) | Identify actionable failure patterns; normal connections/disconnections are context, not attacks |
+
+### Detection inventory
 
 | Family | Condition / evidence | Mechanism and status |
 |---|---|---|
@@ -30,7 +64,10 @@ connections provide context; no dedicated VPN attack rule is currently defined.
 Plant data is simulated tank, chlorine, flow, pump/dosing and control-state
 telemetry, not customer, billing or ERP data.
 
-## From detection to agent reaction
+## Step 2: Agent assessment and guidance
+
+Step 1 delivers the initial notification. Step 2 adds assessment and guidance
+to the same alert context for applicable alerts, without blocking that delivery.
 
 **Proposed integration, not deployed:**
 
