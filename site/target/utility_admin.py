@@ -1,4 +1,4 @@
-"""Opt-in utility administration app; no runtime configuration or Azure writes."""
+"""Opt-in utility administration; draft persistence never activates runtime configuration."""
 import json
 import logging
 import sqlite3
@@ -11,6 +11,7 @@ from .case_handoff import unique_fields
 from .evidence import invalid_constant, TENANT
 from .evidence_api import EntraReader
 from .utility_config import ConfigurationConflict, ConfigurationDenied, identifier
+from .configuration_cosmos import ConfigurationUnavailable
 
 LOG = logging.getLogger(__name__)
 PERMISSIONS = {"view", "edit", "approve", "publish"}
@@ -34,12 +35,13 @@ def checked_assignments(assignments):
     return result
 
 
-def create_admin_app(settings, store, assignments, reader=None):
-    """Separate factory, intentionally not mounted in the live evidence app."""
+def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=False, base_path=""):
+    """Opt-in administration, with an inactive-drafts-only cloud mode."""
     grants = checked_assignments(assignments)
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 65536
+    publication_scope = "cloud-draft" if cloud_drafts else "local-development"
 
     @app.before_request
     def boundary():
@@ -85,9 +87,10 @@ def create_admin_app(settings, store, assignments, reader=None):
     for code in (400, 401, 403, 404, 405, 409, 413, 415, 503):
         app.register_error_handler(code, denied)
 
+    @app.errorhandler(ConfigurationUnavailable)
     @app.errorhandler(sqlite3.Error)
     def unavailable(error):
-        LOG.exception("Local configuration storage failure")
+        LOG.exception("Configuration storage failure")
         return jsonify(error="Configuration storage unavailable; reload before retrying"), 503
 
     def assigned(utility, permission):
@@ -96,13 +99,15 @@ def create_admin_app(settings, store, assignments, reader=None):
 
     @app.get("/")
     def index():
-        return render_template("utility_admin.html")
+        return render_template("utility_admin.html", admin_base=base_path, cloud_drafts=cloud_drafts)
 
     @app.get("/admin-config")
     def config():
         return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin,
                        scope=f"api://{settings.audience}/Configuration.Manage",
-                       publicationScope="local-development", runtimeActivation="not-connected")
+                       publicationScope=publication_scope, runtimeActivation="not-connected",
+                       basePath=base_path, redirectUri=settings.origin + base_path + "/",
+                       actions=["create", "save"] if cloud_drafts else ["create", "save", "restore", "approve", "publish"])
 
     @app.get("/api/configuration/utilities")
     def utilities():
@@ -122,6 +127,8 @@ def create_admin_app(settings, store, assignments, reader=None):
     @app.get("/api/configuration/utilities/<utility>/versions/<int:selected_version>")
     def selected_version(utility, selected_version):
         assigned(utility, "view")
+        if cloud_drafts:
+            abort(405, "Cloud slice supports inactive drafts only; publication is disabled")
         if not 1 <= selected_version <= 2_147_483_647:
             abort(400, "Invalid published version")
         try:
@@ -138,6 +145,8 @@ def create_admin_app(settings, store, assignments, reader=None):
         if action not in permissions:
             abort(404, "Unsupported configuration action")
         assigned(utility, permissions[action])
+        if cloud_drafts and action not in ("create", "save"):
+            abort(405, "Cloud slice supports inactive drafts only; publication is disabled")
         if request.args:
             abort(400, "Configuration mutations do not accept query parameters")
         if request.mimetype != "application/json":

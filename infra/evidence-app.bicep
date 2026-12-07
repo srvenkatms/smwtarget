@@ -19,6 +19,8 @@ param runtimeDigest string
 param registryName string
 param iqCosmosEndpoint string = ''
 param iqContextVersion string = ''
+@description('Explicit per-actor utility view/edit grants for inactive configuration drafts; empty disables administration.')
+param configurationEditors object = {}
 @allowed(['', 'r1', 'r2', 'r3'])
 param replacementGeneration string = ''
 
@@ -62,7 +64,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
         image: image
         command: ['python', '-m', 'target.evidence_server']
         resources: { cpu: json('0.25'), memory: '0.5Gi' }
-        env: [
+        env: concat([
           { name: 'EVIDENCE_HOSTING_MODE', value: 'container-apps' }
           { name: 'EVIDENCE_API_AUDIENCE', value: apiAppId }
           { name: 'EVIDENCE_SPA_CLIENT_ID', value: spaAppId }
@@ -72,7 +74,9 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_IQ_COSMOS_ENDPOINT', value: iqCosmosEndpoint }
           { name: 'EVIDENCE_IQ_CONTEXT_VERSION', value: iqContextVersion }
           { name: 'EVIDENCE_REPLACEMENT_GENERATION', value: replacementGeneration }
-        ]
+        ], empty(configurationEditors) ? [] : [
+          { name: 'EVIDENCE_CONFIGURATION_EDITORS', value: string(configurationEditors) }
+        ])
         probes: [
           { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }
           { type: 'Readiness', tcpSocket: { port: 8080 }, periodSeconds: 10, failureThreshold: 3 }

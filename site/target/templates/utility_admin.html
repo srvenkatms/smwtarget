@@ -3,17 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Target utility administration - development</title>
-  <link rel="stylesheet" href="/static/utility_admin.css">
-  <script src="/static/utility_admin.js" defer></script>
+  <title>Target utility administration</title>
+  <link rel="stylesheet" href="{{ admin_base }}/static/utility_admin.css">
+  <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
-<body>
+<body data-admin-base="{{ admin_base }}">
   <main>
     <header>
       <p class="eyebrow">TARGET / UTILITY ADMINISTRATION</p>
       <h1>Utility configuration</h1>
+      {% if cloud_drafts %}
+      <p class="warning">Cloud draft validation. Saves persist in private Cosmos DB.
+        Monitoring, notifications, approval and publishing are disabled in this slice.
+        Configuration changes do not operate equipment or alter live detection rules.</p>
+      <a href="/">Return to evidence portal</a>
+      {% else %}
       <p class="warning">Development configuration only. Publishing does not activate monitoring,
         send notifications, change Azure resources or operate equipment.</p>
+      {% endif %}
       <button id="sign-in" type="button" disabled>Sign in as configuration administrator</button>
       <button id="sign-out" type="button" hidden>Clear this session</button>
     </header>
@@ -31,7 +38,7 @@
         <label>Reviewed context version <input id="context-version" pattern="[0-9]+\.[0-9]+\.[0-9]+" required></label>
         <p>Simulated lab configuration only. Context and document references are not independently verified here.</p>
         <div class="grid">
-          <label><span>Monitoring requested (not activated)</span><input id="enabled" type="checkbox"></label>
+          <label><span>Monitoring requested (not activated)</span><input id="enabled" type="checkbox" {% if cloud_drafts %}disabled{% endif %}></label>
           <label>Pull interval (seconds) <input id="interval" type="number" min="60" max="3600" required></label>
           <label>Trend window (minutes) <input id="trend" type="number" min="1" max="60" required></label>
           <label>Freshness limit (seconds) <input id="freshness" type="number" min="30" max="3600" required></label>
@@ -65,7 +72,8 @@
     </form>
     <section>
       <h2>Review and publish</h2>
-      <p>Save before review. A different assigned approver must approve the saved draft.
+      <p>{% if cloud_drafts %}Review and publication are unavailable in the cloud draft slice.
+        {% endif %}Save before review. A different assigned approver must approve the saved draft.
         Editing or importing clears the local review actions until the draft is saved.</p>
       <button id="approve" type="button" disabled>Approve saved draft</button>
       <button id="publish" type="button" disabled>Publish approved development version</button>

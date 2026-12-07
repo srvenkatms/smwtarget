@@ -12,8 +12,10 @@ or PLC controls, or copy telemetry into Cosmos. Full POC acceptance remains open
 See [Detection.md](Detection.md) for the concise security, plant-threshold and
 collection-health inventory, plus the proposed detection-to-agent reaction flow.
 The [utility administration development increment](Detection.md#development-increment-utility-configuration-foundation)
-adds an opt-in per-utility configuration UI/API and local reviewed-version store;
-it is not deployed or connected to live monitoring.
+adds an opt-in per-utility configuration UI/API and local reviewed-version store.
+The [cloud draft slice](Detection.md#deployable-unit-private-inactive-configuration-drafts)
+adds a private Cosmos adapter and portal-mount IaC in source; deployment is blocked
+on the deployment identity. Neither is connected to live monitoring.
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs

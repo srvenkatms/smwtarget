@@ -20,6 +20,8 @@ param ownerObjectId string
 @maxLength(36)
 param readerObjectId string
 param portalOrigin string
+param enableConfigurationDrafts bool = false
+param configurationAdminObjectIds array = []
 
 var approved = accessApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
 module permissions 'entra/evidence-permissions.bicep' = {
@@ -32,6 +34,8 @@ module permissions 'entra/evidence-permissions.bicep' = {
     ownerObjectId: ownerObjectId
     readerObjectIds: [readerObjectId]
     portalOrigin: startsWith(portalOrigin, 'https://ca-swutgt-evidence.') && endsWith(portalOrigin, '.azurecontainerapps.io') && !contains(substring(portalOrigin, 8), '/') ? portalOrigin : fail('Actual private Container Apps origin required.')
+    enableConfigurationDrafts: enableConfigurationDrafts
+    configurationAdminObjectIds: enableConfigurationDrafts && empty(configurationAdminObjectIds) ? fail('Explicit configuration administrator IDs required.') : configurationAdminObjectIds
   }
 }
 
@@ -43,3 +47,5 @@ output apiPrincipalId string = permissions.outputs.apiPrincipalId
 output spaPrincipalId string = permissions.outputs.spaPrincipalId
 output scopeId string = permissions.outputs.scopeId
 output roleId string = permissions.outputs.roleId
+output configurationScopeId string = permissions.outputs.configurationScopeId
+output configurationRoleId string = permissions.outputs.configurationRoleId

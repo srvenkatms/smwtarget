@@ -291,4 +291,22 @@ def from_environment():
         raise ValueError("Only the admitted existing context version 1.0.0 may be read")
     iq_provider = (UtilityIQ(CosmosContext(PrivateContextContainer(endpoint, version, credential)),
                              provider, settings.workspace) if endpoint else None)
-    return create_app(settings, provider, iq_provider=iq_provider)
+    app = create_app(settings, provider, iq_provider=iq_provider)
+    assignments = os.environ.get("EVIDENCE_CONFIGURATION_EDITORS", "")
+    if assignments:
+        if not endpoint:
+            raise ValueError("Cloud configuration drafts require the admitted private Cosmos endpoint")
+        from werkzeug.middleware.dispatcher import DispatcherMiddleware
+        from .utility_admin import checked_assignments, create_admin_app
+        from .configuration_cosmos import CosmosConfigurationStore, PrivateConfigurationContainer
+        assignments = json.loads(assignments, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        grants = checked_assignments(assignments)
+        if any(set(permissions) != {"view", "edit"} for utilities in grants.values()
+               for permissions in utilities.values()):
+            raise ValueError("Cloud slice permits explicit view/edit grants only")
+        utilities = {utility for bindings in grants.values() for utility in bindings}
+        store = CosmosConfigurationStore(PrivateConfigurationContainer(endpoint, credential), utilities)
+        admin = create_admin_app(settings, store, assignments, cloud_drafts=True, base_path="/administration")
+        app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
+        app.config["UTILITY_ADMIN_ENABLED"] = True
+    return app

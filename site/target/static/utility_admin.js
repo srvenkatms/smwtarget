@@ -6,10 +6,10 @@ const UtilityAdministration = (() => {
     ticket() { return {utility: this.utility, generation: this.generation}; }
     accepts(ticket) { return ticket.utility === this.utility && ticket.generation === this.generation; }
   }
-  function validateResult(value, utility) {
+  function validateResult(value, utility, publicationScope = "local-development") {
     if (!value || value.utilityId !== utility || value.draft?.utilityId !== utility
         || !Number.isSafeInteger(value.revision) || value.revision < 1
-        || value.publicationScope !== "local-development" || value.runtimeActivation !== "not-connected"
+        || value.publicationScope !== publicationScope || value.runtimeActivation !== "not-connected"
         || !Array.isArray(value.history) || !Array.isArray(value.audit)
         || typeof value.approved !== "boolean"
         || value.published && value.published.utilityId !== utility)
@@ -44,6 +44,7 @@ const UtilityAdministration = (() => {
 if (typeof module !== "undefined") module.exports = UtilityAdministration;
 if (typeof document !== "undefined") (() => {
   const el = id => document.getElementById(id);
+  const basePath = document.body?.dataset.adminBase || "";
   const selection = new UtilityAdministration.Selection();
   let config, token = "", expiry = 0, assignments = [], current = null, dirty = false, busy = false, loaded = false;
   let selectedController;
@@ -53,9 +54,9 @@ if (typeof document !== "undefined") (() => {
     const allowed = permissions(), editing = token && loaded && allowed.includes("edit") && !busy;
     el("editor").disabled = !editing;
     el("reload").disabled = !token || !selection.utility || busy;
-    el("approve").disabled = !current || dirty || busy || !allowed.includes("approve") || current.approved;
-    el("publish").disabled = !current || dirty || busy || !allowed.includes("publish") || !current.approved;
-    el("restore").disabled = !current || busy || !allowed.includes("edit") || !current.history.length;
+    el("approve").disabled = !current || dirty || busy || !config?.actions?.includes("approve") || !allowed.includes("approve") || current.approved;
+    el("publish").disabled = !current || dirty || busy || !config?.actions?.includes("publish") || !allowed.includes("publish") || !current.approved;
+    el("restore").disabled = !current || busy || !config?.actions?.includes("restore") || !allowed.includes("edit") || !current.history.length;
     el("history-version").disabled = !current || busy || !current.history.length;
   }
   function clearFields() {
@@ -98,10 +99,10 @@ if (typeof document !== "undefined") (() => {
         acknowledgementMinutes: Number(el("acknowledgement").value)}};
   }
   function render(value) {
-    current = UtilityAdministration.validateResult(value, selection.utility); dirty = false;
+    current = UtilityAdministration.validateResult(value, selection.utility, config.publicationScope); dirty = false;
     populate(value.draft);
     loaded = true;
-    el("version").textContent = `${value.utilityId} / revision ${value.revision} / ${value.approved ? "approved draft" : "review required"} / published development version ${value.publishedVersion ?? "none"} / runtime NOT CONNECTED`;
+    el("version").textContent = `${value.utilityId} / revision ${value.revision} / ${value.publicationScope} / ${value.approved ? "approved draft" : "review required"} / published version ${value.publishedVersion ?? "none"} / runtime NOT CONNECTED`;
     el("history").textContent = JSON.stringify({versions: value.history, audit: value.audit}, null, 2);
     el("history-version").replaceChildren(...value.history.map(item => {
       const option = document.createElement("option"); option.value = item.version;
@@ -124,7 +125,7 @@ if (typeof document !== "undefined") (() => {
     }
     return value;
   }
-  const path = utility => `/api/configuration/utilities/${encodeURIComponent(utility)}`;
+  const path = utility => `${basePath}/api/configuration/utilities/${encodeURIComponent(utility)}`;
   async function load() {
     const ticket = selection.select(el("utility").value);
     selectedController?.abort(); selectedController = new AbortController();
@@ -135,13 +136,13 @@ if (typeof document !== "undefined") (() => {
       const value = await api(path(ticket.utility), undefined,
         AbortSignal.any([selectedController.signal, AbortSignal.timeout(20000)]));
       if (!selection.accepts(ticket)) return;
-      render(value); note("Loaded saved configuration. Changes are development-only.");
+      render(value); note(`Loaded saved configuration (${config.publicationScope}); monitoring is not activated.`);
     } catch (error) {
       if (!selection.accepts(ticket)) return;
       if (error.status === 404) {
         populate(UtilityAdministration.initial(ticket.utility));
         loaded = true; buttons();
-        note("Assigned utility is not registered. Edit and save to register it locally.");
+        note(`Assigned utility has no draft. Edit and save to register it (${config.publicationScope}).`);
       } else {
         clearFields();
         note(error.message);
@@ -176,7 +177,7 @@ if (typeof document !== "undefined") (() => {
       const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       sessionStorage.setItem("target-admin-pkce", JSON.stringify({verifier, state, createdAt: Date.now()}));
       const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
-        redirect_uri: config.origin + "/", response_mode: "query", scope: config.scope,
+        redirect_uri: config.redirectUri, response_mode: "query", scope: config.scope,
         code_challenge: challenge, code_challenge_method: "S256", state});
       window.location.assign(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize?${query}`);
     } catch (error) { note(error.message); }
@@ -185,13 +186,14 @@ if (typeof document !== "undefined") (() => {
     const callback = new URLSearchParams(window.location.search);
     if (window.location.search) history.replaceState(null, "", window.location.pathname);
     try {
-      const result = await fetch("/admin-config", {cache: "no-store", credentials: "omit", redirect: "error",
+      const result = await fetch(`${basePath}/admin-config`, {cache: "no-store", credentials: "omit", redirect: "error",
         signal: AbortSignal.timeout(20000)});
       if (!result.ok) throw new Error("Administration configuration unavailable.");
       config = await result.json();
       if (config.tenantId !== "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
           || config.origin !== window.location.origin || config.runtimeActivation !== "not-connected"
-          || config.publicationScope !== "local-development"
+          || !["local-development", "cloud-draft"].includes(config.publicationScope)
+          || config.basePath !== basePath || config.redirectUri !== config.origin + basePath + "/"
           || !/^[a-f0-9-]{36}$/.test(config.clientId)
           || !/^api:\/\/[a-f0-9-]{36}\/Configuration\.Manage$/.test(config.scope))
         throw new Error("Unexpected administration scope/origin.");
@@ -206,14 +208,14 @@ if (typeof document !== "undefined") (() => {
         {method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(20000),
           headers: {"Content-Type": "application/x-www-form-urlencoded"},
           body: new URLSearchParams({client_id: config.clientId, grant_type: "authorization_code",
-            code: callback.get("code"), redirect_uri: config.origin + "/", scope: config.scope, code_verifier: pending.verifier})});
+            code: callback.get("code"), redirect_uri: config.redirectUri, scope: config.scope, code_verifier: pending.verifier})});
       if (!exchanged.ok) throw new Error("Token exchange failed; configuration scope/role consent is not assumed.");
       const access = await exchanged.json();
       if (typeof access.access_token !== "string" || access.token_type !== "Bearer"
           || !Number.isFinite(access.expires_in) || access.expires_in <= 0)
         throw new Error("Invalid token exchange response.");
       token = access.access_token; expiry = Date.now() + Math.min(access.expires_in, 3600) * 1000;
-      const body = await api("/api/configuration/utilities");
+      const body = await api(`${basePath}/api/configuration/utilities`);
       if (!Array.isArray(body.utilities) || body.utilities.some(item => !/^[a-z][a-z0-9-]{1,63}$/.test(item.utilityId)
           || !Array.isArray(item.permissions))) throw new Error("Invalid utility assignments.");
       assignments = body.utilities;

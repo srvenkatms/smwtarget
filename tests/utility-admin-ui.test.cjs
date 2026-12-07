@@ -46,8 +46,10 @@ test("malformed imports cannot partially populate the draft editor", () => {
 const vm = require("node:vm");
 const {readFileSync} = require("node:fs");
 const settle = () => new Promise(resolve => setImmediate(resolve));
-async function browser() {
+async function browser(cloud = false) {
   const nodes = new Map(), now = Date.now(), origin = "https://portal.platform.swutgt.internal";
+  const basePath = cloud ? "/administration" : "";
+  const publicationScope = cloud ? "cloud-draft" : "local-development";
   function element(id) {
     if (!nodes.has(id)) nodes.set(id, {
       value: "", checked: false, disabled: false, hidden: false, textContent: "", children: [], events: {},
@@ -60,21 +62,24 @@ async function browser() {
   const state = {pending: false, failure: false, resolve: null, calls: []};
   const packet = utility => ({
     utilityId: utility, revision: 1, draft: initial(utility), approved: false,
-    publishedVersion: null, history: [], audit: [], publicationScope: "local-development",
+    publishedVersion: null, history: [], audit: [], publicationScope,
     runtimeActivation: "not-connected",
   });
   const response = value => ({ok: true, status: 200, json: async () => value});
   const config = {tenantId: "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
     clientId: "11111111-2222-4333-8444-555555555555", origin,
     scope: "api://11111111-2222-4333-8444-555555555555/Configuration.Manage",
-    publicationScope: "local-development", runtimeActivation: "not-connected"};
+    publicationScope, runtimeActivation: "not-connected",
+    basePath, redirectUri: origin + basePath + "/",
+    actions: cloud ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
   const context = vm.createContext({
-    document: {getElementById: element, createElement: tag => element(Symbol(tag))},
-    window: {location: {search: "?code=fixture&state=state", pathname: "/", origin}},
+    document: {body: {dataset: {adminBase: basePath}}, getElementById: element, createElement: tag => element(Symbol(tag))},
+    window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin}},
     history: {replaceState() {}}, URLSearchParams, AbortSignal, AbortController,
     sessionStorage: {getItem: () => JSON.stringify({state: "state", verifier: "fixture", createdAt: now}), removeItem() {}},
     fetch: async (path, options) => {
       state.calls.push({path, options});
+      if (basePath && path.startsWith(basePath)) path = path.slice(basePath.length);
       if (path === "/admin-config") return response(config);
       if (path.startsWith("https://login.microsoftonline.com/"))
         return response({access_token: "fixture-not-a-token", token_type: "Bearer", expires_in: 3600});
@@ -84,6 +89,10 @@ async function browser() {
         }))});
       if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(packet("utility-01"))); });
       if (state.failure) return {ok: false, status: 503, json: async () => ({error: "Storage unavailable"})};
+      if (options.body) {
+        const body = JSON.parse(options.body), utility = path.split("/").at(-2);
+        return response({...packet(utility), revision: 2, draft: body.configuration});
+      }
       return response(packet(path.split("/").at(-1)));
     },
   });
@@ -129,4 +138,24 @@ test("late configuration response cannot repopulate after logout", async () => {
   b.state.resolve(); await pending;
   assert.equal(b.element("display-name").value, "");
   assert.equal(b.element("editor").disabled, true);
+});
+
+test("mounted cloud script saves disabled drafts on the mounted API without publication controls", async () => {
+  const b = await browser(true);
+  assert.match(b.element("version").textContent, /cloud-draft/);
+  assert.equal(b.element("editor").disabled, false);
+  assert.equal(b.element("approve").disabled, true);
+  assert.equal(b.element("publish").disabled, true);
+  assert.equal(b.element("restore").disabled, true);
+  const exchange = b.state.calls.find(call => call.path.includes("/oauth2/v2.0/token"));
+  assert.equal(exchange.options.body.get("redirect_uri"),
+    "https://portal.platform.swutgt.internal/administration/");
+  b.element("display-name").value = "UI validation draft";
+  b.element("configuration").events.submit({preventDefault() {}});
+  await settle(); await settle();
+  const save = b.state.calls.find(call => call.path.endsWith("/utility-01/save"));
+  assert.equal(save.path, "/administration/api/configuration/utilities/utility-01/save");
+  assert.equal(JSON.parse(save.options.body).configuration.monitoring.enabled, false);
+  assert.match(b.element("status").textContent, /save completed/);
+  assert.equal(b.element("publish").disabled, true);
 });

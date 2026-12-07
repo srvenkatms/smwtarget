@@ -12,6 +12,8 @@ param settings object
 @minLength(71)
 @maxLength(71)
 param runtimeDigest string
+@description('Opt-in inactive configuration drafts; empty preserves the original read-only app.')
+param configurationEditors object = {}
 
 var target = loadJsonContent('../config/environment.json')
 var approved = rolloutApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
@@ -35,6 +37,7 @@ module app 'evidence-app.bicep' = {
     iqCosmosEndpoint: settings.iqCosmosEndpoint
     iqContextVersion: settings.iqContextVersion
     replacementGeneration: replacementGeneration
+    configurationEditors: configurationEditors
   }
 }
 output queryPrincipalId string = app.outputs.queryPrincipalId

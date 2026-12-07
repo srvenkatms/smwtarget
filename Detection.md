@@ -249,9 +249,9 @@ implemented for this backlog.
 
 | ID | Implemented | Component to handle / build | Developer task / deliverable | Depends on | Acceptance criteria |
 |---|---|---|---|---|---|
-| UTL-01 | Partial: local registry and server-side per-utility grants | Utility registry, authorization API and configuration store | Define stable utility identity, authenticated memberships, per-utility configuration ownership and reviewed source mappings; preserve the existing demo ID | None | Two utility fixtures can use the same local asset names without collision. Deny unauthorized utility selection, source mapping and cross-utility reads/writes; no implicit shared settings |
-| UTL-02 | Partial: local draft/review/publish, versions, audit, export/import and restore | Versioned configuration API and controlled publishing pipeline | Implement draft validation, approval/publication, audit, concurrency checks, rollback and export/restore for utility policy, context/playbook assignments and notification settings | UTL-01 | Invalid units/limits, foreign assets and unapproved recipients cannot publish. Effective versions are immutable/referenced by tasks; conflicts are visible and restore reproduces the approved configuration without embedded secrets |
-| UTL-03 | Partial: development admin UI; membership/source management pending | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
+| UTL-01 | Partial: registry/grants and private Cosmos draft adapter in source; cloud deployment blocked | Utility registry, authorization API and configuration store | Define stable utility identity, authenticated memberships, per-utility configuration ownership and reviewed source mappings; preserve the existing demo ID | None | Two utility fixtures can use the same local asset names without collision. Deny unauthorized utility selection, source mapping and cross-utility reads/writes; no implicit shared settings |
+| UTL-02 | Partial: local version/review workflow; Cosmos conditional draft saves in source only | Versioned configuration API and controlled publishing pipeline | Implement draft validation, approval/publication, audit, concurrency checks, rollback and export/restore for utility policy, context/playbook assignments and notification settings | UTL-01 | Invalid units/limits, foreign assets and unapproved recipients cannot publish. Effective versions are immutable/referenced by tasks; conflicts are visible and restore reproduces the approved configuration without embedded secrets |
+| UTL-03 | Partial: local UI and opt-in private portal mount in source; live sign-in/save acceptance pending | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
 | MON-01 | Partial: versioned configuration validation; evaluation/concern contracts pending | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | UTL-01 | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
 | MON-02 | | Utility IQ API and scoped Cosmos, Log Analytics and knowledge adapters | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
 | MON-03 | | Monitoring scheduler/dispatcher, task API, durable queue and checkpoint store | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
@@ -299,8 +299,8 @@ Implemented in source, **not deployed**:
 This is **partial UTL-01/02/03 and MON-01**, not their full acceptance.
 The existing evidence app, context readers and cloud queries remain scoped to
 `utility-demo-001`; configuring a second utility does not onboard its live data.
-Source ownership verification, membership administration UI, production Cosmos
-configuration storage, approved configuration/IaC publishing, scheduler/agent
+Source ownership verification, membership administration UI, live Cosmos
+configuration acceptance, approved configuration/IaC publishing, scheduler/agent
 workers, notifications, model selection and live identity consent are outstanding.
 Playbook/context references are structurally checked, not independently verified
 as approved documents. "Publish" explicitly means **local-development only**;
@@ -308,8 +308,9 @@ every API/UI response states runtime activation is not connected.
 
 #### Development entry point
 
-`target.utility_admin.create_admin_app` is deliberately separate from the live
-evidence factory. `python -m target.utility_admin_server --help` describes a
+`target.utility_admin.create_admin_app` remains a separate factory; the cloud
+slice below adds an explicit opt-in mount, not automatic enablement.
+`python -m target.utility_admin_server --help` describes a
 loopback-only HTTPS development listener. It uses existing `EVIDENCE_API_AUDIENCE`,
 `EVIDENCE_SPA_CLIENT_ID`, `EVIDENCE_WORKSPACE_ID`, `EVIDENCE_PORTAL_ORIGIN`,
 `EVIDENCE_READERS` and direct-TLS settings; the read-only reader map does not
@@ -346,6 +347,66 @@ The listener is not started automatically. Local development persistence is not
 a production backup/restore or retention guarantee. Focused signed-token/API,
 transaction/concurrency and browser-script tests exercise this increment without
 Azure access or real notification/model calls.
+
+### Deployable unit: private, inactive configuration drafts
+
+**Implemented and tested in source; not deployed.** This unit lets an explicitly
+assigned administrator create/save/reload independent simulated-utility drafts
+through the existing private portal. It does not implement the Monitoring Agent.
+
+- `EVIDENCE_CONFIGURATION_EDITORS` explicitly opts the evidence app into an
+  `/administration/` mount. Its JSON has the assignment shape above, but this
+  cloud slice accepts **only `["view", "edit"]` per utility**. Absent configuration
+  leaves the original portal unchanged; expanded/invalid grants fail startup.
+- `infra/utility-configuration.bicep` declares a separate
+  `target/utility-configuration` container partitioned by `/utilityId`, plus a
+  managed-identity role/assignment scoped to that container. There are no
+  context/cases write grants, query/delete grants, public endpoints or account-key
+  fallback. The adapter requires private TLS before acquiring/sending a token.
+- `infra/evidence-permissions.bicep` adds opt-in `Configuration.Manage` and
+  `Configuration.Administrator`, an explicit administrator assignment and the
+  `/administration/` SPA redirect on the **existing Target apps**. It preserves
+  the evidence scope/role when enabled. Configuration tokens do not authorize
+  evidence queries, and Evidence.Reader tokens do not authorize draft writes.
+- `infra/evidence-rollout.bicep` accepts explicit `configurationEditors` for the
+  mounted app. Preserve that input and `enableConfigurationDrafts=true` in
+  subsequent approved deployments: their backward-compatible defaults are off,
+  not automatic adoption of the new feature. App identity, networking, probes,
+  scaling and existing reader assignments must be independently compared before
+  rollout and read back afterward.
+- Cosmos saves use point create or conditional replacement with the exact server
+  ETag, plus expected revision checks. Conflict/outage/uncertain write outcomes
+  remain visible; no automatic retry or empty-success fallback. Each document
+  contains the current draft and latest 100 action records, **not immutable
+  configuration history or a complete external audit trail**.
+- Cloud monitoring must stay disabled. Approve, publish and version-restore
+  operations are unavailable; models, schedules, native rules, recipients and
+  equipment remain untouched. Export/import edits drafts only. The existing
+  evidence API still admits only `utility-demo-001`; extra draft IDs do not
+  onboard sources or grant access to other utilities' telemetry.
+
+**Deployment blocker, December 7:** private VPN connectivity was verified, but
+the current CLI actor still has only Global Reader after readiness rechecks.
+The existing app owner is a different Entra account. No account switching,
+directory-role grant, Graph/ARM deployment, image rollout or Cosmos data write
+has been performed for this slice. An authorized deployment identity must be
+made available externally; then refresh exact-scope previews, apply the storage
+and identity additions, and deploy a verified image from the final source.
+Do not treat role activation acknowledgement as proof of effective permissions.
+
+**Owner UI acceptance after rollout (pending):** connect the existing VPN, open
+the portal's `/administration/` link and sign in as the explicitly assigned
+configuration administrator. Select an assigned utility, save a disabled draft,
+reload and confirm its revision/values persist. Switch to another assigned
+utility and verify independent values; an older browser tab's stale save must
+report a conflict. Confirm monitoring remains disabled and publication controls
+remain unavailable. Human sign-in/save acceptance and private Cosmos persistence
+have not yet been claimed or measured.
+
+Drafts should survive an app restart because Cosmos, not the container filesystem,
+is the intended store. This is not a destruction/backup guarantee: destroying the
+managed data resources destroys these drafts unless a separately verified export
+and restore procedure is used.
 
 ## Timing, quality and acceptance
 
