@@ -75,6 +75,35 @@ originate a contextual concern and notification through the agreed flow below.
 
 ### Agreed Monitoring-led contextual flow
 
+**Proposed starting point: configurable one-minute pull through Utility IQ.**
+This discovers concerns without requiring a deterministic rule to fire first.
+
+```text
+Proposed one-minute trigger
+  -> Utility IQ: load monitored assets, approved limits and relationships
+      - Cosmos: reviewed context and versions
+      - Log Analytics: new observations + recent trends
+      - Approved knowledge: applicable playbooks
+  -> Monitoring Agent evaluates the combined context
+  -> Concern -> Notify operator -> Continue assessment -> Update alert
+```
+
+Cosmos supplies context, not proof of current plant state. Retrieve observations
+through scoped IQ tools from Log Analytics; no telemetry copy into Cosmos is
+required. Reuse reviewed context while its version remains valid. Batch evidence
+by asset, check freshness and maintenance context, and invoke assessment on new
+relevant evidence or a due freshness review, not once per sensor sample.
+
+Scheduled pull is the initial contextual-monitoring path. Event-driven tasks
+can supplement it for native alerts, relevant audited changes or reviewed cyber
+findings, but require an explicit authenticated integration; Log Analytics does
+not automatically push every row. Use bounded overlapping windows, evidence and
+concern deduplication, and durable checkpoints after processing/admission.
+The one-minute interval is a candidate to validate for ingestion delay and cost,
+not a deployed setting or end-to-end latency guarantee.
+
+Once Monitoring identifies a concern, the agreed logic remains:
+
 ```text
 Evidence + asset context + approved operating limits
   → Monitoring Agent identifies a concern
@@ -110,10 +139,33 @@ PLC protection remain independent of AI availability.
 4. A durable queue delivers the task to the appropriate agent worker. Bounded
    retries, task expiry and visible failed-work handling expose delivery/model
    failures rather than silently reporting success.
-5. The Monitoring Agent assesses trends, related observations, evidence quality
-   and operational impact, distinguishing facts from hypotheses and unknowns.
-   Its assessment and the Coach's approved playbook guidance update the same case
-   and operator alert context, with acknowledgement/follow-up tracked.
+5. Route by investigation responsibility, not every alert to Monitoring:
+   process/collection-health alerts go to Monitoring for trends, evidence quality
+   and operational impact; supported cyber investigations go to Perception only
+   after approval and integration acceptance, otherwise an authorized analyst.
+   Findings and applicable Coach guidance update the linked case/alert context,
+   with acknowledgement/follow-up tracked.
+
+### Cyber lane and operational-impact handoff
+
+| Lane | Detection / initiation | Investigation and output |
+|---|---|---|
+| Contextual process monitoring | Scheduled Utility IQ pull; no prior rule alert required | Monitoring identifies a concern, notifies and continues assessment |
+| Rule-based process/health | Azure Monitor rule fires | Independent initial notification; Monitoring assesses the condition and impact |
+| Cybersecurity | Sentinel/Defender detection | Configured notification and investigation routing; Perception for supported inputs after acceptance, otherwise authorized analyst |
+| Plant impact of a cyber finding | Reviewed security finding and verified utility/asset mapping through IQ | Separate bounded Monitoring task; linked operational-impact assessment |
+
+Sentinel remains the security detector/incident source; Perception investigates
+supported findings rather than replacing Sentinel or handling every alert
+automatically. Security notification must not wait for Perception completion.
+Do not assume the four custom Sentinel rules are valid Perception inputs until
+their actual trigger contracts and integration are tested. Preserve source
+incident and Target case identifiers; a proposed linkage is not synchronized
+cross-service incident state.
+
+The four custom Sentinel rules were enabled on 4 December. Perception,
+security notification routing and the one-minute contextual Monitoring flow
+are not implemented or verified end to end.
 
 | Capability | Responsibility |
 |---|---|
