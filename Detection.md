@@ -36,25 +36,35 @@ telemetry, not customer, billing or ERP data.
 
 1. A deterministic rule produces an alert with source ID, affected asset,
    condition, severity and evidence times.
-2. An approved notification path alerts the operator without waiting for AI.
-   Existing process/health rules reference an email Action Group; actual
-   recipient configuration and delivery need separate verification.
+2. An approved notification path sends an initial **rule-based alert**, without
+   waiting for agent analysis. It reports the observed condition, not a confirmed
+   cause, cyberattack or AI recommendation. Existing process/health rules reference
+   an email Action Group; recipient configuration and delivery need verification.
 3. A private scheduled dispatcher reads authorized alert APIs and submits
    scoped tasks through the internal task API. Durable admission, checkpoints
    and stable deduplication keys prevent lost or duplicate work.
 4. A durable queue delivers the task to the appropriate agent worker. Bounded
    retries, task expiry and visible failed-work handling expose delivery/model
    failures rather than silently reporting success.
-5. Evidence-backed findings and approved playbook guidance are saved to the
-   case, presented to the operator and tracked through acknowledgement/follow-up.
+5. The Monitoring Agent assesses trends, related observations, evidence quality
+   and operational impact, distinguishing facts from hypotheses and unknowns.
+   Its assessment and the Coach's approved playbook guidance update the same case
+   and operator alert context, with acknowledgement/follow-up tracked.
 
 | Capability | Responsibility |
 |---|---|
-| Monitoring Agent | Process anomalies, evidence quality and operational impact |
+| Monitoring Agent | Investigate process anomalies, assess evidence quality and operational impact; add evidence-backed context to rule alerts, not replace deterministic alarms |
 | Operator Coach | Retrieve approved, versioned playbooks and provide cited guidance |
 | Response Coordinator | Case ownership, acknowledgement, follow-up and approved escalation |
 | Exposure Assessor | Approved periodic/configuration reviews; not invoked for every alert |
 | Perception | Separate Microsoft-managed cyber investigation for supported inputs, only after tenant/licensing/integration acceptance; otherwise an authorized analyst handles cyber triage |
+
+**Two outputs, not competing responsibilities:** a rule says "tank level is below
+the configured limit"; Monitoring assesses the trend, pump/flow observations and
+data freshness to explain what is supported and what remains unknown. The Coach
+then supplies the applicable approved procedure. The initial alert still reaches
+the operator if the agent fails; a successful agent adds an assessment rather
+than presenting the original threshold crossing as an AI discovery.
 
 Cyber and process are separate lanes. A reviewed cyber finding can admit a
 bounded Monitoring task to assess plant impact; Perception is not assumed to
