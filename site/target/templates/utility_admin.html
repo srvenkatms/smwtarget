@@ -3,90 +3,151 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Target utility administration</title>
+  <title>Target - utility settings</title>
   <link rel="stylesheet" href="{{ admin_base }}/static/utility_admin.css">
   <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
 <body data-admin-base="{{ admin_base }}">
   <main>
-    <header>
-      <p class="eyebrow">TARGET / UTILITY ADMINISTRATION</p>
-      <h1>Utility configuration</h1>
-      {% if cloud_drafts %}
-      <p class="warning">Cloud draft validation. Saves persist in private Cosmos DB.
-        Monitoring, notifications, approval and publishing are disabled in this slice.
-        Configuration changes do not operate equipment or alter live detection rules.</p>
-      <a href="/">Return to evidence portal</a>
-      {% else %}
-      <p class="warning">Development configuration only. Publishing does not activate monitoring,
-        send notifications, change Azure resources or operate equipment.</p>
-      {% endif %}
-      <button id="sign-in" type="button" disabled>Sign in as configuration administrator</button>
-      <button id="sign-out" type="button" hidden>Clear this session</button>
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">TARGET / UTILITY SETTINGS</p>
+        <h1>Set up your utility</h1>
+        <p class="intro">Choose a utility, describe its equipment and save the settings you want to use.</p>
+      </div>
+      <div class="session-actions">
+        <button id="sign-in" type="button" disabled>Sign in</button>
+        <button id="sign-out" type="button" hidden>Sign out of this page</button>
+        {% if cloud_drafts %}<a href="/">Back to monitoring dashboard</a>{% endif %}
+      </div>
     </header>
-    <p id="status" role="status" aria-live="polite">Loading administration configuration...</p>
-    <section>
-      <h2>Selected utility</h2>
-      <label>Authorized utility <select id="utility" disabled><option value="">Sign in first</option></select></label>
-      <button id="reload" type="button" disabled>Reload selected utility</button>
-      <p id="version">No utility selected.</p>
+    <div class="notice">
+      <strong>Settings only - monitoring is not running.</strong>
+      Saving here does not send emails, change equipment controls or start monitoring.
+      {% if not cloud_drafts %}This is the local development environment.{% endif %}
+    </div>
+    <section class="utility-bar" aria-labelledby="utility-heading">
+      <div>
+        <h2 id="utility-heading">Which utility are you setting up?</h2>
+        <label>Choose a utility <select id="utility" disabled><option value="">Sign in first</option></select></label>
+      </div>
+      <button id="reload" type="button" class="secondary" disabled>Reload saved settings</button>
+      <p class="help">Each utility has its own equipment, limits and notification preferences.</p>
     </section>
+    <p id="status" role="status" aria-live="polite">Getting the page ready...</p>
     <form id="configuration">
       <fieldset id="editor" disabled>
-        <legend>Draft configuration</legend>
-        <label>Display name <input id="display-name" maxlength="200" required></label>
-        <label>Reviewed context version <input id="context-version" pattern="[0-9]+\.[0-9]+\.[0-9]+" required></label>
-        <p>Simulated lab configuration only. Context and document references are not independently verified here.</p>
-        <div class="grid">
-          <label><span>Monitoring requested (not activated)</span><input id="enabled" type="checkbox" {% if cloud_drafts %}disabled{% endif %}></label>
-          <label>Pull interval (seconds) <input id="interval" type="number" min="60" max="3600" required></label>
-          <label>Trend window (minutes) <input id="trend" type="number" min="1" max="60" required></label>
-          <label>Freshness limit (seconds) <input id="freshness" type="number" min="30" max="3600" required></label>
+        <legend class="sr-only">Utility settings</legend>
+        <div class="settings-layout">
+          <nav class="section-nav" aria-label="Settings sections">
+            <a href="#about">1. Utility details</a>
+            <a href="#equipment">2. Equipment &amp; limits</a>
+            <a href="#connections">3. Equipment connections</a>
+            <a href="#monitoring">4. Monitoring preferences</a>
+            <a href="#notifications">5. Notification preferences</a>
+          </nav>
+          <div class="settings-sections">
+            <section id="about">
+              <p class="step">STEP 1</p>
+              <h2>Utility details</h2>
+              <p class="help">Use a name your team will recognize.</p>
+              <label>Utility name <input id="display-name" maxlength="200" placeholder="For example, North district water supply" required></label>
+              <p id="version" class="help">Choose a utility to get started.</p>
+              <input id="context-version" type="hidden" value="1.0.0">
+            </section>
+            <section id="equipment">
+              <p class="step">STEP 2</p>
+              <h2>Equipment &amp; normal limits</h2>
+              <p>Add tanks, pumps and other equipment. For each measurement, enter the range your team considers normal.</p>
+              <p class="help">These are saved monitoring preferences, not approved operating instructions or commands to equipment.</p>
+              <p id="equipment-empty" class="empty">No equipment added yet. Start with a water tank or pump.</p>
+              <div id="assets"></div>
+              <button id="add-equipment" type="button" class="secondary">+ Add equipment</button>
+            </section>
+            <section id="connections">
+              <p class="step">STEP 3 <span class="optional">OPTIONAL</span></p>
+              <h2>How is the equipment connected?</h2>
+              <p class="help">For example: a pump fills a tank, or a controller operates a pump. Add at least two pieces of equipment first.</p>
+              <p id="connections-empty" class="empty">No connections added.</p>
+              <div id="relationships"></div>
+              <button id="add-connection" type="button" class="secondary" disabled>+ Add connection</button>
+            </section>
+            <section id="monitoring">
+              <p class="step">STEP 4</p>
+              <h2>Monitoring preferences</h2>
+              <p class="help">Plan how often to check this utility when monitoring becomes available. Saving does not turn it on.</p>
+              <div class="grid">
+                <label>Check for issues
+                  <select id="interval">
+                    <option value="60">Every minute</option><option value="120">Every 2 minutes</option>
+                    <option value="300">Every 5 minutes</option><option value="600">Every 10 minutes</option>
+                    <option value="900">Every 15 minutes</option><option value="1800">Every 30 minutes</option>
+                    <option value="3600">Every hour</option>
+                  </select>
+                </label>
+                <label>Compare recent readings over
+                  <select id="trend">
+                    <option value="1">1 minute</option><option value="5">5 minutes</option>
+                    <option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option>
+                  </select>
+                </label>
+                <label>Treat readings as old after
+                  <select id="freshness">
+                    <option value="30">30 seconds</option><option value="60">1 minute</option>
+                    <option value="120">2 minutes</option><option value="300">5 minutes</option>
+                    <option value="600">10 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option>
+                  </select>
+                </label>
+              </div>
+              <label>Maintenance or handover note <input id="maintenance" maxlength="500" placeholder="For example, tank inspection planned for Monday"></label>
+              <label {% if cloud_drafts %}hidden{% endif %}><input id="enabled" type="checkbox" {% if cloud_drafts %}disabled{% endif %}> Request monitoring in the local development policy (does not activate it)</label>
+            </section>
+            <section id="notifications">
+              <p class="step">STEP 5</p>
+              <h2>Who should be notified?</h2>
+              <p class="help">Save the intended email recipients for this utility. No emails are sent by this POC yet.</p>
+              <label>Email addresses - one per line
+                <textarea id="recipients" rows="3" placeholder="operator@example.com"></textarea>
+              </label>
+              <label>Expected acknowledgement time (minutes)
+                <input id="acknowledgement" type="number" min="1" max="1440" required>
+              </label>
+              <p class="help">How soon an operator should acknowledge a future notification. This does not start a timer yet.</p>
+            </section>
+            <details class="card">
+              <summary>Optional: link operating procedures</summary>
+              <p class="help">Use the procedure reference and edition supplied by your administrator. This page does not upload documents or verify their approval.</p>
+              <p id="procedures-empty" class="empty">No procedures linked. You can leave this empty.</p>
+              <div id="playbooks"></div>
+              <button id="add-procedure" type="button" class="secondary">+ Link procedure</button>
+            </details>
+            <details class="card">
+              <summary>Optional: backup or restore a settings file</summary>
+              <p class="help">Download a copy for safekeeping. Opening a backup only fills this form; you must save to keep its changes.</p>
+              <button id="export" type="button" class="secondary">Download settings backup</button>
+              <button id="import" type="button" class="secondary">Open settings backup</button>
+              <input id="import-file" type="file" accept=".json,application/json" hidden>
+            </details>
+          </div>
         </div>
-        <label>Maintenance note <input id="maintenance" maxlength="500"></label>
-        <label>Assets and measurement limits (JSON array)
-          <textarea id="assets" rows="10" spellcheck="false" required></textarea>
-        </label>
-        <p>Asset: {"id":"tank-01","label":"Tank","type":"Tank","limits":[{"tag":"TankLevelPct","unit":"percent","minimum":10,"maximum":95}]}</p>
-        <label>Relationships (JSON array)
-          <textarea id="relationships" rows="4" spellcheck="false" required></textarea>
-        </label>
-        <p>Relationship: {"source":"pump-01","type":"fills","target":"tank-01"}</p>
-        <label>Approved playbook references (JSON array)
-          <textarea id="playbooks" rows="4" spellcheck="false" required></textarea>
-        </label>
-        <p>Reference: {"documentId":"low-level-procedure","version":"1.0.0"}</p>
-        <label>Email recipients (one per line; no delivery adapter activated)
-          <textarea id="recipients" rows="3" spellcheck="false"></textarea>
-        </label>
-        <label>Acknowledgement deadline (minutes)
-          <input id="acknowledgement" type="number" min="1" max="1440" required>
-        </label>
-        <div class="actions">
-          <button id="save" type="submit">Save draft / register assigned utility</button>
-          <button id="import" type="button">Import JSON into draft editor</button>
-          <input id="import-file" type="file" accept=".json,application/json" hidden>
-          <button id="export" type="button">Export editor JSON</button>
+        <div class="save-bar">
+          <div><strong id="save-state" role="status" aria-live="polite">No settings loaded</strong><p class="help">Changes apply only to the selected utility's saved settings.</p></div>
+          <button id="save" type="submit">Save changes</button>
         </div>
       </fieldset>
     </form>
-    <section>
-      <h2>Review and publish</h2>
-      <p>{% if cloud_drafts %}Review and publication are unavailable in the cloud draft slice.
-        {% endif %}Save before review. A different assigned approver must approve the saved draft.
-        Editing or importing clears the local review actions until the draft is saved.</p>
+    <details class="card">
+      <summary>Recent saved changes</summary>
+      <p class="help">Latest saved actions for the selected utility. Unsaved edits are not listed.</p>
+      <ol id="history"></ol>
+    </details>
+    <section {% if cloud_drafts %}hidden{% endif %}>
+      <h2>Local development review</h2>
+      <p>A different assigned reviewer must approve a saved draft before publishing a local development version. This never activates monitoring.</p>
       <button id="approve" type="button" disabled>Approve saved draft</button>
       <button id="publish" type="button" disabled>Publish approved development version</button>
       <label>Previous published version <select id="history-version" disabled></select></label>
       <button id="restore" type="button" disabled>Restore version as a new draft</button>
-      <p>Showing at most the latest 50 published versions and 100 audit entries.</p>
-      <pre id="history">No history loaded.</pre>
-    </section>
-    <section>
-      <h2>Access and activation boundaries</h2>
-      <p>Only utilities assigned by server-side configuration appear here. Membership changes,
-        source ownership verification, Cosmos publishing, rule deployment, model configuration
-        and notification activation are not available in this development increment.</p>
     </section>
   </main>
 </body>

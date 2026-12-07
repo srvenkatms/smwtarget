@@ -281,7 +281,9 @@ below. The full local-development review/publish workflow remains local only:
 
 - Separate opt-in administration app with utility selection and profile,
   monitoring policy, asset/limit, relationship, playbook-reference and notification
-  editors. Nested asset/context inputs currently use validated JSON editors.
+  editors. Equipment, measurement limits and connections use named form fields
+  and dropdowns, not JSON editors. Stable equipment IDs and existing units are
+  retained behind the form; new equipment receives an automatic ID.
 - Strict schema version 1 for simulated utilities, supported measurement
   tags/units, bounded windows and explicit recipients. No inherited utility
   defaults, copied telemetry or implicit notification activation.
@@ -414,8 +416,21 @@ invalid-token configuration requests returned HTTP 401. Monitoring stayed
 disabled and publication controls unavailable. These are agent-executed live
 checks, not a claim that the owner has completed their own acceptance.
 
-**Try it:** select `utility-01` or `utility-02`, change the display name or a draft
-setting, choose **Save draft**, then **Reload selected utility**. Switch utilities
+**Non-developer settings screen:** the form is organized into utility details,
+equipment and normal limits, equipment connections, monitoring preferences and
+notification preferences. Equipment types, measurements, units and connection
+types are guided choices. Normal ranges are validated before saving. Existing
+equipment IDs, context/procedure editions and nonstandard saved intervals are
+preserved. Removing connected equipment requires removing its connections first.
+Optional procedure references and settings-file backup/restore are collapsed.
+The inactive cloud page hides the unavailable review/publish controls and shows
+plain-language save status and a readable recent-changes list. Switching utilities
+or reloading warns before discarding unsaved edits.
+
+**Try it:** select `utility-01` or `utility-02`, change the utility name or a setting,
+choose **Save changes**, then **Reload saved settings**. Use **Add equipment**
+and **Add measurement** to set up a tank and its normal water-level range without
+writing code. Switch utilities
 to see separate values. `utility-demo-001` remains the existing evidence identity;
 its configuration draft was not registered or substituted by these checks.
 Saving settings does not start the one-minute Monitoring Agent flow or send email.

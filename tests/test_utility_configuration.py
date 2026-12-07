@@ -244,7 +244,7 @@ def test_admin_ui_is_explicit_about_development_scope(administration):
     client, _, _ = administration
     page = client.get("/", base_url=settings().origin)
     assert page.status_code == 200
-    assert b"Publishing does not activate monitoring" in page.data
+    assert b"Saving here does not send emails, change equipment controls or start monitoring." in page.data
     assert b"utility_admin.js" in page.data
     config = client.get("/admin-config", base_url=settings().origin)
     assert config.json["scope"].endswith("/Configuration.Manage")

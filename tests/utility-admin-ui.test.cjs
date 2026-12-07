@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {Selection, initial, validateResult, validateDraft} = require("../site/target/static/utility_admin.js");
+const {Selection, initial, validateResult, validateDraft, createEditors} = require("../site/target/static/utility_admin.js");
 
 test("utility switch and logout invalidate in-flight responses, even when switching back", () => {
   const selected = new Selection();
@@ -46,22 +46,37 @@ test("malformed imports cannot partially populate the draft editor", () => {
 const vm = require("node:vm");
 const {readFileSync} = require("node:fs");
 const settle = () => new Promise(resolve => setImmediate(resolve));
-async function browser(cloud = false) {
-  const nodes = new Map(), now = Date.now(), origin = "https://portal.platform.swutgt.internal";
+function dom() {
+  const nodes = new Map();
+  function node(tag = "div") {
+    let value = "";
+    return {
+      tag, checked: false, disabled: false, hidden: false, textContent: "", children: [], events: {}, attributes: {},
+      get value() { return value; }, set value(next) { value = String(next); },
+      get options() { return this.children; },
+      append(...children) { for (const child of children) { child.parent = this; this.children.push(child); } },
+      replaceChildren(...children) { this.children = []; this.append(...children); this.value = children[0]?.value || ""; },
+      remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
+      setAttribute(key, value) { this.attributes[key] = value; },
+      addEventListener(name, callback) { this.events[name] = callback; },
+      reset() {
+        for (const id of ["display-name", "context-version", "interval", "trend", "freshness", "maintenance", "recipients", "acknowledgement"])
+          element(id).value = "";
+        element("enabled").checked = false;
+      },
+    };
+  }
+  function element(id) { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); }
+  const document = {getElementById: element, createElement: node};
+  return {element, document};
+}
+async function browser(cloud = false, draft = initial("utility-01")) {
+  const {element, document} = dom(), now = Date.now(), origin = "https://portal.platform.swutgt.internal";
   const basePath = cloud ? "/administration" : "";
   const publicationScope = cloud ? "cloud-draft" : "local-development";
-  function element(id) {
-    if (!nodes.has(id)) nodes.set(id, {
-      value: "", checked: false, disabled: false, hidden: false, textContent: "", children: [], events: {},
-      replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ""; },
-      addEventListener(name, callback) { this.events[name] = callback; },
-      reset() { for (const [key, node] of nodes) if (key !== "utility") node.value = ""; },
-    });
-    return nodes.get(id);
-  }
-  const state = {pending: false, failure: false, resolve: null, calls: []};
+  const state = {pending: false, failure: false, resolve: null, calls: [], discard: true};
   const packet = utility => ({
-    utilityId: utility, revision: 1, draft: initial(utility), approved: false,
+    utilityId: utility, revision: 1, draft: utility === draft.utilityId ? JSON.parse(JSON.stringify(draft)) : initial(utility), approved: false,
     publishedVersion: null, history: [], audit: [], publicationScope,
     runtimeActivation: "not-connected",
   });
@@ -73,8 +88,9 @@ async function browser(cloud = false) {
     basePath, redirectUri: origin + basePath + "/",
     actions: cloud ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
   const context = vm.createContext({
-    document: {body: {dataset: {adminBase: basePath}}, getElementById: element, createElement: tag => element(Symbol(tag))},
-    window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin}},
+    document: {...document, body: {dataset: {adminBase: basePath}}},
+    window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin},
+      addEventListener() {}, confirm: () => state.discard},
     history: {replaceState() {}}, URLSearchParams, AbortSignal, AbortController,
     sessionStorage: {getItem: () => JSON.stringify({state: "state", verifier: "fixture", createdAt: now}), removeItem() {}},
     fetch: async (path, options) => {
@@ -142,7 +158,7 @@ test("late configuration response cannot repopulate after logout", async () => {
 
 test("mounted cloud script saves disabled drafts on the mounted API without publication controls", async () => {
   const b = await browser(true);
-  assert.match(b.element("version").textContent, /cloud-draft/);
+  assert.match(b.element("save-state").textContent, /Saved/);
   assert.equal(b.element("editor").disabled, false);
   assert.equal(b.element("approve").disabled, true);
   assert.equal(b.element("publish").disabled, true);
@@ -156,6 +172,90 @@ test("mounted cloud script saves disabled drafts on the mounted API without publ
   const save = b.state.calls.find(call => call.path.endsWith("/utility-01/save"));
   assert.equal(save.path, "/administration/api/configuration/utilities/utility-01/save");
   assert.equal(JSON.parse(save.options.body).configuration.monitoring.enabled, false);
-  assert.match(b.element("status").textContent, /save completed/);
+  assert.match(b.element("status").textContent, /changes have been saved/);
   assert.equal(b.element("publish").disabled, true);
+});
+
+function controls(parent, caption) {
+  return parent.children.flatMap(child => [
+    ...(child.attributes?.["aria-label"] === caption ? [child] : []), ...controls(child, caption),
+  ]);
+}
+function button(parent, caption) {
+  for (const child of parent.children) {
+    if (child.tag === "button" && child.textContent === caption) return child;
+    const found = button(child, caption); if (found) return found;
+  }
+}
+function configured() {
+  const value = initial("utility-01");
+  value.contextVersion = "2.3.4";
+  value.assets = [
+    {id: "tank-01", label: "North tank", type: "Tank",
+      limits: [{tag: "TankLevelPct", unit: "percent", minimum: 10, maximum: 95}]},
+    {id: "pump-01", label: "Inlet pump", type: "Pump", limits: []},
+  ];
+  value.relationships = [{source: "pump-01", type: "fills", target: "tank-01"}];
+  value.playbooks = [{documentId: "tank-response", version: "2.0.1"}];
+  value.monitoring = {...value.monitoring, intervalSeconds: 61, trendMinutes: 7, freshnessSeconds: 71};
+  return value;
+}
+
+test("plain-language form round trips existing IDs, units, procedures and nonstandard saved intervals", async () => {
+  const original = configured(), b = await browser(true, original);
+  assert.equal(controls(b.element("assets"), "Equipment name")[0].value, "North tank");
+  b.element("display-name").value = "Operator-friendly name";
+  b.element("configuration").events.submit({preventDefault() {}});
+  await settle(); await settle();
+  const posted = JSON.parse(b.state.calls.find(call => call.path.endsWith("/save")).options.body).configuration;
+  assert.deepEqual(posted, {...original, displayName: "Operator-friendly name"});
+});
+
+test("equipment and measurement fields validate ranges and never silently remove linked equipment", () => {
+  const {document, element} = dom(), errors = [];
+  const editors = createEditors(document, () => {}, message => errors.push(message));
+  const value = configured(); editors.load(value);
+  button(element("assets").children[0], "Remove equipment").events.click();
+  assert.match(errors[0], /Remove.*connections/);
+  assert.equal(editors.read().assets.length, 2);
+  const lower = controls(element("assets"), "Lowest normal value")[0];
+  lower.value = 96;
+  assert.throws(() => editors.read(), /normal range/);
+  lower.value = 20;
+  assert.equal(editors.read().assets[0].limits[0].minimum, 20);
+  button(element("relationships"), "Remove connection").events.click();
+  button(element("assets").children[0], "Remove equipment").events.click();
+  assert.equal(editors.read().assets[0].id, "pump-01");
+  element("add-equipment").events.click();
+  const added = element("assets").children[1];
+  controls(added, "Equipment name")[0].value = "South tank";
+  button(added, "Add measurement").events.click();
+  assert.throws(() => editors.read(), /normal range/);
+  controls(added, "Lowest normal value")[0].value = 15;
+  controls(added, "Highest normal value")[0].value = 90;
+  const saved = editors.read();
+  assert.equal(saved.assets[1].id, "equipment-1");
+  assert.equal(saved.assets[1].limits[0].unit, "percent");
+  assert.equal(saved.assets[1].limits[0].maximum, 90);
+});
+
+test("switching away from unsaved form edits can be cancelled", async () => {
+  const b = await browser(true);
+  b.element("configuration").events.input();
+  b.state.discard = false;
+  const before = b.state.calls.length;
+  b.element("utility").value = "utility-02";
+  await b.element("utility").events.change();
+  assert.equal(b.element("utility").value, "utility-01");
+  assert.equal(b.state.calls.length, before);
+  assert.equal(b.element("save-state").textContent, "Unsaved changes");
+});
+
+test("invalid nested backup data is rejected before form population", () => {
+  const value = configured();
+  value.assets[0].limits[0].unit = "mg/L";
+  assert.throws(() => validateDraft(value, "utility-01"), /measurement/);
+  value.assets[0].limits[0].unit = "percent";
+  value.relationships[0].target = "other-utility-tank";
+  assert.throws(() => validateDraft(value, "utility-01"), /connection/);
 });

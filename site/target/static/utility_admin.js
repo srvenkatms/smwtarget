@@ -37,9 +37,196 @@ const UtilityAdministration = (() => {
         || !value.notifications.recipients.every(item => typeof item === "string")
         || !Number.isInteger(value.notifications.acknowledgementMinutes))
       throw new Error("Invalid configuration editor document; server validation is also required.");
+    const ids = new Set(), types = ["Tank", "Pump", "Controller", "HMI", "Gateway"];
+    for (const asset of value.assets) {
+      if (keys(asset) !== "id,label,limits,type" || !/^[a-z][a-z0-9-]{1,63}$/.test(asset.id)
+          || ids.has(asset.id) || typeof asset.label !== "string" || !types.includes(asset.type) || !Array.isArray(asset.limits))
+        throw new Error("The settings file contains invalid or duplicate equipment.");
+      ids.add(asset.id);
+      for (const limit of asset.limits) {
+        const info = measurements[limit?.tag];
+        if (keys(limit) !== "maximum,minimum,tag,unit" || !info || limit.unit !== info[2]
+            || !Number.isFinite(limit.minimum) || !Number.isFinite(limit.maximum)
+            || limit.minimum < info[3] || limit.maximum > info[4] || limit.minimum >= limit.maximum)
+          throw new Error("The settings file contains an invalid equipment measurement or range.");
+      }
+    }
+    if (value.relationships.some(link => keys(link) !== "source,target,type" || !ids.has(link.source)
+        || !ids.has(link.target) || !["controls", "fills", "operates", "observes"].includes(link.type))
+        || value.playbooks.some(item => keys(item) !== "documentId,version" || typeof item.documentId !== "string"
+          || typeof item.version !== "string"))
+      throw new Error("The settings file contains an invalid equipment connection or procedure reference.");
     return value;
   }
-  return {Selection, validateResult, validateDraft, initial};
+  const measurements = {
+    TankLevelPct: ["Tank water level", "%", "percent", 0, 100],
+    ClResidual: ["Chlorine residual", "mg/L", "mg/L", 0, 5],
+    FlowPctPerMin: ["Flow rate", "% per minute", "percent/minute", 0, 100],
+    PumpLowSetpoint: ["Pump start setting (observed)", "%", "percent", 0, 100],
+    PumpHighSetpoint: ["Pump stop setting (observed)", "%", "percent", 0, 100],
+    ClDoseSetpoint: ["Chlorine dose setting (observed)", "mg/L", "mg/L", 0, 5],
+    PumpOverride: ["Pump override status", "status code", "boolean", 0, 1],
+    Mode: ["Operating mode", "status code", "enum", 0, 1],
+    PumpState: ["Pump running status", "status code", "boolean", 0, 1],
+    DoseRate: ["Chlorine dose rate", "mg/L", "mg/L", 0, 5],
+  };
+  function createEditors(document, changed, error) {
+    const el = id => document.getElementById(id);
+    let assets = [], connections = [], procedures = [];
+    function node(tag, text = "", className = "") {
+      const result = document.createElement(tag); result.textContent = text; result.className = className; return result;
+    }
+    function field(parent, caption, value = "", type = "text") {
+      const label = node("label", caption), input = node("input");
+      input.type = type; input.value = value; input.required = true;
+      input.setAttribute("aria-label", caption); label.append(input); parent.append(label); return input;
+    }
+    function select(parent, caption, choices, value) {
+      const label = node("label", caption), input = node("select");
+      input.required = true; input.setAttribute("aria-label", caption);
+      for (const [key, text] of choices) { const option = node("option", text); option.value = key; input.append(option); }
+      input.value = value; label.append(input); parent.append(label); return input;
+    }
+    function button(parent, caption, action) {
+      const result = node("button", caption, "secondary"); result.type = "button";
+      result.addEventListener("click", action); parent.append(result); return result;
+    }
+    function updateEmpty() {
+      el("equipment-empty").hidden = assets.length > 0;
+      el("connections-empty").hidden = connections.length > 0;
+      el("procedures-empty").hidden = procedures.length > 0;
+      el("add-connection").disabled = assets.length < 2;
+    }
+    function connectionChoices() {
+      return [["", "Choose equipment"], ...assets.map(row => [row.id, row.name.value || "Unnamed equipment"])];
+    }
+    function refreshConnections() {
+      for (const row of connections) for (const input of [row.source, row.target]) {
+        const selected = input.value;
+        input.replaceChildren(...connectionChoices().map(([value, text]) => {
+          const option = node("option", text); option.value = value; return option;
+        }));
+        input.value = selected;
+      }
+      updateEmpty();
+    }
+    function limitRow(asset, value) {
+      const box = node("div", "", "limit-row");
+      const tag = select(box, "What to check", Object.entries(measurements).map(([key, info]) => [key, info[0]]),
+        value?.tag || "TankLevelPct");
+      const minimum = field(box, "Lowest normal value", value?.minimum ?? "", "number");
+      const maximum = field(box, "Highest normal value", value?.maximum ?? "", "number");
+      minimum.step = maximum.step = "any";
+      const hint = node("p", "", "help"); box.append(hint);
+      const units = () => {
+        const [, unit, , low, high] = measurements[tag.value];
+        minimum.min = maximum.min = low; minimum.max = maximum.max = high;
+        hint.textContent = `Values in ${unit}. Supported range: ${low} to ${high}. These settings never change equipment controls.`;
+      };
+      units();
+      const row = {tag, minimum, maximum, box}; asset.limits.push(row);
+      tag.addEventListener("change", () => { minimum.value = maximum.value = ""; units(); changed(); });
+      button(box, "Remove measurement", () => {
+        asset.limits = asset.limits.filter(item => item !== row); box.remove(); changed();
+      });
+      asset.list.append(box);
+    }
+    function addAsset(value) {
+      if (assets.length >= 64) { error("You can configure up to 64 pieces of equipment."); return; }
+      let id = value?.id;
+      if (!id) {
+        let next = 1; while (assets.some(row => row.id === `equipment-${next}`)) next += 1;
+        id = `equipment-${next}`;
+      }
+      const box = node("article", "", "equipment-card");
+      box.append(node("h3", value?.label || "New equipment"));
+      const grid = node("div", "", "grid");
+      const name = field(grid, "Equipment name", value?.label || ""); name.maxLength = 200;
+      const type = select(grid, "Equipment type", [
+        ["Tank", "Water tank"], ["Pump", "Pump"], ["Controller", "PLC / controller"],
+        ["HMI", "Operator screen"], ["Gateway", "Site gateway"],
+      ], value?.type || "Tank");
+      box.append(grid, node("p", "Add the measurements and normal ranges you want to monitor.", "help"));
+      const list = node("div", "", "measurements"); box.append(list);
+      const row = {id, box, name, type, list, limits: []}; assets.push(row);
+      for (const limit of value?.limits || []) limitRow(row, limit);
+      button(box, "Add measurement", () => {
+        if (row.limits.length >= 16) { error("Use up to 16 measurements per piece of equipment."); return; }
+        limitRow(row); changed();
+      });
+      button(box, "Remove equipment", () => {
+        if (connections.some(item => item.source.value === id || item.target.value === id)) {
+          error("Remove this equipment's connections before removing the equipment."); return;
+        }
+        assets = assets.filter(item => item !== row); box.remove(); refreshConnections(); changed();
+      });
+      name.addEventListener("input", () => {
+        box.children[0].textContent = name.value || "New equipment"; refreshConnections();
+      });
+      el("assets").append(box); refreshConnections();
+    }
+    function addConnection(value) {
+      if (connections.length >= 128) { error("You can configure up to 128 connections."); return; }
+      const box = node("div", "", "connection-row grid");
+      const source = select(box, "From equipment", connectionChoices(), value?.source || "");
+      const type = select(box, "Connection", [["", "Choose a connection"], ["fills", "Fills"],
+        ["controls", "Controls"], ["operates", "Operates"], ["observes", "Observes"]], value?.type || "");
+      const target = select(box, "To equipment", connectionChoices(), value?.target || "");
+      const row = {box, source, type, target}; connections.push(row);
+      button(box, "Remove connection", () => {
+        connections = connections.filter(item => item !== row); box.remove(); updateEmpty(); changed();
+      });
+      el("relationships").append(box); updateEmpty();
+    }
+    function addProcedure(value) {
+      if (procedures.length >= 32) { error("You can link up to 32 procedures."); return; }
+      const box = node("div", "", "grid procedure-row");
+      const reference = field(box, "Procedure reference", value?.documentId || "");
+      const version = field(box, "Procedure edition", value?.version || "");
+      reference.placeholder = "Reference supplied by your administrator";
+      reference.pattern = "[a-z][a-z0-9-]{1,63}"; version.placeholder = "For example, 1.0.0";
+      version.pattern = "(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)";
+      const row = {box, reference, version}; procedures.push(row);
+      button(box, "Remove procedure", () => {
+        procedures = procedures.filter(item => item !== row); box.remove(); updateEmpty(); changed();
+      });
+      el("playbooks").append(box); updateEmpty();
+    }
+    function clear() {
+      assets = []; connections = []; procedures = [];
+      for (const id of ["assets", "relationships", "playbooks"]) el(id).replaceChildren();
+      updateEmpty();
+    }
+    function read() {
+      const equipment = assets.map(row => {
+        if (!row.name.value.trim()) throw new Error("Give each piece of equipment a name.");
+        const tags = new Set();
+        return {id: row.id, label: row.name.value, type: row.type.value, limits: row.limits.map(limit => {
+          const info = measurements[limit.tag.value], low = Number(limit.minimum.value), high = Number(limit.maximum.value);
+          if (!info || limit.minimum.value === "" || limit.maximum.value === "" || !Number.isFinite(low)
+              || !Number.isFinite(high) || low < info[3] || high > info[4] || low >= high)
+            throw new Error(`Check the normal range for ${row.name.value}: enter a lower value below the upper value, within the supported range.`);
+          if (tags.has(limit.tag.value)) throw new Error(`Choose each measurement only once for ${row.name.value}.`);
+          tags.add(limit.tag.value);
+          return {tag: limit.tag.value, unit: info[2], minimum: low, maximum: high};
+        })};
+      });
+      const links = connections.map(row => {
+        if (!row.source.value || !row.type.value || !row.target.value)
+          throw new Error("Choose both pieces of equipment and a connection, or remove the unfinished connection.");
+        return {source: row.source.value, type: row.type.value, target: row.target.value};
+      });
+      return {assets: equipment, relationships: links,
+        playbooks: procedures.map(row => ({documentId: row.reference.value, version: row.version.value}))};
+    }
+    el("add-equipment").addEventListener("click", () => { addAsset(); changed(); });
+    el("add-connection").addEventListener("click", () => { addConnection(); changed(); });
+    el("add-procedure").addEventListener("click", () => { addProcedure(); changed(); });
+    return {clear, read, load(value) {
+      clear(); value.assets.forEach(addAsset); value.relationships.forEach(addConnection); value.playbooks.forEach(addProcedure);
+    }};
+  }
+  return {Selection, validateResult, validateDraft, initial, createEditors};
 })();
 if (typeof module !== "undefined") module.exports = UtilityAdministration;
 if (typeof document !== "undefined") (() => {
@@ -49,6 +236,8 @@ if (typeof document !== "undefined") (() => {
   let config, token = "", expiry = 0, assignments = [], current = null, dirty = false, busy = false, loaded = false;
   let selectedController;
   const note = message => { el("status").textContent = message; };
+  const changed = () => { dirty = true; el("save-state").textContent = "Unsaved changes"; buttons(); };
+  const editors = UtilityAdministration.createEditors(document, changed, note);
   const permissions = () => assignments.find(item => item.utilityId === selection.utility)?.permissions || [];
   function buttons() {
     const allowed = permissions(), editing = token && loaded && allowed.includes("edit") && !busy;
@@ -62,8 +251,10 @@ if (typeof document !== "undefined") (() => {
   function clearFields() {
     current = null; dirty = false; loaded = false;
     el("configuration").reset();
-    el("version").textContent = "No configuration loaded.";
-    el("history").textContent = "No history loaded.";
+    editors.clear();
+    el("version").textContent = "Choose a utility to get started.";
+    el("save-state").textContent = "No settings loaded";
+    el("history").replaceChildren();
     el("history-version").replaceChildren();
     buttons();
   }
@@ -82,16 +273,22 @@ if (typeof document !== "undefined") (() => {
     el("trend").value = value.monitoring.trendMinutes;
     el("freshness").value = value.monitoring.freshnessSeconds;
     el("maintenance").value = value.monitoring.maintenanceNote;
-    for (const key of ["assets", "relationships", "playbooks"])
-      el(key).value = JSON.stringify(value[key], null, 2);
+    for (const [id, label] of [["interval", "seconds"], ["trend", "minutes"], ["freshness", "seconds"]]) {
+      const input = el(id), selected = String(value.monitoring[{interval: "intervalSeconds", trend: "trendMinutes", freshness: "freshnessSeconds"}[id]]);
+      if (!Array.from(input.options).some(option => option.value === selected)) {
+        const option = document.createElement("option"); option.value = selected;
+        option.textContent = `${selected} ${label} (saved setting)`; input.append(option);
+      }
+      input.value = selected;
+    }
+    editors.load(value);
     el("recipients").value = value.notifications.recipients.join("\n");
     el("acknowledgement").value = value.notifications.acknowledgementMinutes;
   }
   function formValue() {
     return {schemaVersion: "1", utilityId: selection.utility, displayName: el("display-name").value,
       simulation: true, contextVersion: el("context-version").value,
-      assets: JSON.parse(el("assets").value), relationships: JSON.parse(el("relationships").value),
-      playbooks: JSON.parse(el("playbooks").value),
+      ...editors.read(),
       monitoring: {enabled: el("enabled").checked, intervalSeconds: Number(el("interval").value),
         trendMinutes: Number(el("trend").value), freshnessSeconds: Number(el("freshness").value),
         maintenanceNote: el("maintenance").value},
@@ -102,8 +299,17 @@ if (typeof document !== "undefined") (() => {
     current = UtilityAdministration.validateResult(value, selection.utility, config.publicationScope); dirty = false;
     populate(value.draft);
     loaded = true;
-    el("version").textContent = `${value.utilityId} / revision ${value.revision} / ${value.publicationScope} / ${value.approved ? "approved draft" : "review required"} / published version ${value.publishedVersion ?? "none"} / runtime NOT CONNECTED`;
-    el("history").textContent = JSON.stringify({versions: value.history, audit: value.audit}, null, 2);
+    el("version").textContent = `${value.draft.displayName} (${value.utilityId})`;
+    const selected = Array.from(el("utility").options).find(option => option.value === value.utilityId);
+    if (selected) selected.textContent = `${value.draft.displayName} (${value.utilityId})`;
+    el("save-state").textContent = `Saved - revision ${value.revision}`;
+    el("history").replaceChildren(...value.audit.map(entry => {
+      const item = document.createElement("li");
+      const action = {create: "Utility settings created", save: "Settings saved", approve: "Draft reviewed",
+        publish: "Development version published", restore: "Earlier version restored"}[entry.action] || "Settings updated";
+      item.textContent = `${action} - ${new Date(entry.recorded_at).toLocaleString()} (revision ${entry.revision})`;
+      return item;
+    }));
     el("history-version").replaceChildren(...value.history.map(item => {
       const option = document.createElement("option"); option.value = item.version;
       option.textContent = `Version ${item.version} - ${item.recorded_at}`; return option;
@@ -136,13 +342,14 @@ if (typeof document !== "undefined") (() => {
       const value = await api(path(ticket.utility), undefined,
         AbortSignal.any([selectedController.signal, AbortSignal.timeout(20000)]));
       if (!selection.accepts(ticket)) return;
-      render(value); note(`Loaded saved configuration (${config.publicationScope}); monitoring is not activated.`);
+      render(value); note("Your saved settings are ready to edit.");
     } catch (error) {
       if (!selection.accepts(ticket)) return;
       if (error.status === 404) {
         populate(UtilityAdministration.initial(ticket.utility));
         loaded = true; buttons();
-        note(`Assigned utility has no draft. Edit and save to register it (${config.publicationScope}).`);
+        el("save-state").textContent = "Not saved yet";
+        note("Set up this utility below, then choose Save changes.");
       } else {
         clearFields();
         note(error.message);
@@ -155,16 +362,20 @@ if (typeof document !== "undefined") (() => {
     if (busy) return;
     const ticket = selection.ticket();
     busy = true; buttons(); el("utility").disabled = true;
+    el("save-state").textContent = "Saving changes...";
     try {
       const body = {expectedRevision: current?.revision || 0};
       if (configuration) body.configuration = configuration;
       const value = await api(`${path(ticket.utility)}/${action}`, body);
       if (!selection.accepts(ticket)) return;
-      render(value); note(`${action} completed for ${ticket.utility}; no runtime activation.`);
+      render(value); note(action === "save" || action === "create"
+        ? "Your changes have been saved. You can switch utilities or reload to check them."
+        : "Settings updated. Monitoring has not been activated.");
     } catch (error) {
       if (selection.accepts(ticket)) {
         dirty = true;
-        note(`${error.message} Reload and verify the saved state before retrying; no automatic retry.`);
+        el("save-state").textContent = "Changes not saved";
+        note(`${error.message} Reload saved settings and check them before trying again.`);
       }
     } finally { busy = false; el("utility").disabled = !token; buttons(); }
   }
@@ -199,7 +410,7 @@ if (typeof document !== "undefined") (() => {
         throw new Error("Unexpected administration scope/origin.");
       el("sign-in").disabled = false;
       if (callback.has("error")) throw new Error("Entra sign-in did not complete.");
-      if (!callback.has("code")) { note("Sign in with an explicitly assigned configuration administrator."); return; }
+      if (!callback.has("code")) { note("Sign in to choose a utility and manage its settings."); return; }
       const raw = sessionStorage.getItem("target-admin-pkce"); sessionStorage.removeItem("target-admin-pkce");
       const pending = raw ? JSON.parse(raw) : null, age = Date.now() - pending?.createdAt;
       if (!pending || pending.state !== callback.get("state") || !Number.isFinite(age) || age < 0 || age > 600000)
@@ -221,17 +432,27 @@ if (typeof document !== "undefined") (() => {
       assignments = body.utilities;
       el("utility").replaceChildren(...assignments.map(item => {
         const option = document.createElement("option"); option.value = item.utilityId;
-        option.textContent = item.utilityId; return option;
+        option.textContent = item.utilityId.replace(/^utility-/, "Utility "); return option;
       }));
+      el("utility").value = assignments[0]?.utilityId || "";
       el("utility").disabled = false; el("sign-in").hidden = true; el("sign-out").hidden = false;
       await load();
     } catch (error) { clearSession(); note(error.message); }
   }
   el("sign-in").addEventListener("click", signIn);
   el("sign-out").addEventListener("click", () => { clearSession(); note("Local session cleared; other Microsoft sessions unchanged."); });
-  el("utility").addEventListener("change", load);
-  el("reload").addEventListener("click", load);
-  el("configuration").addEventListener("input", () => { dirty = true; buttons(); });
+  async function reloadWithWarning() {
+    if (dirty && !window.confirm("You have unsaved changes. Discard them and load saved settings?")) {
+      el("utility").value = selection.utility; return;
+    }
+    await load();
+  }
+  el("utility").addEventListener("change", reloadWithWarning);
+  el("reload").addEventListener("click", reloadWithWarning);
+  el("configuration").addEventListener("input", changed);
+  window.addEventListener("beforeunload", event => {
+    if (dirty) { event.preventDefault(); event.returnValue = ""; }
+  });
   el("configuration").addEventListener("submit", event => {
     event.preventDefault();
     try { mutate(current ? "save" : "create", formValue()); } catch (error) { note(error.message); }
