@@ -359,9 +359,9 @@ through the existing private portal. It does not implement the Monitoring Agent.
 
 Open [Utility configuration](https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/administration/)
 over the existing VPN. The deployed application revision is
-`ca-swutgt-evidence--0000007`, from source
-`7d626833f8aad84fae150a70b5c2a2ded8ba0f09`;
-[build and runtime validation](https://github.com/srvenkatms/smwtarget/actions/runs/47936866295)
+`ca-swutgt-evidence--0000008`, from source
+`1ee3fe37503ac1bac7de83cc4de7f23adb89b698`;
+[build and runtime validation](https://github.com/srvenkatms/smwtarget/actions/runs/47945259246)
 passed. The POC priority is functional configuration management, not completion
 of the production-hardening backlog.
 
@@ -431,7 +431,7 @@ not only above the long form. A version conflict explains that newer settings
 already exist and asks the operator to copy edits before reloading; the page does
 not automatically reload, retry or overwrite a newer draft.
 
-The guided screen was deployed as an image-only update; existing access grants,
+The initial guided screen was deployed as an image-only update; existing access grants,
 identity, ingress, resources, probes and scaling were preserved. In the signed-in
 live browser, changing the example tank's name to `Water tank` saved revision 4,
 survived reload and retained its 10–95 percent limits. Switching to `utility-02`
@@ -439,6 +439,15 @@ showed its independent 20–95 percent limits; switching back retained revision 
 There were no visible JSON editors, publishing controls stayed hidden, and the
 monitoring switch stayed disabled and unchecked. No equipment, notification,
 identity or storage activation was part of this UI update.
+
+The subsequent save-feedback update was also image-only. Existing private app
+logs recorded a configuration revision conflict at 23:15:01 UTC on December 7,
+matching the reported failed save. The newer draft was not overwritten. Focused
+tests cover visible conflict/storage/validation errors and preservation of edits;
+the live private page serves the exact tested script. Investigating and deploying
+this feedback update did not write utility drafts or reload the user's open page.
+For an already-stale page, copy unsaved edits before reloading saved settings,
+then review the current values, reapply the intended edits and save.
 
 **Try it:** select `utility-01` or `utility-02`, change the utility name or a setting,
 choose **Save changes**, then **Reload saved settings**. Use **Add equipment**
