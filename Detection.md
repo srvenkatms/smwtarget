@@ -191,13 +191,51 @@ wake-up signal. Log Analytics retains observations; Cosmos holds reviewed
 context and case/workflow state. No copy of every log into Cosmos is required
 before detection. Agents use scoped evidence/context tools, not PLC credentials.
 
+## Multi-utility configuration and administration UI
+
+**Required design, not implemented:** one system supports multiple small water
+utilities, each with a stable utility ID (for example `utility-01`, `utility-02`).
+Every monitoring evaluation uses exactly one authorized utility's context.
+These example IDs do not rename the existing `utility-demo-001` or its evidence.
+
+| Per-utility configuration | Administration UI responsibility |
+|---|---|
+| Utility profile and access | Create/manage utility records and explicitly authorized administrator/operator memberships; show the selected utility prominently |
+| Assets and evidence sources | Manage reviewed asset/tag mappings, units, relationships and allowed workspace/resource/table mappings; validate ownership and collection coverage |
+| Monitoring policy | Configure approved operating limits, controlled rule templates, cadence, trend/freshness windows, maintenance periods and enable/pause state |
+| Knowledge and context | Assign approved, versioned playbooks and reviewed context; show publication version and missing prerequisites |
+| Notification policy | Manage approved recipients/channels, severity routing, acknowledgement deadlines and escalation |
+| Operations and history | Show configuration audit/history, active version, monitoring health and utility-scoped concerns/cases |
+
+Use **draft -> validate/test -> approve -> publish**, with audited actors,
+versioned effective configuration, concurrency protection and controlled rollback.
+Templates may be shared explicitly, but effective limits, asset mappings and
+recipients must be resolved and approved per utility; never silently inherit
+another utility's settings. UI configuration must be exportable and reproducibly
+restorable through the controlled configuration/IaC publishing process.
+
+The backend derives permitted utilities from authenticated user/service grants
+and checks every request; a selector, URL or model-supplied utility ID is not
+authorization. Apply utility scope to evidence/context retrieval, knowledge
+access, cache keys, task queues/messages, checkpoints, deduplication keys, cases
+and notification routing. Identical asset names across utilities must not collide.
+Revalidate approved scope in workers; no cross-utility retrieval or notification.
+Store secret references rather than credentials in configuration or browser state.
+
+The scheduler admits separate tasks for each enabled utility using its published
+policy/version and per-utility concurrency/cost limits. One utility's backlog or
+failed context lookup must not starve others. Pausing cloud monitoring does not
+stop VMs, alter PLC limits or disable local protection; make loss of cloud
+visibility explicit and record the pause.
+
 ## Developer tasks: Monitoring-led contextual flow
 
 **Backlog only; all tasks below are not started.** Scope is the agreed
 Utility IQ pull -> contextual concern -> notification -> continued assessment
 flow. Reuse existing scoped evidence, context and case contracts where suitable;
-do not implement a duplicate platform. Perception integration, a rule-authoring
-admin UI and changes to existing native detections are separate work.
+do not implement a duplicate platform. Utility configuration and its admin UI
+are included below. Perception integration, unrestricted KQL authoring and changes
+to existing native detections remain separate work.
 
 Component assignments below identify logical components to extend/build, not
 claims that those components are deployed. Concrete hosting/provider choices
@@ -205,7 +243,10 @@ remain subject to implementation review.
 
 | ID | Component to handle / build | Developer task / deliverable | Depends on | Acceptance criteria |
 |---|---|---|---|---|
-| MON-01 | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | None | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
+| UTL-01 | Utility registry, authorization API and configuration store | Define stable utility identity, authenticated memberships, per-utility configuration ownership and reviewed source mappings; preserve the existing demo ID | None | Two utility fixtures can use the same local asset names without collision. Deny unauthorized utility selection, source mapping and cross-utility reads/writes; no implicit shared settings |
+| UTL-02 | Versioned configuration API and controlled publishing pipeline | Implement draft validation, approval/publication, audit, concurrency checks, rollback and export/restore for utility policy, context/playbook assignments and notification settings | UTL-01 | Invalid units/limits, foreign assets and unapproved recipients cannot publish. Effective versions are immutable/referenced by tasks; conflicts are visible and restore reproduces the approved configuration without embedded secrets |
+| UTL-03 | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
+| MON-01 | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | UTL-01 | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
 | MON-02 | Utility IQ API and scoped Cosmos, Log Analytics and knowledge adapters | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
 | MON-03 | Monitoring scheduler/dispatcher, task API, durable queue and checkpoint store | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
 | MON-04 | Monitoring Agent evaluation worker and bounded IQ tools | Implement the Monitoring Agent's initial contextual evaluation with bounded IQ tools and structured outcomes: no concern, potential concern, or insufficient evidence | MON-02, MON-03 | A contextual fixture produces a cited concern without a prior native alert; normal/maintenance and missing-data fixtures avoid unsupported attack/healthy-state claims. Validate model output and authority; evidence/document text cannot grant tools or notification permissions |
@@ -214,7 +255,11 @@ remain subject to implementation review.
 | MON-07 | Monitoring assessment worker, Operator Coach and case-update API | Continue assessment as durable follow-up work: retrieve additional scoped evidence, assess impact/uncertainty, invoke authorized Coach playbook retrieval and update the same alert | MON-02, MON-04, MON-05 | Assessment can run independently of delivery success; failure leaves the initial alert intact with assessment unavailable. Ground findings/guidance in evidence and approved document versions; missing playbook is explicit. No PLC/host actions |
 | MON-08 | Private Target operator portal and authenticated case/acknowledgement API | Extend the private operator view and case workflow for preliminary concerns, delivery/assessment status, cited findings/guidance and authenticated acknowledgement | MON-05 | Show pending/failed assessment separately from notification delivery and human acknowledgement; an acknowledgement is not resolution. Deny unauthorized access/updates; never render AI output as verified equipment action |
 | MON-09 | Bicep infrastructure, deployment pipeline and operational monitoring | Declare the selected scheduler, workers, queues/state, identities, private connectivity, model configuration and diagnostics in IaC; externalize secrets and monitor failures/queue age | MON-01, MON-03, MON-05 | Offline build/configuration checks pass; enabled-resource tenant/subscription guards and least privilege remain intact. Define cost/concurrency/token limits and replay-safe recovery; deployment needs separate approved prerequisites. Recreation preserves or explicitly restores reviewed policy and required durable state |
-| MON-10 | Integration/acceptance test harness and evidence reporting | Execute end-to-end acceptance and document measured latency/cost, notification evidence, outage behavior and remaining limits | MON-06, MON-07, MON-08, MON-09 | Prove concern discovery -> initial delivery -> same-alert assessment/guidance, plus no-concern, stale context, replay, restart, poison work, model/tool outage and failed notification cases. Measure source-to-notification and assessment latency separately; no one-minute guarantee or full POC claim |
+| MON-10 | Integration/acceptance test harness and evidence reporting | Execute end-to-end acceptance and document measured latency/cost, notification evidence, outage behavior and remaining limits | MON-06, MON-07, MON-08, MON-09, UTL-03 | Prove concern discovery -> initial delivery -> same-alert assessment/guidance, plus no-concern, stale context, replay, restart, poison work, model/tool outage and failed notification cases. Test two utilities with different limits/recipients, identical asset names, independent checkpoints, one paused/backlogged utility and forbidden cross-utility access. Measure source-to-notification and assessment latency separately; no one-minute guarantee or full POC claim |
+
+All MON tasks must enforce the multi-utility requirements above. Runtime tasks
+consume published configuration from UTL-02; drafts cannot affect evaluation,
+retrieval or delivery. Test fixtures can support development before the UI exists.
 
 MON-02, MON-03 and MON-05 can proceed independently after their stated
 prerequisites. MON-06 and MON-07 are separate durable work paths: notification
