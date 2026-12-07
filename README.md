@@ -9,6 +9,9 @@ The app-only rollout preserved identities, private ingress and configuration.
 It did not enable new connectors, grant tenant permissions, change utility VMs
 or PLC controls, or copy telemetry into Cosmos. Full POC acceptance remains open.
 
+See [Detection.md](Detection.md) for the concise security, plant-threshold and
+collection-health inventory, plus the proposed detection-to-agent reaction flow.
+
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
 are deployed; Search schema and reviewed context are initialized, and actual
