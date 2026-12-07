@@ -193,7 +193,8 @@ before detection. Agents use scoped evidence/context tools, not PLC credentials.
 
 ## Multi-utility configuration and administration UI
 
-**Required design, not implemented:** one system supports multiple small water
+**Required design; initial development increment below, not live multi-utility
+support:** one system supports multiple small water
 utilities, each with a stable utility ID (for example `utility-01`, `utility-02`).
 Every monitoring evaluation uses exactly one authorized utility's context.
 These example IDs do not rename the existing `utility-demo-001` or its evidence.
@@ -230,7 +231,8 @@ visibility explicit and record the pause.
 
 ## Developer tasks: Monitoring-led contextual flow
 
-**Backlog only; all tasks below are not started.** Scope is the agreed
+**Implementation has started; see the development increment below.** The table
+defines full task acceptance, not a claim that those tasks are complete. Scope is the agreed
 Utility IQ pull -> contextual concern -> notification -> continued assessment
 flow. Reuse existing scoped evidence, context and case contracts where suitable;
 do not implement a duplicate platform. Utility configuration and its admin UI
@@ -267,6 +269,79 @@ is requested immediately after concern persistence, while assessment continues
 without waiting for a delivery receipt. Live notification/model provisioning,
 new spend and plant testing require their own approved prerequisites; creating
 this backlog authorizes none of those operations.
+
+### Development increment: utility configuration foundation
+
+Implemented in source, **not deployed**:
+
+- Separate opt-in administration app with utility selection and profile,
+  monitoring policy, asset/limit, relationship, playbook-reference and notification
+  editors. Nested asset/context inputs currently use validated JSON editors.
+- Strict schema version 1 for simulated utilities, supported measurement
+  tags/units, bounded windows and explicit recipients. No inherited utility
+  defaults, copied telemetry or implicit notification activation.
+- Server-side per-actor/per-utility `view`, `edit`, `approve`, `publish` grants;
+  configuration operations require delegated `Configuration.Manage` scope and
+  `Configuration.Administrator` role. Existing Evidence.Reader grants do not
+  authorize configuration changes. Assignments are server-managed, not editable
+  through this UI yet.
+- Durable **local development SQLite**, optimistic revision checks, different
+  author/approver, immutable published development snapshots, audit history,
+  export/import and restoration into a new draft requiring review.
+- Utility switching clears prior data and invalidates late responses. Failed
+  reads are errors, never new-utility success. Draft changes do not replace the
+  published development configuration.
+
+This is **partial UTL-01/02/03 and MON-01**, not their full acceptance.
+The existing evidence app, context readers and cloud queries remain scoped to
+`utility-demo-001`; configuring a second utility does not onboard its live data.
+Source ownership verification, membership administration UI, production Cosmos
+configuration storage, approved configuration/IaC publishing, scheduler/agent
+workers, notifications, model selection and live identity consent are outstanding.
+Playbook/context references are structurally checked, not independently verified
+as approved documents. "Publish" explicitly means **local-development only**;
+every API/UI response states runtime activation is not connected.
+
+#### Development entry point
+
+`target.utility_admin.create_admin_app` is deliberately separate from the live
+evidence factory. `python -m target.utility_admin_server --help` describes a
+loopback-only HTTPS development listener. It uses existing `EVIDENCE_API_AUDIENCE`,
+`EVIDENCE_SPA_CLIENT_ID`, `EVIDENCE_WORKSPACE_ID`, `EVIDENCE_PORTAL_ORIGIN`,
+`EVIDENCE_READERS` and direct-TLS settings; the read-only reader map does not
+confer configuration privileges. The reviewed private hostname/certificate must
+resolve to the listener or a separately reviewed local proxy; no HTTP/auth bypass
+is provided. The new delegated configuration scope/role and SPA redirect must be
+explicitly provisioned/approved before actual browser sign-in can work.
+
+Keep the database, TLS key and assignment file in ignored local storage with
+appropriate OS access controls. Supply an explicit assignment JSON, for example
+the following shape with real canonical Entra object IDs substituted:
+
+```json
+{
+  "<editor-object-id>": {
+    "utility-01": ["view", "edit"],
+    "utility-02": ["view", "edit"]
+  },
+  "<different-approver-object-id>": {
+    "utility-01": ["view", "approve", "publish"]
+  }
+}
+```
+
+```powershell
+$env:PYTHONPATH = 'site'
+.\.venv\Scripts\python.exe -m target.utility_admin_server `
+  --database .local\utility-admin.sqlite `
+  --assignments .local\utility-admin-assignments.json `
+  --cert .local\admin-cert.pem --key .local\admin-key.pem
+```
+
+The listener is not started automatically. Local development persistence is not
+a production backup/restore or retention guarantee. Focused signed-token/API,
+transaction/concurrency and browser-script tests exercise this increment without
+Azure access or real notification/model calls.
 
 ## Timing, quality and acceptance
 

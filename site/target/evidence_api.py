@@ -33,7 +33,7 @@ class EntraReader:
         self.settings = settings
         self.keys = PyJWKClient(JWKS, timeout=10)
 
-    def authorize(self, token):
+    def identity(self, token, scope="Evidence.Read", role="Evidence.Reader"):
         if not token or len(token) > 16384:
             raise jwt.InvalidTokenError("Missing or oversized access token")
         key = self.keys.get_signing_key_from_jwt(token)
@@ -42,10 +42,13 @@ class EntraReader:
         if (claims["tid"] != TENANT or claims.get("azp") != self.settings.client_id
                 or claims.get("ver") != "2.0" or claims.get("idtyp") == "app"
                 or not isinstance(claims.get("oid"), str) or not isinstance(claims.get("scp"), str)
-                or "Evidence.Read" not in claims.get("scp", "").split()
-                or not isinstance(claims.get("roles"), list) or "Evidence.Reader" not in claims["roles"]):
-            raise jwt.InvalidTokenError("Delegated reader role/scope required")
-        actor = str(uuid.UUID(claims["oid"]))
+                or scope not in claims.get("scp", "").split()
+                or not isinstance(claims.get("roles"), list) or role not in claims["roles"]):
+            raise jwt.InvalidTokenError("Required delegated role/scope missing")
+        return str(uuid.UUID(claims["oid"]))
+
+    def authorize(self, token):
+        actor = self.identity(token)
         if actor not in self.settings.readers:
             raise jwt.InvalidTokenError("No server-side utility assignment")
         return tuple(self.settings.readers[actor])
@@ -267,13 +270,17 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
     return app
 
 
-def from_environment():
-    settings = PortalSettings(
+def settings_from_environment():
+    return PortalSettings(
         audience=os.environ["EVIDENCE_API_AUDIENCE"], client_id=os.environ["EVIDENCE_SPA_CLIENT_ID"],
         workspace=os.environ["EVIDENCE_WORKSPACE_ID"], origin=os.environ["EVIDENCE_PORTAL_ORIGIN"],
         readers=json.loads(os.environ["EVIDENCE_READERS"]),
         hosting_mode=os.environ.get("EVIDENCE_HOSTING_MODE", "direct-tls"),
     )
+
+
+def from_environment():
+    settings = settings_from_environment()
     credential = ManagedIdentityCredential()
     provider = MonitorEvidence(settings.workspace, credential)
     endpoint = os.environ.get("EVIDENCE_IQ_COSMOS_ENDPOINT", "")

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Target utility administration - development</title>
+  <link rel="stylesheet" href="/static/utility_admin.css">
+  <script src="/static/utility_admin.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">TARGET / UTILITY ADMINISTRATION</p>
+      <h1>Utility configuration</h1>
+      <p class="warning">Development configuration only. Publishing does not activate monitoring,
+        send notifications, change Azure resources or operate equipment.</p>
+      <button id="sign-in" type="button" disabled>Sign in as configuration administrator</button>
+      <button id="sign-out" type="button" hidden>Clear this session</button>
+    </header>
+    <p id="status" role="status" aria-live="polite">Loading administration configuration...</p>
+    <section>
+      <h2>Selected utility</h2>
+      <label>Authorized utility <select id="utility" disabled><option value="">Sign in first</option></select></label>
+      <button id="reload" type="button" disabled>Reload selected utility</button>
+      <p id="version">No utility selected.</p>
+    </section>
+    <form id="configuration">
+      <fieldset id="editor" disabled>
+        <legend>Draft configuration</legend>
+        <label>Display name <input id="display-name" maxlength="200" required></label>
+        <label>Reviewed context version <input id="context-version" pattern="[0-9]+\.[0-9]+\.[0-9]+" required></label>
+        <p>Simulated lab configuration only. Context and document references are not independently verified here.</p>
+        <div class="grid">
+          <label><span>Monitoring requested (not activated)</span><input id="enabled" type="checkbox"></label>
+          <label>Pull interval (seconds) <input id="interval" type="number" min="60" max="3600" required></label>
+          <label>Trend window (minutes) <input id="trend" type="number" min="1" max="60" required></label>
+          <label>Freshness limit (seconds) <input id="freshness" type="number" min="30" max="3600" required></label>
+        </div>
+        <label>Maintenance note <input id="maintenance" maxlength="500"></label>
+        <label>Assets and measurement limits (JSON array)
+          <textarea id="assets" rows="10" spellcheck="false" required></textarea>
+        </label>
+        <p>Asset: {"id":"tank-01","label":"Tank","type":"Tank","limits":[{"tag":"TankLevelPct","unit":"percent","minimum":10,"maximum":95}]}</p>
+        <label>Relationships (JSON array)
+          <textarea id="relationships" rows="4" spellcheck="false" required></textarea>
+        </label>
+        <p>Relationship: {"source":"pump-01","type":"fills","target":"tank-01"}</p>
+        <label>Approved playbook references (JSON array)
+          <textarea id="playbooks" rows="4" spellcheck="false" required></textarea>
+        </label>
+        <p>Reference: {"documentId":"low-level-procedure","version":"1.0.0"}</p>
+        <label>Email recipients (one per line; no delivery adapter activated)
+          <textarea id="recipients" rows="3" spellcheck="false"></textarea>
+        </label>
+        <label>Acknowledgement deadline (minutes)
+          <input id="acknowledgement" type="number" min="1" max="1440" required>
+        </label>
+        <div class="actions">
+          <button id="save" type="submit">Save draft / register assigned utility</button>
+          <button id="import" type="button">Import JSON into draft editor</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+          <button id="export" type="button">Export editor JSON</button>
+        </div>
+      </fieldset>
+    </form>
+    <section>
+      <h2>Review and publish</h2>
+      <p>Save before review. A different assigned approver must approve the saved draft.
+        Editing or importing clears the local review actions until the draft is saved.</p>
+      <button id="approve" type="button" disabled>Approve saved draft</button>
+      <button id="publish" type="button" disabled>Publish approved development version</button>
+      <label>Previous published version <select id="history-version" disabled></select></label>
+      <button id="restore" type="button" disabled>Restore version as a new draft</button>
+      <p>Showing at most the latest 50 published versions and 100 audit entries.</p>
+      <pre id="history">No history loaded.</pre>
+    </section>
+    <section>
+      <h2>Access and activation boundaries</h2>
+      <p>Only utilities assigned by server-side configuration appear here. Membership changes,
+        source ownership verification, Cosmos publishing, rule deployment, model configuration
+        and notification activation are not available in this development increment.</p>
+    </section>
+  </main>
+</body>
+</html>

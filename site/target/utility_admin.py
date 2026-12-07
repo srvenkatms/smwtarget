@@ -1,0 +1,165 @@
+"""Opt-in utility administration app; no runtime configuration or Azure writes."""
+import json
+import logging
+import sqlite3
+import uuid
+
+from flask import Flask, abort, g, jsonify, render_template, request
+import jwt
+
+from .case_handoff import unique_fields
+from .evidence import invalid_constant, TENANT
+from .evidence_api import EntraReader
+from .utility_config import ConfigurationConflict, ConfigurationDenied, identifier
+
+LOG = logging.getLogger(__name__)
+PERMISSIONS = {"view", "edit", "approve", "publish"}
+
+
+def checked_assignments(assignments):
+    if not isinstance(assignments, dict) or not assignments:
+        raise ValueError("Explicit server-side utility administrator assignments are required")
+    result = {}
+    for actor, utilities in assignments.items():
+        if str(uuid.UUID(actor)) != actor or not isinstance(utilities, dict) or not utilities:
+            raise ValueError("Canonical actor and explicit utility grants required")
+        result[actor] = {}
+        for utility, permissions in utilities.items():
+            identifier(utility)
+            if (not isinstance(permissions, list) or not permissions
+                    or not all(isinstance(item, str) and item in PERMISSIONS for item in permissions)
+                    or len(set(permissions)) != len(permissions) or "view" not in permissions):
+                raise ValueError("Explicit supported per-utility permissions required")
+            result[actor][utility] = tuple(permissions)
+    return result
+
+
+def create_admin_app(settings, store, assignments, reader=None):
+    """Separate factory, intentionally not mounted in the live evidence app."""
+    grants = checked_assignments(assignments)
+    reader = reader or EntraReader(settings)
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 65536
+
+    @app.before_request
+    def boundary():
+        secure = (request.headers.get("X-Forwarded-Proto") == "https"
+                  if settings.hosting_mode == "container-apps" else request.is_secure)
+        if not secure or request.host != settings.origin.removeprefix("https://"):
+            abort(403, "Reviewed private HTTPS origin required")
+        if request.headers.get("Origin") not in (None, settings.origin):
+            abort(403, "Same-origin request required")
+        if request.method not in ("GET", "HEAD", "POST"):
+            abort(405)
+        if request.method == "POST" and request.headers.get("Origin") != settings.origin:
+            abort(403, "Explicit same-origin header required for configuration changes")
+        if request.path.startswith("/api/"):
+            token = request.headers.get("Authorization", "")
+            try:
+                g.actor = reader.identity(
+                    token[7:] if token.startswith("Bearer ") else "",
+                    scope="Configuration.Manage", role="Configuration.Administrator")
+            except jwt.PyJWKClientConnectionError:
+                LOG.exception("Configuration identity service unavailable")
+                abort(503, "Identity verification unavailable")
+            except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError, KeyError, TypeError):
+                LOG.warning("Configuration access denied; token not logged")
+                abort(401, "Delegated configuration administrator token required")
+            if g.actor not in grants:
+                abort(403, "No server-side configuration assignment")
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.update({
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer", "Strict-Transport-Security": "max-age=31536000",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
+                "connect-src 'self' https://login.microsoftonline.com; img-src 'self'; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        })
+        return response
+
+    def denied(error):
+        return jsonify(error=error.description), error.code
+
+    for code in (400, 401, 403, 404, 405, 409, 413, 415, 503):
+        app.register_error_handler(code, denied)
+
+    @app.errorhandler(sqlite3.Error)
+    def unavailable(error):
+        LOG.exception("Local configuration storage failure")
+        return jsonify(error="Configuration storage unavailable; reload before retrying"), 503
+
+    def assigned(utility, permission):
+        if permission not in grants[g.actor].get(utility, ()):
+            abort(403, "Utility or action is outside the assigned scope")
+
+    @app.get("/")
+    def index():
+        return render_template("utility_admin.html")
+
+    @app.get("/admin-config")
+    def config():
+        return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin,
+                       scope=f"api://{settings.audience}/Configuration.Manage",
+                       publicationScope="local-development", runtimeActivation="not-connected")
+
+    @app.get("/api/configuration/utilities")
+    def utilities():
+        return jsonify(utilities=[
+            {"utilityId": utility, "permissions": list(permissions)}
+            for utility, permissions in sorted(grants[g.actor].items())
+        ], runtimeActivation="not-connected")
+
+    @app.get("/api/configuration/utilities/<utility>")
+    def detail(utility):
+        assigned(utility, "view")
+        try:
+            return jsonify(store.read(utility))
+        except KeyError:
+            abort(404, "Utility is assigned but not registered")
+
+    @app.get("/api/configuration/utilities/<utility>/versions/<int:selected_version>")
+    def selected_version(utility, selected_version):
+        assigned(utility, "view")
+        if not 1 <= selected_version <= 2_147_483_647:
+            abort(400, "Invalid published version")
+        try:
+            return jsonify(utilityId=utility, version=selected_version,
+                           configuration=store.read_version(utility, selected_version),
+                           publicationScope="local-development")
+        except KeyError:
+            abort(404, "Published development version does not exist")
+
+    @app.post("/api/configuration/utilities/<utility>/<action>")
+    def change(utility, action):
+        permissions = {"create": "edit", "save": "edit", "restore": "edit",
+                       "approve": "approve", "publish": "publish"}
+        if action not in permissions:
+            abort(404, "Unsupported configuration action")
+        assigned(utility, permissions[action])
+        if request.args:
+            abort(400, "Configuration mutations do not accept query parameters")
+        if request.mimetype != "application/json":
+            abort(415, "JSON configuration required")
+        try:
+            body = json.loads(request.get_data().decode("utf-8"),
+                              object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+            expected = {"expectedRevision", "configuration"} if action in ("create", "save", "restore") else {"expectedRevision"}
+            if not isinstance(body, dict) or set(body) != expected:
+                raise ValueError("Explicit expected revision and exact action fields required")
+            result = store.change(utility, g.actor, action, body["expectedRevision"], body.get("configuration"))
+        except ConfigurationConflict as error:
+            LOG.warning("Configuration revision/approval conflict")
+            abort(409, str(error))
+        except ConfigurationDenied as error:
+            LOG.warning("Configuration approval denied")
+            abort(403, str(error))
+        except KeyError:
+            abort(404, "Utility configuration is not registered")
+        except (ValueError, TypeError, UnicodeError) as error:
+            LOG.warning("Rejected configuration input; content not logged")
+            abort(400, "Invalid configuration: " + str(error))
+        return jsonify(result)
+
+    return app
