@@ -359,9 +359,9 @@ through the existing private portal. It does not implement the Monitoring Agent.
 
 Open [Utility configuration](https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/administration/)
 over the existing VPN. The deployed application revision is
-`ca-swutgt-evidence--0000006`, from source
-`f4ddad6ff18d73a941b141ef128c75b928848fbb`;
-[build and runtime validation](https://github.com/srvenkatms/smwtarget/actions/runs/47929877878)
+`ca-swutgt-evidence--0000007`, from source
+`7d626833f8aad84fae150a70b5c2a2ded8ba0f09`;
+[build and runtime validation](https://github.com/srvenkatms/smwtarget/actions/runs/47936866295)
 passed. The POC priority is functional configuration management, not completion
 of the production-hardening backlog.
 
@@ -426,6 +426,15 @@ Optional procedure references and settings-file backup/restore are collapsed.
 The inactive cloud page hides the unavailable review/publish controls and shows
 plain-language save status and a readable recent-changes list. Switching utilities
 or reloading warns before discarding unsaved edits.
+
+The guided screen was deployed as an image-only update; existing access grants,
+identity, ingress, resources, probes and scaling were preserved. In the signed-in
+live browser, changing the example tank's name to `Water tank` saved revision 4,
+survived reload and retained its 10–95 percent limits. Switching to `utility-02`
+showed its independent 20–95 percent limits; switching back retained revision 4.
+There were no visible JSON editors, publishing controls stayed hidden, and the
+monitoring switch stayed disabled and unchecked. No equipment, notification,
+identity or storage activation was part of this UI update.
 
 **Try it:** select `utility-01` or `utility-02`, change the utility name or a setting,
 choose **Save changes**, then **Reload saved settings**. Use **Add equipment**
