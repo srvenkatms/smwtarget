@@ -267,13 +267,15 @@ the user's confirmation that saving worked after version-conflict recovery.
 
 ### Completed units of work - December 7
 
+Green checkmarks identify completed units; unfinished parent tasks remain in progress above.
+
 | Parent task | Completed unit | Status | Completion evidence |
 |---|---|---|---|
-| UTL-01 | Private, separately authorized utility drafts | Completed | Deployed Cosmos store; two utilities retain independent limits with the same asset ID |
-| UTL-02 | Cloud draft save/reload, current-draft audit and stale-save protection | Completed | Signed-in save/reload verified; stale writes rejected rather than overwriting newer settings |
-| UTL-03 | Non-developer equipment, measurement/limit, connection and preference forms | Completed | Guided UI deployed; signed-in editing verified; user confirmed saving worked |
-| UTL-02 / UTL-03 | Visible save-error explanations and version-conflict recovery guidance | Completed | Deployed revision `ca-swutgt-evidence--0000008`; user confirmed recovery worked on December 7 |
-| MON-01 | Version 1 utility configuration validation | Completed | Focused schema/API tests cover utility scope, supported units, limits and bounded settings |
+| UTL-01 | Private, separately authorized utility drafts | ✅ **Completed** | Deployed Cosmos store; two utilities retain independent limits with the same asset ID |
+| UTL-02 | Cloud draft save/reload, current-draft audit and stale-save protection | ✅ **Completed** | Signed-in save/reload verified; stale writes rejected rather than overwriting newer settings |
+| UTL-03 | Non-developer equipment, measurement/limit, connection and preference forms | ✅ **Completed** | Guided UI deployed; signed-in editing verified; user confirmed saving worked |
+| UTL-02 / UTL-03 | Visible save-error explanations and version-conflict recovery guidance | ✅ **Completed** | Deployed revision `ca-swutgt-evidence--0000008`; user confirmed recovery worked on December 7 |
+| MON-01 | Version 1 utility configuration validation | ✅ **Completed** | Focused schema/API tests cover utility scope, supported units, limits and bounded settings |
 
 These are completed configuration units, not completion of their full parent
 tasks. Cloud configuration publishing, live multi-utility evidence onboarding,
