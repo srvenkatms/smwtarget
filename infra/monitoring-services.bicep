@@ -34,6 +34,7 @@ resource model 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = i
     model: { format: 'OpenAI', name: 'gpt-4.1-mini', version: '2025-04-14' }
     versionUpgradeOption: 'NoAutoUpgrade'
   }
+  dependsOn: [project]
 }
 resource deployer 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: 'id-swutgt-monitor-deployer'
