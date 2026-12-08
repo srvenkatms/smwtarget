@@ -76,7 +76,7 @@ resource deploymentRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   properties: {
     principalId: deployer.properties.principalId
     principalType: 'ServicePrincipal'
-    roleDefinitionId: definitionRole.id
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', definitionRole.name)
   }
 }
 resource invokeRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
@@ -85,7 +85,7 @@ resource invokeRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   properties: {
     principalId: principalId
     principalType: 'ServicePrincipal'
-    roleDefinitionId: responseRole.id
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', responseRole.name)
   }
 }
 resource agent 'Microsoft.Resources/deploymentScripts@2023-08-01' = if (deployAgent) {
@@ -150,7 +150,7 @@ resource mailAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   properties: {
     principalId: principalId
     principalType: 'ServicePrincipal'
-    roleDefinitionId: mailRole.id
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', mailRole.name)
   }
 }
 output projectEndpoint string = 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}'
