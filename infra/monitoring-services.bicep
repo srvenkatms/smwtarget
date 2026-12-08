@@ -5,6 +5,8 @@ param modelCapacity int
 var suffix = uniqueString(resourceGroup().id)
 var tags = { managedBy: 'smwtarget', environment: 'swutgt-phase1', component: 'monitoring' }
 var manifest = loadJsonContent('../config/monitoring-agent.json')
+var reconcilerImage = 'mcr.microsoft.com/azure-cli@sha256:8550807cc15963832b087e566033e82f4b0f9cedd99f2ad2b7d31dd7217be5b3'
+var reconcilerCommand = 'printf \'%s\' "$RECONCILER" | base64 -d > /tmp/target-agent-reconcile.py && python3 /tmp/target-agent-reconcile.py'
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
   name: 'ai-swutgt-monitor-${suffix}'
   location: 'westus3'
@@ -92,7 +94,7 @@ resource invokeRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = if (deployAgent) {
-  name: 'aci-swutgt-monitor-${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'))}'
+  name: 'aci-swutgt-monitor-${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'), reconcilerImage, reconcilerCommand)}'
   location: 'westus3'
   tags: tags
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${deployer.id}': {} } }
@@ -103,7 +105,7 @@ resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = if (de
       {
         name: 'reconcile'
         properties: {
-          image: 'mcr.microsoft.com/azure-cli@sha256:8550807cc15963832b087e566033e82f4b0f9cedd99f2ad2b7d31dd7217be5b3'
+          image: reconcilerImage
           resources: { requests: { cpu: 1, memoryInGB: 1 } }
           environmentVariables: [
             { name: 'PROJECT_ENDPOINT', value: 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}' }
@@ -115,7 +117,7 @@ resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = if (de
           command: [
             '/bin/sh'
             '-c'
-            'printf \'%s\' "$RECONCILER" | base64 -d > /tmp/target-agent-reconcile.py && python /tmp/target-agent-reconcile.py'
+            reconcilerCommand
           ]
         }
       }
