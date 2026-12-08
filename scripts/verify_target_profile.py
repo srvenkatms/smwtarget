@@ -16,7 +16,7 @@ def verify(compiler):
     current = check()
     with tempfile.TemporaryDirectory(prefix="target-profile-check-") as directory:
         root = Path(directory)
-        for name in ("infra", "scripts"):
+        for name in ("infra", "scripts", "config"):
             shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         shutil.copytree(ROOT / "site" / "target", root / "site" / "target",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -25,7 +25,7 @@ def verify(compiler):
         candidate = root / "candidate"
         alternate = prepare("11111111-1111-4111-8111-111111111111",
                             "22222222-2222-4222-8222-222222222222", candidate)
-        shutil.copytree(candidate / "config", root / "config")
+        shutil.copytree(candidate / "config", root / "config", dirs_exist_ok=True)
         shutil.copyfile(candidate / "infra" / "target-profile.bicep", root / "infra" / "target-profile.bicep")
         shutil.copyfile(candidate / "site" / "target" / "target_scope.json",
                         root / "site" / "target" / "target_scope.json")
