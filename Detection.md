@@ -252,8 +252,8 @@ the user's confirmation that saving worked after version-conflict recovery.
 | ID | Status | Implemented | Component to handle / build | Developer task / deliverable | Depends on | Acceptance criteria |
 |---|---|---|---|---|---|---|
 | UTL-01 | In progress | Per-utility grants and private Cosmos draft store deployed; two-utility isolation verified. Membership administration and reviewed source mappings remain outstanding | Utility registry, authorization API and configuration store | Define stable utility identity, authenticated memberships, per-utility configuration ownership and reviewed source mappings; preserve the existing demo ID | None | Two utility fixtures can use the same local asset names without collision. Deny unauthorized utility selection, source mapping and cross-utility reads/writes; no implicit shared settings |
-| UTL-02 | In progress | Cloud conditional draft saves/reloads, current-draft audit and conflict protection completed. Cloud approval/version publishing and controlled rollback remain outstanding; local-development workflow exists | Versioned configuration API and controlled publishing pipeline | Implement draft validation, approval/publication, audit, concurrency checks, rollback and export/restore for utility policy, context/playbook assignments and notification settings | UTL-01 | Invalid units/limits, foreign assets and unapproved recipients cannot publish. Effective versions are immutable/referenced by tasks; conflicts are visible and restore reproduces the approved configuration without embedded secrets |
-| UTL-03 | In progress | Guided non-developer configuration UI and clear save-error feedback deployed; user confirmed successful saving. Membership/source management and cloud publication screens remain outstanding | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
+| UTL-02 | In progress | Cloud saves, independent approval, immutable versions and restore-to-draft implemented/deployed. First human review/publication acceptance, reviewed reference/recipient constraints and verified external backup/restore remain outstanding | Versioned configuration API and controlled publishing pipeline | Implement draft validation, approval/publication, audit, concurrency checks, rollback and export/restore for utility policy, context/playbook assignments and notification settings | UTL-01 | Invalid units/limits, foreign assets and unapproved recipients cannot publish. Effective versions are immutable/referenced by tasks; conflicts are visible and restore reproduces the approved configuration without embedded secrets |
+| UTL-03 | In progress | Guided configuration, save feedback and cloud review/publication/history screens deployed; reviewer granted access for utility-01. First reviewer acceptance and membership/source management remain outstanding | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
 | MON-01 | In progress | Versioned configuration validation completed; evaluation/concern contracts remain outstanding | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | UTL-01 | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
 | MON-02 | Not started | | Utility IQ API and scoped Cosmos, Log Analytics and knowledge adapters | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
 | MON-03 | Not started | | Monitoring scheduler/dispatcher, task API, durable queue and checkpoint store | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
@@ -275,10 +275,11 @@ Green checkmarks identify completed units; unfinished parent tasks remain in pro
 | UTL-02 | Cloud draft save/reload, current-draft audit and stale-save protection | ✅ **Completed** | Signed-in save/reload verified; stale writes rejected rather than overwriting newer settings |
 | UTL-03 | Non-developer equipment, measurement/limit, connection and preference forms | ✅ **Completed** | Guided UI deployed; signed-in editing verified; user confirmed saving worked |
 | UTL-02 / UTL-03 | Visible save-error explanations and version-conflict recovery guidance | ✅ **Completed** | Deployed revision `ca-swutgt-evidence--0000008`; user confirmed recovery worked on December 7 |
+| UTL-02 / UTL-03 | Cloud review/publish/history implementation and scoped reviewer deployment | ✅ **Completed** | Revision `ca-swutgt-evidence--0000009`; exact-source build, signed API/UI regressions, private source/mode and reviewer-role readbacks passed. First human review/publication remains pending |
 | MON-01 | Version 1 utility configuration validation | ✅ **Completed** | Focused schema/API tests cover utility scope, supported units, limits and bounded settings |
 
 These are completed configuration units, not completion of their full parent
-tasks. Cloud configuration publishing, live multi-utility evidence onboarding,
+tasks. First human cloud review/publication acceptance, live multi-utility evidence onboarding,
 the one-minute Monitoring Agent and notification delivery remain outstanding.
 
 All MON tasks must enforce the multi-utility requirements above. Runtime tasks
@@ -321,8 +322,8 @@ the draft-unit deployment history.
 This is **partial UTL-01/02/03 and MON-01**, not their full acceptance.
 The existing evidence app, context readers and cloud queries remain scoped to
 `utility-demo-001`; configuring a second utility does not onboard its live data.
-Source ownership verification, membership administration UI, approved cloud
-configuration publishing, scheduler/agent workers, notifications and model
+Source ownership verification, membership administration UI, first approved cloud
+configuration acceptance, scheduler/agent workers, notifications and model
 selection are outstanding.
 Playbook/context references are structurally checked, not independently verified
 as approved documents. The standalone development server publishes
@@ -484,7 +485,10 @@ and restore procedure is used.
 
 ### Deployable unit: review and publish settings
 
-**Implementation ready; rollout pending.** The private settings screen adds
+**Deployed December 7, revision `ca-swutgt-evidence--0000009`.** Source
+`d1c77f4932f18a7e47d90289d2c0bd67b58d8878` passed the
+[exact-source validation and runtime build](https://github.com/srvenkatms/smwtarget/actions/runs/47961968368).
+The private settings screen adds
 **Review & publish**, an explicit review-confirmation checkbox, publication
 status and read-only published-version history. Existing unsaved-edit warnings
 and visible save/conflict feedback remain in place.
@@ -498,11 +502,30 @@ and visible save/conflict feedback remain in place.
 The owner designated the existing enabled tenant account
 `srvenkat@MngEnvMCAP933483.onmicrosoft.com` as the reviewer for `utility-01`,
 after confirming that `srvenkat@microsoft.com` is not registered in this tenant.
-The intended reviewer permissions are only `view/approve` for that utility;
-the existing admin remains its editor/publisher. No tenant-wide role, evidence
+The deployed reviewer permissions are only `view/approve` for that utility;
+the existing admin has `view/edit/publish` for `utility-01`. Other utility grants
+remain unchanged and draft-only. No tenant-wide role, evidence
 reader grant, invitation or new user is required. Configuration-only users also
 need sign-in assignment on the existing SPA; that assignment does not confer
 evidence API access.
+
+**First user review is pending.** The new private page and deployed source/mode
+were verified, and anonymous configuration/history/publication requests were
+denied. The API and SPA assignment readbacks show exactly the additional reviewer
+assignments; existing app definitions, consent, evidence access, identity,
+networking, probes, resources and scaling were preserved. Focused signed-token/API
+and browser-script tests exercise approval, publication, concurrency and restore.
+No live approval/publication or settings write was performed by this rollout.
+The shared browser requires a fresh authorized sign-in; available Windows account
+tiles are not proof of membership in the Target tenant.
+
+Copy any unsaved edits before a **full browser refresh** to load the new page;
+the old page's **Reload saved settings** button does not update its JavaScript.
+When the Microsoft account picker appears, choose **Use another account** for
+the exact designated tenant login rather than an unrelated connected account.
+Use the reviewer login for step 2 above, then
+`admin@MngEnvMCAP933483.onmicrosoft.com` for step 3. No password should be put in
+chat, source or configuration.
 
 Deployment must explicitly set `enableConfigurationPublishing=true` on
 `infra/evidence-rollout.bicep`, which binds
