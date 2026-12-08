@@ -247,7 +247,7 @@ remain subject to implementation review.
 delivered scope; an in-progress parent task can contain completed, deployed units.
 The completed-unit table below records those units separately without marking
 unfinished publishing or monitoring work complete. Updated December 8 with
-MON-01's contract delivery and MON-02's source-level read integration; live
+MON-01's contract delivery and MON-02's deployed read-only integration; live
 monitoring is not activated.
 
 | ID | Status | Implemented | Component to handle / build | Developer task / deliverable | Depends on | Acceptance criteria |
@@ -256,7 +256,7 @@ monitoring is not activated.
 | UTL-02 | In progress | Cloud saves, independent approval, immutable versions and restore-to-draft implemented/deployed. First human review/publication acceptance, reviewed reference/recipient constraints and verified external backup/restore remain outstanding | Versioned configuration API and controlled publishing pipeline | Implement draft validation, approval/publication, audit, concurrency checks, rollback and export/restore for utility policy, context/playbook assignments and notification settings | UTL-01 | Invalid units/limits, foreign assets and unapproved recipients cannot publish. Effective versions are immutable/referenced by tasks; conflicts are visible and restore reproduces the approved configuration without embedded secrets |
 | UTL-03 | In progress | Guided configuration, save feedback and cloud review/publication/history screens deployed; reviewer granted access for utility-01. First reviewer acceptance and membership/source management remain outstanding | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
 | MON-01 | ✅ Completed | Source-level policy/input/result contracts and validation delivered; two-utility scope, published snapshot binding, units, gaps, citations and tool limits covered. Live adapters/evaluation/activation remain MON-02 onward; runtime prerequisites are listed below | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | UTL-01 | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
-| MON-02 | In progress | Read-only join/API, published Cosmos snapshot reads, fixed-window private Monitor reads and exact-version approved Blob procedure adapter implemented and checked offline. Live settings/mapping/document approval, scoped knowledge-role approval and deployment/acceptance remain pending | Utility IQ API and scoped Cosmos, Log Analytics and knowledge adapters | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
+| MON-02 | In progress | Read-only join/API and source adapters deployed in revision 0000010; exact-source build, private serving and authorization-boundary checks passed. Live settings/mapping/document approval, optional scoped knowledge-role approval and signed joined-data acceptance remain pending | Utility IQ API and scoped Cosmos, Log Analytics and knowledge adapters | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
 | MON-03 | Not started | | Monitoring scheduler/dispatcher, task API, durable queue and checkpoint store | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
 | MON-04 | Not started | | Monitoring Agent evaluation worker and bounded IQ tools | Implement the Monitoring Agent's initial contextual evaluation with bounded IQ tools and structured outcomes: no concern, potential concern, or insufficient evidence | MON-02, MON-03 | A contextual fixture produces a cited concern without a prior native alert; normal/maintenance and missing-data fixtures avoid unsupported attack/healthy-state claims. Validate model output and authority; evidence/document text cannot grant tools or notification permissions |
 | MON-05 | Not started | | Case/alert API, Cosmos case state and transactional outbox or equivalent | Persist concern/alert identity and lifecycle through the authorized case API; atomically create notification and follow-up work using an outbox or equivalent durable mechanism | MON-01 | Duplicate/concurrent concern submissions update one alert; creation/restart cannot lose notification or assessment work. Track concern, delivery and assessment states separately; preserve rule/source links without incorrectly merging unrelated incidents |
@@ -280,6 +280,7 @@ Green checkmarks identify completed units; unfinished parent tasks remain in pro
 | MON-01 | Version 1 utility configuration validation | ✅ **Completed** | Focused schema/API tests cover utility scope, supported units, limits and bounded settings |
 | MON-01 | Typed monitoring input/result and evidence-gap contracts | ✅ **Completed** | `monitoring_contract.py`; focused cases cover published-policy binding, units, source citations, two-utility isolation and explicit missing/stale/uncertain outcomes |
 | MON-02 | Read-only context/data/procedure integration and opt-in API implementation | ✅ **Completed** | Source adapters and signed-token/API integration checked with bounded fixtures; no Azure enablement, source-review approval or live acceptance claimed |
+| MON-02 | Private cloud deployment of the read-only backend | ✅ **Completed** | Revision `ca-swutgt-evidence--0000010`; exact-source image build/publication, app-only IaC preview, ready-revision readback, private assets and anonymous/method denials verified. No new grants, source approvals or monitoring activation |
 
 Completed units do not complete unfinished parent tasks. MON-01 is complete as a
 source-level contract deliverable, not a running monitoring service.
@@ -647,7 +648,7 @@ belongs to MON-10. The full POC completion count is unchanged.
 
 ### MON-02: Utility IQ monitoring-context reader - December 8
 
-**Implemented in source; not deployed or enabled in Azure by this increment.**
+**Read-only backend deployed December 8; full joined-data acceptance is pending.**
 The integration reads existing cloud stores and produces MON-01 input; it does
 not perform an assessment or start the Monitoring Agent. The backlog row remains
 **In progress** until real source/review prerequisites and live acceptance are met.
@@ -746,12 +747,12 @@ reads. Do not apply it without the scoped read-role approval.
 **Still required before live acceptance:** select/publish actual settings for
 the evidence utility; independently review its context/equipment mappings and
 procedure versions; approve/provision the optional scoped procedure read role
-if needed; build/deploy the exact tested image with reviewed opt-in inputs; and
+if needed; deploy the genuinely reviewed source pins when available; and
 verify returned real source citations and missing/outage cases. The example
 `utility-01` / `utility-02` settings do not satisfy these requirements. No human
-approval or publication has been manufactured, and this increment has not
-rechecked or changed the live settings. No new grants, uploads, cloud deployment,
-plant startup or monitoring activation was executed.
+approval or publication has been manufactured, and neither the source increment
+nor the deployment below rechecked or changed saved live settings. No new grants,
+procedure uploads, plant startup or monitoring activation was executed.
 
 Focused source/join/API cases cover exact version reads, unchanged publication
 after draft edits, matching asset names across two fixture utilities, context-pin
@@ -760,6 +761,37 @@ observation caps, procedure version/hash failures and configuration-vs-evidence
 authorization. MON-03 scheduling and MON-04 evaluation remain separate tasks.
 Final offline verification passed 348 related tests and compiled both the
 evidence rollout and scoped knowledge-read Bicep entry points.
+
+#### Private backend rollout - December 8
+
+The user-requested deployment updated only the existing
+`ca-swutgt-evidence` app to ready revision **`ca-swutgt-evidence--0000010`**.
+The read-only context reader is enabled; this does not enable scheduled
+monitoring, assessments, notifications or equipment operations.
+
+- Image source: `652af25b1001c8b42f19fe7ae79fcb00a9efdc7b`.
+- Exact-source validation/image export:
+  [run 48138550401](https://github.com/srvenkatms/smwtarget/actions/runs/48138550401),
+  all jobs succeeded.
+- Private image digest:
+  `sha256:54e6c5ee3bc9c781824600f5ee62f528801af6892e9a91e915633de7b1a141aa`.
+- Declarative `evidence-rollout.bicep` preview admitted one existing app
+  modification: the tested image and `enableMonitoringContext=true`. Existing
+  publication support, utility assignments, identity, ingress, probes, resource
+  limits and scaling were preserved by readback.
+- Context-review and knowledge pins remain unconfigured. No source approval,
+  configuration publication, role assignment, new service or paid security
+  enablement was performed by this rollout.
+- Private DNS/HTTPS, exact committed UI assets and existing configuration mode
+  were verified. Anonymous context/configuration/history/publication requests
+  remain denied; a context-reader mutation request returns HTTP 405.
+
+**Deployment is not full MON-02 acceptance:** a signed read joining a genuinely
+published evidence-utility configuration and reviewed sources remains
+unverified. Unpublished selections must return HTTP 409, and missing/unreviewed
+sources must remain explicit rather than becoming healthy-state claims.
+The existing settings UI is unchanged; MON-03 scheduling and MON-04 evaluation
+are not included. Monitoring remains **off**.
 
 ## Timing, quality and acceptance
 
