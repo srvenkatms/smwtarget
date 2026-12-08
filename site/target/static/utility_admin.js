@@ -14,6 +14,20 @@ const UtilityAdministration = (() => {
         || typeof value.approved !== "boolean"
         || value.published && value.published.utilityId !== utility)
       throw new Error("Configuration response differs from the selected scope.");
+    if (publicationScope === "cloud-configuration") {
+      validateDraft(value.draft, utility);
+      if (typeof value.viewerIsDraftAuthor !== "boolean" || typeof value.draftMatchesPublished !== "boolean"
+          || value.history.length > 16 || value.history.some(item =>
+            !Number.isSafeInteger(item.version) || item.version < 1 || item.version > 16)
+          || new Set(value.history.map(item => item.version)).size !== value.history.length
+          || (value.publishedVersion === null
+            ? value.published !== null || value.history.length !== 0 || value.draftMatchesPublished
+            : !Number.isSafeInteger(value.publishedVersion) || !value.published
+              || value.publishedVersion !== Math.max(...value.history.map(item => item.version)))
+          || value.approved && !/^[a-f0-9-]{36}$/.test(value.approvedBy))
+        throw new Error("Published configuration response is invalid.");
+      if (value.published) validateDraft(value.published, utility);
+    }
     return value;
   }
   function initial(utility) {
@@ -226,7 +240,7 @@ const UtilityAdministration = (() => {
       clear(); value.assets.forEach(addAsset); value.relationships.forEach(addConnection); value.playbooks.forEach(addProcedure);
     }};
   }
-  return {Selection, validateResult, validateDraft, initial, createEditors};
+  return {Selection, validateResult, validateDraft, initial, createEditors, measurements};
 })();
 if (typeof module !== "undefined") module.exports = UtilityAdministration;
 if (typeof document !== "undefined") (() => {
@@ -237,13 +251,16 @@ if (typeof document !== "undefined") (() => {
   let selectedController;
   const note = message => { el("status").textContent = message; };
   const saveError = error => {
-    const message = error.status === 409
+    const message = error.status === 409 && /changed[.;]?\s+reload/i.test(error.message)
       ? "A newer version of these settings is already saved. Copy your edits before reloading."
       : error.message;
     el("save-state").textContent = `Save needs attention: ${message}`;
     note(`${message} Your edits are still on this page. Copy them before reloading to check the saved settings.`);
   };
-  const changed = () => { dirty = true; el("save-state").textContent = "Unsaved changes"; buttons(); };
+  const changed = () => {
+    dirty = true; el("save-state").textContent = "Unsaved changes";
+    el("review-confirmed").checked = false; buttons();
+  };
   const editors = UtilityAdministration.createEditors(document, changed, note);
   const permissions = () => assignments.find(item => item.utilityId === selection.utility)?.permissions || [];
   function buttons() {
@@ -251,9 +268,27 @@ if (typeof document !== "undefined") (() => {
     el("editor").disabled = !editing;
     el("reload").disabled = !token || !selection.utility || busy;
     el("approve").disabled = !current || dirty || busy || !config?.actions?.includes("approve") || !allowed.includes("approve") || current.approved;
+    const cloudPublication = config?.publicationScope === "cloud-configuration";
+    if (current?.viewerIsDraftAuthor || cloudPublication && !el("review-confirmed").checked)
+      el("approve").disabled = true;
+    el("review-confirmed").disabled = !current || dirty || busy || current.approved
+      || current.viewerIsDraftAuthor || !allowed.includes("approve");
     el("publish").disabled = !current || dirty || busy || !config?.actions?.includes("publish") || !allowed.includes("publish") || !current.approved;
     el("restore").disabled = !current || busy || !config?.actions?.includes("restore") || !allowed.includes("edit") || !current.history.length;
     el("history-version").disabled = !current || busy || !current.history.length;
+    el("view-version").disabled = !current || busy || !current.history.length;
+    el("publication-state").textContent = !current ? "Choose a utility to review its saved settings."
+      : `${current.publishedVersion ? `Published version ${current.publishedVersion}. ` : "No published version yet. "}${
+        dirty ? "Unsaved edits must be saved before review."
+        : current.approved ? "Saved draft approved and ready to publish."
+        : current.draftMatchesPublished ? "The saved draft matches the published version."
+        : "Saved draft is awaiting approval."} Monitoring remains off.`;
+    el("review-help").textContent = !current ? ""
+      : current.approved ? "Review recorded. An authorized publisher can publish these saved settings."
+      : current.draftMatchesPublished ? "The published copy is unchanged. Edit and save settings to prepare another version."
+      : current.viewerIsDraftAuthor ? "Another authorized reviewer must approve changes you saved. Reload saved settings after their review."
+      : !allowed.includes("approve") ? "Your account is not assigned to approve this utility."
+      : "Review the saved settings above, then confirm the review before approving.";
   }
   function clearFields() {
     current = null; dirty = false; loaded = false;
@@ -263,6 +298,8 @@ if (typeof document !== "undefined") (() => {
     el("save-state").textContent = "No settings loaded";
     el("history").replaceChildren();
     el("history-version").replaceChildren();
+    el("review-confirmed").checked = false;
+    el("published-preview").replaceChildren();
     buttons();
   }
   function clearSession() {
@@ -310,6 +347,7 @@ if (typeof document !== "undefined") (() => {
     const selected = Array.from(el("utility").options).find(option => option.value === value.utilityId);
     if (selected) selected.textContent = `${value.draft.displayName} (${value.utilityId})`;
     el("save-state").textContent = `Saved - revision ${value.revision}`;
+    el("review-confirmed").checked = false;
     el("history").replaceChildren(...value.audit.map(entry => {
       const item = document.createElement("li");
       const action = {create: "Utility settings created", save: "Settings saved", approve: "Draft reviewed",
@@ -321,7 +359,35 @@ if (typeof document !== "undefined") (() => {
       const option = document.createElement("option"); option.value = item.version;
       option.textContent = `Version ${item.version} - ${item.recorded_at}`; return option;
     }));
+    showPublished(value.published, value.publishedVersion);
     buttons();
+  }
+  function showPublished(value, version) {
+    const target = el("published-preview");
+    target.replaceChildren();
+    if (!value) {
+      const empty = document.createElement("p"); empty.textContent = "No published settings yet.";
+      target.append(empty); return;
+    }
+    UtilityAdministration.validateDraft(value, selection.utility);
+    const heading = document.createElement("h3"); heading.textContent = `Published version ${version} (read-only)`;
+    const list = document.createElement("ul");
+    const line = text => { const item = document.createElement("li"); item.textContent = text; list.append(item); };
+    line(`Utility: ${value.displayName}`);
+    for (const asset of value.assets) {
+      line(`Equipment: ${asset.label} (${asset.type})`);
+      for (const limit of asset.limits)
+        line(`${asset.label} - ${UtilityAdministration.measurements[limit.tag][0]}: ${limit.minimum} to ${limit.maximum} ${UtilityAdministration.measurements[limit.tag][1]}`);
+    }
+    const names = new Map(value.assets.map(asset => [asset.id, asset.label]));
+    for (const link of value.relationships)
+      line(`${names.get(link.source)} ${link.type} ${names.get(link.target)}`);
+    line(`Check every ${value.monitoring.intervalSeconds} seconds; compare ${value.monitoring.trendMinutes} minutes; readings old after ${value.monitoring.freshnessSeconds} seconds.`);
+    line(`Handover note: ${value.monitoring.maintenanceNote || "None"}`);
+    line(`Intended email recipients: ${value.notifications.recipients.join(", ") || "None"}; acknowledgement within ${value.notifications.acknowledgementMinutes} minutes. No emails are sent.`);
+    line(`Context edition: ${value.contextVersion}`);
+    for (const procedure of value.playbooks) line(`Procedure: ${procedure.documentId}, edition ${procedure.version}`);
+    target.append(heading, list);
   }
   async function api(path, body, signal) {
     if (!token || Date.now() >= expiry) { clearSession(); throw new Error("Session expired. Sign in again."); }
@@ -369,7 +435,8 @@ if (typeof document !== "undefined") (() => {
     if (busy) return;
     const ticket = selection.ticket();
     busy = true; buttons(); el("utility").disabled = true;
-    el("save-state").textContent = "Saving changes...";
+    el("save-state").textContent = action === "approve" ? "Approving saved settings..."
+      : action === "publish" ? "Publishing reviewed version..." : "Saving changes...";
     try {
       const body = {expectedRevision: current?.revision || 0};
       if (configuration) body.configuration = configuration;
@@ -377,7 +444,9 @@ if (typeof document !== "undefined") (() => {
       if (!selection.accepts(ticket)) return;
       render(value); note(action === "save" || action === "create"
         ? "Your changes have been saved. You can switch utilities or reload to check them."
-        : "Settings updated. Monitoring has not been activated.");
+        : action === "approve" ? "Saved settings approved. An authorized publisher can now publish this version."
+        : action === "publish" ? `Version ${value.publishedVersion} published. Monitoring remains off.`
+        : "Earlier settings restored as a draft. A new review is required; the published version is unchanged.");
     } catch (error) {
       if (selection.accepts(ticket)) {
         dirty = true;
@@ -409,7 +478,7 @@ if (typeof document !== "undefined") (() => {
       config = await result.json();
       if (config.tenantId !== "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
           || config.origin !== window.location.origin || config.runtimeActivation !== "not-connected"
-          || !["local-development", "cloud-draft"].includes(config.publicationScope)
+          || !["local-development", "cloud-draft", "cloud-configuration"].includes(config.publicationScope)
           || config.basePath !== basePath || config.redirectUri !== config.origin + basePath + "/"
           || !/^[a-f0-9-]{36}$/.test(config.clientId)
           || !/^api:\/\/[a-f0-9-]{36}\/Configuration\.Manage$/.test(config.scope))
@@ -465,12 +534,26 @@ if (typeof document !== "undefined") (() => {
   });
   el("approve").addEventListener("click", () => mutate("approve"));
   el("publish").addEventListener("click", () => mutate("publish"));
-  el("restore").addEventListener("click", async () => {
-    const ticket = selection.ticket();
+  el("review-confirmed").addEventListener("change", buttons);
+  el("view-version").addEventListener("click", async () => {
+    const ticket = selection.ticket(), version = el("history-version").value;
     try {
-      const value = await api(`${path(ticket.utility)}/versions/${encodeURIComponent(el("history-version").value)}`);
+      const value = await api(`${path(ticket.utility)}/versions/${encodeURIComponent(version)}`);
+      if (!selection.accepts(ticket) || el("history-version").value !== version) return;
+      if (value.utilityId !== ticket.utility || value.version !== Number(version)
+          || value.publicationScope !== config.publicationScope)
+        throw new Error("Published version differs from the selected utility or version.");
+      showPublished(value.configuration, value.version);
+    } catch (error) { if (selection.accepts(ticket)) note(error.message); }
+  });
+  el("restore").addEventListener("click", async () => {
+    const ticket = selection.ticket(), version = el("history-version").value;
+    if (!window.confirm(`Replace the current draft with version ${version}? Copy any unsaved edits first. The published version will not change; a new review is required.`)) return;
+    try {
+      const value = await api(`${path(ticket.utility)}/versions/${encodeURIComponent(version)}`);
       if (!selection.accepts(ticket)) return;
-      if (value.utilityId !== ticket.utility || value.configuration?.utilityId !== ticket.utility)
+      if (value.utilityId !== ticket.utility || value.configuration?.utilityId !== ticket.utility
+          || value.version !== Number(version) || value.publicationScope !== config.publicationScope)
         throw new Error("Restored configuration differs from selected utility.");
       await mutate("restore", value.configuration);
     } catch (error) { if (selection.accepts(ticket)) note(error.message); }

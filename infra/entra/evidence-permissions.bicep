@@ -105,7 +105,7 @@ resource spaPrincipal 'Microsoft.Graph/servicePrincipals@v1.0' = {
   owners: { relationships: [ownerObjectId] }
 }
 
-resource spaAssignments 'Microsoft.Graph/appRoleAssignedTo@v1.0' = [for reader in readerObjectIds: {
+resource spaAssignments 'Microsoft.Graph/appRoleAssignedTo@v1.0' = [for reader in union(readerObjectIds, enableConfigurationDrafts ? configurationAdminObjectIds : []): {
   principalId: reader
   resourceId: spaPrincipal.id
   appRoleId: '00000000-0000-0000-0000-000000000000'

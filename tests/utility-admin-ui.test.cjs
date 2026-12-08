@@ -70,15 +70,19 @@ function dom() {
   const document = {getElementById: element, createElement: node};
   return {element, document};
 }
-async function browser(cloud = false, draft = initial("utility-01")) {
+async function browser(cloud = false, draft = initial("utility-01"), options = {}) {
   const {element, document} = dom(), now = Date.now(), origin = "https://portal.platform.swutgt.internal";
   const basePath = cloud ? "/administration" : "";
-  const publicationScope = cloud ? "cloud-draft" : "local-development";
-  const state = {pending: false, failure: false, resolve: null, calls: [], discard: true};
+  const publicationScope = options.publishing ? "cloud-configuration" : cloud ? "cloud-draft" : "local-development";
+  const grantedPermissions = options.permissions || ["view", "edit", "approve", "publish"];
+  const state = {pending: false, failure: false, resolve: null, calls: [], discard: true,
+    record: options.record || {}, nextResponse: {}};
   const packet = utility => ({
     utilityId: utility, revision: 1, draft: utility === draft.utilityId ? JSON.parse(JSON.stringify(draft)) : initial(utility), approved: false,
-    publishedVersion: null, history: [], audit: [], publicationScope,
+    publishedVersion: null, published: null, history: [], audit: [], publicationScope,
     runtimeActivation: "not-connected",
+    viewerIsDraftAuthor: options.author || false, draftMatchesPublished: false,
+    ...(utility === draft.utilityId ? state.record : {}),
   });
   const response = value => ({ok: true, status: 200, json: async () => value});
   const config = {tenantId: "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
@@ -86,7 +90,7 @@ async function browser(cloud = false, draft = initial("utility-01")) {
     scope: "api://11111111-2222-4333-8444-555555555555/Configuration.Manage",
     publicationScope, runtimeActivation: "not-connected",
     basePath, redirectUri: origin + basePath + "/",
-    actions: cloud ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
+    actions: cloud && !options.publishing ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
   const context = vm.createContext({
     document: {...document, body: {dataset: {adminBase: basePath}}},
     window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin},
@@ -101,16 +105,23 @@ async function browser(cloud = false, draft = initial("utility-01")) {
         return response({access_token: "fixture-not-a-token", token_type: "Bearer", expires_in: 3600});
       if (path === "/api/configuration/utilities")
         return response({utilities: ["utility-01", "utility-02"].map(utilityId => ({
-          utilityId, permissions: ["view", "edit", "approve", "publish"],
+          utilityId, permissions: grantedPermissions,
         }))});
       if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(packet("utility-01"))); });
       if (state.failure) {
         const failure = state.failure === true ? {status: 503, error: "Storage unavailable"} : state.failure;
         return {ok: false, status: failure.status, json: async () => ({error: failure.error})};
       }
+      if (path.includes("/versions/"))
+        return response({utilityId: path.split("/").at(-3), version: Number(path.split("/").at(-1)),
+          configuration: draft, publicationScope, ...state.versionResponse});
       if (options.body) {
-        const body = JSON.parse(options.body), utility = path.split("/").at(-2);
-        return response({...packet(utility), revision: 2, draft: body.configuration});
+        const body = JSON.parse(options.body), utility = path.split("/").at(-2), previous = packet(utility);
+        const result = {...previous, revision: 2, ...state.nextResponse,
+          viewerIsDraftAuthor: body.configuration ? true : previous.viewerIsDraftAuthor,
+          draft: body.configuration || previous.draft};
+        if (config.publicationScope === "cloud-configuration") state.record = result;
+        return response(result);
       }
       return response(packet(path.split("/").at(-1)));
     },
@@ -216,6 +227,89 @@ test("stale save explains recovery beside Save without reloading or retrying ove
   assert.equal(b.element("utility").value, "utility-01");
   assert.equal(b.state.calls.filter(call => call.path.endsWith("/save")).length, 1);
   assert.equal(b.state.calls.filter(call => call.path.endsWith("/utility-01")).length, readsBeforeSave);
+});
+
+test("cloud review confirmation gates approval and publishing preserves the released snapshot during edits", async () => {
+  const original = configured(), b = await browser(true, original, {publishing: true});
+  assert.equal(b.element("approve").disabled, true);
+  b.element("review-confirmed").checked = true;
+  b.element("review-confirmed").events.change();
+  assert.equal(b.element("approve").disabled, false);
+  b.state.nextResponse = {approved: true, approvedBy: "22222222-2222-4222-8222-222222222222", revision: 2};
+  await b.element("approve").events.click();
+  assert.match(b.element("publication-state").textContent, /approved and ready/);
+  assert.equal(b.element("publish").disabled, false);
+  const approval = b.state.calls.find(call => call.path.endsWith("/approve"));
+  assert.deepEqual(JSON.parse(approval.options.body), {expectedRevision: 1});
+  b.state.nextResponse = {approved: false, approvedBy: null, revision: 3, publishedVersion: 1,
+    published: original, draftMatchesPublished: true, history: [{version: 1, recorded_at: "2026-12-07T23:00:00Z"}]};
+  await b.element("publish").events.click();
+  assert.match(b.element("publication-state").textContent, /Published version 1/);
+  assert.match(b.element("status").textContent, /Monitoring remains off/);
+  assert.match(b.element("published-preview").children[0].textContent, /version 1.*read-only/);
+  b.element("maintenance").value = "New draft note";
+  b.element("configuration").events.input();
+  assert.match(b.element("publication-state").textContent, /Unsaved edits/);
+  b.state.nextResponse = {...b.state.nextResponse, revision: 4, draftMatchesPublished: false};
+  b.element("configuration").events.submit({preventDefault() {}});
+  await settle(); await settle();
+  assert.match(b.element("publication-state").textContent, /awaiting approval/);
+  assert.match(b.element("publication-state").textContent, /Published version 1/);
+  assert.equal(b.state.record.published.monitoring.maintenanceNote, original.monitoring.maintenanceNote);
+  assert.equal(b.state.record.draft.monitoring.maintenanceNote, "New draft note");
+});
+
+test("authors cannot approve their own draft and review-only users cannot edit or publish", async () => {
+  const author = await browser(true, configured(), {publishing: true, author: true});
+  author.element("review-confirmed").checked = true;
+  author.element("review-confirmed").events.change();
+  assert.equal(author.element("approve").disabled, true);
+  assert.match(author.element("review-help").textContent, /Another authorized reviewer/);
+  const reviewer = await browser(true, configured(), {publishing: true, permissions: ["view", "approve"]});
+  assert.equal(reviewer.element("editor").disabled, true);
+  assert.equal(reviewer.element("review-confirmed").disabled, false);
+  assert.equal(reviewer.element("publish").disabled, true);
+  reviewer.element("review-confirmed").checked = true;
+  reviewer.element("review-confirmed").events.change();
+  assert.equal(reviewer.element("approve").disabled, false);
+});
+
+test("restoring a version requires confirmation before discarding edited fields or sending requests", async () => {
+  const value = configured(), b = await browser(true, value, {publishing: true,
+    record: {publishedVersion: 1, published: value, draftMatchesPublished: true,
+      history: [{version: 1, recorded_at: "2026-12-07T23:00:00Z"}]}});
+  b.element("maintenance").value = "Keep this unsaved note";
+  b.element("configuration").events.input();
+  b.state.discard = false;
+  const count = b.state.calls.length;
+  await b.element("restore").events.click();
+  assert.equal(b.state.calls.length, count);
+  assert.equal(b.element("maintenance").value, "Keep this unsaved note");
+});
+
+test("workflow conflicts retain their actual reason instead of claiming a newer save", async () => {
+  const b = await browser(true, configured(), {publishing: true});
+  b.state.failure = {status: 409, error: "The current draft must be approved before publishing"};
+  await b.element("publish").events.click();
+  assert.match(b.element("save-state").textContent, /must be approved/);
+  assert.doesNotMatch(b.element("save-state").textContent, /newer version/);
+});
+
+test("viewing an older published version is read-only and rejects mismatched utility responses", async () => {
+  const value = configured(), latest = {...value, displayName: "Latest published name"};
+  const b = await browser(true, value, {publishing: true,
+    record: {publishedVersion: 2, published: latest, draftMatchesPublished: false,
+      history: [{version: 2, recorded_at: "2026-12-08T01:00:00Z"},
+        {version: 1, recorded_at: "2026-12-07T23:00:00Z"}]}});
+  b.element("history-version").value = "1";
+  await b.element("view-version").events.click();
+  assert.match(b.element("published-preview").children[0].textContent, /version 1.*read-only/);
+  assert.equal(b.element("display-name").value, value.displayName);
+  assert.equal(b.state.calls.filter(call => call.path.startsWith("/administration/api/") && call.options?.body).length, 0);
+  b.state.versionResponse = {utilityId: "utility-02"};
+  await b.element("view-version").events.click();
+  assert.match(b.element("status").textContent, /differs from the selected utility/);
+  assert.equal(b.element("display-name").value, value.displayName);
 });
 
 function controls(parent, caption) {

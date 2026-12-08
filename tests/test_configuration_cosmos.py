@@ -12,7 +12,7 @@ from target.evidence import TENANT, UTILITY, response
 from target.configuration_cosmos import (
     ConfigurationUnavailable, CosmosConfigurationStore, PrivateConfigurationContainer,
 )
-from target.utility_config import ConfigurationConflict
+from target.utility_config import ConfigurationConflict, ConfigurationDenied
 from target.utility_admin import create_admin_app
 from test_utility_configuration import configuration, ACTOR, APPROVER
 from test_evidence import settings
@@ -203,7 +203,7 @@ def mounted(monkeypatch):
     provider = SimpleNamespace(snapshot=lambda minutes: response(
         [], config.workspace, minutes, datetime.now(timezone.utc), set()))
     monkeypatch.setattr(evidence_api, "MonitorEvidence", lambda *args: provider)
-    monkeypatch.setattr("target.configuration_cosmos.PrivateConfigurationContainer", lambda *args: container)
+    monkeypatch.setattr("target.configuration_cosmos.PrivateConfigurationContainer", lambda *args, **kwargs: container)
     monkeypatch.setenv("EVIDENCE_IQ_COSMOS_ENDPOINT", "https://cosmos-target-fixture.documents.azure.com/")
     monkeypatch.setenv("EVIDENCE_IQ_CONTEXT_VERSION", "1.0.0")
     monkeypatch.setenv("EVIDENCE_CONFIGURATION_EDITORS", json.dumps({
@@ -255,4 +255,173 @@ def test_cloud_mount_is_opt_in_and_expanded_grants_fail_startup(mounted, monkeyp
         ACTOR: {"utility-01": ["view", "edit", "publish"]},
     }))
     with pytest.raises(ValueError, match="view/edit"):
+        evidence_api.from_environment()
+
+
+@pytest.fixture
+def versioned(cloud):
+    _, container = cloud
+    return CosmosConfigurationStore(
+        container, ["utility-01", "utility-02"], publication_enabled=True), container
+
+
+def test_legacy_draft_upgrade_independent_approval_and_immutable_publication(cloud, versioned):
+    drafts, container = cloud
+    store, _ = versioned
+    original = configuration()
+    drafts.change("utility-01", ACTOR, "create", 0, original)
+    before = deepcopy(container.documents)
+    assert store.read("utility-01")["publicationScope"] == "cloud-configuration"
+    assert container.documents == before  # A read does not migrate stored drafts.
+    with pytest.raises(ConfigurationDenied):
+        store.change("utility-01", ACTOR, "approve", 1)
+    approved = store.change("utility-01", APPROVER, "approve", 1)
+    assert approved["approved"] and approved["approvedBy"] == APPROVER
+    assert container.documents["utility-01"]["schemaVersion"] == "2"
+    published = store.change("utility-01", ACTOR, "publish", 2)
+    assert published["publishedVersion"] == 1 and published["published"] == original
+    assert not published["approved"] and published["draftMatchesPublished"]
+    snapshot = deepcopy(container.documents["utility-01"]["versions"])
+    changed = configuration()
+    changed["displayName"] = "Unpublished edit"
+    changed["assets"][0]["limits"][0]["minimum"] = 20
+    saved = store.change("utility-01", ACTOR, "save", 3, changed)
+    assert saved["published"] == original and saved["publishedVersion"] == 1
+    assert not saved["draftMatchesPublished"] and not saved["approved"]
+    assert container.documents["utility-01"]["versions"] == snapshot
+    assert store.read_version("utility-01", 1) == original
+    with pytest.raises(KeyError):
+        store.read_version("utility-02", 1)
+    with pytest.raises(ValueError, match="storage scope"):
+        store.read_version("utility-03", 1)
+    with pytest.raises(ConfigurationUnavailable):
+        drafts.read("utility-01")
+
+
+def test_edits_invalidate_approval_and_restoration_requires_new_review(versioned):
+    store, _ = versioned
+    original = configuration()
+    store.change("utility-01", ACTOR, "create", 0, original)
+    store.change("utility-01", APPROVER, "approve", 1)
+    changed = configuration()
+    changed["displayName"] = "Updated utility"
+    store.change("utility-01", ACTOR, "save", 2, changed)
+    with pytest.raises(ConfigurationConflict):
+        store.change("utility-01", ACTOR, "publish", 2)
+    with pytest.raises(ConfigurationConflict, match="approved"):
+        store.change("utility-01", ACTOR, "publish", 3)
+    store.change("utility-01", APPROVER, "approve", 3)
+    store.change("utility-01", ACTOR, "publish", 4)
+    changed["displayName"] = "Second published version"
+    store.change("utility-01", ACTOR, "save", 5, changed)
+    store.change("utility-01", APPROVER, "approve", 6)
+    store.change("utility-01", ACTOR, "publish", 7)
+    restored = store.change("utility-01", ACTOR, "restore", 8, store.read_version("utility-01", 1))
+    assert restored["draft"]["displayName"] == "Updated utility"
+    assert restored["published"]["displayName"] == "Second published version"
+    assert not restored["approved"]
+    store.change("utility-01", APPROVER, "approve", 9)
+    published = store.change("utility-01", ACTOR, "publish", 10)
+    assert published["publishedVersion"] == 3
+    assert store.read_version("utility-01", 2)["displayName"] == "Second published version"
+
+
+def test_concurrent_publication_commits_one_version_atomically(versioned, monkeypatch):
+    store, container = versioned
+    store.change("utility-01", ACTOR, "create", 0, configuration())
+    store.change("utility-01", APPROVER, "approve", 1)
+    operation = container.operation
+    competing = True
+    def race(method, utility, body=None, etag=None):
+        nonlocal competing
+        if method == "PUT" and competing:
+            competing = False
+            store.change(utility, ACTOR, "publish", 2)
+        return operation(method, utility, body, etag)
+    monkeypatch.setattr(container, "operation", race)
+    with pytest.raises(ConfigurationConflict):
+        store.change("utility-01", ACTOR, "publish", 2)
+    current = store.read("utility-01")
+    assert current["publishedVersion"] == 1 and current["revision"] == 3
+    assert len(current["history"]) == 1
+    assert [entry["action"] for entry in current["audit"]].count("publish") == 1
+
+
+@pytest.mark.parametrize("corrupt", ["approval", "version", "foreign", "actor"])
+def test_corrupt_review_or_published_content_fails_closed(versioned, corrupt):
+    store, container = versioned
+    store.change("utility-01", ACTOR, "create", 0, configuration())
+    store.change("utility-01", APPROVER, "approve", 1)
+    document = container.documents["utility-01"]
+    if corrupt == "approval":
+        document["approval"]["digest"] = "changed"
+    else:
+        store.change("utility-01", ACTOR, "publish", 2)
+        document = container.documents["utility-01"]
+        if corrupt == "version":
+            document["versions"][0]["configuration"]["displayName"] = "Modified snapshot"
+        elif corrupt == "foreign":
+            document["versions"][0]["configuration"]["utilityId"] = "utility-02"
+        else:
+            document["versions"][0]["approver"] = 123
+    with pytest.raises(ConfigurationUnavailable):
+        store.read("utility-01")
+
+
+def test_history_capacity_is_explicit_and_never_discards_published_versions(versioned):
+    from target.configuration_cosmos import MAX_VERSIONS
+    store, container = versioned
+    store.change("utility-01", ACTOR, "create", 0, configuration())
+    revision = 1
+    for _ in range(MAX_VERSIONS):
+        store.change("utility-01", APPROVER, "approve", revision)
+        store.change("utility-01", ACTOR, "publish", revision + 1)
+        revision += 2
+    store.change("utility-01", APPROVER, "approve", revision)
+    before = deepcopy(container.documents)
+    with pytest.raises(ConfigurationConflict, match="capacity"):
+        store.change("utility-01", ACTOR, "publish", revision + 1)
+    assert container.documents == before
+    assert len(store.read("utility-01")["history"]) == MAX_VERSIONS
+
+
+def test_signed_cloud_publication_is_opt_in_scoped_and_requires_a_different_reviewer(mounted, monkeypatch):
+    _, token, container = mounted
+    monkeypatch.setenv("EVIDENCE_CONFIGURATION_PUBLISHING", "true")
+    monkeypatch.setenv("EVIDENCE_CONFIGURATION_EDITORS", json.dumps({
+        ACTOR: {"utility-01": ["view", "edit", "approve", "publish"]},
+        APPROVER: {"utility-01": ["view", "approve"]},
+    }))
+    client = evidence_api.from_environment().test_client()
+    origin = settings().origin
+    path = "/administration/api/configuration/utilities/utility-01"
+    headers = {"Authorization": "Bearer " + token(), "Origin": origin}
+    created = client.post(path + "/create", base_url=origin, headers=headers,
+                          json={"expectedRevision": 0, "configuration": configuration()})
+    assert created.status_code == 200 and created.json["viewerIsDraftAuthor"]
+    assert created.json["publicationScope"] == "cloud-configuration"
+    assert client.post(path + "/approve", base_url=origin, headers=headers,
+                       json={"expectedRevision": 1}).status_code == 403
+    reviewer = {**headers, "Authorization": "Bearer " + token(oid=APPROVER)}
+    approved = client.post(path + "/approve", base_url=origin, headers=reviewer,
+                           json={"expectedRevision": 1})
+    assert approved.status_code == 200 and not approved.json["viewerIsDraftAuthor"]
+    assert client.post(path + "/publish", base_url=origin, headers=reviewer,
+                       json={"expectedRevision": 2}).status_code == 403
+    published = client.post(path + "/publish", base_url=origin, headers=headers,
+                            json={"expectedRevision": 2})
+    assert published.status_code == 200 and published.json["publishedVersion"] == 1
+    version = client.get(path + "/versions/1", base_url=origin, headers=reviewer)
+    assert version.json["configuration"] == configuration()
+    assert version.json["publicationScope"] == "cloud-configuration"
+    assert client.get(path + "/versions/17", base_url=origin, headers=reviewer).status_code == 404
+    assert client.get(path.replace("utility-01", "utility-02") + "/versions/1",
+                      base_url=origin, headers=reviewer).status_code == 403
+    assert len(container.documents) == 1
+
+
+@pytest.mark.parametrize("value", ["yes", "TRUE", "1"])
+def test_publication_requires_an_explicit_boolean_setting(mounted, monkeypatch, value):
+    monkeypatch.setenv("EVIDENCE_CONFIGURATION_PUBLISHING", value)
+    with pytest.raises(ValueError, match="true/false"):
         evidence_api.from_environment()

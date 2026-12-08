@@ -14,6 +14,8 @@ param settings object
 param runtimeDigest string
 @description('Opt-in inactive configuration drafts; empty preserves the original read-only app.')
 param configurationEditors object = {}
+@description('Explicit configuration review/version publication opt-in; no runtime activation.')
+param enableConfigurationPublishing bool = false
 
 var target = loadJsonContent('../config/environment.json')
 var approved = rolloutApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
@@ -38,6 +40,7 @@ module app 'evidence-app.bicep' = {
     iqContextVersion: settings.iqContextVersion
     replacementGeneration: replacementGeneration
     configurationEditors: configurationEditors
+    enableConfigurationPublishing: enableConfigurationPublishing
   }
 }
 output queryPrincipalId string = app.outputs.queryPrincipalId

@@ -35,13 +35,21 @@ def checked_assignments(assignments):
     return result
 
 
-def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=False, base_path=""):
-    """Opt-in administration, with an inactive-drafts-only cloud mode."""
+def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=False,
+                     cloud_publication=False, base_path=""):
+    """Opt-in administration; publication is explicit and never activates runtime."""
+    if cloud_publication and (not cloud_drafts or not getattr(store, "publication_enabled", False)):
+        raise ValueError("Cloud publication requires an explicitly enabled cloud store")
     grants = checked_assignments(assignments)
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 65536
-    publication_scope = "cloud-draft" if cloud_drafts else "local-development"
+    publication_scope = ("cloud-configuration" if cloud_publication else
+                         "cloud-draft" if cloud_drafts else "local-development")
+    drafts_only = cloud_drafts and not cloud_publication
+
+    def present(value):
+        return {**value, "viewerIsDraftAuthor": value["draftAuthor"] == g.actor}
 
     @app.before_request
     def boundary():
@@ -99,7 +107,8 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
 
     @app.get("/")
     def index():
-        return render_template("utility_admin.html", admin_base=base_path, cloud_drafts=cloud_drafts)
+        return render_template("utility_admin.html", admin_base=base_path, cloud_drafts=cloud_drafts,
+                               cloud_publication=cloud_publication)
 
     @app.get("/admin-config")
     def config():
@@ -107,7 +116,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                        scope=f"api://{settings.audience}/Configuration.Manage",
                        publicationScope=publication_scope, runtimeActivation="not-connected",
                        basePath=base_path, redirectUri=settings.origin + base_path + "/",
-                       actions=["create", "save"] if cloud_drafts else ["create", "save", "restore", "approve", "publish"])
+                       actions=["create", "save"] if drafts_only else ["create", "save", "restore", "approve", "publish"])
 
     @app.get("/api/configuration/utilities")
     def utilities():
@@ -120,21 +129,21 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     def detail(utility):
         assigned(utility, "view")
         try:
-            return jsonify(store.read(utility))
+            return jsonify(present(store.read(utility)))
         except KeyError:
             abort(404, "Utility is assigned but not registered")
 
     @app.get("/api/configuration/utilities/<utility>/versions/<int:selected_version>")
     def selected_version(utility, selected_version):
         assigned(utility, "view")
-        if cloud_drafts:
+        if drafts_only:
             abort(405, "Cloud slice supports inactive drafts only; publication is disabled")
         if not 1 <= selected_version <= 2_147_483_647:
             abort(400, "Invalid published version")
         try:
             return jsonify(utilityId=utility, version=selected_version,
                            configuration=store.read_version(utility, selected_version),
-                           publicationScope="local-development")
+                           publicationScope=publication_scope)
         except KeyError:
             abort(404, "Published development version does not exist")
 
@@ -145,7 +154,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         if action not in permissions:
             abort(404, "Unsupported configuration action")
         assigned(utility, permissions[action])
-        if cloud_drafts and action not in ("create", "save"):
+        if drafts_only and action not in ("create", "save"):
             abort(405, "Cloud slice supports inactive drafts only; publication is disabled")
         if request.args:
             abort(400, "Configuration mutations do not accept query parameters")
@@ -169,6 +178,6 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         except (ValueError, TypeError, UnicodeError) as error:
             LOG.warning("Rejected configuration input; content not logged")
             abort(400, "Invalid configuration: " + str(error))
-        return jsonify(result)
+        return jsonify(present(result))
 
     return app

@@ -24,6 +24,7 @@
     <div class="notice">
       <strong>Settings only - monitoring is not running.</strong>
       Saving here does not send emails, change equipment controls or start monitoring.
+      {% if cloud_publication %}Publishing saves a reviewed version only; monitoring stays off.{% endif %}
       {% if not cloud_drafts %}This is the local development environment.{% endif %}
     </div>
     <section class="utility-bar" aria-labelledby="utility-heading">
@@ -45,6 +46,7 @@
             <a href="#connections">3. Equipment connections</a>
             <a href="#monitoring">4. Monitoring preferences</a>
             <a href="#notifications">5. Notification preferences</a>
+            {% if cloud_publication %}<a href="#publication">6. Review &amp; publish</a>{% endif %}
           </nav>
           <div class="settings-sections">
             <section id="about">
@@ -141,13 +143,24 @@
       <p class="help">Latest saved actions for the selected utility. Unsaved edits are not listed.</p>
       <ol id="history"></ol>
     </details>
-    <section {% if cloud_drafts %}hidden{% endif %}>
-      <h2>Local development review</h2>
-      <p>A different assigned reviewer must approve a saved draft before publishing a local development version. This never activates monitoring.</p>
-      <button id="approve" type="button" disabled>Approve saved draft</button>
-      <button id="publish" type="button" disabled>Publish approved development version</button>
-      <label>Previous published version <select id="history-version" disabled></select></label>
-      <button id="restore" type="button" disabled>Restore version as a new draft</button>
+    <section id="publication" class="card publication-panel" {% if cloud_drafts and not cloud_publication %}hidden{% endif %}>
+      <h2>{% if cloud_publication %}Review and publish settings{% else %}Local development review{% endif %}</h2>
+      <p>Save your changes, ask a different authorized reviewer to approve them, then publish the reviewed version. Publishing never starts monitoring or sends notifications.</p>
+      <p id="publication-state" class="workflow-state" role="status" aria-live="polite">Choose a utility to review its saved settings.</p>
+      <p id="review-help" class="help"></p>
+      <label {% if not cloud_publication %}hidden{% endif %}>
+        <input id="review-confirmed" type="checkbox" disabled> I have reviewed the saved equipment, limits, recipients and procedure references shown above.
+      </label>
+      <button id="approve" type="button" disabled>Approve saved settings</button>
+      <button id="publish" type="button" disabled>{% if cloud_publication %}Publish approved settings{% else %}Publish approved development version{% endif %}</button>
+      <details>
+        <summary>Published versions and restore</summary>
+        <p class="help">Published versions do not change when you edit a draft. Restoring an earlier version creates a draft that needs a new review; it does not change the published version.</p>
+        <label>Published version <select id="history-version" disabled></select></label>
+        <button id="view-version" type="button" class="secondary" disabled>View selected version</button>
+        <button id="restore" type="button" class="secondary" disabled>Restore version as a new draft</button>
+        <div id="published-preview"></div>
+      </details>
     </section>
   </main>
 </body>

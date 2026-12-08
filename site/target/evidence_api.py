@@ -293,6 +293,10 @@ def from_environment():
                              provider, settings.workspace) if endpoint else None)
     app = create_app(settings, provider, iq_provider=iq_provider)
     assignments = os.environ.get("EVIDENCE_CONFIGURATION_EDITORS", "")
+    publication = os.environ.get("EVIDENCE_CONFIGURATION_PUBLISHING", "false")
+    if publication not in ("true", "false") or publication == "true" and not assignments:
+        raise ValueError("Explicit configuration assignments and true/false publication setting required")
+    publishing = publication == "true"
     if assignments:
         if not endpoint:
             raise ValueError("Cloud configuration drafts require the admitted private Cosmos endpoint")
@@ -301,12 +305,15 @@ def from_environment():
         from .configuration_cosmos import CosmosConfigurationStore, PrivateConfigurationContainer
         assignments = json.loads(assignments, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
         grants = checked_assignments(assignments)
-        if any(set(permissions) != {"view", "edit"} for utilities in grants.values()
+        if not publishing and any(set(permissions) != {"view", "edit"} for utilities in grants.values()
                for permissions in utilities.values()):
             raise ValueError("Cloud slice permits explicit view/edit grants only")
         utilities = {utility for bindings in grants.values() for utility in bindings}
-        store = CosmosConfigurationStore(PrivateConfigurationContainer(endpoint, credential), utilities)
-        admin = create_admin_app(settings, store, assignments, cloud_drafts=True, base_path="/administration")
+        store = CosmosConfigurationStore(
+            PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
+            utilities, publication_enabled=publishing)
+        admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
+                                 cloud_publication=publishing, base_path="/administration")
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
         app.config["UTILITY_ADMIN_ENABLED"] = True
     return app

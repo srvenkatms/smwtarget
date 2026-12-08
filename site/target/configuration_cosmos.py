@@ -1,8 +1,9 @@
-"""Private, point-operation-only persistence for inactive utility configuration drafts."""
+"""Private, atomic utility configuration persistence; publishing never activates runtime."""
 from copy import deepcopy
 from datetime import datetime, timezone
 from email.utils import format_datetime
 import http.client
+import hashlib
 import json
 import re
 import ssl
@@ -13,11 +14,22 @@ from azure.core.exceptions import AzureError
 from .case_handoff import unique_fields
 from .evidence import invalid_constant
 from .evidence_query import PrivateConnection, SourceUnavailable
-from .utility_config import ConfigurationConflict, encoded, identifier, integer, validate_configuration
+from .utility_config import ConfigurationConflict, ConfigurationDenied, encoded, identifier, integer, validate_configuration
 
 SCOPE = "https://cosmos.azure.com/.default"
 COLLECTION = "/dbs/target/colls/utility-configuration/docs"
 METADATA = {"_rid", "_self", "_etag", "_attachments", "_ts"}
+MAX_VERSIONS = 16
+MAX_VERSIONED_BYTES = 1_200_000
+
+
+def digest(configuration):
+    return hashlib.sha256(encoded(configuration).encode("utf-8")).hexdigest()
+
+
+def checked_actor(value):
+    if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+        raise ValueError("A canonical actor identity is required")
 
 
 class ConfigurationUnavailable(RuntimeError):
@@ -25,7 +37,7 @@ class ConfigurationUnavailable(RuntimeError):
 
 
 class PrivateConfigurationContainer:
-    def __init__(self, endpoint, credential):
+    def __init__(self, endpoint, credential, *, publication_enabled=False):
         parsed = urlsplit(endpoint)
         if (parsed.scheme != "https" or not parsed.hostname
                 or not re.fullmatch(r"cosmos-target-[a-z0-9]{3,31}\.documents\.azure\.com", parsed.hostname)
@@ -33,6 +45,7 @@ class PrivateConfigurationContainer:
                 or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
             raise ValueError("An owned Cosmos HTTPS account endpoint is required")
         self.host, self.credential = parsed.hostname, credential
+        self.response_limit = MAX_VERSIONED_BYTES if publication_enabled else 180000
 
     def operation(self, method, utility, body=None, etag=None):
         identifier(utility)
@@ -43,6 +56,9 @@ class PrivateConfigurationContainer:
             raise ValueError("Configuration document must match the admitted partition")
         if method == "PUT" and (not isinstance(etag, str) or not re.fullmatch(r'"[a-zA-Z0-9-]{1,128}"', etag)):
             raise ValueError("Exact server ETag required for replacement")
+        payload = encoded(body).encode("utf-8") if body is not None else None
+        if payload is not None and len(payload) > self.response_limit:
+            raise ValueError("Configuration history capacity reached; no versions were removed")
         connection = PrivateConnection(self.host, timeout=20, context=ssl.create_default_context())
         try:
             connection.connect()
@@ -58,8 +74,7 @@ class PrivateConfigurationContainer:
             if body is not None:
                 headers["Content-Type"] = "application/json"
             path = COLLECTION if method == "POST" else COLLECTION + "/configuration"
-            connection.request(method, path, body=encoded(body).encode("utf-8") if body is not None else None,
-                               headers=headers)
+            connection.request(method, path, body=payload, headers=headers)
             response = connection.getresponse()
             if response.status == 404 and method == "GET":
                 raise KeyError("Utility configuration is not registered")
@@ -69,8 +84,8 @@ class PrivateConfigurationContainer:
             if response.status != expected:
                 raise ConfigurationUnavailable(
                     f"Configuration {method} returned HTTP {response.status}; verify state before retrying")
-            raw = response.read(180001)
-            if len(raw) > 180000:
+            raw = response.read(self.response_limit + 1)
+            if len(raw) > self.response_limit:
                 raise ConfigurationUnavailable("Configuration response exceeds its bounded contract")
             return json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
         except (OSError, http.client.HTTPException, SourceUnavailable, ValueError, AzureError) as error:
@@ -81,10 +96,11 @@ class PrivateConfigurationContainer:
 
 
 class CosmosConfigurationStore:
-    """Inactive draft-only slice. No publication, scheduling or notification activation."""
+    """Single-document ETag transactions retain bounded, append-only published versions."""
 
-    def __init__(self, container, utilities):
+    def __init__(self, container, utilities, *, publication_enabled=False):
         self.container = container
+        self.publication_enabled = publication_enabled
         self.utilities = frozenset(identifier(utility) for utility in utilities)
         if not self.utilities:
             raise ValueError("Explicit configuration utility scope required")
@@ -96,29 +112,75 @@ class CosmosConfigurationStore:
         expected = {"id", "schemaVersion", "recordType", "utilityId", "revision",
                     "draft", "draftAuthor", "updatedAt", "audit"}
         try:
+            versioned = content.get("schemaVersion") == "2"
+            if versioned:
+                if not self.publication_enabled:
+                    raise ValueError("Versioned settings require cloud publication support")
+                expected |= {"approval", "versions"}
             if (set(content) != expected or content["id"] != "configuration"
-                    or content["recordType"] != "inactive-utility-draft"
-                    or content["schemaVersion"] != "1" or content["utilityId"] != utility):
+                    or content["recordType"] != ("versioned-utility-configuration" if versioned else "inactive-utility-draft")
+                    or content["schemaVersion"] not in ("1", "2") or content["utilityId"] != utility):
                 raise ValueError("Configuration envelope differs from scope")
             integer(content["revision"], 1, 2_147_483_647)
             validate_configuration(content["draft"], utility)
-            uuid.UUID(content["draftAuthor"])
+            checked_actor(content["draftAuthor"])
             datetime.fromisoformat(content["updatedAt"])
+            if content["draft"]["monitoring"]["enabled"]:
+                raise ValueError("Cloud monitoring must remain disabled")
             audit = content["audit"]
             if not isinstance(audit, list) or not 1 <= len(audit) <= 100:
                 raise ValueError("Invalid bounded audit")
             for entry in audit:
                 if (not isinstance(entry, dict)
                         or set(entry) != {"actor", "action", "revision", "recorded_at"}
-                        or entry["action"] not in ("create", "save")):
+                        or entry["action"] not in (("create", "save", "restore", "approve", "publish")
+                                                   if versioned else ("create", "save"))):
                     raise ValueError("Invalid audit entry")
-                uuid.UUID(entry["actor"])
+                checked_actor(entry["actor"])
                 integer(entry["revision"], 1, content["revision"])
                 datetime.fromisoformat(entry["recorded_at"])
+            if versioned:
+                versions = content["versions"]
+                if not isinstance(versions, list) or len(versions) > MAX_VERSIONS:
+                    raise ValueError("Invalid published history")
+                previous_revision = 0
+                for number, item in enumerate(versions, 1):
+                    if (not isinstance(item, dict) or set(item) != {
+                            "version", "configuration", "author", "approver", "published_by",
+                            "recorded_at", "approved_at", "digest", "revision"}
+                            or type(item["version"]) is not int or item["version"] != number):
+                        raise ValueError("Invalid published version")
+                    integer(item["revision"], previous_revision + 1, content["revision"])
+                    previous_revision = item["revision"]
+                    validate_configuration(item["configuration"], utility)
+                    if (item["digest"] != digest(item["configuration"])
+                            or item["configuration"]["monitoring"]["enabled"]
+                            or item["author"] == item["approver"]):
+                        raise ValueError("Published content or independent approval differs")
+                    for actor in ("author", "approver", "published_by"):
+                        checked_actor(item[actor])
+                    for field in ("recorded_at", "approved_at"):
+                        if datetime.fromisoformat(item[field]).utcoffset() is None:
+                            raise ValueError("Explicit publication time zone required")
+                approval = content["approval"]
+                if approval is not None:
+                    if (not isinstance(approval, dict) or set(approval) != {
+                            "actor", "revision", "recorded_at", "digest"}
+                            or type(approval["revision"]) is not int
+                            or approval["revision"] != content["revision"]
+                            or approval["actor"] == content["draftAuthor"]
+                            or approval["digest"] != digest(content["draft"])):
+                        raise ValueError("Approval differs from the current draft")
+                    checked_actor(approval["actor"])
+                    if datetime.fromisoformat(approval["recorded_at"]).utcoffset() is None:
+                        raise ValueError("Explicit approval time zone required")
             if not isinstance(document.get("_etag"), str):
                 raise ValueError("Missing server revision ETag")
         except (TypeError, ValueError, KeyError) as error:
             raise ConfigurationUnavailable("Stored configuration is invalid; no default substituted") from error
+        if self.publication_enabled and not versioned:
+            content.update(schemaVersion="2", recordType="versioned-utility-configuration",
+                           approval=None, versions=[])
         return content
 
     def _admit(self, utility):
@@ -131,27 +193,50 @@ class CosmosConfigurationStore:
         return self._response(document)
 
     def _response(self, document):
+        approval = document.get("approval")
+        versions = document.get("versions", [])
+        latest = versions[-1] if versions else None
         return {
             "utilityId": document["utilityId"], "revision": document["revision"],
             "draft": deepcopy(document["draft"]), "draftAuthor": document["draftAuthor"],
-            "approved": False, "approvedBy": None, "publishedVersion": None, "published": None,
-            "history": [], "audit": list(reversed(deepcopy(document["audit"]))),
-            "publicationScope": "cloud-draft", "runtimeActivation": "not-connected",
+            "approved": approval is not None, "approvedBy": approval["actor"] if approval else None,
+            "publishedVersion": latest["version"] if latest else None,
+            "published": deepcopy(latest["configuration"]) if latest else None,
+            "draftMatchesPublished": latest is not None and digest(document["draft"]) == latest["digest"],
+            "history": [{key: value for key, value in deepcopy(item).items() if key != "configuration"}
+                        for item in reversed(versions)],
+            "audit": list(reversed(deepcopy(document["audit"]))),
+            "publicationScope": "cloud-configuration" if self.publication_enabled else "cloud-draft",
+            "runtimeActivation": "not-connected",
             "storage": "CosmosDB/target/utility-configuration",
         }
+
+    def read_version(self, utility, selected_version):
+        self._admit(utility)
+        integer(selected_version, 1, 2_147_483_647)
+        if not self.publication_enabled:
+            raise ValueError("Cloud publication is disabled")
+        document = self._checked(self.container.operation("GET", utility), utility)
+        for item in document["versions"]:
+            if item["version"] == selected_version:
+                return deepcopy(item["configuration"])
+        raise KeyError("Published configuration version does not exist")
 
     def change(self, utility, actor, action, expected_revision, value=None):
         self._admit(utility)
         actor = str(uuid.UUID(actor))
         integer(expected_revision, 0, 2_147_483_647)
-        if action not in ("create", "save"):
+        if action not in ("create", "save", "restore", "approve", "publish"):
+            raise ValueError("Unsupported configuration action")
+        if not self.publication_enabled and action not in ("create", "save"):
             raise ValueError("Cloud validation slice supports inactive drafts only; publication is disabled")
-        value = validate_configuration(value, utility)
-        if value["monitoring"]["enabled"]:
-            raise ValueError("Cloud validation slice requires monitoring disabled; no runtime activation")
+        if action in ("create", "save", "restore"):
+            value = validate_configuration(value, utility)
+            if value["monitoring"]["enabled"]:
+                raise ValueError("Cloud validation slice requires monitoring disabled; no runtime activation")
         if expected_revision >= 2_147_483_647:
             raise ValueError("Configuration revision limit reached")
-        previous, etag = [], None
+        previous, etag, approval, versions = [], None, None, []
         if action == "create":
             if expected_revision != 0:
                 raise ConfigurationConflict("Initial revision must be zero")
@@ -161,14 +246,40 @@ class CosmosConfigurationStore:
             if content["revision"] != expected_revision:
                 raise ConfigurationConflict("Configuration changed; reload before writing")
             previous, etag = content["audit"], existing["_etag"]
+            versions = deepcopy(content.get("versions", []))
+            if action in ("approve", "publish"):
+                value = content["draft"]
         now = datetime.now(timezone.utc).isoformat()
+        author = actor if action in ("create", "save", "restore") else content["draftAuthor"]
+        if action == "approve":
+            if actor == author:
+                raise ConfigurationDenied("A different assigned reviewer must approve changes you saved")
+            if content["approval"] is not None:
+                raise ConfigurationConflict("The current draft has already been approved")
+            approval = {"actor": actor, "revision": expected_revision + 1,
+                        "recorded_at": now, "digest": digest(value)}
+        elif action == "publish":
+            approved = content["approval"]
+            if approved is None:
+                raise ConfigurationConflict("The current draft must be approved before publishing")
+            if len(versions) >= MAX_VERSIONS:
+                raise ConfigurationConflict("Published history capacity reached; no versions were removed")
+            versions.append({
+                "version": len(versions) + 1, "configuration": deepcopy(value),
+                "author": author, "approver": approved["actor"], "published_by": actor,
+                "recorded_at": now, "approved_at": approved["recorded_at"],
+                "digest": digest(value), "revision": expected_revision + 1,
+            })
         document = {
             "id": "configuration", "schemaVersion": "1", "recordType": "inactive-utility-draft",
             "utilityId": utility, "revision": expected_revision + 1,
-            "draft": value, "draftAuthor": actor, "updatedAt": now,
+            "draft": value, "draftAuthor": author, "updatedAt": now,
             "audit": (previous + [{"actor": actor, "action": action,
                                    "revision": expected_revision + 1, "recorded_at": now}])[-100:],
         }
+        if self.publication_enabled:
+            document.update(schemaVersion="2", recordType="versioned-utility-configuration",
+                            approval=approval, versions=versions)
         returned = self.container.operation("POST" if action == "create" else "PUT",
                                             utility, document, etag)
         checked = self._checked(returned, utility)

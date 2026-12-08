@@ -294,8 +294,9 @@ this backlog authorizes none of those operations.
 
 ### Development increment: utility configuration foundation
 
-Implemented in source; the **cloud draft subset is now deployed** as described
-below. The full local-development review/publish workflow remains local only:
+Implemented in source; the **cloud draft subset is deployed** as described
+below. Cloud review/publishing is an explicit additional opt-in described after
+the draft-unit deployment history.
 
 - Separate opt-in administration app with utility selection and profile,
   monitoring policy, asset/limit, relationship, playbook-reference and notification
@@ -324,8 +325,9 @@ Source ownership verification, membership administration UI, approved cloud
 configuration publishing, scheduler/agent workers, notifications and model
 selection are outstanding.
 Playbook/context references are structurally checked, not independently verified
-as approved documents. "Publish" explicitly means **local-development only**;
-cloud publishing is disabled. Both modes state runtime activation is not connected.
+as approved documents. The standalone development server publishes
+**local-development only**; cloud publishing requires its separate explicit
+opt-in. All modes state runtime activation is not connected.
 
 #### Development entry point
 
@@ -371,7 +373,7 @@ Azure access or real notification/model calls.
 
 ### Deployable unit: private, inactive configuration drafts
 
-**Deployed December 7 and functionally verified.** This unit lets an explicitly
+**Draft-only deployment history: December 7, revision 0000008.** This unit lets an explicitly
 assigned administrator create/save/reload independent simulated-utility drafts
 through the existing private portal. It does not implement the Monitoring Agent.
 
@@ -479,6 +481,63 @@ Drafts should survive an app restart because Cosmos, not the container filesyste
 is the intended store. This is not a destruction/backup guarantee: destroying the
 managed data resources destroys these drafts unless a separately verified export
 and restore procedure is used.
+
+### Deployable unit: review and publish settings
+
+**Implementation ready; rollout pending.** The private settings screen adds
+**Review & publish**, an explicit review-confirmation checkbox, publication
+status and read-only published-version history. Existing unsaved-edit warnings
+and visible save/conflict feedback remain in place.
+
+1. The editor saves the draft.
+2. A different assigned reviewer signs in, reviews the saved settings, confirms
+   the review and chooses **Approve saved settings**.
+3. The publisher reloads saved settings and chooses **Publish approved settings**.
+   Later draft edits do not change the published version.
+
+The owner designated the existing enabled tenant account
+`srvenkat@MngEnvMCAP933483.onmicrosoft.com` as the reviewer for `utility-01`,
+after confirming that `srvenkat@microsoft.com` is not registered in this tenant.
+The intended reviewer permissions are only `view/approve` for that utility;
+the existing admin remains its editor/publisher. No tenant-wide role, evidence
+reader grant, invitation or new user is required. Configuration-only users also
+need sign-in assignment on the existing SPA; that assignment does not confer
+evidence API access.
+
+Deployment must explicitly set `enableConfigurationPublishing=true` on
+`infra/evidence-rollout.bicep`, which binds
+`EVIDENCE_CONFIGURATION_PUBLISHING=true`, and preserve explicit
+`configurationEditors`. Without this opt-in, cloud operation remains draft-only
+and only exact `view/edit` grants are admitted. Enabled mode supports separate
+per-utility `view/edit/approve/publish` permissions, enforced by the API in
+addition to the existing delegated scope/application role.
+
+The existing private Cosmos container retains each utility's draft, independent
+approval and immutable published snapshots in **one partition-scoped document**.
+Approval binds the exact revision and configuration hash. A conditional ETag
+replacement atomically records each action and publication; no cross-document
+partial publication is possible. Reads do not migrate legacy drafts; the first
+successful write upgrades that utility's envelope from schema 1 to schema 2.
+Editing or restoring invalidates approval. Restoring a historical version creates
+a new draft requiring review/publication; it does not silently roll back the
+published pointer.
+
+This POC retains up to **16 published versions per utility**, with a
+**1,200,000-byte document/response bound** and the existing 60,000-byte
+configuration bound. Capacity failures are explicit; published versions are
+never silently removed. The latest 100 action records are a bounded application
+audit, not a complete external audit trail. Application code enforces immutable
+versions; this is not WORM storage against a privileged Cosmos writer.
+After a schema-2 write, do not disable publication or roll back to draft-only
+code: that code intentionally fails closed rather than discarding history.
+Use publication-capable code or a separately reviewed migration. Resource
+destruction still destroys data unless separately exported/restored.
+
+**Publishing does not activate monitoring, send notifications, approve referenced
+external documents or operate equipment.** Monitoring remains disabled.
+Context/playbook references still receive structural validation only; source
+ownership, membership administration and runtime consumers remain separate work.
+No live approval of operating limits has been manufactured for testing.
 
 ## Timing, quality and acceptance
 
