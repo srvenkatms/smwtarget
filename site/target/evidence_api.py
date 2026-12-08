@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import uuid
 import zipfile
@@ -54,10 +55,11 @@ class EntraReader:
         return tuple(self.settings.readers[actor])
 
 
-def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None):
+def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None, monitoring_provider=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
+    app.config["MONITORING_CONTEXT_PROVIDER"] = monitoring_provider
 
     @app.before_request
     def boundary():
@@ -139,6 +141,34 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             abort(400, str(error))
         body = query_snapshot(minutes)
         return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.get("/api/utilities/<utility>/iq/monitoring-context")
+    def monitoring_context(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned evidence scope")
+        if (set(request.args) != {"configurationVersion"}
+                or len(request.args.getlist("configurationVersion")) != 1
+                or not re.fullmatch(r"[1-9][0-9]{0,9}", request.args["configurationVersion"])
+                or int(request.args["configurationVersion"]) > 2_147_483_647):
+            abort(400, "One explicit published configurationVersion is required")
+        source = app.config["MONITORING_CONTEXT_PROVIDER"]
+        if source is None:
+            abort(503, "Monitoring context reader is not enabled; no draft or sample fallback")
+        from .configuration_cosmos import ConfigurationUnavailable
+        from .monitoring_context import PublishedConfigurationRequired
+        try:
+            body = source.read(utility, int(request.args["configurationVersion"]))
+            if (body["utilityId"] != utility
+                    or body["configuration"]["version"] != int(request.args["configurationVersion"])
+                    or body["evaluation"]["utilityId"] != utility
+                    or body["runtimeActivation"] != "not-connected"):
+                raise ContextUnavailable("Monitoring context response differs from the admitted request")
+        except PublishedConfigurationRequired as error:
+            abort(409, str(error))
+        except (ConfigurationUnavailable, ContextUnavailable, AzureError, ValueError, TypeError, KeyError):
+            LOG.exception("Monitoring context read failed; no substituted settings or evidence")
+            abort(503, "Monitoring context unavailable or invalid; no draft or sample fallback")
+        return jsonify(body)
 
     @app.get("/api/utilities/<utility>/iq/assets/<asset>")
     def iq_asset(utility, asset):
@@ -297,6 +327,12 @@ def from_environment():
     if publication not in ("true", "false") or publication == "true" and not assignments:
         raise ValueError("Explicit configuration assignments and true/false publication setting required")
     publishing = publication == "true"
+    monitoring = os.environ.get("EVIDENCE_MONITORING_CONTEXT_ENABLED", "false")
+    review_pins = os.environ.get("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "")
+    knowledge_settings = os.environ.get("EVIDENCE_MONITORING_KNOWLEDGE", "")
+    if (monitoring not in ("true", "false") or monitoring == "true" and not publishing
+            or monitoring != "true" and (review_pins or knowledge_settings)):
+        raise ValueError("Monitoring context reads require explicit enablement and published configurations")
     if assignments:
         if not endpoint:
             raise ValueError("Cloud configuration drafts require the admitted private Cosmos endpoint")
@@ -309,6 +345,8 @@ def from_environment():
                for permissions in utilities.values()):
             raise ValueError("Cloud slice permits explicit view/edit grants only")
         utilities = {utility for bindings in grants.values() for utility in bindings}
+        if monitoring == "true" and UTILITY not in utilities:
+            raise ValueError("Monitoring context requires the initial evidence utility's configuration scope")
         store = CosmosConfigurationStore(
             PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
             utilities, publication_enabled=publishing)
@@ -316,4 +354,21 @@ def from_environment():
                                  cloud_publication=publishing, base_path="/administration")
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
         app.config["UTILITY_ADMIN_ENABLED"] = True
+        if monitoring == "true":
+            from .monitoring_context import MonitoringContext
+            from .monitoring_knowledge import PrivateMonitoringKnowledge
+            reviews = json.loads(review_pins, parse_constant=invalid_constant,
+                                 object_pairs_hook=unique_fields) if review_pins else {}
+            knowledge_source = None
+            if knowledge_settings:
+                configured = json.loads(knowledge_settings, parse_constant=invalid_constant,
+                                        object_pairs_hook=unique_fields)
+                if not isinstance(configured, dict) or set(configured) != {"endpoint", "grants"}:
+                    raise ValueError("Exact knowledge endpoint and approved reference grants required")
+                if not isinstance(configured["grants"], dict) or set(configured["grants"]) - {UTILITY}:
+                    raise ValueError("Knowledge reads cannot expand initial evidence utility scope")
+                knowledge_source = PrivateMonitoringKnowledge(configured["endpoint"], credential, configured["grants"])
+            app.config["MONITORING_CONTEXT_PROVIDER"] = MonitoringContext(
+                UTILITY, settings.workspace, store, iq_provider.context_source, provider,
+                reviews=reviews, knowledge=knowledge_source)
     return app

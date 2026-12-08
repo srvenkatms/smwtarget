@@ -23,6 +23,12 @@ param iqContextVersion string = ''
 param configurationEditors object = {}
 @description('Enable reviewed configuration versions only, never monitoring or notification activation.')
 param enableConfigurationPublishing bool = false
+@description('Read-only monitoring-context endpoint; never starts evaluations or monitoring.')
+param enableMonitoringContext bool = false
+@description('Independently reviewed context hash/reviewer/reference pins, keyed by utility and edition. Empty leaves mappings unreviewed.')
+param monitoringContextReviews object = {}
+@description('Optional private Blob endpoint and exact approved utility/document/version pins. Requires separately approved scoped read role.')
+param monitoringKnowledge object = {}
 @allowed(['', 'r1', 'r2', 'r3'])
 param replacementGeneration string = ''
 
@@ -80,7 +86,13 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_CONFIGURATION_EDITORS', value: string(configurationEditors) }
         ], enableConfigurationPublishing ? [
           { name: 'EVIDENCE_CONFIGURATION_PUBLISHING', value: empty(configurationEditors) ? fail('Publication requires explicit utility assignments.') : 'true' }
-        ] : [])
+        ] : [], enableMonitoringContext ? [
+          { name: 'EVIDENCE_MONITORING_CONTEXT_ENABLED', value: enableConfigurationPublishing ? 'true' : fail('Monitoring context requires publication support.') }
+        ] : [], empty(monitoringContextReviews) ? [] : [
+          { name: 'EVIDENCE_MONITORING_CONTEXT_REVIEWS', value: enableMonitoringContext ? string(monitoringContextReviews) : fail('Context review pins require the read-only context endpoint.') }
+        ], empty(monitoringKnowledge) ? [] : [
+          { name: 'EVIDENCE_MONITORING_KNOWLEDGE', value: enableMonitoringContext ? string(monitoringKnowledge) : fail('Knowledge reads require the read-only context endpoint.') }
+        ])
         probes: [
           { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }
           { type: 'Readiness', tcpSocket: { port: 8080 }, periodSeconds: 10, failureThreshold: 3 }

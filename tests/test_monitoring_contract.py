@@ -249,3 +249,19 @@ def test_observation_batch_is_bounded_and_unavailable_query_cannot_claim_samples
     request["evidenceStatus"] = "unavailable"
     with pytest.raises(ValueError, match="cannot contain"):
         check(request, policy)
+
+
+def test_assigned_procedures_require_explicit_retrieval_coverage():
+    policy = configuration()
+    policy["playbooks"] = [{"documentId": "tank-procedure", "version": "1.0.0"}]
+    request = packet(policy)
+    with pytest.raises(ValueError, match="knowledge coverage"):
+        check(request, policy)
+    request["knowledgeStatus"] = "unavailable"
+    check(request, policy)
+    assert evidence_gaps(request, policy) == [
+        {"code": "knowledge-unavailable", "assetId": None, "tag": None}]
+    with pytest.raises(ValueError, match="cannot imply"):
+        check_result(result(request, policy), request, policy)
+    request["knowledgeStatus"] = "complete"
+    assert check_result(result(request, policy), request, policy)["outcome"] == "no-concern"

@@ -33,17 +33,18 @@ def asset_identifier(value):
 
 
 class CosmosContext:
-    def __init__(self, container):
+    def __init__(self, container, *, utility=UTILITY):
         self.container = container
+        self.utility = asset_identifier(utility)
 
     def read(self, version, now):
         context_version(version)
-        item = self.container.read_item(item=f"context-{version}", partition_key=UTILITY)
+        item = self.container.read_item(item=f"context-{version}", partition_key=self.utility)
         if not isinstance(item, dict):
             raise ContextUnavailable("Cosmos context is not an object")
         item = {key: value for key, value in item.items() if key not in SYSTEM_FIELDS}
         document = {key: value for key, value in item.items() if key not in ("id", "sha256")}
-        valid_from, _ = checked_context(document)
+        valid_from, _ = checked_context(document, utility=self.utility)
         digest = hashlib.sha256(json.dumps(
             document, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
         if (item.get("id") != f"context-{version}" or document["version"] != version
@@ -58,6 +59,8 @@ class CosmosContext:
 
 class UtilityIQ:
     def __init__(self, context_source, evidence_source, workspace):
+        if context_source.utility != UTILITY:
+            raise ValueError("The existing asset IQ reader remains scoped to the initial utility")
         self.context_source, self.evidence_source = context_source, evidence_source
         self.workspace = canonical_guid(workspace)
 

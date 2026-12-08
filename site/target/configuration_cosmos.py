@@ -210,6 +210,10 @@ class CosmosConfigurationStore:
         }
 
     def read_version(self, utility, selected_version):
+        return self.read_published(utility, selected_version)["configuration"]
+
+    def read_published(self, utility, selected_version):
+        """One checked point read; never substitute the draft or another version."""
         self._admit(utility)
         integer(selected_version, 1, 2_147_483_647)
         if not self.publication_enabled:
@@ -217,7 +221,12 @@ class CosmosConfigurationStore:
         document = self._checked(self.container.operation("GET", utility), utility)
         for item in document["versions"]:
             if item["version"] == selected_version:
-                return deepcopy(item["configuration"])
+                return {
+                    "utilityId": utility, "version": selected_version,
+                    "configuration": deepcopy(item["configuration"]), "contentSha256": item["digest"],
+                    "author": item["author"], "approver": item["approver"],
+                    "publishedBy": item["published_by"], "publishedAt": item["recorded_at"],
+                }
         raise KeyError("Published configuration version does not exist")
 
     def change(self, utility, actor, action, expected_revision, value=None):

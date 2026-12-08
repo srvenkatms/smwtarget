@@ -8,7 +8,7 @@ import socket
 import ssl
 import uuid
 
-from .evidence import COLUMNS, UTILITY, VM_IDS, normalize, response
+from .evidence import COLUMNS, UTILITY, VM_IDS, normalize, response, utc
 from . import security_evidence
 
 HOST = "api.loganalytics.azure.com"
@@ -86,13 +86,41 @@ class MonitorEvidence:
         self.credential = credential
 
     def query(self, family, minutes):
+        return self._query(query_text(family, minutes))
+
+    def process_window(self, utility, start, end):
+        """Initial-utility process history only, with an absolute evaluation window."""
+        first, last = utc(start), utc(end)
+        if (utility != UTILITY or not 0 < (last - first).total_seconds() <= 3600):
+            raise ValueError("Only the admitted utility and a bounded process window may be queried")
+        # Parse/re-encode timestamps rather than interpolate caller-supplied KQL.
+        statement = f"""
+TargetEvidence_CL
+| where TimeGenerated > ago(1d) and ObservedAt between (datetime({first.isoformat()}) .. datetime({last.isoformat()}))
+| where UtilityId == "{UTILITY}" and SchemaVersion == "1" and Simulation == true
+| where Source == "plant" and Kind == "process"
+| extend IngestedAt=ingestion_time()
+| where IngestedAt <= datetime({last.isoformat()})
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by ObservedAt desc
+| project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=""
+"""
+        rows = self._query(statement)
+        records = [normalize(row, self.workspace, last) for row in rows]
+        if any(record["kind"] != "process" or not first <= utc(record["observedAt"]) <= last
+               or not utc(record["observedAt"]) <= utc(record["ingestedAt"]) <= last for record in records):
+            raise SourceUnavailable("Process evidence differs from the admitted family/window")
+        return {"utilityId": utility, "workspaceId": self.workspace, "windowStart": start,
+                "windowEnd": end, "records": records, "truncated": len(rows) == 250}
+
+    def _query(self, statement):
         connection = PrivateConnection(HOST, timeout=20, context=ssl.create_default_context())
         try:
             # Validate and pin private DNS/TLS before obtaining or sending a token.
             connection.connect()
             token = self.credential.get_token(SCOPE).token
             connection.request("POST", f"/v1/workspaces/{self.workspace}/query",
-                               body=json.dumps({"query": query_text(family, minutes), "timespan": "P1D"}),
+                               body=json.dumps({"query": statement, "timespan": "P1D"}),
                                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
             result = connection.getresponse()
             if result.status != 200:

@@ -16,6 +16,9 @@ param runtimeDigest string
 param configurationEditors object = {}
 @description('Explicit configuration review/version publication opt-in; no runtime activation.')
 param enableConfigurationPublishing bool = false
+param enableMonitoringContext bool = false
+param monitoringContextReviews object = {}
+param monitoringKnowledge object = {}
 
 var target = loadJsonContent('../config/environment.json')
 var approved = rolloutApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
@@ -41,6 +44,9 @@ module app 'evidence-app.bicep' = {
     replacementGeneration: replacementGeneration
     configurationEditors: configurationEditors
     enableConfigurationPublishing: enableConfigurationPublishing
+    enableMonitoringContext: enableMonitoringContext
+    monitoringContextReviews: monitoringContextReviews
+    monitoringKnowledge: monitoringKnowledge
   }
 }
 output queryPrincipalId string = app.outputs.queryPrincipalId

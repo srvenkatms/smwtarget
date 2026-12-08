@@ -2,7 +2,7 @@
 from copy import deepcopy
 from datetime import timedelta
 import re
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from .case_handoff import canonical_guid, selection_key
 from .evidence import METRICS, utc
@@ -49,12 +49,14 @@ class EvaluationInput(TypedDict):
     evidenceStatus: Literal["complete", "partial", "unavailable"]
     observations: list[Observation]
     allowedTools: list[str]
+    knowledgeStatus: NotRequired[Literal["complete", "partial", "unavailable", "not-required"]]
 
 
 class EvidenceGap(TypedDict):
     code: Literal["context-missing", "context-stale", "context-unreviewed",
                   "evidence-partial", "evidence-unavailable", "no-monitored-measurements",
-                  "reading-missing", "reading-stale", "reading-uncertain", "reading-bad"]
+                  "reading-missing", "reading-stale", "reading-uncertain", "reading-bad",
+                  "knowledge-partial", "knowledge-unavailable"]
     assetId: str | None
     tag: str | None
 
@@ -94,8 +96,9 @@ def validate_input(value, utility, *, configuration, configuration_version, work
     configuration = validate_configuration(configuration, utility)
     integer(configuration_version, 1, 2_147_483_647)
     canonical_guid(workspace)
-    fields(value, "schemaVersion utilityId evaluationId configurationVersion configurationSha256 "
-           "evaluatedAt windowStart windowEnd context evidenceStatus observations allowedTools")
+    expected = ("schemaVersion utilityId evaluationId configurationVersion configurationSha256 "
+                "evaluatedAt windowStart windowEnd context evidenceStatus observations allowedTools")
+    fields(value, expected + (" knowledgeStatus" if isinstance(value, dict) and "knowledgeStatus" in value else ""))
     if value["schemaVersion"] != "1" or value["utilityId"] != utility:
         raise ValueError("Evaluation must match the assigned utility and schema")
     canonical_guid(value["evaluationId"])
@@ -120,6 +123,10 @@ def validate_input(value, utility, *, configuration, configuration_version, work
         _sha256(context["contentSha256"])
     if value["evidenceStatus"] not in ("complete", "partial", "unavailable"):
         raise ValueError("Explicit evidence query completeness required")
+    knowledge = value.get("knowledgeStatus", "not-required")
+    if (configuration["playbooks"] and knowledge not in ("complete", "partial", "unavailable")
+            or not configuration["playbooks"] and knowledge != "not-required"):
+        raise ValueError("Explicit knowledge coverage matching the assigned procedures is required")
     measurements, ids, references = _measurements(configuration), set(), set()
     observations = items(value["observations"], 512)
     if value["evidenceStatus"] == "unavailable" and observations:
@@ -167,6 +174,8 @@ def evidence_gaps(value: EvaluationInput, configuration) -> list[EvidenceGap]:
         add("context-" + value["context"]["status"])
     if value["evidenceStatus"] != "complete":
         add("evidence-" + value["evidenceStatus"])
+    if value.get("knowledgeStatus", "not-required") in ("partial", "unavailable"):
+        add("knowledge-" + value["knowledgeStatus"])
     measurements = _measurements(configuration)
     if not measurements:
         add("no-monitored-measurements")
