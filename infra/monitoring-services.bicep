@@ -53,6 +53,7 @@ resource definitionRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
       dataActions: [
         'Microsoft.CognitiveServices/accounts/AIServices/agents/read'
         'Microsoft.CognitiveServices/accounts/AIServices/agents/write'
+        'Microsoft.CognitiveServices/accounts/AIServices/responses/write'
       ]
     }]
   }
@@ -90,27 +91,35 @@ resource invokeRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', responseRole.name)
   }
 }
-resource agent 'Microsoft.Resources/deploymentScripts@2023-08-01' = if (deployAgent) {
-  name: 'target-monitoring-agent-definition'
+resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = if (deployAgent) {
+  name: 'aci-swutgt-monitor-${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'))}'
   location: 'westus3'
-  kind: 'AzureCLI'
+  tags: tags
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${deployer.id}': {} } }
   properties: {
-    azCliVersion: '2.80.0'
-    retentionInterval: 'P1D'
-    cleanupPreference: 'Always'
-    timeout: 'PT10M'
-    forceUpdateTag: uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'))
-    environmentVariables: [
-      { name: 'PROJECT_ENDPOINT', value: 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}' }
-      { name: 'AGENT_MANIFEST', value: base64(string(manifest)) }
-      { name: 'RECONCILER', value: base64(loadTextContent('../scripts/foundry_reconcile.py')) }
+    osType: 'Linux'
+    restartPolicy: 'Never'
+    containers: [
+      {
+        name: 'reconcile'
+        properties: {
+          image: 'mcr.microsoft.com/azure-cli@sha256:8550807cc15963832b087e566033e82f4b0f9cedd99f2ad2b7d31dd7217be5b3'
+          resources: { requests: { cpu: 1, memoryInGB: 1 } }
+          environmentVariables: [
+            { name: 'PROJECT_ENDPOINT', value: 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}' }
+            { name: 'AGENT_MANIFEST', value: base64(string(manifest)) }
+            { name: 'RECONCILER', value: base64(loadTextContent('../scripts/foundry_reconcile.py')) }
+            { name: 'MANAGED_IDENTITY_CLIENT_ID', value: deployer.properties.clientId }
+            { name: 'AZ_SCRIPTS_OUTPUT_PATH', value: '/tmp/agent-receipt.json' }
+          ]
+          command: [
+            '/bin/sh'
+            '-c'
+            'printf \'%s\' "$RECONCILER" | base64 -d > /tmp/target-agent-reconcile.py && python /tmp/target-agent-reconcile.py'
+          ]
+        }
+      }
     ]
-    scriptContent: '''
-      set -eu
-      printf '%s' "$RECONCILER" | base64 -d > /tmp/target-agent-reconcile.py
-      python /tmp/target-agent-reconcile.py
-    '''
   }
   dependsOn: [deploymentRole, model]
 }
@@ -156,6 +165,6 @@ resource mailAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 output projectEndpoint string = 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}'
-output agentVersion string = deployAgent ? string(agent!.properties.outputs.version) : ''
+output agentReconcilerName string = deployAgent ? agent!.name : ''
 output emailEndpoint string = communication.properties.hostName
 output senderAddress string = 'DoNotReply@${domain.properties.mailFromSenderDomain}'

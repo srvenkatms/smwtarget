@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import time
 from urllib.error import HTTPError
@@ -104,6 +105,11 @@ def smoke(endpoint, version, token):
 
 
 if __name__ == "__main__":
+    signal.alarm(900)
+    if os.environ.get("MANAGED_IDENTITY_CLIENT_ID"):
+        subprocess.check_call(["az", "login", "--identity", "--client-id",
+                               os.environ["MANAGED_IDENTITY_CLIENT_ID"],
+                               "--allow-no-subscriptions", "--output", "none"])
     endpoint = os.environ["PROJECT_ENDPOINT"]
     manifest = json.loads(base64.b64decode(os.environ["AGENT_MANIFEST"]))
     for attempt in range(12):
@@ -118,3 +124,4 @@ if __name__ == "__main__":
             time.sleep(15)
     result["smoke"] = smoke(endpoint, result["version"], json.loads(auth)["accessToken"])
     Path(os.environ["AZ_SCRIPTS_OUTPUT_PATH"]).write_text(json.dumps(result))
+    print("TARGET_AGENT_RECEIPT=" + json.dumps(result, sort_keys=True))
