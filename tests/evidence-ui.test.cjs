@@ -59,7 +59,8 @@ async function browser() {
   const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null,
     iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket(),
     knowledgePending:false, knowledgeResolve:null,
-    securityPending:false, securityResolve:null, securityPacket:securityPacket()};
+    securityPending:false, securityResolve:null, securityPacket:securityPacket(),
+    signalsPending:false, signalsResolve:null, signalsPacket:signalsPacket(), signalsError:null};
   const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
     clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope",
     workspaceId:"11111111-1111-4111-8111-111111111111"};
@@ -79,6 +80,12 @@ async function browser() {
       if (path === "/portal-config") return response(config);
       if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`)
         return response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
+      if (path.startsWith("/api/utilities/utility-demo-001/signals?")) {
+        const result = state.signalsError ? {ok:false, status:503, json:async () => ({error:state.signalsError})}
+          : response(state.signalsPacket);
+        if (state.signalsPending) return new Promise(resolve => { state.signalsResolve = () => resolve(result); });
+        return result;
+      }
       if (path.startsWith("/api/utilities/utility-demo-001/security?")) {
         const result = {...response(state.securityPacket),
           ok:state.securityPacket.sourceErrors.length === 0, status:state.securityPacket.sourceErrors.length ? 503 : 200};
@@ -117,6 +124,69 @@ async function browser() {
   await settle(); await settle();
   return {element, state, intervals, body};
 }
+
+function signalsPacket() {
+  return {schemaVersion:"1", utilityId:"utility-demo-001", generatedAt:new Date(now).toISOString(),
+    windowMinutes:15, visibility:{status:"current", summary:"Fixture monitoring coverage; not a water-safety assurance."},
+    concerns:[{id:"fixture-concern", severity:"medium", summary:"Tank trend <script>literal only</script> needs review.",
+      firstSeenAt:new Date(now - 60000).toISOString(), lastSeenAt:new Date(now).toISOString(),
+      notificationStatus:"submitted", evidence:[{assetId:"tank-01", tag:"TankLevelPct", value:96, unit:"%",
+        observedAt:new Date(now - 10000).toISOString(),
+        provenance:{workspaceId:"11111111-1111-4111-8111-111111111111", table:"TargetEvidence_CL", recordId:"fixture-record"}}]}]};
+}
+
+test("Signals shows plain-English preliminary concerns with expandable evidence and honest delivery state", async () => {
+  const b = await browser();
+  b.element("signals-tab").events.click(); await settle(); await settle();
+  assert.equal(b.element("view-title").textContent, "Signals");
+  const cards = b.element("signals-cards").children;
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].children[1].textContent, b.state.signalsPacket.concerns[0].summary);
+  assert.match(cards[0].children[3].textContent, /not proof of recipient delivery/);
+  assert.match(cards[0].children[4].children[0].textContent, /Supporting observations/);
+  assert.equal(b.state.calls.filter(c => c.path.includes("/signals?")).length, 1);
+  assert.equal(b.state.calls.some(c => c.path.includes("/signals") && c.options.method === "POST"), false);
+  b.state.signalsPacket.concerns[0].notificationSummary = "Email service reported failure; automatic resend is held for review.";
+  await b.element("signals-load").events.click();
+  assert.match(b.element("signals-cards").children[0].children[3].textContent, /failure; automatic resend is held/);
+});
+
+test("Signals keeps missing visibility separate from an empty concern list and never renders a healthy fallback", async () => {
+  const b = await browser();
+  b.state.signalsPacket.concerns = [];
+  b.state.signalsPacket.visibility = {status:"paused", summary:"Monitoring paused: independent source reviews are required."};
+  b.element("signals-tab").events.click(); await settle(); await settle();
+  assert.match(b.element("signals-visibility").textContent, /paused/);
+  assert.match(b.element("signals-count").textContent, /not proof of normal operation/);
+  b.state.signalsError = "Private monitoring state unavailable.";
+  await b.element("signals-load").events.click();
+  assert.match(b.element("signals-notice").textContent, /unavailable/);
+  assert.equal(b.element("signals-cards").children.length, 0);
+});
+
+test("Signals late results cannot revive after logout, window selection or token expiry", async () => {
+  for (const action of ["logout", "window", "expire"]) {
+    const b = await browser(); b.state.signalsPending = true;
+    b.element("signals-tab").events.click(); await settle();
+    assert.ok(b.state.signalsResolve);
+    if (action === "logout") b.element("sign-out").events.click();
+    if (action === "window") { b.element("window").value = "30"; b.element("window").events.change(); }
+    if (action === "expire") { b.state.clock = now + 3600001; b.intervals.get(1000)(); }
+    b.state.signalsResolve(); await settle(); await settle();
+    assert.equal(b.element("signals-cards").children.length, 0);
+  }
+});
+
+test("Signals validator rejects foreign utility/window/workspace and nonconcern cards", () => {
+  const workspace = "11111111-1111-4111-8111-111111111111";
+  for (const mutate of [
+    p => {p.utilityId = "utility-02";}, p => {p.windowMinutes = 60;},
+    p => {p.concerns[0].evidence[0].provenance.workspaceId = "foreign";},
+    p => {p.concerns[0].severity = "none";}]) {
+    const packet = signalsPacket(); mutate(packet);
+    assert.throws(() => view.validateSignals(packet, 15, workspace));
+  }
+});
 
 test("sidebar navigation selects exactly one view and keeps its heading and accessible state aligned", async () => {
   const b = await browser();

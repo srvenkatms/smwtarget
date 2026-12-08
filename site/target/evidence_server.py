@@ -25,6 +25,21 @@ def run():
         def load_config(self):
             for key, value in server_options(os.environ).items():
                 self.cfg.set(key, value)
+            self.cfg.set("post_worker_init", self.start_monitoring)
+            self.cfg.set("worker_exit", self.stop_monitoring)
+
+        @staticmethod
+        def start_monitoring(worker):
+            runtime = worker.wsgi.config.get("MONITORING_RUNTIME")
+            if runtime is not None:
+                runtime.start()
+
+        @staticmethod
+        def stop_monitoring(server, worker):
+            app = getattr(worker, "wsgi", None)
+            runtime = app.config.get("MONITORING_RUNTIME") if app is not None else None
+            if runtime is not None:
+                runtime.stop()
 
         def load(self):
             return from_environment()

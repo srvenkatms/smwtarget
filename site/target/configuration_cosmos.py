@@ -96,9 +96,12 @@ class PrivateConfigurationContainer:
 class CosmosConfigurationStore:
     """Single-document ETag transactions retain bounded, append-only published versions."""
 
-    def __init__(self, container, utilities, *, publication_enabled=False):
+    def __init__(self, container, utilities, *, publication_enabled=False, monitoring_supported=False):
         self.container = container
         self.publication_enabled = publication_enabled
+        if monitoring_supported and not publication_enabled:
+            raise ValueError("Monitoring policies require independently reviewed cloud publication")
+        self.monitoring_supported = monitoring_supported
         self.utilities = frozenset(identifier(utility) for utility in utilities)
         if not self.utilities:
             raise ValueError("Explicit configuration utility scope required")
@@ -123,7 +126,7 @@ class CosmosConfigurationStore:
             validate_configuration(content["draft"], utility)
             checked_actor(content["draftAuthor"])
             datetime.fromisoformat(content["updatedAt"])
-            if content["draft"]["monitoring"]["enabled"]:
+            if content["draft"]["monitoring"]["enabled"] and not self.monitoring_supported:
                 raise ValueError("Cloud monitoring must remain disabled")
             audit = content["audit"]
             if not isinstance(audit, list) or not 1 <= len(audit) <= 100:
@@ -152,7 +155,7 @@ class CosmosConfigurationStore:
                     previous_revision = item["revision"]
                     validate_configuration(item["configuration"], utility)
                     if (item["digest"] != digest(item["configuration"])
-                            or item["configuration"]["monitoring"]["enabled"]
+                            or item["configuration"]["monitoring"]["enabled"] and not self.monitoring_supported
                             or item["author"] == item["approver"]):
                         raise ValueError("Published content or independent approval differs")
                     for actor in ("author", "approver", "published_by"):
@@ -239,7 +242,7 @@ class CosmosConfigurationStore:
             raise ValueError("Cloud validation slice supports inactive drafts only; publication is disabled")
         if action in ("create", "save", "restore"):
             value = validate_configuration(value, utility)
-            if value["monitoring"]["enabled"]:
+            if value["monitoring"]["enabled"] and not self.monitoring_supported:
                 raise ValueError("Cloud validation slice requires monitoring disabled; no runtime activation")
         if expected_revision >= 2_147_483_647:
             raise ValueError("Configuration revision limit reached")

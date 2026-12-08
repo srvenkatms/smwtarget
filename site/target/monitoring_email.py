@@ -1,0 +1,102 @@
+"""Single-recipient ACS email; submission is never evidence of recipient delivery."""
+import http.client
+import json
+import logging
+import re
+import ssl
+from urllib.parse import urlsplit
+import uuid
+
+from azure.core.exceptions import AzureError
+
+from .case_handoff import unique_fields
+from .evidence import UTILITY, invalid_constant
+from .utility_config import text
+
+LOG = logging.getLogger(__name__)
+RECIPIENT = "srvenkat@microsoft.com"
+
+
+class AcsEmailSender:
+    def __init__(self, endpoint, credential, *, sender_address, recipient):
+        parsed = urlsplit(endpoint)
+        if (parsed.scheme != "https" or not parsed.hostname
+                or not re.fullmatch(r"acs-swutgt-[a-z0-9]+(?:\.unitedstates)?\.communication\.azure\.com", parsed.hostname)
+                or parsed.path not in ("", "/") or parsed.port not in (None, 443)
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+                or not re.fullmatch(r"DoNotReply@[a-z0-9-]+\.azurecomm\.net", sender_address)
+                or recipient != RECIPIENT):
+            raise ValueError("Exact owned ACS endpoint, provisioned managed-domain sender and approved test recipient required")
+        self.host, self.credential = parsed.hostname, credential
+        self.sender_address, self.recipient = sender_address, recipient
+
+    def send(self, entry):
+        if entry["status"] != "sending":
+            raise ValueError("A durably leased notification is required")
+        result = self.submit(notification_id=entry["messageId"], utility=entry["utilityId"],
+                             recipient=entry["recipient"], concern_id=entry["concernId"],
+                             summary=entry["summary"], severity=entry["severity"], references=entry["references"])
+        return {key: result[key] for key in ("status", "operationId")}
+
+    def submit(self, *, notification_id, utility, recipient, concern_id, summary, severity, references=()):
+        if any(not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,127}", value)
+               for value in (notification_id, concern_id)):
+            raise ValueError("Bounded server-owned notification and concern identifiers required")
+        text(summary, 2000)
+        if utility != UTILITY or recipient != self.recipient or severity not in ("low", "medium", "high", "critical"):
+            raise ValueError("Only an admitted preliminary concern and approved recipient may be notified")
+        if not isinstance(references, (list, tuple)) or len(references) > 512:
+            raise ValueError("Bounded admitted concern references required")
+        citations = []
+        for reference in references[:16]:
+            provenance = reference["provenance"]
+            if provenance["table"] != "TargetEvidence_CL":
+                raise ValueError("Only admitted process citations may be included")
+            citations.append(f"{reference['assetId']} / {reference['tag']} at {reference['observedAt']}; "
+                             f"record {provenance['recordId']}")
+        citation_text = "\n".join(citations)
+        if len(references) > 16:
+            citation_text += f"\n{len(references) - 16} additional citations are available in the private Signals view."
+        operation = str(uuid.uuid5(uuid.NAMESPACE_URL, f"smwtarget/{utility}/{notification_id}"))
+        body = {"senderAddress": self.sender_address, "recipients": {"to": [{"address": self.recipient}]},
+                "userEngagementTrackingDisabled": True,
+                "content": {"subject": f"Target POC: {severity} potential concern - human review required",
+                            "plainText": f"Simulated water utility: {utility}\nConcern: {concern_id}\n"
+                            f"Severity: {severity}\nInvestigation: preliminary; further assessment pending.\n\n{summary}\n\n"
+                            f"Supporting observations:\n{citation_text or 'Transport test only; no live concern evidence.'}\n\n"
+                            "Preliminary monitoring concern, not a confirmed incident or water-safety conclusion. "
+                            "No equipment action has been taken. Review cited evidence in the private Signals view."}}
+        return self._request("POST", "/emails:send?api-version=2023-03-31", operation, body)
+
+    def status(self, operation_id):
+        if str(uuid.UUID(operation_id)) != operation_id:
+            raise ValueError("An exact service operation UUID is required")
+        return self._request("GET", f"/emails/operations/{operation_id}?api-version=2023-03-31", operation_id)
+
+    def _request(self, method, path, operation, body=None):
+        connection = http.client.HTTPSConnection(self.host, timeout=30, context=ssl.create_default_context())
+        try:
+            connection.connect()
+            token = self.credential.get_token("https://communication.azure.com/.default").token
+            headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                       "Operation-Id": operation, "x-ms-client-request-id": operation}
+            connection.request(method, path, body=json.dumps(body).encode() if body else None, headers=headers)
+            reply = connection.getresponse()
+            raw = reply.read(16001)
+            if len(raw) > 16000:
+                raise ValueError("Email service response exceeded its bound")
+            if reply.status not in (200, 202):
+                LOG.error("ACS operation returned HTTP %s; recipient address and response are not logged", reply.status)
+                return {"status": "failed" if 400 <= reply.status < 500 and reply.status != 409 else "unknown",
+                        "operationId": operation, "serviceStatus": f"HTTP-{reply.status}"}
+            response = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            if response["id"] != operation or response["status"] not in (
+                    "NotStarted", "Running", "Succeeded", "Failed", "Canceled"):
+                raise ValueError("ACS operation readback differs from the admitted send")
+            return {"status": "failed" if response["status"] in ("Failed", "Canceled") else "submitted",
+                    "operationId": operation, "serviceStatus": response["status"]}
+        except (OSError, http.client.HTTPException, AzureError, ValueError, KeyError, TypeError):
+            LOG.exception("ACS submission/status is unknown; hold for inspection rather than automatically resend")
+            return {"status": "unknown", "operationId": operation, "serviceStatus": "unknown"}
+        finally:
+            connection.close()

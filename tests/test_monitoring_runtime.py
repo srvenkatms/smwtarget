@@ -1,0 +1,132 @@
+from copy import deepcopy
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from target.evidence import UTILITY
+from target.monitoring_email import RECIPIENT
+from target.monitoring_runtime import MonitoringRuntime, RuntimeContext
+from test_evidence import WORKSPACE
+
+NOW = datetime(2026, 12, 8, 21, tzinfo=timezone.utc)
+
+
+def configuration(**changes):
+    return {"enabled": False, "configurationVersion": 0,
+            "agentEndpoint": "https://ai-swutgt-fixture.services.ai.azure.com/api/projects/target-monitoring",
+            "agentVersion": "1", "emailEndpoint": "https://acs-swutgt-fixture.unitedstates.communication.azure.com",
+            "senderAddress": "DoNotReply@fixture.azurecomm.net", "recipient": RECIPIENT, **changes}
+
+
+def runtime(monkeypatch, **changes):
+    calls = []
+    raw = {"utilityId": UTILITY, "minutes": 15, "summary": "No current observations are available.",
+           "visibility": {"status": "context-unavailable", "observedAt": NOW.isoformat(), "details": []},
+           "signals": [], "notifications": []}
+    workflow = SimpleNamespace(
+        tick=lambda: calls.append("tick") or {"status": "completed"},
+        deliver=lambda sender: calls.append("deliver"),
+        poll=lambda sender: calls.append("poll"),
+        signals=lambda utility, minutes: calls.append("read") or deepcopy(raw))
+    monkeypatch.setattr("target.monitoring_runtime.MonitoringWorkflow", lambda *a, **k: workflow)
+    instance = MonitoringRuntime(configuration(**changes), "https://cosmos-target-fixture.documents.azure.com",
+                                 None, SimpleNamespace(workspace=WORKSPACE), clock=lambda: NOW)
+    return instance, workflow, raw, calls
+
+
+def test_unselected_or_paused_runtime_never_starts_from_a_signals_read(monkeypatch):
+    instance, _, _, calls = runtime(monkeypatch)
+    instance.start()
+    body = instance.signals(UTILITY, 15)
+    assert instance.thread is None and calls == []
+    assert body["concerns"] == [] and body["visibility"]["status"] == "paused"
+    assert "No automated evaluations or notifications" in body["visibility"]["summary"]
+    with pytest.raises(RuntimeError, match="paused"):
+        instance.tick_once()
+
+
+def test_normalized_signals_keep_preliminary_status_citations_and_visibility_separate(monkeypatch):
+    instance, _, raw, calls = runtime(monkeypatch, configurationVersion=1)
+    reference = {"id": "fixture-reading", "assetId": "tank-01", "tag": "TankLevelPct",
+                 "observedAt": NOW.isoformat(), "provenance": {
+                     "workspaceId": WORKSPACE, "table": "TargetEvidence_CL",
+                     "recordId": "00000000-0000-4000-8000-000000000001"}}
+    raw["signals"] = [{"id": "concern-1", "utilityId": UTILITY, "kind": "potential-concern",
+                       "incidentStatus": "not-confirmed", "severity": "medium", "summary": "Fixture trend needs review.",
+                       "firstObservedAt": NOW.isoformat(), "lastObservedAt": NOW.isoformat(),
+                       "notificationId": "notification-1", "notificationStatus": "submitted", "references": [reference]}]
+    raw["notifications"] = [{"messageId": "notification-1", "serviceStatus": "Failed", "held": True}]
+    body = instance.signals(UTILITY, 15)
+    assert calls == ["read"] and body["concerns"][0]["evidence"] == [reference]
+    assert body["concerns"][0]["notificationStatus"] == "submitted"
+    assert "failure" in body["concerns"][0]["notificationSummary"]
+    assert body["visibility"]["summary"].startswith("Monitoring paused; retained concerns only.")
+    raw["signals"][0]["incidentStatus"] = "confirmed"
+    with pytest.raises(ValueError, match="preliminary"):
+        instance.signals(UTILITY, 15)
+
+
+def test_tick_delivers_independently_but_a_disabled_policy_does_not_send(monkeypatch):
+    instance, workflow, _, calls = runtime(monkeypatch, enabled=True, configurationVersion=1)
+    instance.tick_once()
+    assert calls == ["tick", "deliver", "poll"]
+    calls.clear()
+    workflow.tick = lambda: {"status": "disabled"}
+    instance.tick_once()
+    assert calls == []
+
+
+def test_worker_start_and_stop_are_explicit_and_reader_never_ticks(monkeypatch):
+    instance, workflow, _, calls = runtime(monkeypatch, enabled=True, configurationVersion=1)
+    def once():
+        calls.append("tick")
+        instance.stopping.set()
+        return {"status": "disabled"}
+    workflow.tick = once
+    instance.signals(UTILITY, 15)
+    assert calls == ["read"] and instance.thread is None
+    instance.start(); instance.thread.join(timeout=1); instance.stop()
+    assert not instance.thread.is_alive() and calls == ["read", "tick"]
+
+
+@pytest.mark.parametrize("changes", [
+    {"enabled": True}, {"enabled": True, "configurationVersion": 1, "agentVersion": ""},
+    {"recipient": "other@example.com"}, {"configurationVersion": True},
+])
+def test_runtime_activation_cannot_infer_policy_or_expand_recipient(monkeypatch, changes):
+    with pytest.raises(ValueError):
+        runtime(monkeypatch, **changes)
+
+
+def test_published_recipient_mismatch_blocks_active_context_not_silently_rerouted():
+    policy = {"monitoring": {"enabled": True}, "notifications": {"recipients": ["other@example.com"]}}
+    source = SimpleNamespace(workspace=WORKSPACE, read=lambda *a: {"configuration": {"configuration": policy}})
+    scoped = RuntimeContext(source, RECIPIENT)
+    with pytest.raises(RuntimeError, match="recipients"):
+        scoped.read(UTILITY, 1)
+    policy["notifications"]["recipients"] = [RECIPIENT]
+    assert scoped.read(UTILITY, 1)["configuration"]["configuration"] == policy
+
+
+def test_actual_paused_image_environment_constructs_without_network_or_worker(monkeypatch):
+    import socket
+    import sys
+    import verify_evidence_image
+    from target.evidence_api import from_environment
+
+    commands = []
+    monkeypatch.setattr(sys, "argv", ["verify", "--image", "fixture"])
+    monkeypatch.setattr(verify_evidence_image.subprocess, "run", lambda command, **kwargs: commands.append(command))
+    verify_evidence_image.main()
+    for index, value in enumerate(commands[0]):
+        if value == "--env":
+            key, value = commands[0][index + 1].split("=", 1)
+            monkeypatch.setenv(key, value)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Paused startup/read must not connect to any service")
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+    runtime = from_environment().config["MONITORING_RUNTIME"]
+    runtime.start()
+    assert runtime.thread is None
+    assert runtime.signals(UTILITY, 15)["visibility"]["status"] == "paused"

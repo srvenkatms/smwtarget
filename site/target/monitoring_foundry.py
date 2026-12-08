@@ -50,22 +50,9 @@ class FoundryAssessor:
                                    configuration_version=published["version"], workspace=self.workspace)
         packet = {"configuration": policy, "evaluation": request,
                   "relationships": joined["context"]["relationships"], "knowledge": joined["knowledge"]}
-        schema = {
-            "type": "object", "additionalProperties": False,
-            "properties": {
-                "outcome": {"type": "string", "enum": ["no-concern", "potential-concern", "insufficient-evidence"]},
-                "severity": {"type": "string", "enum": ["none", "low", "medium", "high", "critical"]},
-                "summary": {"type": "string"},
-                "evidenceIds": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": ["outcome", "severity", "summary", "evidenceIds"],
-        }
-        body = {"model": "target-monitoring-mini",
-                "agent": {"type": "agent_reference", "name": "target-monitoring", "version": self.agent_version},
+        body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}], "store": False,
-                "max_output_tokens": 1200,
-                "text": {"format": {"type": "json_schema", "name": "monitoring_result", "strict": True,
-                                    "schema": schema}}}
+                "max_output_tokens": 1200}
         payload = encoded(body).encode()
         if len(payload) > 32000:
             raise AssessmentUnavailable("Approved IQ snapshot exceeds the model input budget; no truncation fallback")

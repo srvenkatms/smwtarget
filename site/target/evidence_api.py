@@ -1,4 +1,4 @@
-"""Private evidence and stateless draft preparation; no case writes or agent invocations."""
+"""Private evidence, stateless drafts and read-only monitoring signals."""
 from datetime import datetime, timezone
 import json
 import logging
@@ -55,11 +55,13 @@ class EntraReader:
         return tuple(self.settings.readers[actor])
 
 
-def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None, monitoring_provider=None):
+def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None, monitoring_provider=None,
+               monitoring_runtime=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
     app.config["MONITORING_CONTEXT_PROVIDER"] = monitoring_provider
+    app.config["MONITORING_RUNTIME"] = monitoring_runtime
 
     @app.before_request
     def boundary():
@@ -141,6 +143,30 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             abort(400, str(error))
         body = query_snapshot(minutes)
         return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.get("/api/utilities/<utility>/signals")
+    def signals(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned evidence scope")
+        if set(request.args) - {"windowMinutes"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
+            abort(400, "Only one bounded windowMinutes parameter is accepted")
+        try:
+            minutes = bounded_minutes(request.args.get("windowMinutes", "15"))
+            if minutes not in (15, 30, 60):
+                raise ValueError("Signals supports only the last 15, 30 or 60 minutes")
+        except ValueError as error:
+            abort(400, str(error))
+        source = app.config["MONITORING_RUNTIME"]
+        if source is None:
+            abort(503, "Monitoring is not configured. No automated assessment or notification is running.")
+        try:
+            body = source.signals(utility, minutes)
+            if body["utilityId"] != utility or body["windowMinutes"] != minutes:
+                raise ValueError("Signals differ from the authorized request")
+        except (RuntimeError, AzureError, ValueError, KeyError, TypeError):
+            LOG.exception("Persisted monitoring signals are unavailable; no healthy empty-state fallback")
+            abort(503, "Signals unavailable. No claim about utility health or complete monitoring coverage.")
+        return jsonify(body)
 
     @app.get("/api/utilities/<utility>/iq/monitoring-context")
     def monitoring_context(utility):
@@ -330,9 +356,14 @@ def from_environment():
     monitoring = os.environ.get("EVIDENCE_MONITORING_CONTEXT_ENABLED", "false")
     review_pins = os.environ.get("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "")
     knowledge_settings = os.environ.get("EVIDENCE_MONITORING_KNOWLEDGE", "")
+    runtime_settings = os.environ.get("EVIDENCE_MONITORING_RUNTIME", "")
     if (monitoring not in ("true", "false") or monitoring == "true" and not publishing
-            or monitoring != "true" and (review_pins or knowledge_settings)):
+            or monitoring != "true" and (review_pins or knowledge_settings or runtime_settings)):
         raise ValueError("Monitoring context reads require explicit enablement and published configurations")
+    runtime_settings = json.loads(runtime_settings, parse_constant=invalid_constant,
+                                  object_pairs_hook=unique_fields) if runtime_settings else None
+    if runtime_settings is not None and not isinstance(runtime_settings, dict):
+        raise ValueError("Explicit monitoring runtime object required")
     if assignments:
         if not endpoint:
             raise ValueError("Cloud configuration drafts require the admitted private Cosmos endpoint")
@@ -349,7 +380,8 @@ def from_environment():
             raise ValueError("Monitoring context requires the initial evidence utility's configuration scope")
         store = CosmosConfigurationStore(
             PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
-            utilities, publication_enabled=publishing)
+            utilities, publication_enabled=publishing,
+            **({"monitoring_supported": True} if runtime_settings and runtime_settings.get("agentVersion") else {}))
         admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
                                  cloud_publication=publishing, base_path="/administration")
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
@@ -371,4 +403,8 @@ def from_environment():
             app.config["MONITORING_CONTEXT_PROVIDER"] = MonitoringContext(
                 UTILITY, settings.workspace, store, iq_provider.context_source, provider,
                 reviews=reviews, knowledge=knowledge_source)
+    if runtime_settings is not None:
+        from .monitoring_runtime import MonitoringRuntime
+        app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
+            runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"])
     return app

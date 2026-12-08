@@ -71,7 +71,7 @@ For rule-triggered alerts, Step 1 delivers the initial notification and Step 2
 adds assessment and guidance without blocking that delivery. Monitoring can also
 originate a contextual concern and notification through the agreed flow below.
 
-**Proposed integration, not deployed:**
+**Integration implementation in progress; live utility monitoring is not activated:**
 
 ### Agreed Monitoring-led contextual flow
 
@@ -164,8 +164,8 @@ incident and Target case identifiers; a proposed linkage is not synchronized
 cross-service incident state.
 
 The four custom Sentinel rules were enabled on 4 December. Perception,
-security notification routing and the one-minute contextual Monitoring flow
-are not implemented or verified end to end.
+security notification routing and live contextual Monitoring acceptance
+remain incomplete.
 
 | Capability | Responsibility |
 |---|---|
@@ -257,14 +257,93 @@ monitoring is not activated.
 | UTL-03 | In progress | Guided configuration, save feedback and cloud review/publication/history screens deployed; reviewer granted access for utility-01. First reviewer acceptance and membership/source management remain outstanding | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
 | MON-01 | ✅ Completed | Source-level policy/input/result contracts and validation delivered; two-utility scope, published snapshot binding, units, gaps, citations and tool limits covered. Live adapters/evaluation/activation remain MON-02 onward; runtime prerequisites are listed below | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | UTL-01 | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
 | MON-02 | In progress | Read-only join/API and source adapters deployed in revision 0000010; exact-source build, private serving and authorization-boundary checks passed. Live settings/mapping/document approval, optional scoped knowledge-role approval and signed joined-data acceptance remain pending | Utility IQ API and scoped Cosmos, Log Analytics and knowledge adapters | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
-| MON-03 | Not started | | Monitoring scheduler/dispatcher, task API, durable queue and checkpoint store | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
-| MON-04 | Not started | | Monitoring Agent evaluation worker and bounded IQ tools | Implement the Monitoring Agent's initial contextual evaluation with bounded IQ tools and structured outcomes: no concern, potential concern, or insufficient evidence | MON-02, MON-03 | A contextual fixture produces a cited concern without a prior native alert; normal/maintenance and missing-data fixtures avoid unsupported attack/healthy-state claims. Validate model output and authority; evidence/document text cannot grant tools or notification permissions |
-| MON-05 | Not started | | Case/alert API, Cosmos case state and transactional outbox or equivalent | Persist concern/alert identity and lifecycle through the authorized case API; atomically create notification and follow-up work using an outbox or equivalent durable mechanism | MON-01 | Duplicate/concurrent concern submissions update one alert; creation/restart cannot lose notification or assessment work. Track concern, delivery and assessment states separately; preserve rule/source links without incorrectly merging unrelated incidents |
-| MON-06 | Not started | | Notification worker and approved channel adapter | Connect the initial concern to approved operator notification delivery: preliminary wording, cited observations, severity, alert ID and investigation status | MON-04, MON-05 | Approved test recipient receives the initial message before a deliberately delayed assessment completes. Failed/unknown receipt is visible; retries are bounded and idempotent where supported, with uncertain sends held for review. Continuing concern does not notify on every poll |
+| MON-03 | In progress | Durable Cosmos admission/checkpoints, leases, bounded retries/backlog and explicit opt-in worker implemented. Active scheduling acceptance remains gated on reviewed utility sources | Monitoring scheduler/dispatcher, task API, durable queue and checkpoint store | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
+| MON-04 | In progress | Pinned, tool-free Foundry prompt-agent definition and bounded IQ assessment adapter implemented; Foundry account/project/model provisioned. Live agent invocation and reviewed utility acceptance are tracked below | Monitoring Agent evaluation worker and bounded IQ tools | Implement the Monitoring Agent's initial contextual evaluation with bounded IQ tools and structured outcomes: no concern, potential concern, or insufficient evidence | MON-02, MON-03 | A contextual fixture produces a cited concern without a prior native alert; normal/maintenance and missing-data fixtures avoid unsupported attack/healthy-state claims. Validate model output and authority; evidence/document text cannot grant tools or notification permissions |
+| MON-05 | In progress | Concern identity/deduplication and atomic notification/follow-up outboxes implemented. Basic read-only Signals UI/API brought forward from MON-08; no human acknowledgement/resolution workflow claimed | Case/alert API, Cosmos case state and transactional outbox or equivalent | Persist concern/alert identity and lifecycle through the authorized case API; atomically create notification and follow-up work using an outbox or equivalent durable mechanism | MON-01 | Duplicate/concurrent concern submissions update one alert; creation/restart cannot lose notification or assessment work. Track concern, delivery and assessment states separately; preserve rule/source links without incorrectly merging unrelated incidents |
+| MON-06 | In progress | ACS email service/managed domain and exact-resource role provisioned; approved single-recipient adapter implemented. Actual recipient receipt and delayed-follow-up delivery acceptance remain unverified | Notification worker and approved channel adapter | Connect the initial concern to approved operator notification delivery: preliminary wording, cited observations, severity, alert ID and investigation status | MON-04, MON-05 | Approved test recipient receives the initial message before a deliberately delayed assessment completes. Failed/unknown receipt is visible; retries are bounded and idempotent where supported, with uncertain sends held for review. Continuing concern does not notify on every poll |
 | MON-07 | Not started | | Monitoring assessment worker, Operator Coach and case-update API | Continue assessment as durable follow-up work: retrieve additional scoped evidence, assess impact/uncertainty, invoke authorized Coach playbook retrieval and update the same alert | MON-02, MON-04, MON-05 | Assessment can run independently of delivery success; failure leaves the initial alert intact with assessment unavailable. Ground findings/guidance in evidence and approved document versions; missing playbook is explicit. No PLC/host actions |
 | MON-08 | Not started | | Private Target operator portal and authenticated case/acknowledgement API | Extend the private operator view and case workflow for preliminary concerns, delivery/assessment status, cited findings/guidance and authenticated acknowledgement | MON-05 | Show pending/failed assessment separately from notification delivery and human acknowledgement; an acknowledgement is not resolution. Deny unauthorized access/updates; never render AI output as verified equipment action |
 | MON-09 | Not started | | Bicep infrastructure, deployment pipeline and operational monitoring | Declare the selected scheduler, workers, queues/state, identities, private connectivity, model configuration and diagnostics in IaC; externalize secrets and monitor failures/queue age | MON-01, MON-03, MON-05 | Offline build/configuration checks pass; enabled-resource tenant/subscription guards and least privilege remain intact. Define cost/concurrency/token limits and replay-safe recovery; deployment needs separate approved prerequisites. Recreation preserves or explicitly restores reviewed policy and required durable state |
 | MON-10 | Not started | | Integration/acceptance test harness and evidence reporting | Execute end-to-end acceptance and document measured latency/cost, notification evidence, outage behavior and remaining limits | MON-06, MON-07, MON-08, MON-09, UTL-03 | Prove concern discovery -> initial delivery -> same-alert assessment/guidance, plus no-concern, stale context, replay, restart, poison work, model/tool outage and failed notification cases. Test two utilities with different limits/recipients, identical asset names, independent checkpoints, one paused/backlogged utility and forbidden cross-utility access. Measure source-to-notification and assessment latency separately; no one-minute guarantee or full POC claim |
+
+### MON-03 through MON-06 deployment and activation boundaries
+
+**POC priority (owner clarification):** demonstrate utility data -> Foundry
+concern summary -> Signals -> approved email. Do not expand this increment into
+production-grade reliability, resilience, retry/recovery or scale engineering.
+Those are deferred, not prerequisites for the POC demonstration. Keep essential
+authentication, utility scoping, source provenance and read-only equipment
+boundaries; a service failure must still be shown honestly.
+
+The user extended the deployment request through MON-06, including notifications.
+The basic Signals view is included by MON-05: choose **last 15, 30 or 60 minutes**,
+read plain-English preliminary concerns, and expand source citations. Routine
+readings/no-concern evaluations do not appear as cards. Missing, stale, unreviewed,
+paused, capped or unavailable monitoring visibility remains separate. An empty
+list never establishes utility health. Reading Signals does not invoke a model.
+
+The approved foundation is a new Foundry account/project in West US 3, with a
+public AI endpoint, key authentication disabled and a `gpt-4.1-mini` deployment.
+The model uses Global Standard capacity; the resource location is not a promise
+of region-bound inference. Private Cosmos, Monitor and Blob access remains with
+the Target worker's identity. Foundry receives bounded admitted context, not PLC
+credentials, arbitrary query authority or direct access to private stores.
+The ordinary prompt agent has no equipment, configuration or notification tools.
+
+`infra/monitoring-foundation.bicep` declares the account/project, model,
+source-controlled data-plane agent reconciler, managed identities/scoped roles,
+ACS email/managed domain and `target/monitoring-workflow` Cosmos container.
+The first account/project deployment enables real quota discovery; the model
+and agent are then explicitly admitted. Account -> project -> model writes are
+serialized because the provider rejected concurrent sibling writes.
+Three bounded deployment smoke fixtures are synthetic, never live utility
+approvals, cases or notifications. They do not establish utility acceptance.
+The deployment-script service was rejected by the tenant's shared-key-disabled
+storage policy. No exemption or shared-key enablement is introduced: the
+reconciler instead runs in a digest-pinned, keyless, outbound-only ACI group,
+using the deployment identity. It exits after reconciliation/smoke checks,
+with a 15-minute process deadline and no restart. ARM provisioning success is
+not agent success: require container exit code zero and its version/fixture
+receipt before selecting that immutable version for the app. Stopped reconciler
+metadata remains in the managed platform group for readback/recreation.
+
+`monitoringRuntime` is an explicit evidence-rollout parameter. It pins the
+published configuration version, immutable agent version and provisioned
+endpoints/sender. Its `enabled` switch defaults off. Enabled runtime requires
+an always-on minimum replica; scale-to-zero is not represented as a reliable
+scheduler. Daily assessment attempts, including retries/unknown outcomes, are
+durably limited to 128 per utility/UTC day. Requests are at most 32 KB with
+1,200 output tokens; capacity/model failures never substitute a healthy result.
+The confirmed budget is $1,500 **Monthly**, still an alert rather than a hard
+spending cap. Deployment smoke calls are separate, bounded deployment costs.
+
+The only approved initial email recipient is `srvenkat@microsoft.com`, not the
+Target tenant's reviewer login. An active policy with other recipients is
+blocked rather than silently rerouted. Messages state preliminary concern,
+severity, case ID, cited observations and pending further assessment.
+HTTP 202 and a successful service send operation mean **submitted**, not
+recipient-delivered or acknowledged. Unknown sends are held, not automatically
+resent. Submitted operations receive at most three status checks, one per
+worker tick. Asynchronous failures/unknown outcomes are held; service completion
+still does not establish recipient delivery.
+At 21:36 UTC on December 8 the one approved, clearly labeled synthetic transport
+message was submitted and its service operation reported `Succeeded`.
+That check used the current scoped tenant CLI credential, **not the app managed
+identity**; human receipt and runtime-identity transport remain unverified.
+No live concern/case was created by the test.
+This increment does not implement MON-07's Coach/continued assessment
+or MON-08's human acknowledgement/resolution.
+
+**Activation remains separate:** `utility-demo-001` needs a genuinely published
+monitoring policy and independent context/mapping/procedure reviews. Utility-01
+and utility-02 are not telemetry aliases. No approvals are manufactured, no
+equipment is started, and native rule/security routing is not changed.
+Retained workflow capacity limits stop visibly; no automatic deletion/retention
+policy or backup/restore acceptance is implied. Destroying the managed data
+group loses workflow state without an independently verified export/restore.
+Custom RBAC definitions are subscription metadata, restricted to the platform
+group; deleting groups alone does not establish their removal. Clean full
+teardown/recreation acceptance, including recoverable services, remains open.
 
 ### Completed units of work - December 7-8
 

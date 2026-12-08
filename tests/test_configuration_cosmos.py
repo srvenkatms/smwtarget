@@ -37,6 +37,25 @@ class Container:
         return deepcopy(item)
 
 
+def test_monitoring_policy_support_still_requires_independent_review_publication_and_separate_activation():
+    container = Container()
+    store = CosmosConfigurationStore(
+        container, ["utility-01"], publication_enabled=True, monitoring_supported=True)
+    policy = configuration()
+    policy["monitoring"]["enabled"] = True
+    store.change("utility-01", ACTOR, "create", 0, policy)
+    with pytest.raises(ConfigurationDenied):
+        store.change("utility-01", ACTOR, "approve", 1)
+    store.change("utility-01", APPROVER, "approve", 1)
+    published = store.change("utility-01", ACTOR, "publish", 2)
+    assert store.read_published("utility-01", 1)["configuration"]["monitoring"]["enabled"] is True
+    assert published["runtimeActivation"] == "not-connected"
+    with pytest.raises(ConfigurationUnavailable):
+        CosmosConfigurationStore(container, ["utility-01"], publication_enabled=True).read("utility-01")
+    with pytest.raises(ValueError, match="publication"):
+        CosmosConfigurationStore(container, ["utility-01"], monitoring_supported=True)
+
+
 @pytest.fixture
 def cloud():
     container = Container()

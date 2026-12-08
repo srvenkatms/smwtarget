@@ -164,7 +164,32 @@ const EvidenceView = (() => {
     if (includeImpact) validateImpact(draft.utilityImpactAssessment, draft.citations);
     return packet;
   }
-  return {processState, validate, healthState, validateSecurity, referenceKey, validateDraft, validateImpact, validateIQ};
+  function validateSignals(packet, minutes, workspace) {
+    if (!packet || packet.schemaVersion !== "1" || packet.utilityId !== "utility-demo-001"
+        || packet.windowMinutes !== minutes || ![15, 30, 60].includes(minutes)
+        || !Number.isFinite(Date.parse(packet.generatedAt))
+        || !packet.visibility || typeof packet.visibility.summary !== "string"
+        || !Array.isArray(packet.concerns) || packet.concerns.length > 128)
+      throw new Error("Signals response differs from the authorized utility or window.");
+    for (const concern of packet.concerns) {
+      if (!concern || typeof concern.id !== "string" || typeof concern.summary !== "string"
+          || concern.summary.length > 2000 || !["low", "medium", "high", "critical"].includes(concern.severity)
+          || !Number.isFinite(Date.parse(concern.firstSeenAt)) || !Number.isFinite(Date.parse(concern.lastSeenAt))
+          || !Array.isArray(concern.evidence) || concern.evidence.length > 512
+          || typeof concern.notificationStatus !== "string"
+          || concern.notificationSummary !== undefined
+             && (typeof concern.notificationSummary !== "string" || concern.notificationSummary.length > 400))
+        throw new Error("Invalid preliminary concern.");
+      for (const evidence of concern.evidence)
+        if (!evidence || evidence.provenance?.workspaceId !== workspace
+            || evidence.provenance.table !== "TargetEvidence_CL" || typeof evidence.provenance.recordId !== "string"
+            || typeof evidence.assetId !== "string" || typeof evidence.tag !== "string"
+            || !Number.isFinite(Date.parse(evidence.observedAt)))
+          throw new Error("Concern citation differs from admitted process evidence.");
+    }
+    return packet;
+  }
+  return {processState, validate, healthState, validateSecurity, referenceKey, validateDraft, validateImpact, validateIQ, validateSignals};
 })();
 if (typeof module !== "undefined") module.exports = EvidenceView;
 
@@ -175,6 +200,7 @@ if (typeof document !== "undefined") {
   let iqRevision = 0, iqInFlight = false;
   let knowledgeRevision = 0, knowledgeBusy = false, knowledgeCandidate = null;
   let securityRevision = 0, securityBusy = false, securitySnapshot = null;
+  let signalsRevision = 0, signalsBusy = false, activeView = "process";
   const note = text => { el("notice").textContent = text; };
   function clear() {
     generation++;
@@ -187,6 +213,7 @@ if (typeof document !== "undefined") {
     el("case-impact").checked = false;
     clearIQ(); syncIQ();
     clearSecurity();
+    clearSignals();
     clearKnowledge(); el("knowledge-file").value = "";
     renderProcess();
   }
@@ -202,6 +229,63 @@ if (typeof document !== "undefined") {
     el("iq-load").disabled = !accessToken || Date.now() >= tokenExpires || iqInFlight;
     el("knowledge-extract").disabled = !accessToken || Date.now() >= tokenExpires || knowledgeBusy;
     el("security-load").disabled = !accessToken || Date.now() >= tokenExpires || securityBusy;
+    el("signals-load").disabled = !accessToken || Date.now() >= tokenExpires || signalsBusy;
+  }
+  function clearSignals() {
+    signalsRevision++;
+    el("signals-cards").replaceChildren();
+    el("signals-count").textContent = "No current signals query.";
+    el("signals-visibility").textContent = "";
+    el("signals-notice").textContent = "Not queried for this session/window. No claim about utility health.";
+  }
+  async function loadSignals() {
+    syncIQ();
+    if (el("signals-load").disabled) return;
+    clearSignals();
+    const revision = signalsRevision, admittedGeneration = generation, minutes = el("window").value;
+    signalsBusy = true; syncIQ();
+    el("signals-notice").textContent = "Reading persisted concerns and monitoring visibility...";
+    try {
+      const response = await fetch(`/api/utilities/utility-demo-001/signals?windowMinutes=${encodeURIComponent(minutes)}`, {
+        headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
+        signal:AbortSignal.timeout(30000)});
+      const body = await response.json();
+      if (revision !== signalsRevision || admittedGeneration !== generation || minutes !== el("window").value
+          || !accessToken || Date.now() >= tokenExpires) return;
+      if (response.status === 401) { clear(); note("Session expired. Sign in again."); return; }
+      if (!response.ok) throw new Error(body.error || "Signals unavailable; monitoring coverage is unknown.");
+      EvidenceView.validateSignals(body, Number(minutes), config.workspaceId);
+      el("signals-visibility").textContent = body.visibility.summary;
+      el("signals-count").textContent = body.concerns.length
+        ? `${body.concerns.length} preliminary concern(s) active or updated in the last ${minutes} minutes. Human review required.`
+        : "No concerns recorded in this window. Check visibility above; an empty list is not proof of normal operation.";
+      el("signals-cards").replaceChildren(...body.concerns.map(concern => {
+        const card = document.createElement("article"); card.className = "card signal-concern";
+        card.setAttribute("data-severity", concern.severity);
+        const title = document.createElement("h2"); title.textContent = `${concern.severity.toUpperCase()} - Potential concern`;
+        const summary = document.createElement("p"); summary.className = "signal-summary"; summary.textContent = concern.summary;
+        const timing = document.createElement("p");
+        timing.textContent = `First seen ${concern.firstSeenAt}; last supported update ${concern.lastSeenAt}. Case ${concern.id}.`;
+        const notification = document.createElement("p");
+        notification.textContent = `Notification: ${concern.notificationStatus}. ${concern.notificationSummary || "Submission is not proof of recipient delivery."}`;
+        const details = document.createElement("details"), label = document.createElement("summary");
+        label.textContent = `Supporting observations (${concern.evidence.length})`; details.append(label);
+        for (const evidence of concern.evidence) {
+          const item = document.createElement("p");
+          item.textContent = `${evidence.assetId} / ${evidence.tag}, observed ${evidence.observedAt}. `
+            + `Source ${evidence.provenance.table} / ${evidence.provenance.recordId}.`;
+          details.append(item);
+        }
+        card.append(title, summary, timing, notification, details); return card;
+      }));
+      el("signals-notice").textContent = "Persisted preliminary concerns only. No routine readings, confirmed incidents or automatic equipment actions.";
+    } catch (error) {
+      if (revision === signalsRevision && admittedGeneration === generation && minutes === el("window").value
+          && accessToken && Date.now() < tokenExpires) {
+        el("signals-notice").textContent = error.message;
+        el("signals-count").textContent = "Signals unavailable. An empty display is not a healthy-state result.";
+      }
+    } finally { signalsBusy = false; syncIQ(); }
   }
   function clearSecurity() {
     securityRevision++; securitySnapshot = null;
@@ -597,7 +681,8 @@ if (typeof document !== "undefined") {
   }
   el("sign-in").addEventListener("click", signIn);
   el("sign-out").addEventListener("click", () => { clear(); note("Signed out of this view. Other Microsoft sessions were not signed out."); });
-  el("refresh").addEventListener("click", refresh);
+  el("refresh").addEventListener("click", () => activeView === "signals" ? loadSignals() : refresh());
+  el("signals-load").addEventListener("click", loadSignals);
   el("iq-load").addEventListener("click", loadIQ);
   el("security-load").addEventListener("click", loadSecurity);
   el("security-family").addEventListener("change", renderSecurity);
@@ -615,16 +700,20 @@ if (typeof document !== "undefined") {
   el("case-impact").addEventListener("change", () => { clearDraft(); syncCaseButtons(); });
   el("window").addEventListener("change", () => {
     clearSecurity();
+    clearSignals();
     snapshot = null; renderProcess(); renderCaseSources(); clearIQ(); note("Querying the selected window; prior activity is historical."); refresh();
+    if (activeView === "signals") loadSignals();
   });
   const views = {
     process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
+    signals: ["Signals", "Plain-English preliminary concerns, supporting evidence and notification state. Visibility gaps stay separate."],
     security: ["Security & activity", "Five existing feeds: Windows Security, Linux authentication/services, firewall, VPN and HMI actions."],
     iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
     knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],
     case: ["Case drafts", "Prepare a source-cited packet for human review. Drafts are not saved or sent."]
   };
   function showView(panel) {
+    activeView = panel;
     for (const other of Object.keys(views)) {
       el(`${other}-panel`).hidden = other !== panel;
       el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
@@ -632,12 +721,13 @@ if (typeof document !== "undefined") {
     }
     el("view-title").textContent = views[panel][0];
     el("view-description").textContent = views[panel][1];
+    if (panel === "signals") loadSignals();
   }
   for (const panel of Object.keys(views)) el(`${panel}-tab`).addEventListener("click", () => showView(panel));
   setInterval(() => {
     if (accessToken && Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); }
     renderProcess(); syncCaseButtons(); syncIQ();
   }, 1000);
-  setInterval(() => { if (!caseInFlight) refresh(); }, 30000);
+  setInterval(() => { if (!caseInFlight) refresh(); if (activeView === "signals") loadSignals(); }, 30000);
   initialize();
 }

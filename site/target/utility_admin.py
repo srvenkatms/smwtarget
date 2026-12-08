@@ -108,7 +108,8 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     @app.get("/")
     def index():
         return render_template("utility_admin.html", admin_base=base_path, cloud_drafts=cloud_drafts,
-                               cloud_publication=cloud_publication)
+                               cloud_publication=cloud_publication,
+                               monitoring_supported=getattr(store, "monitoring_supported", False))
 
     @app.get("/admin-config")
     def config():

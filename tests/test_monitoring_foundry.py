@@ -30,7 +30,7 @@ def test_pinned_prompt_agent_receives_reviewed_context_not_an_existing_alert():
     model._invoke = lambda raw: sent.append(json.loads(raw)) or response
     result = model.evaluate(joined)
     assert result["outcome"] == "potential-concern" and result["utilityId"] == UTILITY
-    assert sent[0]["agent"] == {"type": "agent_reference", "name": "target-monitoring", "version": "2"}
+    assert sent[0]["agent_reference"] == {"type": "agent_reference", "name": "target-monitoring", "version": "2"}
     assert sent[0]["store"] is False and sent[0]["max_output_tokens"] == 1200
     assert json.loads(sent[0]["input"][0]["content"])["relationships"] == joined["context"]["relationships"]
 

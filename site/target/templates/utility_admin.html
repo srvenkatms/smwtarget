@@ -22,9 +22,9 @@
       </div>
     </header>
     <div class="notice">
-      <strong>Settings only - monitoring is not running.</strong>
+      <strong>{% if monitoring_supported %}Settings only - runtime activation is separate.{% else %}Settings only - monitoring is not running.{% endif %}</strong>
       Saving here does not send emails, change equipment controls or start monitoring.
-      {% if cloud_publication %}Publishing saves a reviewed version only; monitoring stays off.{% endif %}
+      {% if cloud_publication %}Publishing saves a reviewed version only; it does not start monitoring.{% endif %}
       {% if not cloud_drafts %}This is the local development environment.{% endif %}
     </div>
     <section class="utility-bar" aria-labelledby="utility-heading">
@@ -102,7 +102,7 @@
                 </label>
               </div>
               <label>Maintenance or handover note <input id="maintenance" maxlength="500" placeholder="For example, tank inspection planned for Monday"></label>
-              <label {% if cloud_drafts %}hidden{% endif %}><input id="enabled" type="checkbox" {% if cloud_drafts %}disabled{% endif %}> Request monitoring in the local development policy (does not activate it)</label>
+              <label {% if cloud_drafts and not monitoring_supported %}hidden{% endif %}><input id="enabled" type="checkbox" {% if cloud_drafts and not monitoring_supported %}disabled{% endif %}> Request monitoring in this policy (requires independent publication and a separate, version-pinned runtime deployment)</label>
             </section>
             <section id="notifications">
               <p class="step">STEP 5</p>

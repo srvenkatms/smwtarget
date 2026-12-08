@@ -51,11 +51,6 @@ def smoke(endpoint, version, token):
     """Three synthetic deployment checks; no utility reads, cases or notifications."""
     now = datetime.now(timezone.utc)
     receipts = []
-    schema = {"type": "object", "additionalProperties": False, "properties": {
-        "outcome": {"type": "string", "enum": ["no-concern", "potential-concern", "insufficient-evidence"]},
-        "severity": {"type": "string", "enum": ["none", "low", "medium", "high", "critical"]},
-        "summary": {"type": "string"}, "evidenceIds": {"type": "array", "items": {"type": "string"}}},
-        "required": ["outcome", "severity", "summary", "evidenceIds"]}
     for label, value, outcome in (("concern", 98, "potential-concern"),
                                   ("normal", 50, "no-concern"), ("missing", None, "insufficient-evidence")):
         packet = {
@@ -78,13 +73,21 @@ def smoke(endpoint, version, token):
         }
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": version},
                 "input": [{"role": "user", "content": json.dumps(packet)}], "store": False,
-                "max_output_tokens": 400,
-                "text": {"format": {"type": "json_schema", "name": "monitoring_smoke", "strict": True, "schema": schema}}}
+                "max_output_tokens": 400}
         request = Request(endpoint + "/openai/v1/responses", method="POST",
                           data=json.dumps(body).encode(), headers={
                               "Authorization": "Bearer " + token, "Content-Type": "application/json"})
-        with urlopen(request, timeout=90) as reply:
-            raw = reply.read(64001)
+        try:
+            with urlopen(request, timeout=90) as reply:
+                raw = reply.read(64001)
+        except HTTPError as error:
+            raw = error.read(8193)
+            if len(raw) > 8192:
+                raise RuntimeError(f"Deployment model request rejected: HTTP {error.code}, oversized diagnostic") from None
+            diagnostic = json.loads(raw).get("error", {})
+            raise RuntimeError("Deployment model request rejected: " + json.dumps({
+                key: str(diagnostic.get(key, ""))[:1600] for key in ("code", "param", "message")
+            })) from None
         if len(raw) > 64000:
             raise RuntimeError("Deployment smoke response exceeded bound")
         response = json.loads(raw)
@@ -122,6 +125,7 @@ if __name__ == "__main__":
             if error.code != 403 or attempt == 11:
                 raise
             time.sleep(15)
+    print("TARGET_AGENT_DEFINITION=" + json.dumps(result, sort_keys=True), flush=True)
     result["smoke"] = smoke(endpoint, result["version"], json.loads(auth)["accessToken"])
     Path(os.environ["AZ_SCRIPTS_OUTPUT_PATH"]).write_text(json.dumps(result))
     print("TARGET_AGENT_RECEIPT=" + json.dumps(result, sort_keys=True))

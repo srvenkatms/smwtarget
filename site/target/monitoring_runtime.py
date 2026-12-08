@@ -1,0 +1,137 @@
+"""Opt-in worker lifecycle and concern-only reader; never turns on from an HTTP query."""
+from datetime import datetime, timezone
+import logging
+import re
+import threading
+
+from azure.core.exceptions import AzureError
+
+from .evidence import UTILITY
+from .monitoring_email import AcsEmailSender, RECIPIENT
+from .monitoring_foundry import FoundryAssessor
+from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
+from .monitoring_workflow import MonitoringWorkflow
+
+LOG = logging.getLogger(__name__)
+
+
+class RuntimeContext:
+    def __init__(self, source, recipient):
+        self.source, self.recipient, self.workspace = source, recipient, source.workspace
+
+    def read(self, utility, version):
+        joined = self.source.read(utility, version)
+        policy = joined["configuration"]["configuration"]
+        if (policy["monitoring"]["enabled"]
+                and policy["notifications"]["recipients"] != [self.recipient]):
+            raise RuntimeError("Published recipients differ from the single approved deployment recipient")
+        return joined
+
+
+class MonitoringRuntime:
+    def __init__(self, configuration, cosmos_endpoint, credential, context, *, clock=None):
+        expected = {"enabled", "configurationVersion", "agentEndpoint", "agentVersion",
+                    "emailEndpoint", "senderAddress", "recipient"}
+        if (set(configuration) != expected or type(configuration["enabled"]) is not bool
+                or type(configuration["configurationVersion"]) is not int
+                or not 0 <= configuration["configurationVersion"] <= 2_147_483_647
+                or configuration["recipient"] != RECIPIENT
+                or not isinstance(configuration["agentVersion"], str)
+                or configuration["agentVersion"] != "" and not re.fullmatch(r"[1-9][0-9]{0,8}", configuration["agentVersion"])
+                or configuration["enabled"] and (not configuration["configurationVersion"] or not configuration["agentVersion"])
+                or context is None):
+            raise ValueError("Explicit scoped runtime, reviewed-version selection and pinned agent required for activation")
+        self.enabled, self.configuration_version = configuration["enabled"], configuration["configurationVersion"]
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.stopping, self.thread, self.error = threading.Event(), None, None
+        store = CosmosWorkflowStore(PrivateWorkflowContainer(cosmos_endpoint, credential), [UTILITY])
+        self.sender = AcsEmailSender(configuration["emailEndpoint"], credential,
+                                     sender_address=configuration["senderAddress"], recipient=RECIPIENT)
+        self.workflow = None
+        if configuration["agentVersion"]:
+            assessor = FoundryAssessor(configuration["agentEndpoint"], credential,
+                                        agent_version=configuration["agentVersion"], workspace=context.workspace)
+            if self.configuration_version:
+                self.workflow = MonitoringWorkflow(
+                    store, RuntimeContext(context, RECIPIENT), assessor, utility=UTILITY,
+                    configuration_version=self.configuration_version, recipient=RECIPIENT, clock=self.clock)
+
+    def start(self):
+        if not self.enabled:
+            return
+        if self.thread is not None:
+            raise RuntimeError("Monitoring worker already started")
+        self.thread = threading.Thread(target=self._run, name="target-monitoring", daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stopping.set()
+        if self.thread is not None:
+            self.thread.join(timeout=5)
+            if self.thread.is_alive():
+                LOG.warning("Monitoring shutdown will rely on durable leases for an in-flight operation")
+
+    def tick_once(self):
+        if not self.enabled or self.workflow is None:
+            raise RuntimeError("Monitoring is paused; an HTTP reader cannot activate it")
+        result = self.workflow.tick()
+        if result["status"] != "disabled":
+            self.workflow.deliver(self.sender)
+            self.workflow.poll(self.sender)
+        return result
+
+    def _run(self):
+        while not self.stopping.is_set():
+            try:
+                self.tick_once()
+                self.error = None
+            except (RuntimeError, AzureError, OSError, ValueError, KeyError, TypeError):
+                self.error = "Scheduler or persisted state unavailable; no complete-coverage claim."
+                LOG.exception("Monitoring tick failed; no substituted evaluation or automatic resend")
+            self.stopping.wait(15)
+
+    def signals(self, utility, minutes):
+        if utility != UTILITY or type(minutes) is not int or minutes not in (15, 30, 60):
+            raise ValueError("Only assigned utility and last 15/30/60 minutes are admitted")
+        body = {"schemaVersion": "1", "utilityId": UTILITY, "windowMinutes": minutes,
+                "generatedAt": self.clock().isoformat(), "concerns": [],
+                "visibility": {"status": "paused", "summary":
+                    "Monitoring is paused. Select an independently published policy and reviewed context/procedure sources "
+                    "before activating a version-pinned runtime. No automated evaluations or notifications are running."}}
+        if self.workflow is None:
+            return body
+        raw = self.workflow.signals(utility, minutes)
+        if raw["utilityId"] != utility or raw["minutes"] != minutes:
+            raise ValueError("Persisted signals scope differs")
+        summary = f"Monitoring visibility: {raw['visibility']['status'].replace('-', ' ')}. {raw['summary']}"
+        if not self.enabled:
+            summary = "Monitoring paused; retained concerns only. " + summary
+        elif self.error:
+            summary = self.error + " " + summary
+        elif self.thread is None or not self.thread.is_alive():
+            summary = "Scheduler is not running. Retained concerns are not proof of current coverage. " + summary
+        body["visibility"] = {**raw["visibility"], "summary": summary}
+        notifications = {entry["messageId"]: entry for entry in raw["notifications"]}
+        for signal in raw["signals"]:
+            if (signal["utilityId"] != utility or signal["kind"] != "potential-concern"
+                    or signal["incidentStatus"] != "not-confirmed"):
+                raise ValueError("Only authorized preliminary concerns belong in Signals")
+            receipt = notifications.get(signal.get("notificationId"), {})
+            service = receipt.get("serviceStatus")
+            if service in ("Failed", "Canceled"):
+                delivery = "Email service reported failure; automatic resend is held for review."
+            elif service == "Succeeded":
+                delivery = "Email service send operation succeeded; recipient delivery is unverified."
+            elif receipt.get("held"):
+                delivery = "Email receipt is uncertain; automatic resend is held for review."
+            elif receipt.get("pollExhausted"):
+                delivery = "Receipt checks exhausted; recipient delivery is unverified."
+            else:
+                delivery = "No confirmed recipient delivery. Submitted does not mean delivered."
+            body["concerns"].append({
+                "id": signal["id"], "severity": signal["severity"], "summary": signal["summary"],
+                "firstSeenAt": signal["firstObservedAt"], "lastSeenAt": signal["lastObservedAt"],
+                "evidence": signal["references"], "notificationStatus": signal["notificationStatus"],
+                "notificationSummary": delivery,
+            })
+        return body

@@ -29,6 +29,8 @@ param enableMonitoringContext bool = false
 param monitoringContextReviews object = {}
 @description('Optional private Blob endpoint and exact approved utility/document/version pins. Requires separately approved scoped read role.')
 param monitoringKnowledge object = {}
+@description('Explicit pinned agent/email runtime configuration. enabled=true requires reviewed source prerequisites and an always-on replica.')
+param monitoringRuntime object = {}
 @allowed(['', 'r1', 'r2', 'r3'])
 param replacementGeneration string = ''
 
@@ -92,6 +94,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_CONTEXT_REVIEWS', value: enableMonitoringContext ? string(monitoringContextReviews) : fail('Context review pins require the read-only context endpoint.') }
         ], empty(monitoringKnowledge) ? [] : [
           { name: 'EVIDENCE_MONITORING_KNOWLEDGE', value: enableMonitoringContext ? string(monitoringKnowledge) : fail('Knowledge reads require the read-only context endpoint.') }
+        ], empty(monitoringRuntime) ? [] : [
+          { name: 'EVIDENCE_MONITORING_RUNTIME', value: enableMonitoringContext ? string(monitoringRuntime) : fail('Monitoring runtime requires the scoped IQ reader.') }
         ])
         probes: [
           { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }
@@ -100,7 +104,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
         ]
       }]
       scale: {
-        minReplicas: 0
+        minReplicas: empty(monitoringRuntime) ? 0 : (monitoringRuntime.enabled ? 1 : 0)
         maxReplicas: 1
         rules: [{ name: 'bounded-http', http: { metadata: { concurrentRequests: '4' } } }]
       }

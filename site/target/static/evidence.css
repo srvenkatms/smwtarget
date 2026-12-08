@@ -48,6 +48,11 @@ button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(
 .card{margin:20px 0}
 .process-layout>.card{margin:0}
 .card p{font-size:12px}
+.signal-concern{border-left:5px solid #b87500}
+.signal-concern[data-severity=high],.signal-concern[data-severity=critical]{border-left-color:#b4232a}
+.signal-concern .signal-summary{font-size:15px;color:var(--ink);white-space:pre-wrap}
+.signal-concern details{padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.signal-concern details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 svg{width:100%;max-height:400px}
 svg text{fill:var(--ink);text-anchor:middle;font:13px "Segoe UI",sans-serif}
 svg .small{font-size:9px;fill:var(--muted)}

@@ -84,6 +84,7 @@ with tempfile.TemporaryFile(mode="w+") as logs:
             ("/", {"Host": host, "X-Forwarded-Proto": "https,http"}, 403),
             ("/", {"Host": "untrusted.invalid", "X-Forwarded-Host": host, "X-Forwarded-Proto": "https"}, 403),
             ("/api/utilities/utility-demo-001/evidence", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
+            ("/api/utilities/utility-demo-001/signals?windowMinutes=15", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
         ]:
             connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
             connection.request("GET", path, headers=headers)
@@ -128,6 +129,18 @@ def main():
         "EVIDENCE_SPA_CLIENT_ID": "44444444-4444-4444-8444-444444444444",
         "EVIDENCE_WORKSPACE_ID": "11111111-1111-4111-8111-111111111111",
         "EVIDENCE_READERS": '{"22222222-2222-4222-8222-222222222222":["utility-demo-001"]}',
+        "EVIDENCE_IQ_COSMOS_ENDPOINT": "https://cosmos-target-imagecheck.documents.azure.com",
+        "EVIDENCE_IQ_CONTEXT_VERSION": "1.0.0",
+        "EVIDENCE_CONFIGURATION_EDITORS": '{"22222222-2222-4222-8222-222222222222":{"utility-demo-001":["view","edit"]}}',
+        "EVIDENCE_CONFIGURATION_PUBLISHING": "true",
+        "EVIDENCE_MONITORING_CONTEXT_ENABLED": "true",
+        "EVIDENCE_MONITORING_RUNTIME": json.dumps({
+            "enabled": False, "configurationVersion": 0, "agentVersion": "1",
+            "agentEndpoint": "https://ai-swutgt-imagecheck.services.ai.azure.com/api/projects/target-monitoring",
+            "emailEndpoint": "https://acs-swutgt-imagecheck.unitedstates.communication.azure.com",
+            "senderAddress": "DoNotReply@imagecheck.azurecomm.net",
+            "recipient": "srvenkat@microsoft.com",
+        }),
     }
     command = ["docker", "run", "--rm", "-i", "--network", "none", "--memory", "512m",
                "--memory-swap", "512m", "--cpus", "0.25", "--entrypoint", "python"]
