@@ -277,6 +277,20 @@ boundaries; a service failure must still be shown honestly.
 The original restart/recovery/scale acceptance detail below is future work,
 not an additional POC deployment gate.
 
+**Deployed at 22:33 UTC December 8:** source
+`86131c85a513bc00c5c3dee31816a090469abe53`, successful build
+[`48176022506`](https://github.com/srvenkatms/smwtarget/actions/runs/48176022506),
+private app revision `ca-swutgt-evidence--0000011`, image
+`sha256:8e11580cebb4697bdf0fdc7d2b31b59dfa732c6907031bff2f5dec41e02db88f`.
+The deployed UI/API includes Signals and the email integration. Actual private
+serving, committed assets and anonymous method/authentication denials were
+verified; the browser shows the new Signals view. Existing human grants,
+identity, ingress and app sizing were preserved. Runtime is explicitly paused,
+configuration version 0, agent version 2; no source approvals or equipment
+operations occurred. A signed-in, approved live-utility concern-to-email cycle
+is **not** claimed. This is POC component deployment, not full MON-03–MON-06 or
+full-POC acceptance.
+
 The user extended the deployment request through MON-06, including notifications.
 The basic Signals view is included by MON-05: choose **last 15, 30 or 60 minutes**,
 read plain-English preliminary concerns, and expand source citations. Routine

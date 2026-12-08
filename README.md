@@ -1,5 +1,13 @@
 # Small Water Utility Target
 
+**Monitoring POC deployed (December 8):** the private portal now includes
+concern-only **Signals**, with last 15/30/60-minute selection. The real Foundry
+Monitoring Agent version 2 produces the expected three POC outcomes, and the
+approved test email's service send operation succeeded.
+**Live utility monitoring remains paused pending utility policy/source approval;**
+recipient receipt is unconfirmed. Further production reliability/resilience
+work is deferred. See [the monitoring POC status](Detection.md#mon-03-through-mon-06-deployment-and-activation-boundaries).
+
 **Security-signals increment deployed (December 4):** bounded Windows, Linux,
 firewall, VPN and HMI visibility, source filters and scoped log access are live
 in Target. Reads using the actual app managed identity are verified. The four
