@@ -33,6 +33,7 @@ resource model 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = i
   properties: {
     model: { format: 'OpenAI', name: 'gpt-4.1-mini', version: '2025-04-14' }
     versionUpgradeOption: 'NoAutoUpgrade'
+    raiPolicyName: 'Microsoft.DefaultV2'
   }
   dependsOn: [project]
 }
@@ -99,7 +100,7 @@ resource agent 'Microsoft.Resources/deploymentScripts@2023-08-01' = if (deployAg
     retentionInterval: 'P1D'
     cleanupPreference: 'Always'
     timeout: 'PT10M'
-    forceUpdateTag: uniqueString(string(manifest))
+    forceUpdateTag: uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'))
     environmentVariables: [
       { name: 'PROJECT_ENDPOINT', value: 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}' }
       { name: 'AGENT_MANIFEST', value: base64(string(manifest)) }

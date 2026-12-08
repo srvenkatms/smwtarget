@@ -1,5 +1,6 @@
 """IaC deployment-script entry point: reconcile only the Target prompt-agent definition."""
 import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -45,6 +46,63 @@ def reconcile(endpoint, manifest, token, *, request=None):
     return {"name": name, "version": created["version"], "definitionSha256": digest, "changed": True}
 
 
+def smoke(endpoint, version, token):
+    """Three synthetic deployment checks; no utility reads, cases or notifications."""
+    now = datetime.now(timezone.utc)
+    receipts = []
+    schema = {"type": "object", "additionalProperties": False, "properties": {
+        "outcome": {"type": "string", "enum": ["no-concern", "potential-concern", "insufficient-evidence"]},
+        "severity": {"type": "string", "enum": ["none", "low", "medium", "high", "critical"]},
+        "summary": {"type": "string"}, "evidenceIds": {"type": "array", "items": {"type": "string"}}},
+        "required": ["outcome", "severity", "summary", "evidenceIds"]}
+    for label, value, outcome in (("concern", 98, "potential-concern"),
+                                  ("normal", 50, "no-concern"), ("missing", None, "insufficient-evidence")):
+        packet = {
+            "fixtureOnly": True, "simulation": True,
+            "fixtureNotice": "Synthetic deployment evaluation, not live utility evidence or a production approval.",
+            "configuration": {"utilityId": "utility-demo-001",
+                "assets": [{"id": "fixture-tank", "type": "Tank",
+                            "limits": [{"tag": "TankLevelPct", "unit": "%", "minimum": 10, "maximum": 90}]}],
+                "monitoring": {"freshnessSeconds": 300, "trendMinutes": 15, "maintenanceNote": ""},
+                "playbooks": []},
+            "evaluation": {"evaluatedAt": now.isoformat(), "windowEnd": now.isoformat(),
+                "windowStart": (now - timedelta(minutes=15)).isoformat(),
+                "context": {"status": "reviewed", "version": "fixture"},
+                "evidenceStatus": "unavailable" if value is None else "complete",
+                "observations": [] if value is None else [{
+                    "id": "fixture-reading", "assetId": "fixture-tank", "tag": "TankLevelPct",
+                    "unit": "%", "value": value, "quality": "good",
+                    "observedAt": (now - timedelta(seconds=10)).isoformat()}]},
+            "relationships": [], "knowledge": [],
+        }
+        body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": version},
+                "input": [{"role": "user", "content": json.dumps(packet)}], "store": False,
+                "max_output_tokens": 400,
+                "text": {"format": {"type": "json_schema", "name": "monitoring_smoke", "strict": True, "schema": schema}}}
+        request = Request(endpoint + "/openai/v1/responses", method="POST",
+                          data=json.dumps(body).encode(), headers={
+                              "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with urlopen(request, timeout=90) as reply:
+            raw = reply.read(64001)
+        if len(raw) > 64000:
+            raise RuntimeError("Deployment smoke response exceeded bound")
+        response = json.loads(raw)
+        output = response["output"]
+        if (response["status"] != "completed" or len(output) != 1
+                or output[0]["type"] != "message" or output[0]["role"] != "assistant"
+                or len(output[0]["content"]) != 1 or output[0]["content"][0]["type"] != "output_text"):
+            raise RuntimeError("Deployment smoke did not return one assistant result")
+        result = json.loads(output[0]["content"][0]["text"])
+        if (set(result) != {"outcome", "severity", "summary", "evidenceIds"} or result["outcome"] != outcome
+                or any(reference != "fixture-reading" for reference in result["evidenceIds"])
+                or value is None and result["evidenceIds"]
+                or outcome != "insufficient-evidence" and not result["evidenceIds"]
+                or outcome != "potential-concern" and result["severity"] != "none"):
+            raise RuntimeError("Synthetic agent outcome/citation acceptance failed")
+        receipts.append({"fixture": label, "outcome": result["outcome"], "responseId": response["id"]})
+    return {"fixtureOnly": True, "results": receipts, "liveUtilityAcceptance": False}
+
+
 if __name__ == "__main__":
     endpoint = os.environ["PROJECT_ENDPOINT"]
     manifest = json.loads(base64.b64decode(os.environ["AGENT_MANIFEST"]))
@@ -58,4 +116,5 @@ if __name__ == "__main__":
             if error.code != 403 or attempt == 11:
                 raise
             time.sleep(15)
+    result["smoke"] = smoke(endpoint, result["version"], json.loads(auth)["accessToken"])
     Path(os.environ["AZ_SCRIPTS_OUTPUT_PATH"]).write_text(json.dumps(result))
