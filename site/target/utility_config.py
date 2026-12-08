@@ -5,6 +5,7 @@ Publishing here records a reviewed development version, never cloud activation.
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 import re
@@ -146,6 +147,10 @@ def empty_configuration(utility, name):
 
 def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def configuration_digest(configuration):
+    return hashlib.sha256(encoded(configuration).encode("utf-8")).hexdigest()
 
 
 class LocalConfigurationStore:

@@ -3,7 +3,6 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from email.utils import format_datetime
 import http.client
-import hashlib
 import json
 import re
 import ssl
@@ -14,17 +13,16 @@ from azure.core.exceptions import AzureError
 from .case_handoff import unique_fields
 from .evidence import invalid_constant
 from .evidence_query import PrivateConnection, SourceUnavailable
-from .utility_config import ConfigurationConflict, ConfigurationDenied, encoded, identifier, integer, validate_configuration
+from .utility_config import (
+    ConfigurationConflict, ConfigurationDenied, configuration_digest as digest,
+    encoded, identifier, integer, validate_configuration,
+)
 
 SCOPE = "https://cosmos.azure.com/.default"
 COLLECTION = "/dbs/target/colls/utility-configuration/docs"
 METADATA = {"_rid", "_self", "_etag", "_attachments", "_ts"}
 MAX_VERSIONS = 16
 MAX_VERSIONED_BYTES = 1_200_000
-
-
-def digest(configuration):
-    return hashlib.sha256(encoded(configuration).encode("utf-8")).hexdigest()
 
 
 def checked_actor(value):

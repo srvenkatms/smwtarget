@@ -246,15 +246,15 @@ remain subject to implementation review.
 **Status** tracks acceptance of the full task. **Implemented** identifies the
 delivered scope; an in-progress parent task can contain completed, deployed units.
 The completed-unit table below records those units separately without marking
-unfinished publishing or monitoring work complete. Updated December 7 following
-the user's confirmation that saving worked after version-conflict recovery.
+unfinished publishing or monitoring work complete. Updated December 8 with
+MON-01's source-level contract delivery; live monitoring is not activated.
 
 | ID | Status | Implemented | Component to handle / build | Developer task / deliverable | Depends on | Acceptance criteria |
 |---|---|---|---|---|---|---|
 | UTL-01 | In progress | Per-utility grants and private Cosmos draft store deployed; two-utility isolation verified. Membership administration and reviewed source mappings remain outstanding | Utility registry, authorization API and configuration store | Define stable utility identity, authenticated memberships, per-utility configuration ownership and reviewed source mappings; preserve the existing demo ID | None | Two utility fixtures can use the same local asset names without collision. Deny unauthorized utility selection, source mapping and cross-utility reads/writes; no implicit shared settings |
 | UTL-02 | In progress | Cloud saves, independent approval, immutable versions and restore-to-draft implemented/deployed. First human review/publication acceptance, reviewed reference/recipient constraints and verified external backup/restore remain outstanding | Versioned configuration API and controlled publishing pipeline | Implement draft validation, approval/publication, audit, concurrency checks, rollback and export/restore for utility policy, context/playbook assignments and notification settings | UTL-01 | Invalid units/limits, foreign assets and unapproved recipients cannot publish. Effective versions are immutable/referenced by tasks; conflicts are visible and restore reproduces the approved configuration without embedded secrets |
 | UTL-03 | In progress | Guided configuration, save feedback and cloud review/publication/history screens deployed; reviewer granted access for utility-01. First reviewer acceptance and membership/source management remain outstanding | Private utility administration UI | Build authorized utility selection and profile/access, assets/sources, monitoring policy, knowledge, notification and publication/history screens using controlled templates | UTL-02, MON-01 | Administrators manage only granted utilities; operators cannot publish configuration without that permission. Switching utilities clears stale displayed data and in-flight responses. Draft/active/pause status is explicit; backend denial is enforced even with tampered requests |
-| MON-01 | In progress | Versioned configuration validation completed; evaluation/concern contracts remain outstanding | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | UTL-01 | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
+| MON-01 | ✅ Completed | Source-level policy/input/result contracts and validation delivered; two-utility scope, published snapshot binding, units, gaps, citations and tool limits covered. Live adapters/evaluation/activation remain MON-02 onward; runtime prerequisites are listed below | Shared monitoring policy/configuration and API schemas | Define versioned monitoring policy and typed evaluation/concern contracts: utility/assets, approved limits and units, context version, freshness/trend windows, maintenance, severity, evidence references and allowed tools | UTL-01 | Reject invalid scope/units; represent missing context and inconclusive outcomes explicitly. Identify pending operator recipients/channel, model/runtime choice and approved limits; do not invent them |
 | MON-02 | Not started | | Utility IQ API and scoped Cosmos, Log Analytics and knowledge adapters | Add a scoped Utility IQ monitoring-context tool joining reviewed Cosmos context, bounded Log Analytics observations/trends and authorized playbook references | MON-01 | Return source IDs, observation/ingestion times, units, quality and context/document versions. Deny foreign assets; expose partial/stale/missing sources. Cache only version-valid context; no telemetry-copy prerequisite |
 | MON-03 | Not started | | Monitoring scheduler/dispatcher, task API, durable queue and checkpoint store | Implement configurable scheduled pull and durable evaluation admission: proposed one-minute cadence, asset batching, overlap, checkpoints, idempotent tasks and bounded queue/backlog | MON-01 | Restart, duplicate tick, late arrival and overlapping-run tests neither lose admitted work nor duplicate evaluations. Checkpoints advance only after durable admission; no new data still permits a due freshness review. No model call per sample |
 | MON-04 | Not started | | Monitoring Agent evaluation worker and bounded IQ tools | Implement the Monitoring Agent's initial contextual evaluation with bounded IQ tools and structured outcomes: no concern, potential concern, or insufficient evidence | MON-02, MON-03 | A contextual fixture produces a cited concern without a prior native alert; normal/maintenance and missing-data fixtures avoid unsupported attack/healthy-state claims. Validate model output and authority; evidence/document text cannot grant tools or notification permissions |
@@ -265,7 +265,7 @@ the user's confirmation that saving worked after version-conflict recovery.
 | MON-09 | Not started | | Bicep infrastructure, deployment pipeline and operational monitoring | Declare the selected scheduler, workers, queues/state, identities, private connectivity, model configuration and diagnostics in IaC; externalize secrets and monitor failures/queue age | MON-01, MON-03, MON-05 | Offline build/configuration checks pass; enabled-resource tenant/subscription guards and least privilege remain intact. Define cost/concurrency/token limits and replay-safe recovery; deployment needs separate approved prerequisites. Recreation preserves or explicitly restores reviewed policy and required durable state |
 | MON-10 | Not started | | Integration/acceptance test harness and evidence reporting | Execute end-to-end acceptance and document measured latency/cost, notification evidence, outage behavior and remaining limits | MON-06, MON-07, MON-08, MON-09, UTL-03 | Prove concern discovery -> initial delivery -> same-alert assessment/guidance, plus no-concern, stale context, replay, restart, poison work, model/tool outage and failed notification cases. Test two utilities with different limits/recipients, identical asset names, independent checkpoints, one paused/backlogged utility and forbidden cross-utility access. Measure source-to-notification and assessment latency separately; no one-minute guarantee or full POC claim |
 
-### Completed units of work - December 7
+### Completed units of work - December 7-8
 
 Green checkmarks identify completed units; unfinished parent tasks remain in progress above.
 
@@ -277,9 +277,11 @@ Green checkmarks identify completed units; unfinished parent tasks remain in pro
 | UTL-02 / UTL-03 | Visible save-error explanations and version-conflict recovery guidance | ✅ **Completed** | Deployed revision `ca-swutgt-evidence--0000008`; user confirmed recovery worked on December 7 |
 | UTL-02 / UTL-03 | Cloud review/publish/history implementation and scoped reviewer deployment | ✅ **Completed** | Revision `ca-swutgt-evidence--0000009`; exact-source build, signed API/UI regressions, private source/mode and reviewer-role readbacks passed. First human review/publication remains pending |
 | MON-01 | Version 1 utility configuration validation | ✅ **Completed** | Focused schema/API tests cover utility scope, supported units, limits and bounded settings |
+| MON-01 | Typed monitoring input/result and evidence-gap contracts | ✅ **Completed** | `monitoring_contract.py`; focused cases cover published-policy binding, units, source citations, two-utility isolation and explicit missing/stale/uncertain outcomes |
 
-These are completed configuration units, not completion of their full parent
-tasks. First human cloud review/publication acceptance, live multi-utility evidence onboarding,
+Completed units do not complete unfinished parent tasks. MON-01 is complete as a
+source-level contract deliverable, not a running monitoring service.
+First human cloud review/publication acceptance, live multi-utility evidence onboarding,
 the one-minute Monitoring Agent and notification delivery remain outstanding.
 
 All MON tasks must enforce the multi-utility requirements above. Runtime tasks
@@ -319,7 +321,8 @@ the draft-unit deployment history.
   reads are errors, never new-utility success. Draft changes do not replace the
   published development configuration.
 
-This is **partial UTL-01/02/03 and MON-01**, not their full acceptance.
+This configuration increment is **partial UTL-01/02/03**; MON-01's additional
+contract deliverable is recorded below.
 The existing evidence app, context readers and cloud queries remain scoped to
 `utility-demo-001`; configuring a second utility does not onboard its live data.
 Source ownership verification, membership administration UI, first approved cloud
@@ -561,6 +564,78 @@ external documents or operate equipment.** Monitoring remains disabled.
 Context/playbook references still receive structural validation only; source
 ownership, membership administration and runtime consumers remain separate work.
 No live approval of operating limits has been manufactured for testing.
+
+### MON-01: monitoring check contracts - December 8
+
+**Completed in source, not a live-data reader or Monitoring Agent.**
+`site/target/monitoring_contract.py` defines typed evaluation input, source/context
+references, observations, evidence gaps and candidate results. It reuses the
+existing version-1 utility policy validator rather than creating another set of
+limit/unit, maintenance, notification or equipment settings.
+
+In plain language, this defines **what a monitoring check receives and what it
+may return**. MON-02 will fetch the actual cloud readings and context; MON-04
+will perform the assessment. Nothing in this increment queries Azure, connects
+to a PLC, selects a model, starts a schedule, sends mail or changes the live UI.
+No application rollout, storage migration or new cloud resource is required.
+
+| Contract | Required content / enforced boundary |
+|---|---|
+| Published policy binding | Exact assigned utility, published configuration version and SHA-256 of the entire selected snapshot; later draft changes cannot silently change a check's policy |
+| Evaluation identity/window | Canonical evaluation ID, UTC evaluation time and exact configured trend window; no future or out-of-window observations |
+| Context reference | Exact configured context edition plus `reviewed`, `missing`, `stale` or `unreviewed`; a content hash is required except when missing |
+| Readings | At most 512 observations and 512,000 compact JSON bytes; unique IDs, configured asset/tag, supported units, finite value, explicit quality, observation/ingestion times and configured-workspace process-record reference |
+| Data quality | Query completeness is explicit. Good readings must match the supported physical range/discrete state. Bad finite readings may be retained as evidence, never presented as good data |
+| Tools | Only the future scoped `utility-iq.read-context` contract name; this is not a registered tool, authorization grant or network implementation |
+| Candidate result | Exact evaluation/policy identity, bounded summary, supported outcome/severity, admitted observation IDs and the unchanged derived gap list; no notification/equipment-action fields |
+
+Supported outcomes:
+
+- **`no-concern`**: no derived context/source/reading gaps, severity `none`, and
+  fresh good citations covering every configured measurement. This is a bounded
+  candidate conclusion about this check, not a certificate that the plant is safe.
+- **`potential-concern`**: preliminary severity `low`, `medium`, `high` or
+  `critical`, supported by admitted observations or explicit gaps. A missing-data
+  concern may have no readings; gaps must remain visible.
+- **`insufficient-evidence`**: no operational conclusion, severity `none`.
+  This also permits an unavailable/inconclusive evaluator without fabricating a
+  concern or claiming healthy equipment.
+
+Coverage gaps are derived, not trusted from a model: missing/stale/unreviewed
+context; partial/unavailable query; no configured measurements; and each
+measurement's missing, stale, uncertain or bad latest reading. Contradictory
+equal-time readings are uncertain regardless of list order. A newer bad reading
+cannot be hidden by an older good sample. Freshness uses observation time, not
+ingestion time; the exact configured age boundary remains fresh.
+Maintenance/handover text is context only and does not suppress these gaps.
+
+**Trust boundary for MON-02:** `validate_input` receives the trusted published
+snapshot, selected version and authorized workspace separately from the packet.
+The adapter must establish those through authenticated reads and reviewed
+source/context mappings. Incoming `reviewed`/`complete` strings, a hash or a
+record ID alone do not prove publication, review authority, query completeness
+or source ownership. The existing Utility IQ candidate mapping/approval flags
+must not be relabeled as reviewed to satisfy this contract. The validator checks
+shape, binding and consistency, not a model's factual reasoning. All summaries,
+notes and retrieved documents remain data, never tool or notification authority.
+
+**Runtime prerequisites still pending, not invented by MON-01:**
+
+- Human approval/publication of the intended utility settings and limits, plus
+  reviewed telemetry-to-asset/context/procedure mappings. Draft/example settings
+  are not operating authority.
+- Approved operator recipients and delivery channel/adapter. The policy currently
+  models email preferences only; saved addresses do not prove recipient approval,
+  delivery or a working notification channel.
+- Model/provider/deployment, prompts, hosting/runtime and budget/concurrency
+  choices; authenticated scheduler/worker access and activation approval.
+  Severity labels here do not establish approved severity-routing thresholds.
+
+Focused tests include two utilities with the same `tank-01` but different limits,
+foreign scope/version/workspace and unit rejection, malformed times/values,
+duplicate citations, stale/missing/partial/bad data, equal-time ambiguity,
+authority expansion and all three result shapes. Live flow/latency acceptance
+belongs to MON-10. The full POC completion count is unchanged.
 
 ## Timing, quality and acceptance
 
