@@ -795,8 +795,12 @@ listing sessions; read only previously approved, asset-bound session IDs.
 **A documented candidate setup path exists; tenant readiness is not verified.**
 The December 9 user request authorizes preparing the Perception POC deployment,
 not silently adopting tenant-wide defaults, selecting a billing account or
-starting paid investigations. The opened Microsoft Defender browser currently
-requires sign-in. An authorized administrator must verify the Target tenant,
+starting paid investigations. On December 9, the browser verified
+`admin@MngEnvMCAP933483.onmicrosoft.com` in the exact Target tenant. Perception
+displayed **"Ask your administrator to set up Perception"**, with no setup
+button. Effective setup access remains unavailable; this does not establish
+whether PIM eligibility or another authorized account can supply it. An
+authorized administrator must verify the Target tenant,
 E5/E7 eligibility, selected billing scope, active workload and blue-only agent
 permissions. Leave dynamic user access and Sentinel access unselected unless
 separately approved; assign only reviewed users and device scope. Do not select

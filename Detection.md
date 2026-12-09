@@ -175,8 +175,11 @@ for at least one workload; it no longer requires every workload to be active.
 Prepare only the selected blue triage/investigation agents with verified Target
 device scope and explicitly assigned users. Do not migrate Sentinel or enable
 red/green agents, broad default access, response actions or investigation runs
-as an implicit dependency. The Defender setup browser requires human sign-in;
-tenant eligibility, billing selection and scoped agent setup remain unverified.
+as an implicit dependency. The December 9 signed-in browser verified the expected
+admin account and Target tenant, but Perception shows **"Ask your administrator
+to set up Perception"** without a setup button. Effective setup permission is
+the current blocker; eligibility, billing selection and scoped agent setup
+remain unverified.
 See the [current adoption gate](docs/target-architecture.md#51-perception-availability-and-adoption-gate).
 No Perception deployment or activation is claimed.
 
