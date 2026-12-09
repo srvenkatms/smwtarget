@@ -163,25 +163,36 @@ their actual trigger contracts and integration are tested. Preserve source
 incident and Target case identifiers; a proposed linkage is not synchronized
 cross-service incident state.
 
-The four custom Sentinel rules were enabled on 4 December. Perception,
-security notification routing and live contextual Monitoring acceptance
-remain incomplete.
+The four custom Sentinel rules were enabled on 4 December. Perception's live
+integration, security notification routing and live contextual Monitoring
+acceptance remain incomplete.
 
 **December 9: Perception POC deployment preparation requested.** Perception is
 Microsoft-managed tenant configuration, not another Foundry deployment or
 Container App. The current Microsoft setup guide requires E5/E7 eligibility,
 Security Administrator authority, pay-as-you-go setup and Defender RBAC active
 for at least one workload; it no longer requires every workload to be active.
-Prepare only the selected blue triage/investigation agents with verified Target
-device scope and explicitly assigned users. Do not migrate Sentinel or enable
-red/green agents, broad default access, response actions or investigation runs
-as an implicit dependency. The December 9 signed-in browser verified the expected
-admin account and Target tenant, but Perception shows **"Ask your administrator
-to set up Perception"** without a setup button. Effective setup permission is
-the current blocker; eligibility, billing selection and scoped agent setup
-remain unverified.
+**Attack Investigation Agent is deployed as a staged foundation**, using the
+signed-in `srvenkat` account after the owner activated Security Administrator.
+Its detail page confirms the three read permissions (security data basics,
+emails associated with alerts, and Security Copilot), no explicitly assigned
+View/Run users or groups, no plugins and no sessions. Dynamic user access,
+all-device-group access and Sentinel access were cleared during setup.
+The tenant's listed Triage Agent describes phishing-email submissions and
+automatic incident resolution, so it was not deployed for this utility POC.
+
+This is **not ready for live investigation**: exact Target data scope, effective
+run restrictions and the handoff to Monitoring still require verification.
+Clearing all-device-group access leaves ungrouped-device access; it does not
+establish Target-only scope. The device-group page reported no groups; its
+creation wizard was inspected and canceled without saving. ARM readback
+confirmed the four previously verified endpoint VM generations still exist;
+the additional HMI/gateway replacement VMs were not silently added to scope.
+No investigation, response action, Sentinel migration or equipment startup
+was requested by this setup. No automatic investigation initiation is claimed.
 See the [current adoption gate](docs/target-architecture.md#51-perception-availability-and-adoption-gate).
-No Perception deployment or activation is claimed.
+The managed service reports the agent **Active**; this deployment status is
+not proof that Target-scoped runtime acceptance is complete.
 
 | Capability | Responsibility |
 |---|---|
@@ -201,6 +212,12 @@ than presenting the original threshold crossing as an AI discovery.
 Cyber and process are separate lanes. A reviewed cyber finding can admit a
 bounded Monitoring task to assess plant impact; Perception is not assumed to
 understand custom PLC records or automatically access Utility IQ.
+Conversely, a Monitoring concern with relevant security evidence can request
+authorized cyber triage without labeling a process anomaly as an attack.
+Keep both source incident and operational concern references, verified utility
+and asset mapping, and the evidence time window in each reviewed handoff.
+Test process monitoring independently first, then a supported combined scenario;
+this is an acceptance sequence, not a deployed automatic cross-service workflow.
 
 Utility IQ supplies reviewed asset meaning, relationships and limits, not the
 wake-up signal. Log Analytics retains observations; Cosmos holds reviewed

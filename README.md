@@ -1,5 +1,11 @@
 # Small Water Utility Target
 
+**Perception foundation staged (December 9):** Microsoft's Attack Investigation
+Agent is deployed, with read-only permissions and no explicit View/Run
+assignments or sessions. The service reports Active, not paused. Target-only
+data scoping, billing verification and the operational-impact handoff remain
+open; no investigation was started. See the [cyber lane status](Detection.md#cyber-lane-and-operational-impact-handoff).
+
 **Monitoring POC deployed (December 8):** the private portal now includes
 concern-only **Signals**, with last 15/30/60-minute selection. The real Foundry
 Monitoring Agent version 2 produces the expected three POC outcomes, and the

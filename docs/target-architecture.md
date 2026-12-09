@@ -695,8 +695,8 @@ uniform; use the following distinctions rather than calling every integration GA
 
 | Capability | Announced status | Target decision |
 |---|---|---|
-| Microsoft Perception | GA | Candidate managed cyber service; not enabled or tenant-verified here |
-| Blue Alert Triage, Attack Investigation, Detection Authoring and Threat Intelligence agents | GA | Select triage/investigation initially; detection authoring and threat-intelligence workflows are not required or automatically enabled |
+| Microsoft Perception | GA | December 9 native Attack Investigation foundation deployed; Target-scoped runtime acceptance remains open |
+| Blue Alert Triage, Attack Investigation, Detection Authoring and Threat Intelligence agents | GA | Attack Investigation only staged; live Triage option is phishing-specific and excluded. No detection-authoring or threat-intelligence agent deployed |
 | External MCP/API integrations with SIEM/SOAR/ITSM workflows | Preview | Do not make our automatic case handoff a GA dependency; implement only after validating the exact contract |
 | Green Posture Prioritization / Risk Reduction | GA / public preview respectively | Not selected for this Target revision; no automatic remediation or green handoffs |
 | Red testing capabilities | Status varies by capability | Not selected; no active testing against operational utility assets |
@@ -727,7 +727,8 @@ The announcement still classifies external MCP/API integrations as preview.
 No server was installed/connected, consent granted, agent enabled, or
 Perception session started by this readiness assessment.
 
-**Target tenant checks:** on November 26, 2026, the operator reported navigation
+**Historical Target tenant checks (superseded by December 9 setup below):**
+on November 26, 2026, the operator reported navigation
 absent. On November 27, the operator supplied an admin-account screenshot and
 Target-tenant Perception URL showing **Perception visible**, with the landing
 message **"Ask your administrator to set up Perception."** This supersedes the
@@ -784,7 +785,7 @@ Sentinel permission-model migration for an MDE-first POC.
 The candidate path is to preserve the Target Sentinel workspace's Azure RBAC
 and scope the selected blue agent identities to the current reviewed Target MDE
 device group. Verify the actual agent's required permissions and supported
-inputs before deploying it. Clearing **Allow agents to access all device
+inputs before running it. Clearing **Allow agents to access all device
 groups** grants access to **ungrouped devices**, not to the Target group;
 that checkbox alone does not establish isolation. Configure and verify the
 specific group assignment before use. The Target Log Analytics row condition
@@ -792,29 +793,53 @@ does not restrict a Perception identity.
 The MCP contract likewise does not provide a Target utility/device filter for
 listing sessions; read only previously approved, asset-bound session IDs.
 
-**A documented candidate setup path exists; tenant readiness is not verified.**
+**December 9 staged deployment; live investigation acceptance remains open.**
 The December 9 user request authorizes preparing the Perception POC deployment,
 not silently adopting tenant-wide defaults, selecting a billing account or
-starting paid investigations. On December 9, the browser verified
-`admin@MngEnvMCAP933483.onmicrosoft.com` in the exact Target tenant. Perception
-displayed **"Ask your administrator to set up Perception"**, with no setup
-button. Effective setup access remains unavailable; this does not establish
-whether PIM eligibility or another authorized account can supply it. An
-authorized administrator must verify the Target tenant,
-E5/E7 eligibility, selected billing scope, active workload and blue-only agent
-permissions. Leave dynamic user access and Sentinel access unselected unless
-separately approved; assign only reviewed users and device scope. Do not select
-red/green agents or grant response actions to make setup succeed. If the selected
-agent cannot be constrained as required, stop and report that concrete blocker.
-No role activation, URBAC change, billing enablement, agent setup, session or
-equipment restart has been performed for this preparation.
+starting paid investigations. Initial setup-access failures for `admin` and
+`srvenkat` were superseded after owner role activation: PIM showed `srvenkat`'s
+Security Administrator role Activated until December 9, 2:20:42 PM, as displayed
+by the portal. The agent's attempted duplicate activation returned "The Role
+assignment already exists"; no new role activation or permanent human role
+assignment was created. The administrator's separate activation remains
+owner-reported, not independently verified.
+
+The refreshed Target-tenant browser reached onboarding and then the Perception
+home page. Workload readback showed Endpoint RBAC Active and Sentinel Not active.
+The billing account, agreement and estimate were not independently inspected;
+reaching the home page is not proof of the approved billing scope or price.
+
+Only **Attack Investigation Agent** was deployed through Microsoft's native
+setup, with dynamic user access, all-device-group access and Sentinel access
+unchecked. Agent instance `91963a30-ab2f-434f-9767-2897c58b0678` reports Active.
+The detail page identifies Agent ID `3863fd74-53f1-4ffe-ae4d-ddc139604dcc` and
+Agentic User ID `1def0e13-a7c9-4afa-8507-8031cd7c4dd4`. The native role lists only
+Security data basics (read), emails associated with alerts (read), and Security
+Copilot (read). View and Run access each list no assigned users or groups;
+the signed-in administrator still sees a Run access label, so do not equate
+empty explicit lists with proof that no privileged user can run it.
+No plugins or sessions were shown. The listed Triage Agent is phishing-specific
+and can resolve incidents; it was excluded, along with all other agents.
+The inspected native agent options menu exposed Remove, not Pause; a paused
+state was not established. Do not describe the agent as paused or wholly
+unrunnable.
+
+This is a **staged identity/agent foundation**, not permission to investigate.
+Before any run, verify the effective Target-only data scope and permitted
+human access. The device-group page showed no groups, and the inspected add
+wizard was canceled without submission. Fresh exact-subscription ARM readback
+matched the four existing native endpoint bindings; two replacement VMs also
+exist and were not presumed covered. No agent session, response action,
+Sentinel RBAC migration or equipment restart was initiated. Native setup is a
+manual service-configuration prerequisite, not a fabricated Bicep deployment;
+recreation must repeat the documented selection and independent readback.
 
 | Gate | Verified foundation or published requirement | Current Target boundary |
 |---|---|---|
 | Supported interface | Official HTTP MCP endpoint and discovery/session/output contracts are documented | Contract identified; a real authenticated connection in the Target tenant is not yet verified |
-| Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | November 27 user screenshot shows navigation/welcome page and asks an administrator to set up Perception; onboarding remains unverified. Earlier navigation-absent report is superseded. Healthy Defender sensors/native hunting do not establish Perception onboarding |
-| Human permissions | Published guidance requires Security Reader to view/use sessions and Security Admin for agent setup; cost management requires Security Administrator | Admitted November 28 UTC membership read for the known Target admin returns Global Reader only; setup authority unverified. PIM eligibility/Defender custom roles not inspected. No permission grant or activation performed |
-| Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and any MDE device-group scoping must cover required resources | No Perception identity/group configuration is accepted; use only the four generation-bound Target MDE devices, not tenant-wide default scope or the Actions deployment identity |
+| Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | December 9 native onboarding/home and staged Attack Investigation deployment verified; selected billing scope, cost and live investigation acceptance remain unverified |
+| Human permissions | Security Administrator for setup; effective per-agent View/Run permissions for use | December 9 PIM verified srvenkat's temporary Security Administrator activation and native setup succeeded. Separate admin activation is owner-reported; no permanent human role assigned |
+| Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and MDE device-group scoping must cover required resources | One native agent identity and read-only role deployed; no explicit View/Run assignments. Target-only data scope is not yet established; no investigation authorized by deployment alone |
 | Blue-only analysis policy | Inspect each selected agent's actual permissions and playbook agents; approval-before-action alone is insufficient | Enforcement is unverified; no red/green playbooks, endpoint isolation, account revocation, firewall changes, host administration or OT credentials |
 | Genuine investigation input | Playbook trigger definitions specify case-sensitive keys, accepted types and entity formats | Use an actual supported Target incident/alert reference; PLC EventIds, Azure Monitor alerts and arbitrary KQL rows are not assumed to be valid Defender incident IDs |
 | Utility evidence compatibility | Target native process/file/network evidence and four MDE bindings were accepted separately; process/HMI audit lives in private Log Analytics | This is usable foundation, not proof that Perception can query custom PLC tables, Blob/Cosmos relationships or every native signal |
