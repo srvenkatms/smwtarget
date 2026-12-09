@@ -167,6 +167,19 @@ The four custom Sentinel rules were enabled on 4 December. Perception,
 security notification routing and live contextual Monitoring acceptance
 remain incomplete.
 
+**December 9: Perception POC deployment preparation requested.** Perception is
+Microsoft-managed tenant configuration, not another Foundry deployment or
+Container App. The current Microsoft setup guide requires E5/E7 eligibility,
+Security Administrator authority, pay-as-you-go setup and Defender RBAC active
+for at least one workload; it no longer requires every workload to be active.
+Prepare only the selected blue triage/investigation agents with verified Target
+device scope and explicitly assigned users. Do not migrate Sentinel or enable
+red/green agents, broad default access, response actions or investigation runs
+as an implicit dependency. The Defender setup browser requires human sign-in;
+tenant eligibility, billing selection and scoped agent setup remain unverified.
+See the [current adoption gate](docs/target-architecture.md#51-perception-availability-and-adoption-gate).
+No Perception deployment or activation is claimed.
+
 | Capability | Responsibility |
 |---|---|
 | Monitoring Agent | Identify contextual process/evidence-quality concerns, notify and continue assessing operational impact; also investigate rule alerts, without replacing deterministic alarms |

@@ -703,10 +703,11 @@ uniform; use the following distinctions rather than calling every integration GA
 
 Sources: [Microsoft GA and feature-status announcement](https://www.microsoft.com/en-us/security/blog/2026/11/17/security-for-the-agentic-era-powered-by-microsoft-perception/)
 and [Perception playbook details](https://techcommunity.microsoft.com/blog/perception-blog/whats-new-with-microsoft-perception-at-ignite-2026/4571834).
-The September-updated [getting-started article](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
-still carries the earlier limited-preview notice. That older notice does not
-supersede the November GA announcement, but its setup/role guidance must be
-confirmed against the actual tenant rather than treated as a GA entitlement.
+The December 1 [getting-started article](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
+documents current tenant setup: Microsoft 365 E5/E7 eligibility, Security
+Administrator authority, pay-as-you-go billing, workload selection and agent
+setup. Confirm these against the actual tenant rather than treating product GA
+as tenant entitlement.
 GA does not establish entitlement, rollout, region/cloud support or availability
 in our CPI tenant. Before activation, verify tenant access, supported data/alert
 coverage, permissions, residency/retention, consumption pricing and approved
@@ -773,27 +774,36 @@ therefore a privileged permission-model change, not merely a navigation toggle.
 Current Sentinel URBAC state, role-sync behavior and a complete current
 Sentinel-specific principal inventory were not independently inspected here.
 
-Selective workload/per-workspace activation and MDE device-group scoping are
-documented. A candidate path is to preserve the Target Sentinel workspace's
-Azure RBAC and scope a separate Perception agent identity to only the four
-generation-bound Target MDE devices. However, the
+**December 9 documentation correction:** the December 1
 [Perception setup guide](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
-requires URBAC across all Defender workloads and provides no explicit
-Sentinel-preserving exception for an MDE-only agent.
-The [agent guide](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-agents)
-refers back to that requirement. Non-MDE agent scopes can default to all scopes;
-the Target Log Analytics row condition does not restrict a Perception identity.
+now requires Defender RBAC active for **at least one workload**, not all
+workloads. Sentinel data access is a separate setup choice. The earlier
+all-workloads prerequisite is superseded; it is not a reason to require a
+Sentinel permission-model migration for an MDE-first POC.
+
+The candidate path is to preserve the Target Sentinel workspace's Azure RBAC
+and scope the selected blue agent identities to the current reviewed Target MDE
+device group. Verify the actual agent's required permissions and supported
+inputs before deploying it. Clearing **Allow agents to access all device
+groups** grants access to **ungrouped devices**, not to the Target group;
+that checkbox alone does not establish isolation. Configure and verify the
+specific group assignment before use. The Target Log Analytics row condition
+does not restrict a Perception identity.
 The MCP contract likewise does not provide a Target utility/device filter for
 listing sessions; read only previously approved, asset-bound session IDs.
 
-**No safe Target setup path is established yet.** An authorized administrator
-and, where necessary, Microsoft support must confirm whether this tenant's
-selected blue-only agent can operate with MDE-only scopes while Sentinel stays
-on Azure RBAC, and how the all-workloads prerequisite applies. They must review
-the actual required permissions/actions and any existing Sentinel grants before
-configuration. Setup authority, entitlement, usage approval and genuine Target
-input remain separate gates. No live query, role activation, URBAC/setup change,
-agent, billing operation, deployment or restart was performed for this review.
+**A documented candidate setup path exists; tenant readiness is not verified.**
+The December 9 user request authorizes preparing the Perception POC deployment,
+not silently adopting tenant-wide defaults, selecting a billing account or
+starting paid investigations. The opened Microsoft Defender browser currently
+requires sign-in. An authorized administrator must verify the Target tenant,
+E5/E7 eligibility, selected billing scope, active workload and blue-only agent
+permissions. Leave dynamic user access and Sentinel access unselected unless
+separately approved; assign only reviewed users and device scope. Do not select
+red/green agents or grant response actions to make setup succeed. If the selected
+agent cannot be constrained as required, stop and report that concrete blocker.
+No role activation, URBAC change, billing enablement, agent setup, session or
+equipment restart has been performed for this preparation.
 
 | Gate | Verified foundation or published requirement | Current Target boundary |
 |---|---|---|
