@@ -163,6 +163,39 @@ their actual trigger contracts and integration are tested. Preserve source
 incident and Target case identifiers; a proposed linkage is not synchronized
 cross-service incident state.
 
+**December 9 owner decision: Sentinel must be in the cyber POC loop.**
+Selected Windows, Linux, firewall, VPN and HMI security records already feed
+the Log Analytics workspace used by Sentinel. Sentinel evaluates its configured
+analytics rules over those records; collection alone does not create an incident.
+The required cyber path is:
+
+```text
+Selected security evidence -> Log Analytics / Sentinel analytics
+  -> Sentinel security incident + independent notification
+  -> Supported, scoped Perception investigation
+  -> Reviewed finding + original incident reference
+  -> Monitoring operational-impact assessment for mapped Target assets
+```
+
+Sentinel access is optional in the Microsoft product, but the Sentinel-to-Perception
+connection is a required acceptance item for this Target cyber POC. The current
+Defender-only staged agent is not the finished cyber integration. Verify the
+Target workspace access, native permission prerequisites, supported incident
+mapping and playbook input before enabling the connection. Preserve existing
+Sentinel Azure RBAC and collection; do not activate tenant-wide access or migrate
+the workspace's permission model merely to satisfy this diagram. A manual,
+reviewed handoff can be the first POC test; automatic incident dispatch and
+write-back are separate capabilities, not implied by granting data access.
+If the supported native path cannot meet the scope, record the blocker rather
+than bypassing Sentinel or broadening access.
+
+Acceptance requires one supported Target Sentinel incident and its permitted
+evidence to produce a traceable Perception result, followed by a reviewed,
+asset-mapped operational-impact handoff. No supported incident type or successful
+test is assumed for the four custom rules. Process-only monitoring tests can
+proceed independently; no pump readings or ordinary process alarms must be
+rerouted through Sentinel to make this cyber path work.
+
 The four custom Sentinel rules were enabled on 4 December. Perception's live
 integration, security notification routing and live contextual Monitoring
 acceptance remain incomplete.

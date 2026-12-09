@@ -782,7 +782,20 @@ workloads. Sentinel data access is a separate setup choice. The earlier
 all-workloads prerequisite is superseded; it is not a reason to require a
 Sentinel permission-model migration for an MDE-first POC.
 
-The candidate path is to preserve the Target Sentinel workspace's Azure RBAC
+**December 9 owner clarification: Sentinel stays in the cyber loop.** Product
+support for a Defender-only agent does not satisfy the intended Target cyber
+POC. Selected security evidence already resides in the Sentinel-backed Log
+Analytics workspace. The required path is Sentinel detection/incident and
+independent notification, a supported scoped Perception investigation, then a
+reviewed finding linked to Monitoring's operational-impact assessment.
+The initial Defender-only deployment below is staging, not acceptance of a
+Sentinel-free design. Exact workspace/data access and supported incident input
+must be verified before enabling the connection; data permission alone is not
+automatic incident routing or result write-back. See the
+[cyber lane acceptance flow](../Detection.md#cyber-lane-and-operational-impact-handoff).
+Process-only monitoring retains its independent path.
+
+The scoping requirement is to preserve the Target Sentinel workspace's Azure RBAC
 and scope the selected blue agent identities to the current reviewed Target MDE
 device group. Verify the actual agent's required permissions and supported
 inputs before running it. Clearing **Allow agents to access all device
@@ -840,6 +853,7 @@ recreation must repeat the documented selection and independent readback.
 | Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | December 9 native onboarding/home and staged Attack Investigation deployment verified; selected billing scope, cost and live investigation acceptance remain unverified |
 | Human permissions | Security Administrator for setup; effective per-agent View/Run permissions for use | December 9 PIM verified srvenkat's temporary Security Administrator activation and native setup succeeded. Separate admin activation is owner-reported; no permanent human role assigned |
 | Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and MDE device-group scoping must cover required resources | One native agent identity and read-only role deployed; no explicit View/Run assignments. Target-only data scope is not yet established; no investigation authorized by deployment alone |
+| Sentinel cyber-loop integration | Owner requires Sentinel incidents/evidence in the Target cyber POC, not a Defender-only end state | Sentinel data option was left off during staging. Verify supported Target-workspace access, incident mapping and playbook input, then prove a reviewed incident-to-finding-to-impact handoff; no live integration accepted |
 | Blue-only analysis policy | Inspect each selected agent's actual permissions and playbook agents; approval-before-action alone is insufficient | Enforcement is unverified; no red/green playbooks, endpoint isolation, account revocation, firewall changes, host administration or OT credentials |
 | Genuine investigation input | Playbook trigger definitions specify case-sensitive keys, accepted types and entity formats | Use an actual supported Target incident/alert reference; PLC EventIds, Azure Monitor alerts and arbitrary KQL rows are not assumed to be valid Defender incident IDs |
 | Utility evidence compatibility | Target native process/file/network evidence and four MDE bindings were accepted separately; process/HMI audit lives in private Log Analytics | This is usable foundation, not proof that Perception can query custom PLC tables, Blob/Cosmos relationships or every native signal |
