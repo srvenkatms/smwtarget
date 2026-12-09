@@ -178,12 +178,13 @@ Selected security evidence -> Log Analytics / Sentinel analytics
 ```
 
 Sentinel access is optional in the Microsoft product, but the Sentinel-to-Perception
-connection is a required acceptance item for this Target cyber POC. The current
-Defender-only staged agent is not the finished cyber integration. Verify the
+connection is a required acceptance item for this Target cyber POC. The initial
+Defender-only staging is superseded by the scoped Sentinel setup below, not by
+an accepted cyber integration. Verify the
 Target workspace access, native permission prerequisites, supported incident
 mapping and playbook input before enabling the connection. Preserve existing
-Sentinel Azure RBAC and collection; do not activate tenant-wide access or migrate
-the workspace's permission model merely to satisfy this diagram. A manual,
+Sentinel Azure RBAC and collection; do not activate tenant-wide access or broaden
+workspace permissions merely to satisfy this diagram. A manual,
 reviewed handoff can be the first POC test; automatic incident dispatch and
 write-back are separate capabilities, not implied by granting data access.
 If the supported native path cannot meet the scope, record the blocker rather
@@ -210,7 +211,7 @@ signed-in `srvenkat` account after the owner activated Security Administrator.
 Its detail page confirms the three read permissions (security data basics,
 emails associated with alerts, and Security Copilot), no explicitly assigned
 View/Run users or groups, no plugins and no sessions. Dynamic user access,
-all-device-group access and Sentinel access were cleared during setup.
+all-device-group access and Sentinel access were cleared during initial setup.
 The tenant's listed Triage Agent describes phishing-email submissions and
 automatic incident resolution, so it was not deployed for this utility POC.
 
@@ -221,8 +222,90 @@ establish Target-only scope. The device-group page reported no groups; its
 creation wizard was inspected and canceled without saving. ARM readback
 confirmed the four previously verified endpoint VM generations still exist;
 the additional HMI/gateway replacement VMs were not silently added to scope.
-No investigation, response action, Sentinel migration or equipment startup
-was requested by this setup. No automatic investigation initiation is claimed.
+The owner's subsequent request to finish setup before scenario testing advanced
+the Sentinel configuration:
+
+- The native Agent assignment was narrowed from its broad defaults, first to
+  MDE and the existing Target Sentinel workspace, then to the **Target Sentinel
+  collection only**. Independent reload/reopening confirmed ordinary workload
+  sources **None selected** and future sources unchecked. MDE is deliberately
+  withheld until Target-only device access is established.
+- The Sentinel selector reopened with **All existing workspaces**, **1 of 1
+  selected**, showing only `law-target-full-d1fe7993eaa1c` in the exact Target
+  subscription and `rg-swutgt-u001-data`. It did not persist the requested
+  Custom selection radio state; do not describe that radio state as verified.
+  **All existing and future workspaces** was not selected.
+- Unified RBAC was activated for that exact Target workspace. ARM readback
+  confirmed Microsoft's **MTP Unified RBAC** principal now has User Access
+  Administrator at that workspace, not a new subscription-wide grant.
+  The existing portal identity's condition-bound Monitor read assignment
+  remains present. Actual post-activation private querying is not yet verified.
+- Independent SIEM settings readback shows the exact Target workspace
+  **Primary / Connected**; the workload settings separately show unified RBAC
+  **Active**. The new **Target POC operator** assignment grants only srvenkat
+  the same workspace-scoped read permissions, with no ordinary sources or
+  automatic future sources. It was independently reopened and canceled unchanged.
+  This is human data access, not per-agent View/Run permission.
+
+No device group was saved: the draft used No automated response, but no
+eligible cloud scopes were listed and restricted device access was not
+established. No investigation, response action or equipment startup occurred.
+No automatic investigation initiation is claimed.
+
+The native **Investigate attack** playbook lists one Attack Investigation Agent,
+**Incident or alert** input and a **Manual** trigger. Microsoft's
+[agent-specific guide](https://learn.microsoft.com/en-us/security/agentic-security/attack-investigation-agent)
+requires a single Defender-portal alert/incident ID, up to 30 days old.
+Custom Sentinel tables must be available through **Advanced Hunting**; their
+presence in Log Analytics alone does not establish agent access. An exact
+Target-workspace incident metadata read returned zero incidents with no next
+page; no ID or investigation result was invented to fill this gap.
+
+**Verified query blocker:** a five-minute, `utility-demo-001` count against
+`TargetEvidence_CL` failed with "Failed to resolve table or column expression
+named 'TargetEvidence_CL'". The documented
+`workspace("cd517900-4f94-4115-b407-70638447aebe").TargetEvidence_CL` form failed
+with "Unknown function: 'workspace'." The qualified count still failed after
+the scoped human assignment. These were human setup queries, not agent runs.
+Microsoft's [Private Link support guidance](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#private-link-support)
+explicitly excludes Defender-portal/API queries of private-only Sentinel
+workspace data, including Advanced Hunting. Fresh ARM readback confirms Target
+public query and ingestion remain **Disabled**. This establishes a documented
+compatibility blocker, not the precise internal cause of each semantic error.
+Extra roles or an operator VPN connection do not make that SaaS query path
+supported. Do not enable public access, copy data elsewhere or change the
+tenant's platform to bypass it without an explicitly reviewed architecture decision.
+Private ingestion is supported; workspace connection and incident metadata
+access are not proof of raw-data query access.
+
+**Actual demo utility authorization corrected:** the deployed configuration
+had admin view/edit on `utility-demo-001`, but its publisher and srvenkat's
+reviewer grants existed only on `utility-01`. The explicit
+[`config/demo-configuration-editors.json`](config/demo-configuration-editors.json)
+profile now supplies admin view/edit/publish and srvenkat view/approve for the
+real demo utility, preserving all other grants. Supply this object explicitly
+as `configurationEditors` to `infra/evidence-rollout.bicep`; it is not an
+automatic default or an alias between utility IDs. Existing hosting parameters
+must still be independently read and previewed before reuse.
+Guarded deployment `target-demo-configuration-access-20261209` succeeded, and
+independent ARM readback verified both grants in revision `0000012`, with the
+same image, identities, other environment values, private ingress and scale.
+Author self-approval and reviewer publication remain denied; publication
+requires independent approval. No real policy was approved or published,
+source-review pins added, or monitoring enabled. Runtime remains disabled,
+configuration version 0, agent version 2 and minimum replicas 0. All six site
+VMs were independently confirmed deallocated. The full POC remains **6/22**;
+security notification routing and authentic reviewed operational-impact
+handoff remain incomplete.
+
+PAYG readback shows Active on the approved Target subscription, backed by an
+existing `Microsoft.Security/serviceEntitlements/perceptionpayasyougo` resource
+in **McapsGovernance**, outside the three managed Target resource groups.
+It was inspected, not changed or adopted into Target teardown. The cost page
+reports billing-account-scope requests unsupported for MS Internal accounts;
+this is not zero cost or a successful cost review. Credits/Flexible Plans
+returned no plans from the available source and warned other plans could not
+be loaded; that is not proof of no entitlement.
 See the [current adoption gate](docs/target-architecture.md#51-perception-availability-and-adoption-gate).
 The managed service reports the agent **Active**; this deployment status is
 not proof that Target-scoped runtime acceptance is complete.

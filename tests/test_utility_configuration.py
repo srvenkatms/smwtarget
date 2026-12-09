@@ -1,6 +1,8 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -199,6 +201,28 @@ def test_signed_admin_lifecycle_and_foreign_utility_denial(administration):
                    {"expectedRevision": 0, "configuration": configuration("utility-02")}).status_code == 403
     assert published.headers["Cache-Control"] == "no-store"
     assert "frame-ancestors 'none'" in published.headers["Content-Security-Policy"]
+
+
+def test_target_demo_assignments_allow_independent_review_before_publication(store):
+    assignments = json.loads(
+        (Path(__file__).resolve().parents[1] / "config" / "demo-configuration-editors.json").read_text())
+    author = "cf90ed60-a38b-4dab-a33b-d4456b20800a"
+    reviewer = "9b9790d6-f4e2-4726-90d7-68b2eecce546"
+    reader = SimpleNamespace(identity=lambda token, **_: token)
+    client = create_admin_app(settings(), store, assignments, reader=reader).test_client()
+    utility = "utility-demo-001"
+    created = request(client, author, utility, "create",
+                      {"expectedRevision": 0, "configuration": configuration(utility)})
+    assert created.status_code == 200
+    assert request(client, reviewer, utility).status_code == 200
+    assert request(client, author, utility, "publish", {"expectedRevision": 1}).status_code == 409
+    assert request(client, author, utility, "approve", {"expectedRevision": 1}).status_code == 403
+    assert request(client, reviewer, utility, "publish", {"expectedRevision": 1}).status_code == 403
+    assert request(client, reviewer, utility, "approve", {"expectedRevision": 1}).status_code == 200
+    published = request(client, author, utility, "publish", {"expectedRevision": 2})
+    assert published.status_code == 200 and published.json["publishedVersion"] == 1
+    assert published.json["runtimeActivation"] == "not-connected"
+    assert request(client, reviewer, "utility-02").status_code == 403
 
 
 @pytest.mark.parametrize("changes", [

@@ -4,7 +4,17 @@
 Agent is deployed, with read-only permissions and no explicit View/Run
 assignments or sessions. The service reports Active, not paused. Target-only
 data scoping, billing verification and the operational-impact handoff remain
-open; no investigation was started. See the [cyber lane status](Detection.md#cyber-lane-and-operational-impact-handoff).
+open; no investigation was started. Subsequent setup enabled unified RBAC for
+the single Target Sentinel workspace. The final agent assignment allows that
+existing workspace only, with ordinary workload sources and automatic future
+data sources disabled. MDE access is withheld until Target device isolation
+is established, rather than leaving ungrouped-device access exposed.
+This is configured access, not an accepted incident-to-investigation flow.
+The workspace is Connected/Primary and unified RBAC is Active, but harmless
+Advanced Hunting counts failed. Microsoft documents that Defender cannot query
+private-only Sentinel workspace data; Target public query remains disabled.
+The scoped **Target POC operator** data-read assignment is not an agent Run grant.
+See the [cyber lane status](Detection.md#cyber-lane-and-operational-impact-handoff).
 
 **Monitoring POC deployed (December 8):** the private portal now includes
 concern-only **Signals**, with last 15/30/60-minute selection. The real Foundry
@@ -13,6 +23,16 @@ approved test email's service send operation succeeded.
 **Live utility monitoring remains paused pending utility policy/source approval;**
 recipient receipt is unconfirmed. Further production reliability/resilience
 work is deferred. See [the monitoring POC status](Detection.md#mon-03-through-mon-06-deployment-and-activation-boundaries).
+
+**December 9 setup correction:** the actual `utility-demo-001` now grants admin
+author/publisher access and srvenkat independent reviewer access, using the
+explicit [demo access profile](config/demo-configuration-editors.json) and guarded
+Bicep rollout. Other utility grants, the immutable image, app identities and
+private ingress were preserved; current revision is `ca-swutgt-evidence--0000012`.
+This fixes a missing authorization prerequisite, not policy/source approval:
+monitoring remains disabled/version 0. Private operator access, genuine review,
+the Sentinel query limitation, security notification and reviewed operational-impact
+handoff still prevent full demo readiness.
 
 **Security-signals increment deployed (December 4):** bounded Windows, Linux,
 firewall, VPN and HMI visibility, source filters and scoped log access are live
