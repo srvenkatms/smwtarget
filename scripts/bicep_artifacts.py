@@ -9,7 +9,7 @@ from target_profile import check as check_target_profile
 
 TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-access",
              "retained-secrets", "runtime-secrets", "runtime-secret-access",
-             "workspace-bootstrap", "workspace-access", "tenant-vpn", "site-command",
+             "workspace-bootstrap", "workspace-access", "workspace-query-access", "tenant-vpn", "site-command",
              "operator-user-access", "hmi-vpn-access", "hmi-update", "session-network", "session-firewall",
              "evidence-registration", "evidence-portal", "evidence-permissions", "evidence-rollout",
              "replacement-pair", "replacement-addresses", "replacement-maintenance", "replacement-access",

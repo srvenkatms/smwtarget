@@ -918,7 +918,7 @@ not the intended chain. The guide's preview notice conflicts with the earlier
 GA announcement; verify the actual tenant's supported capability rather than
 assuming every integration has the same release status.
 
-**Private-query compatibility blocker:** harmless human setup counts scoped
+**Earlier private-query compatibility blocker:** harmless human setup counts scoped
 to the last five minutes and `utility-demo-001` failed:
 `TargetEvidence_CL` was unresolved; the documented explicit
 `workspace("cd517900-4f94-4115-b407-70638447aebe").TargetEvidence_CL` form reported
@@ -927,15 +927,34 @@ operator read assignment. No data or agentic-user query success is claimed.
 The [Microsoft transition guide, Private Link support](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#private-link-support)
 documents that AMPLS supports Sentinel ingestion, but Defender portal/API
 queries, including Advanced Hunting, cannot query workspace data when public
-Log Analytics query access is disabled. Fresh exact-workspace ARM readback
+Log Analytics query access is disabled. Exact-workspace ARM readback then
 confirmed both public query and ingestion Disabled. This independently
-establishes an incompatibility with the required custom-data path; it does not
+established an incompatibility with the required custom-data path; it does not
 isolate every internal semantic-error cause. More RBAC grants or connecting
-the human VPN cannot make the unsupported SaaS path work. Keep private query
-access intact; a service-supported integration/design decision is required.
-Do not silently enable public querying, export a new copy of the data or opt
-the tenant into another platform. Sentinel connection, ingestion and incident
+the human VPN cannot make the unsupported SaaS path work. The owner subsequently
+approved the narrow demo exception below; no other network relaxation, data
+copy or platform change is authorized by it. Sentinel connection, ingestion and incident
 metadata are separate from accepted investigation access to custom tables.
+
+**December 9 approved demo exception:** authenticated public query access is
+now Enabled only for `law-target-full-d1fe7993eaa1c`, via the resource-bound
+`config/workspace-query-access.json` and guarded
+`infra/workspace-query-access.bicep` rollout. Public ingestion remains Disabled;
+workspace configuration, private-link association, customer ID, scoped grants
+and complete AMPLS settings were independently verified unchanged. AMPLS
+query/ingestion modes remain PrivateOnly; private portal and VM networking
+were not changed. Workspace etag/modification time and the stale server-owned
+quota-reset timestamp refreshed; quota remains 1 GB/day, `RespectQuota`.
+An Azure-evaluated preview proved a different workspace remains private.
+
+The public Log Analytics API and the exact previously failing Advanced
+Hunting workspace-qualified count now both succeed for `utility-demo-001`
+over five minutes, each returning zero rows. Anonymous API access was rejected
+(HTTP 401). Existing authentication/RBAC still apply; authorized identities
+can now query this workspace from outside the private network. These are human
+query checks, not fresh-ingestion, agentic-user investigation or reviewed-impact
+acceptance. No paid investigation was started or billing setting changed.
+See [the rollout and rollback boundaries](../Detection.md#cyber-lane-and-operational-impact-handoff).
 
 **Monitoring authorization prerequisite repaired:** the live app previously
 gave admin only view/edit on the actual `utility-demo-001`; its publisher and
@@ -979,10 +998,10 @@ geography remain unaccepted; no paid run or billing change was attempted.
 | Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | December 9 native onboarding/home and staged Attack Investigation deployment verified; selected billing scope, cost and live investigation acceptance remain unverified |
 | Human permissions | Security Administrator for setup; effective per-agent View/Run permissions for use | Temporary setup authority and native setup verified; separate admin activation owner-reported. New Target POC operator data-read assignment is workspace-scoped, not per-agent Run access or permanent tenant administration |
 | Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and MDE device-group scoping must cover required resources | One native agent identity/read-only role; no explicit View/Run assignments. Final assignment is Target Sentinel only, no ordinary sources or automatic future sources. MDE withheld pending device isolation; no investigation authorized by deployment alone |
-| Sentinel cyber-loop integration | Owner requires Sentinel incidents/evidence in the Target cyber POC, not a Defender-only end state | Target Primary/Connected and URBAC Active; scoped native grants verified. Advanced Hunting counts failed, with documented private-only workspace query incompatibility. Device scope, supported incident input, notification and reviewed incident-to-finding-to-impact handoff remain incomplete |
+| Sentinel cyber-loop integration | Owner requires Sentinel incidents/evidence in the Target cyber POC, not a Defender-only end state | Target Primary/Connected and URBAC Active; scoped native grants verified. Owner-approved authenticated public query exception resolves the human custom-table count failure in both API and Advanced Hunting; ingestion/private networking remain unchanged. Agentic-user acceptance, device scope, supported incident input, notification and reviewed incident-to-finding-to-impact handoff remain incomplete |
 | Blue-only analysis policy | Inspect each selected agent's actual permissions and playbook agents; approval-before-action alone is insufficient | Enforcement is unverified; no red/green playbooks, endpoint isolation, account revocation, firewall changes, host administration or OT credentials |
 | Genuine investigation input | Native Investigate attack accepts one Defender-portal incident/alert ID up to 30 days old; MCP trigger keys/types still require authenticated discovery | Native Manual playbook/agent verified; exact Target workspace has zero incidents. No PLC EventId, Azure Monitor alert, arbitrary KQL row or Sentinel ARM GUID substituted |
-| Utility evidence compatibility | Custom Sentinel tables must be available through Advanced Hunting; other stores need supported reviewed interfaces | Target public workspace query remains Disabled, incompatible with documented Defender SaaS querying. No custom-table, Blob/Cosmos or agentic-user access is accepted; private ingestion and historical evidence acceptance do not satisfy this gate |
+| Utility evidence compatibility | Custom Sentinel tables must be available through Advanced Hunting; other stores need supported reviewed interfaces | Owner-approved public query exception applied. Human API and Advanced Hunting counts against TargetEvidence_CL succeed; anonymous API query denied. Fresh ingestion, agentic-user access and Blob/Cosmos evidence interfaces remain unaccepted; query connectivity alone does not satisfy this gate |
 | Billing and operating limit | Perception is separately consumption priced; estimate expected monthly agent outcomes, with zero for unselected capabilities | Existing PAYG Active on exact Target subscription verified; governance entitlement outside managed RGs. Cost view fails at MS Internal billing-account scope; Flex inventory partial. Estimate/coverage and paid-run approval remain unaccepted |
 | Residency and connectivity | Microsoft SaaS/MCP access is separate from the private Target application endpoints | Azure West US 3 does not establish Perception residency or Private Link support; verify the tenant/cloud and outbound policy before exporting findings |
 | Reproducible lifecycle | Perception agents, grants, billing and sessions are Microsoft-service configuration, not ordinary Target ARM resources | No Bicep resource or automatic teardown is invented; unsupported/manual setup, scoped grant and lifecycle steps remain explicit blockers |

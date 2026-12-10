@@ -261,7 +261,7 @@ presence in Log Analytics alone does not establish agent access. An exact
 Target-workspace incident metadata read returned zero incidents with no next
 page; no ID or investigation result was invented to fill this gap.
 
-**Verified query blocker:** a five-minute, `utility-demo-001` count against
+**Earlier private-query blocker, now superseded by an approved exception:** a five-minute, `utility-demo-001` count against
 `TargetEvidence_CL` failed with "Failed to resolve table or column expression
 named 'TargetEvidence_CL'". The documented
 `workspace("cd517900-4f94-4115-b407-70638447aebe").TargetEvidence_CL` form failed
@@ -269,14 +269,50 @@ with "Unknown function: 'workspace'." The qualified count still failed after
 the scoped human assignment. These were human setup queries, not agent runs.
 Microsoft's [Private Link support guidance](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#private-link-support)
 explicitly excludes Defender-portal/API queries of private-only Sentinel
-workspace data, including Advanced Hunting. Fresh ARM readback confirms Target
-public query and ingestion remain **Disabled**. This establishes a documented
+workspace data, including Advanced Hunting. At that time, ARM readback confirmed
+Target public query and ingestion **Disabled**. This established a documented
 compatibility blocker, not the precise internal cause of each semantic error.
 Extra roles or an operator VPN connection do not make that SaaS query path
 supported. Do not enable public access, copy data elsewhere or change the
 tenant's platform to bypass it without an explicitly reviewed architecture decision.
 Private ingestion is supported; workspace connection and incident metadata
 access are not proof of raw-data query access.
+
+**December 9 owner-approved public-query exception:** deployment
+`target-workspace-query-access-20261209` enabled authenticated public query
+access on `law-target-full-d1fe7993eaa1c` only. Independent ARM readback verified
+public ingestion still **Disabled**, unchanged workspace configuration,
+customer ID, private-link association, scoped roles/conditions and complete
+AMPLS settings (query/ingestion modes remain **PrivateOnly**). The service
+refreshed its etag, modification time and stale next-quota-reset timestamp;
+the daily quota remains 1 GB with `RespectQuota` status.
+
+An authenticated public Log Analytics API query and the exact previously
+failing workspace-qualified Advanced Hunting query both succeeded, counting
+only `utility-demo-001` over five minutes. Each returned `Rows=0`; this proves
+human query access, not fresh ingestion while the VMs are parked or effective
+agentic-user access. The same public API rejected an unauthenticated query
+with HTTP 401. Public query access is **not anonymous log access**: authorized
+identities can now query from outside the private network, subject to existing
+authentication and permissions. No grants, ingestion access, application/VM
+networking, billing settings or investigation execution were changed.
+
+The exception and approval reference are persisted in
+[`config/workspace-query-access.json`](config/workspace-query-access.json).
+The shared workspace module applies it only when the full workspace resource
+ID matches; an Azure-evaluated preview of a different workspace confirmed both
+public query and ingestion remain Disabled. The guarded subscription template
+[`infra/workspace-query-access.bicep`](infra/workspace-query-access.bicep)
+requires explicit approval, the allowed tenant/subscription and independently
+read existing tags/features in `settings`. Always preview against a fresh
+baseline and reject unrelated effective changes; its existing SKU, retention
+and quota defaults are not a general-purpose workspace adoption mechanism.
+To restore private querying, set `publicQueryEnabled` false, recompile, preview
+and apply the same guarded rollout while preserving the approval record.
+That rollback removes this supported Defender custom-log query path.
+Private ingestion/AMPLS and the portal/VM network must not be opened as part
+of either rollout. No native investigation or reviewed impact handoff is
+accepted by these query checks.
 
 **Actual demo utility authorization corrected:** the deployed configuration
 had admin view/edit on `utility-demo-001`, but its publisher and srvenkat's

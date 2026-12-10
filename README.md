@@ -10,9 +10,15 @@ existing workspace only, with ordinary workload sources and automatic future
 data sources disabled. MDE access is withheld until Target device isolation
 is established, rather than leaving ungrouped-device access exposed.
 This is configured access, not an accepted incident-to-investigation flow.
-The workspace is Connected/Primary and unified RBAC is Active, but harmless
-Advanced Hunting counts failed. Microsoft documents that Defender cannot query
-private-only Sentinel workspace data; Target public query remains disabled.
+The workspace is Connected/Primary and unified RBAC is Active.
+Following the owner's December 9 demo exception, authenticated public **query**
+access is enabled only on the exact Target Sentinel workspace. The previously
+failing workspace-qualified Advanced Hunting count now succeeds, as does the
+public Log Analytics API count; anonymous access is denied. These human counts
+returned zero recent rows, not fresh-ingestion or agentic-user acceptance.
+Ingestion, AMPLS settings, private portal/VM networking and existing grants
+remain unchanged. The incident-to-investigation-to-reviewed-impact flow is
+still incomplete.
 The scoped **Target POC operator** data-read assignment is not an agent Run grant.
 See the [cyber lane status](Detection.md#cyber-lane-and-operational-impact-handoff).
 
@@ -31,7 +37,7 @@ Bicep rollout. Other utility grants, the immutable image, app identities and
 private ingress were preserved; current revision is `ca-swutgt-evidence--0000012`.
 This fixes a missing authorization prerequisite, not policy/source approval:
 monitoring remains disabled/version 0. Private operator access, genuine review,
-the Sentinel query limitation, security notification and reviewed operational-impact
+agentic-user investigation acceptance, security notification and reviewed operational-impact
 handoff still prevent full demo readiness.
 
 **Security-signals increment deployed (December 4):** bounded Windows, Linux,
