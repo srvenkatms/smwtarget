@@ -40,6 +40,37 @@ implement the agreed gaps through IaC and verify end-to-end delivery.
 | Azure Firewall (`AzureDiagnostics`) | Existing repeated denied OT access |
 | VPN diagnostics (`AzureDiagnostics`) | Identify actionable failure patterns; normal connections/disconnections are context, not attacks |
 
+### Log Analytics inputs, Sentinel use and ingestion evidence
+
+**Recorded status as of December 11, not a fresh live-health check.** Sentinel
+analytics rules query the Target Log Analytics workspace; no separate raw-log
+copy is required. Being queryable does not mean a configured rule detects it.
+
+| Data | Log Analytics table | Sentinel can query? | Current Sentinel detection | Data already flowing into Log Analytics? |
+|---|---|---|---|---|
+| Plant tank, flow, chlorine, pump/control telemetry | `TargetEvidence_CL` | Yes | None; process monitoring/impact evidence | Previously verified; current flow not checked |
+| HMI sign-in audit | `TargetEvidence_CL` | Yes | Repeated failed sign-ins | HMI audit ingestion previously verified; the failed-sign-in demo still needs proof |
+| Recorded HMI operator/control actions | `TargetEvidence_CL` | Yes | Unexpected-change rule not implemented | Previously verified through stored action-audit readback |
+| Selected Windows security events | `Event` | Yes | Repeated failed Windows sign-ins | Historical records verified December 4 |
+| Selected Linux authentication logs | `Syslog` | Yes | Repeated SSH password failures | Historical records verified December 4 |
+| Azure Firewall traffic decisions | `AzureDiagnostics` | Yes | Repeated blocked OT/HMI access | Historical records verified December 4 |
+| VPN diagnostics | `AzureDiagnostics` | Yes | No dedicated rule | Historical records verified December 4 |
+| Monitoring-agent heartbeats | `Heartbeat` | Yes | No dedicated rule | Not independently confirmed in the receipts reviewed |
+
+**Historical ingestion is not proof of current flow.** All six site VMs were
+last verified deallocated on December 9, and that day's five-minute
+`utility-demo-001` custom-table count returned zero rows. A fresh scoped
+per-feed count and latest-event timestamp are required before labeling a feed
+as flowing now. Audit delivery alone does not establish that the specific
+failed-sign-in sequence or its Sentinel incident has been demonstrated.
+
+Historical local evidence includes
+`.local/native-azure-data-20261202/stored-hmi-audit-readback.json`,
+`.local/security-signal-inventory-20261204/security-sources-readback.json`
+and `.local/security-signal-inventory-20261204/query-behavior-readback.json`.
+These ignored operator receipts are not guaranteed to exist in a fresh clone;
+table/schema existence or synthetic query fixtures are not ingestion proof.
+
 ### Detection inventory
 
 | Family | Condition / evidence | Mechanism and status |
