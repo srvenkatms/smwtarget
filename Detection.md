@@ -69,8 +69,8 @@ The optional `/cyber-review` JSON API now persists manual native-report exports,
 version/hash/source bindings and independent approval/rejection in isolated
 private Cosmos state. Separate cyber grants are required; changed versions or
 bindings cannot reuse approval. A successful handoff is explicitly
-**ready-not-dispatched**: there is no native adapter, incident-time
-impact worker or email dispatch in this increment. The security-review screen
+**ready-not-dispatched**: reading it never runs the separate impact worker or
+sends mail. The security-review screen
 is now deployed under the existing administration sign-in as **ready revision
 `ca-swutgt-evidence--0000014`**. Use **Security report review**, not equipment
 setup, to import an actual report or independently review its saved version.
@@ -80,9 +80,28 @@ anonymous/method/origin denials were verified. Exact-source Actions run
 `config/demo-cyber-reviewers.json` grants admin submission and independent
 srvenkat review for the demo utility only. Authenticated real-report review
 acceptance remains unverified. See [the review-gate contract](docs/evidence-portal.md#uc-01-native-export-review-gate).
-VMs remain parked; a genuine incident, actual paid-run authorization/cost
-boundary, native report and final recipient receipt remain outstanding.
+That review-only deployment did not generate an incident, invoke a native
+investigation or send mail.
 The full POC acceptance remains **6/22**.
+
+**Subsequent implementation, not live acceptance:** the repository now includes
+explicit approved-version dispatch, historical process/action evidence,
+durable task/case state, a separate `target-cyber-impact` prompt definition and
+initial/final email outboxes. Initial security admission is an explicit action
+against the real, exact-rule Sentinel incident; it does not depend on a report
+or review and is not an automatic Sentinel event subscription. The linked
+screen reads statuses separately from dispatch. Neither implementation nor
+fixtures prove real report review, model execution or recipient delivery.
+
+**Current live prerequisites:** the demo utility has no saved/published policy,
+and reviewed context pins are empty. The app lacks
+`Microsoft.SecurityInsights/incidents/read` at the Target workspace; the owner
+declined that narrowly scoped grant, so it must not be added or bypassed.
+Runtime and notifications remain disabled. One native metered investigation
+was separately authorized after the subscription estimator returned
+USD 2.69-18.82; actual cost is not capped, and USD 100 is a planning budget,
+not an enforceable ceiling. This authorization is not proof of an execution.
+The bounded lab test and its parking receipts are tracked separately.
 
 ## Step 1: Non-agentic detection and notification
 

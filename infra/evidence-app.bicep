@@ -33,6 +33,8 @@ param monitoringKnowledge object = {}
 param monitoringRuntime object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
 param cyberReviewAssignments object = {}
+@description('Separate historical cyber-impact runtime. Empty is disabled; notification enablement and reviewed source prerequisites remain independent.')
+param cyberImpactRuntime object = {}
 @allowed(['', 'r1', 'r2', 'r3'])
 param replacementGeneration string = ''
 
@@ -100,6 +102,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_RUNTIME', value: enableMonitoringContext ? string(monitoringRuntime) : fail('Monitoring runtime requires the scoped IQ reader.') }
         ], empty(cyberReviewAssignments) ? [] : [
           { name: 'EVIDENCE_CYBER_REVIEW_ASSIGNMENTS', value: enableMonitoringContext ? string(cyberReviewAssignments) : fail('Cyber review requires the published and reviewed monitoring-context reader.') }
+        ], empty(cyberImpactRuntime) ? [] : [
+          { name: 'EVIDENCE_CYBER_IMPACT_RUNTIME', value: enableMonitoringContext && !empty(cyberReviewAssignments) ? string(cyberImpactRuntime) : fail('Cyber impact requires the published-context reader and explicit independent review grants.') }
         ])
         probes: [
           { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }
@@ -108,7 +112,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
         ]
       }]
       scale: {
-        minReplicas: empty(monitoringRuntime) ? 0 : (monitoringRuntime.enabled ? 1 : 0)
+        minReplicas: ((empty(monitoringRuntime) ? false : monitoringRuntime.enabled) || (empty(cyberImpactRuntime) ? false : cyberImpactRuntime.enabled)) ? 1 : 0
         maxReplicas: 1
         rules: [{ name: 'bounded-http', http: { metadata: { concurrentRequests: '4' } } }]
       }

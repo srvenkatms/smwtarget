@@ -284,6 +284,45 @@ def test_both_private_comparisons_are_required_before_activation():
     recovery.pair_verified({"hmi": successful, "gateway": successful})
 
 
+@pytest.mark.parametrize("eventual_success", [True, False])
+def test_provider_read_timeout_never_resubmits_or_assumes_a_deployment_canceled(
+        plan, tmp_path, monkeypatch, eventual_success):
+    identifier = recovery.deployment_id("sub", "existing-single-submission")
+    monkeypatch.setattr(recovery, "deploy_arguments", lambda *args: (
+        "existing-single-submission", ["deployment", "sub"]))
+    monkeypatch.setattr(recovery.time, "sleep", lambda seconds: None)
+    ticks = iter([0, 0, 2101])
+    monkeypatch.setattr(recovery.time, "monotonic", lambda: next(ticks))
+
+    class Azure:
+        writes = 0
+        reads = 0
+
+        def invoke(self, *args, **kwargs):
+            self.writes += 1
+
+        def get(self, *args, **kwargs):
+            self.reads += 1
+            if self.reads == 1:
+                return None
+            if self.reads == 2 or not eventual_success:
+                raise TimeoutError("Fixture read timeout, not a failed write")
+            return {"properties": {"provisioningState": "Succeeded"}}
+
+    azure = Azure()
+    if eventual_success:
+        result = recovery.deploy(azure, tmp_path, plan, "session-firewall", "firewall-on", {}, level="sub")
+        assert result["properties"]["provisioningState"] == "Succeeded"
+        assert recovery.read(tmp_path / "state.json")["pendingDeployment"] is None
+    else:
+        with pytest.raises(RuntimeError, match="not assumed canceled"):
+            recovery.deploy(azure, tmp_path, plan, "session-firewall", "firewall-on", {}, level="sub")
+        assert recovery.read(tmp_path / "state.json")["pendingDeployment"] == identifier
+    assert azure.writes == 1
+    assert all(recovery.read(path)["retryingReadOnly"] is True
+               for path in tmp_path.glob("*-observation-timeout.json"))
+
+
 @pytest.mark.parametrize("state,execution,request_id", [
     ("Succeeded", "Pending", "r"), ("Updating", "Succeeded", "r"), ("Succeeded", "Succeeded", "stale")])
 def test_pending_exit_zero_and_stale_results_cannot_satisfy_maintenance(state, execution, request_id):
@@ -737,7 +776,8 @@ def test_demo_adoption_cannot_silently_upgrade_replacement_or_bootstrap(changed,
 
 def test_demo_adoption_records_only_known_cloud_only_changes(monkeypatch):
     from types import SimpleNamespace
-    changes = ["config/demo-cyber-reviewers.json", "infra/monitoring-services.bicep",
+    changes = ["config/demo-cyber-reviewers.json", "infra/cyber-impact-agent.bicep",
+               "infra/monitoring-services.bicep",
                "infra/security-detections.bicep", "infra/workspace.bicep"]
     monkeypatch.setattr(recovery.subprocess, "run",
                         lambda *args, **kwargs: SimpleNamespace(stdout="\n".join(changes)))

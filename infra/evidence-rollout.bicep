@@ -21,6 +21,7 @@ param monitoringContextReviews object = {}
 param monitoringKnowledge object = {}
 param monitoringRuntime object = {}
 param cyberReviewAssignments object = {}
+param cyberImpactRuntime object = {}
 
 var target = loadJsonContent('../config/environment.json')
 var approved = rolloutApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
@@ -51,6 +52,7 @@ module app 'evidence-app.bicep' = {
     monitoringKnowledge: monitoringKnowledge
     monitoringRuntime: monitoringRuntime
     cyberReviewAssignments: cyberReviewAssignments
+    cyberImpactRuntime: cyberImpactRuntime
   }
 }
 output queryPrincipalId string = app.outputs.queryPrincipalId

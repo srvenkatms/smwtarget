@@ -119,12 +119,12 @@ def test_unchanged_submission_is_a_noop_but_changed_context_requires_new_review(
     saved = approve(workflow, workflow.submit(ACTOR, 0, packet))
     duplicate = workflow.submit(ACTOR, saved["revision"], packet)
     assert duplicate == saved
-    original = workflow.context.read
+    original = workflow.context.read_binding
     def changed(utility, version):
         value = original(utility, version)
         value["context"]["reference"]["contentSha256"] = "b" * 64
         return value
-    workflow.context.read = changed
+    workflow.context.read_binding = changed
     with pytest.raises(CyberReviewDenied, match="bindings changed"):
         workflow.handoff(INCIDENT)
     updated = workflow.submit(ACTOR, saved["revision"], packet)
@@ -135,7 +135,7 @@ def test_unchanged_submission_is_a_noop_but_changed_context_requires_new_review(
 @pytest.mark.parametrize("damage", ["unreviewed", "foreign", "unmapped", "no-hmi", "future", "oversize", "duplicate-asset"])
 def test_bad_provenance_mapping_scope_or_time_cannot_enter_review(damage):
     workflow, packet, container, _, _ = setup_review()
-    original = workflow.context.read
+    original = workflow.context.read_binding
     if damage in ("unreviewed", "foreign", "unmapped", "no-hmi"):
         def altered(utility, version):
             value = original(utility, version)
@@ -151,7 +151,7 @@ def test_bad_provenance_mapping_scope_or_time_cannot_enter_review(damage):
                 policy["relationships"] = []
                 value["configuration"]["contentSha256"] = configuration_digest(policy)
             return value
-        workflow.context.read = altered
+        workflow.context.read_binding = altered
     elif damage == "future":
         packet["activityEnd"] = (NOW + timedelta(seconds=1)).isoformat()
     elif damage == "oversize":
@@ -297,13 +297,13 @@ def test_missing_case_is_distinct_from_a_broken_persistence_contract(monkeypatch
 
 def test_asset_selection_and_submission_both_reject_missing_monitored_tag_mappings():
     workflow, packet, container, context, _ = setup_review()
-    original = context.read
+    original = context.read_binding
     def missing_mapping(utility, version):
         value = original(utility, version)
         value["mappingGaps"].append({"assetId": "tank-01", "tag": "TankLevel",
                                      "reason": "missing-reviewed-mapping"})
         return value
-    context.read = missing_mapping
+    context.read_binding = missing_mapping
     with pytest.raises(CyberReviewDenied, match="No monitored assets"):
         workflow.configuration(2)
     with pytest.raises(CyberReviewDenied, match="complete tag mappings"):
@@ -362,7 +362,8 @@ def test_signed_reader_app_foreign_and_expired_tokens_cannot_submit(signed_ident
     assert result.status_code == 401 and not container.operations
 
 
-def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_grants(monkeypatch, signed_identity):
+@pytest.mark.parametrize("impact_runtime", [False, True])
+def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_grants(monkeypatch, signed_identity, impact_runtime):
     reader, token = signed_identity
     workflow, packet, container, context, _ = setup_review()
     monkeypatch.setattr(evidence_api, "settings_from_environment", settings)
@@ -372,12 +373,15 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
     monkeypatch.setattr("target.utility_admin.EntraReader", lambda _: reader)
     monkeypatch.setattr("target.cyber_review_api.EntraReader", lambda _: reader)
     monkeypatch.setattr("target.monitoring_context.MonitoringContext", lambda *args, **kwargs: context)
+    impact_container = MemoryContainer()
     def transport(endpoint, credential, *, document_id):
         assert endpoint == "https://cosmos-target-fixture.documents.azure.com"
-        assert document_id == "cyber-review"
-        container.document_id = document_id
-        return container
+        assert document_id in ("cyber-review", "cyber-impact")
+        selected = container if document_id == "cyber-review" else impact_container
+        selected.document_id = document_id
+        return selected
     monkeypatch.setattr(monitoring_state, "PrivateWorkflowContainer", transport)
+    monkeypatch.setattr("target.cyber_impact_runtime.PrivateWorkflowContainer", transport)
     for key in ("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "EVIDENCE_MONITORING_KNOWLEDGE", "EVIDENCE_MONITORING_RUNTIME"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("EVIDENCE_IQ_COSMOS_ENDPOINT", "https://cosmos-target-fixture.documents.azure.com")
@@ -386,6 +390,11 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
     monkeypatch.setenv("EVIDENCE_CONFIGURATION_PUBLISHING", "true")
     monkeypatch.setenv("EVIDENCE_MONITORING_CONTEXT_ENABLED", "true")
     monkeypatch.setenv("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", json.dumps({ACTOR: {UTILITY: ["view", "submit"]}}))
+    monkeypatch.delenv("EVIDENCE_CYBER_IMPACT_RUNTIME", raising=False)
+    if impact_runtime:
+        monkeypatch.setenv("EVIDENCE_CYBER_IMPACT_RUNTIME", json.dumps({
+            "enabled": False, "notificationsEnabled": False, "agentEndpoint": "", "agentVersion": "",
+            "emailEndpoint": "", "senderAddress": "", "recipient": "srvenkat@microsoft.com"}))
     app = evidence_api.from_environment()
     assert app.config["MONITORING_RUNTIME"] is None
     client, origin = app.test_client(), settings().origin
@@ -410,6 +419,17 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
                          json={"expectedRevision": 0, "report": packet})
     assert result.status_code == 200 and result.json == workflow.read(INCIDENT)
     assert result.json["handoff"] is None
+    status = client.get(path + "/" + INCIDENT + "/impact/1", base_url=origin,
+                        headers={"Authorization": "Bearer " + token()})
+    assert status.status_code == 200 and status.json["enabled"] is False and status.json["tasks"] == []
+    assert bool(app.config.get("CYBER_IMPACT_RUNTIME")) is impact_runtime
+    if impact_runtime:
+        runtime = app.config["CYBER_IMPACT_RUNTIME"]
+        runtime.start()
+        assert runtime.thread is None and runtime.workflow.assessor is None and runtime.sender is None
+        assert impact_container.documents[UTILITY]["tasks"] == {}
+        assert impact_container.documents[UTILITY]["notifications"] == {}
+    monkeypatch.delenv("EVIDENCE_CYBER_IMPACT_RUNTIME", raising=False)
     monkeypatch.delenv("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS")
     disabled = evidence_api.from_environment().test_client()
     assert disabled.get(path + "/" + INCIDENT, base_url=origin).status_code == 404

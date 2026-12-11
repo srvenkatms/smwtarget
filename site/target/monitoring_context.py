@@ -52,6 +52,13 @@ class MonitoringContext:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     def read(self, utility, selected_version):
+        return self._read(utility, selected_version)
+
+    def read_binding(self, utility, selected_version):
+        """Validate reviewed source bindings without querying present-time telemetry."""
+        return self._read(utility, selected_version, include_evidence=False)
+
+    def _read(self, utility, selected_version, include_evidence=True):
         if utility != self.utility:
             raise ValueError("Monitoring context is outside the configured utility scope")
         integer(selected_version, 1, 2_147_483_647)
@@ -97,20 +104,6 @@ class MonitoringContext:
             "version": policy["contextVersion"], "contentSha256": context_hash,
             "status": "reviewed" if reviewed else "unreviewed" if context else "missing",
         }
-        source, records, evidence_status = None, [], "unavailable"
-        try:
-            source = self.evidence.process_window(utility, start.isoformat(), now.isoformat())
-            if (source["utilityId"] != utility or source["workspaceId"] != self.workspace
-                    or source["windowStart"] != start.isoformat() or source["windowEnd"] != now.isoformat()
-                    or type(source["truncated"]) is not bool
-                    or not isinstance(source["records"], list) or len(source["records"]) > 250):
-                raise SourceUnavailable("Evidence source differs from the assigned utility/workspace/window")
-            records = self._records(source["records"], start, now)
-            evidence_status = "partial" if source["truncated"] else "complete"
-        except (SourceUnavailable, AzureError, ValueError, TypeError, KeyError):
-            LOG.exception("Monitoring process query unavailable or invalid")
-            errors.append("evidence-unavailable")
-            source, records = None, []
         observations, mapping_gaps, candidates = [], [], []
         measurements = {(asset["id"], limit["tag"]): limit
                         for asset in policy["assets"] for limit in asset["limits"]}
@@ -130,6 +123,31 @@ class MonitoringContext:
                 mapping_gaps.append({"assetId": asset, "tag": tag, "reason": "missing-reviewed-mapping"})
             elif not reviewed:
                 mapping_gaps.append({"assetId": asset, "tag": tag, "reason": "context-review-required"})
+        if not include_evidence:
+            assets = {asset["id"] for asset in policy["assets"]}
+            return {
+                "schemaVersion": "1", "utilityId": utility, "configuration": published,
+                "mappingGaps": mapping_gaps,
+                "context": {"reference": context_reference, "approvalVerified": reviewed,
+                            "validFrom": context["validFrom"] if context else None,
+                            "relationships": [deepcopy(link) for link in context["relationships"]
+                                              if link["source"] in assets and link["target"] in assets]
+                            if context and reviewed else []},
+            }
+        source, records, evidence_status = None, [], "unavailable"
+        try:
+            source = self.evidence.process_window(utility, start.isoformat(), now.isoformat())
+            if (source["utilityId"] != utility or source["workspaceId"] != self.workspace
+                    or source["windowStart"] != start.isoformat() or source["windowEnd"] != now.isoformat()
+                    or type(source["truncated"]) is not bool
+                    or not isinstance(source["records"], list) or len(source["records"]) > 250):
+                raise SourceUnavailable("Evidence source differs from the assigned utility/workspace/window")
+            records = self._records(source["records"], start, now)
+            evidence_status = "partial" if source["truncated"] else "complete"
+        except (SourceUnavailable, AzureError, ValueError, TypeError, KeyError):
+            LOG.exception("Monitoring process query unavailable or invalid")
+            errors.append("evidence-unavailable")
+            source, records = None, []
         for record in records:
             for (asset, tag), mapping in mappings.items():
                 provenance = {key: record["provenance"][key] for key in ("workspaceId", "table", "recordId")}

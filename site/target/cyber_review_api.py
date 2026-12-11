@@ -16,7 +16,7 @@ from .utility_config import fields
 LOG = logging.getLogger(__name__)
 
 
-def create_cyber_review_app(settings, workflow, assignments, reader=None):
+def create_cyber_review_app(settings, workflow, assignments, reader=None, impact=None):
     grants = checked_assignments(assignments)
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
@@ -136,5 +136,45 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None):
     def handoff(utility, case_id):
         assigned(utility, "review")
         return jsonify(workflow.handoff(case_id))
+
+    @app.get("/api/utilities/<utility>/cases/<case_id>/impact/<int:report_version>")
+    def impact_status(utility, case_id, report_version):
+        assigned(utility, "view")
+        if impact is None:
+            case = workflow.read(case_id)
+            selected = next((item for item in case["versions"] if item["version"] == report_version), None)
+            if selected is None:
+                raise CyberReviewConflict("Requested report version does not exist")
+            return jsonify(schemaVersion="1", utilityId=utility, caseId=case_id, reportVersion=report_version,
+                           packetSha256=selected["packetSha256"], enabled=False, notificationsEnabled=False,
+                           tasks=[], notifications=[], limitations=["Historical cyber-impact runtime is disabled."])
+        return jsonify(impact.status(case_id, report_version))
+
+    @app.post("/api/utilities/<utility>/cases/<case_id>/impact")
+    def impact_dispatch(utility, case_id):
+        assigned(utility, "review")
+        value = body("expectedRevision reportVersion packetSha256")
+        if impact is None:
+            raise CyberReviewDenied("Historical cyber-impact dispatch is disabled")
+        return jsonify(impact.dispatch(case_id, g.actor, value["expectedRevision"],
+                                       value["reportVersion"], value["packetSha256"])), 202
+
+    @app.get("/api/utilities/<utility>/cases/<case_id>/security-notification")
+    def initial_status(utility, case_id):
+        assigned(utility, "view")
+        from .case_handoff import canonical_guid
+        canonical_guid(case_id)
+        if impact is None:
+            return jsonify(utilityId=utility, caseId=case_id, enabled=False,
+                           notificationsEnabled=False, securityIncident=None, notification=None)
+        return jsonify(impact.initial_status(case_id))
+
+    @app.post("/api/utilities/<utility>/cases/<case_id>/security-notification")
+    def initial_notification(utility, case_id):
+        assigned(utility, "submit")
+        body("")
+        if impact is None:
+            raise CyberReviewDenied("Initial security notification dispatch is disabled")
+        return jsonify(impact.initial_notification(case_id, g.actor)), 202
 
     return app

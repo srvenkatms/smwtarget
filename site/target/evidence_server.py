@@ -30,16 +30,18 @@ def run():
 
         @staticmethod
         def start_monitoring(worker):
-            runtime = worker.wsgi.config.get("MONITORING_RUNTIME")
-            if runtime is not None:
-                runtime.start()
+            for key in ("MONITORING_RUNTIME", "CYBER_IMPACT_RUNTIME"):
+                runtime = worker.wsgi.config.get(key)
+                if runtime is not None:
+                    runtime.start()
 
         @staticmethod
         def stop_monitoring(server, worker):
             app = getattr(worker, "wsgi", None)
-            runtime = app.config.get("MONITORING_RUNTIME") if app is not None else None
-            if runtime is not None:
-                runtime.stop()
+            for key in ("MONITORING_RUNTIME", "CYBER_IMPACT_RUNTIME"):
+                runtime = app.config.get(key) if app is not None else None
+                if runtime is not None:
+                    runtime.stop()
 
         def load(self):
             return from_environment()

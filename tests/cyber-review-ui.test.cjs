@@ -224,3 +224,81 @@ test("logout clears report, notes, identifiers and pending file content, not onl
   assert.equal(b.e("report").textContent, "");
   assert.equal(b.e("audit").children.length, 0);
 });
+function impactBody(b, overrides = {}) {
+  return {schemaVersion: "1", utilityId: utility, caseId: id,
+    reportVersion: 1, packetSha256: b.state.value.versions[0].packetSha256,
+    enabled: true, notificationsEnabled: false, tasks: [], notifications: [], ...overrides};
+}
+async function reviewedBrowser() {
+  const b = await browser(); await b.load();
+  b.e("decision").value = "approve"; b.e("attested").checked = true; b.e("note").value = "Fixture reviewed";
+  await b.fire("review-form", "submit");
+  return b;
+}
+test("historical status is read separately; only explicit reviewer dispatch POSTs the exact approved version", async () => {
+  const b = await reviewedBrowser();
+  assert.equal(b.e("impact-dispatch").disabled, true);
+  b.state.intercept = path => path.includes("/impact") ? impactBody(b) : undefined;
+  const changes = b.state.calls.filter(call => call.body).length;
+  await b.fire("impact-load");
+  assert.equal(b.e("impact-dispatch").disabled, false);
+  assert.equal(b.state.calls.filter(call => call.body).length, changes);
+  assert.match(b.e("impact").textContent, /"notificationsEnabled": false/);
+  await b.fire("impact-dispatch");
+  const posted = b.state.calls.at(-1);
+  assert.ok(posted.path.endsWith("/impact"));
+  assert.deepEqual(posted.body, {expectedRevision: 2, reportVersion: 1,
+    packetSha256: fixture().versions[0].packetSha256});
+  assert.match(b.e("status").textContent, /no assessment or email delivery is assumed/);
+});
+test("impact text remains literal, rejects another version, and logout invalidates pending historical reads", async () => {
+  const b = await reviewedBrowser();
+  b.state.intercept = path => path.includes("/impact") ? impactBody(b, {tasks: [{
+    caseId: id, reportVersion: 1, packetSha256: fixture().versions[0].packetSha256,
+    result: {summary: "<script>fixture never executes</script>"}}]}) : undefined;
+  await b.fire("impact-load");
+  assert.match(b.e("impact").textContent, /<script>fixture never executes<\/script>/);
+  b.state.intercept = path => path.includes("/impact") ? impactBody(b, {reportVersion: 2}) : undefined;
+  await b.fire("impact-load");
+  assert.match(b.e("status").textContent, /exact selected report version/);
+  assert.equal(b.e("impact-dispatch").disabled, true);
+  let finish;
+  const result = impactBody(b);
+  b.state.intercept = path => path.includes("/impact") ? new Promise(resolve => { finish = resolve; }) : undefined;
+  await b.fire("impact-load");
+  b.panel.clear(); finish(result); await settle();
+  assert.equal(b.e("impact").textContent, "");
+  assert.equal(b.e("impact-dispatch").disabled, true);
+});
+test("disabled runtime or unsaved report edits cannot dispatch even via forged events", async () => {
+  const b = await reviewedBrowser();
+  b.state.intercept = path => path.includes("/impact") ? impactBody(b, {enabled: false}) : undefined;
+  await b.fire("impact-load");
+  const count = b.state.calls.length;
+  await b.fire("impact-dispatch");
+  assert.equal(b.state.calls.length, count);
+  b.state.intercept = path => path.includes("/impact") ? impactBody(b) : undefined;
+  await b.fire("impact-load");
+  b.e("markdown").value = "Unsaved fixture revision";
+  await b.fire("markdown", "input");
+  await b.fire("impact-dispatch");
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/impact") && call.body).length, 0);
+});
+test("initial notification can be queued without a report but needs status read and submit authority", async () => {
+  const b = await browser({actor: author, permissions: ["view", "submit"]});
+  b.state.value = null; await b.load();
+  b.state.intercept = (path, body) => path.endsWith("/security-notification")
+    ? {utilityId: utility, caseId: id, enabled: true, notificationsEnabled: true,
+      securityIncident: {title: "<script>fixture title</script>"},
+      notification: body ? {caseId: id, utilityId: utility, kind: "cybersecurity-initial", status: "pending"} : null}
+    : undefined;
+  await b.fire("initial-notify");
+  assert.equal(b.state.calls.filter(call => call.body).length, 0);
+  await b.fire("initial-load");
+  assert.match(b.e("initial").textContent, /<script>fixture title<\/script>/);
+  await b.fire("initial-notify");
+  assert.deepEqual(b.state.calls.at(-1).body, {});
+  assert.match(b.e("status").textContent, /initial outbox admission recorded/);
+  b.panel.clear();
+  assert.equal(b.e("initial").textContent, "");
+});

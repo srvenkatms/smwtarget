@@ -755,12 +755,80 @@ eight full report versions and 32 audit actions under the existing bounded
 Cosmos document limits; capacity exhaustion retains history and fails
 explicitly rather than evicting evidence.
 
-**Still required:** actual native investigation and report; authorized source
-review/publication; first authenticated real-report review; supported incident
-routing and independent initial security email; a consumer that validates and
-deduplicates this handoff, retrieves before/during/after process and action
-evidence, runs the approved Monitoring assessment and sends the linked final
-notification. Reading a ready packet performs none of those actions.
+**Still required for live acceptance:** actual native investigation and report;
+authorized source review/publication; first authenticated real-report review;
+supported incident admission, actual initial/final delivery and a deployed,
+enabled, source-bound impact execution. The separate consumer described below
+is implemented, but reading a ready packet still performs none of those actions.
+
+### Historical impact worker and linked notifications
+
+The optional `cyberImpactRuntime` app parameter becomes
+`EVIDENCE_CYBER_IMPACT_RUNTIME`. Its exact keys are `enabled`,
+`notificationsEnabled`, `agentEndpoint`, `agentVersion`, `emailEndpoint`,
+`senderAddress`, and `recipient`. Empty/absent disables it. Notifications cannot
+be enabled while the worker is disabled. The fixed existing recipient and
+approved sender/project endpoints are validated; no equipment access, new
+source approval, role grant or native Perception invocation is added.
+An enabled background worker requires minimum replicas 1, independently of
+the scheduled Monitoring runtime; disabling one does not activate the other.
+
+The worker uses isolated `cyber-impact` state in the existing scoped private
+workflow container. An explicit reviewer POST dispatches only the current
+approved report version/hash. The approval, policy/context binding and report
+are revalidated before the model call, result commit and final send. Reads
+never dispatch work. Duplicate dispatches reuse a deterministic task. Stale
+approvals suppress results and sends. Leases and a bounded daily reservation
+count limit work; an interrupted/uncertain paid call becomes held/unknown,
+not an automatic paid retry or invented verdict.
+
+Historical retrieval selects observed-time records with a separately bound
+retrieval cutoff, including admitted late-ingested records. It does not reuse
+the scheduled worker's current-state window. Before/during/after coverage,
+source provenance, process/health continuity, HMI action audit, reviewed
+context validity and configured limits are checked. Truncation, unavailable,
+conflicting or insufficient history produces explicit insufficient evidence
+without calling a model. Successful assessments cite exact supplied records
+and distinguish an observed configured-limit anomaly from no impact observed
+**in the available historical evidence**. Neither proves cyber causation,
+current plant state, water safety or equipment health.
+
+`config/cyber-impact-agent.json` declares the separate tool-free ordinary
+prompt agent `target-cyber-impact`, using the existing project/model without
+changing scheduled `target-monitoring` version 2. The guarded
+`infra/cyber-impact-agent.bicep` reconciles its immutable definition with the
+existing deployer identity. It creates no model or role and never performs a
+paid synthetic smoke or live investigation; definition creation is not live
+assessment acceptance.
+
+| Additional API, relative to `/cyber-review` | Admission and effect |
+|---|---|
+| GET `/api/utilities/utility-demo-001/cases/{incidentGuid}/impact/{reportVersion}` | `view`; exact report version's task/result and final-notification status only |
+| POST `/api/utilities/utility-demo-001/cases/{incidentGuid}/impact` | `review`; explicit `expectedRevision`, `reportVersion`, `packetSha256`; enqueue current approved version only |
+| GET `/api/utilities/utility-demo-001/cases/{incidentGuid}/security-notification` | `view`; independent initial-message status, even before report import |
+| POST `/api/utilities/utility-demo-001/cases/{incidentGuid}/security-notification` | `submit`; empty JSON; re-read actual exact-workspace/exact-rule Sentinel incident and atomically queue one initial message |
+
+Initial notification admission does not require the report, native run or
+human review, but it is an explicit action, not an automatic event listener.
+It requires the app's separate
+`Microsoft.SecurityInsights/incidents/read` permission at the Target workspace.
+The existing conditional log-query role does not provide it. This additional
+permission was declined for the current test: no automatic grant, impersonation
+or fabricated incident fallback is permitted. The initial route therefore
+remains disabled/unavailable until a separately authorized deployment.
+
+Initial and final entries use distinct deterministic message identities and
+the existing durable send/poll mechanism. Final assessment and outbox creation
+are atomic. Unknown submission outcomes are held for reconciliation, not
+blindly resent. A service submission or `Succeeded` operation is **not**
+recipient-delivery proof. The linked screen renders report/result text
+literally and separates explicit queue/dispatch buttons from status reads.
+
+The current demo utility has no saved/published policy and context review pins
+are empty. Keep the impact runtime and notifications off; do not manufacture
+human approval or substitute the unreviewed seed to make a demonstration pass.
+Offline Python/DOM fixtures are not a real native report, human review,
+historical live execution or received email.
 
 ## Identity and hosting gates
 

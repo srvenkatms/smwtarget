@@ -382,7 +382,17 @@ def deploy(azure, directory, plan, entry, label, values, *, level="group", alloc
             observation_seconds, max(0, (datetime.fromisoformat(plan["deadline"]) - now()).total_seconds()))
     deadline = time.monotonic() + observation_seconds
     while True:
-        result = azure.get(identifier, "2022-09-01", missing=True)
+        try:
+            result = azure.get(identifier, "2022-09-01", missing=True)
+        except TimeoutError:
+            record(directory, label + "-observation-timeout", {
+                "deploymentId": identifier, "retryingReadOnly": True,
+                "observedAt": now().isoformat(),
+            })
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Deployment observation timed out; its provider operation is not assumed canceled")
+            time.sleep(10)
+            continue
         if result is not None:
             status = result["properties"]["provisioningState"]
             if status in ("Succeeded", "Failed", "Canceled"):
@@ -811,6 +821,7 @@ def compatible_demo_sources(previous):
         "config/demo-configuration-editors.json", "config/demo-cyber-reviewers.json",
         "config/monitoring-agent.json", "config/cyber-impact-agent.json",
         "config/workspace-query-access.json",
+        "infra/cyber-impact-agent.bicep",
         "infra/detections/firewall-ot-denials.kql", "infra/detections/hmi-login-failures.kql",
         "infra/detections/linux-login-failures.kql", "infra/detections/operator-login-failures.kql",
         "infra/entra/evidence-permissions.bicep", "infra/evidence-app.bicep",

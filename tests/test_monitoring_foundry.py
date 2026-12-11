@@ -106,10 +106,12 @@ def test_public_foundry_uses_tls_before_identity_and_sdk_v1_responses_path(monke
                      ("POST", "/api/projects/target-monitoring/openai/v1/responses"), "close"]
 
 
-def test_declarative_reconcile_reuses_exact_immutable_version_and_refuses_unmanaged_agent():
+@pytest.mark.parametrize("name", ["target-monitoring", "target-cyber-impact"])
+def test_declarative_reconcile_reuses_exact_immutable_version_and_refuses_unmanaged_agent(name):
     from foundry_reconcile import reconcile
     from pathlib import Path
-    manifest = json.loads((Path(__file__).parents[1] / "config" / "monitoring-agent.json").read_text())
+    filename = "monitoring-agent.json" if name == "target-monitoring" else "cyber-impact-agent.json"
+    manifest = json.loads((Path(__file__).parents[1] / "config" / filename).read_text())
     calls, versions = [], []
     def request(method, path, body=None):
         calls.append((method, path))
@@ -125,3 +127,20 @@ def test_declarative_reconcile_reuses_exact_immutable_version_and_refuses_unmana
     versions[0]["metadata"] = {}
     with pytest.raises(RuntimeError, match="unmanaged"):
         reconcile(ENDPOINT, manifest, "fixture", request=request)
+
+
+@pytest.mark.parametrize("damage", ["foreign-name", "tools", "hosted"])
+def test_agent_reconciliation_rejects_unmanaged_scope_or_execution_tools(damage):
+    from foundry_reconcile import reconcile
+    from pathlib import Path
+    manifest = json.loads((Path(__file__).parents[1] / "config" / "monitoring-agent.json").read_text())
+    if damage == "foreign-name":
+        manifest["name"] = "foreign-agent"
+    elif damage == "tools":
+        manifest["definition"]["tools"] = [{"type": "function"}]
+    else:
+        manifest["definition"]["kind"] = "hosted"
+    def forbidden(*args):
+        pytest.fail("Invalid agent scope must not reach the service")
+    with pytest.raises(ValueError):
+        reconcile(ENDPOINT, manifest, "fixture", request=forbidden)

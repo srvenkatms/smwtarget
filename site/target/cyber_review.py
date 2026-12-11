@@ -49,7 +49,7 @@ class CyberReview:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     def _scope(self, version):
-        joined = self.context.read(UTILITY, version)
+        joined = self.context.read_binding(UTILITY, version)
         published = joined["configuration"]
         policy = validate_configuration(published["configuration"], UTILITY)
         reference = joined["context"]["reference"]

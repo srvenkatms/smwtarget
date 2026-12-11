@@ -22,7 +22,7 @@ def reconcile(endpoint, manifest, token, *, request=None):
     expected = manifest["definition"]
     digest = hashlib.sha256(json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     name = manifest["name"]
-    if name != "target-monitoring" or expected["kind"] != "prompt" or expected["tools"] != []:
+    if name not in ("target-monitoring", "target-cyber-impact") or expected["kind"] != "prompt" or expected["tools"] != []:
         raise ValueError("Only the tool-free Target prompt agent is managed by this deployment")
     try:
         existing = invoke("GET", f"/agents/{name}/versions?api-version=v1&limit=100")
@@ -126,6 +126,11 @@ if __name__ == "__main__":
                 raise
             time.sleep(15)
     print("TARGET_AGENT_DEFINITION=" + json.dumps(result, sort_keys=True), flush=True)
-    result["smoke"] = smoke(endpoint, result["version"], json.loads(auth)["accessToken"])
+    result["smoke"] = (smoke(endpoint, result["version"], json.loads(auth)["accessToken"])
+                       if manifest["name"] == "target-monitoring" else {
+                           "performed": False,
+                           "reason": "Incident assessment requires separately admitted reviewed-report evidence.",
+                           "liveUtilityAcceptance": False,
+                       })
     Path(os.environ["AZ_SCRIPTS_OUTPUT_PATH"]).write_text(json.dumps(result))
     print("TARGET_AGENT_RECEIPT=" + json.dumps(result, sort_keys=True))

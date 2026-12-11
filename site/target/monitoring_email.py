@@ -9,7 +9,7 @@ import uuid
 
 from azure.core.exceptions import AzureError
 
-from .case_handoff import unique_fields
+from .case_handoff import canonical_guid, unique_fields
 from .evidence import UTILITY, invalid_constant
 from .utility_config import text
 
@@ -67,6 +67,60 @@ class AcsEmailSender:
                             "Preliminary monitoring concern, not a confirmed incident or water-safety conclusion. "
                             "No equipment action has been taken. Review cited evidence in the private Signals view."}}
         return self._request("POST", "/emails:send?api-version=2023-03-31", operation, body)
+
+    def send_cyber(self, entry):
+        required = {"kind", "messageId", "utilityId", "caseId", "recipient", "status", "severity", "summary"}
+        if not isinstance(entry, dict) or not required <= entry.keys() or entry["status"] != "sending":
+            raise ValueError("A durably leased security incident notification is required")
+        kind = entry["kind"]
+        if kind not in ("cybersecurity-initial", "utility-impact-final"):
+            raise ValueError("An exact security incident notification kind is required")
+        message_id, utility = entry["messageId"], entry["utilityId"]
+        if (not isinstance(message_id, str)
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,127}", message_id)):
+            raise ValueError("A bounded server-owned notification identifier is required")
+        if (utility != UTILITY or entry["recipient"] != RECIPIENT or entry["recipient"] != self.recipient
+                or entry["severity"] not in ("low", "medium", "high", "critical")):
+            raise ValueError("Exact utility, approved recipient and admitted severity required")
+        case_id = canonical_guid(entry["caseId"])
+        summary = text(entry["summary"], 2000)
+        if kind == "utility-impact-final":
+            digest = entry.get("packetSha256")
+            if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+                raise ValueError("The reviewed report's canonical SHA256 is required")
+            assessment = (
+                f"Reviewed report SHA256: {digest}\n"
+                "Any operational association is not evidence of cyber causation. "
+                "No plant action has been taken. This notification provides no water-safety guarantee."
+            )
+        else:
+            assessment = (
+                "The Sentinel alert/incident indicates suspicious access, not established compromise "
+                "or operational impact. Native investigation, independent review and impact assessment "
+                "are pending. No plant action has been taken."
+            )
+        operation = str(uuid.uuid5(uuid.NAMESPACE_URL, f"smwtarget/{utility}/{message_id}"))
+        body = {
+            "senderAddress": self.sender_address,
+            "recipients": {"to": [{"address": self.recipient}]},
+            "userEngagementTrackingDisabled": True,
+            "content": {
+                "subject": "Target POC: security incident notification - human review required",
+                "plainText": (
+                    f"Security incident notification\nSimulated water utility: {utility}\n"
+                    f"Notification kind: {kind}\nMessage ID: {message_id}\n"
+                    f"Sentinel incident GUID: {case_id}\nSeverity: {entry['severity']}\n\n"
+                    f"{assessment}\n\nSummary:\n{summary}\n\n"
+                    "Private case review: "
+                    "https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/"
+                    "administration/#security-review\n"
+                    "Open the private case-review page and manually load the Sentinel incident GUID above. "
+                    "This is not a case-specific deep link."
+                ),
+            },
+        }
+        result = self._request("POST", "/emails:send?api-version=2023-03-31", operation, body)
+        return {key: result[key] for key in ("status", "operationId", "serviceStatus") if key in result}
 
     def status(self, operation_id):
         if str(uuid.UUID(operation_id)) != operation_id:

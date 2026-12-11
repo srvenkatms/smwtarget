@@ -409,6 +409,9 @@ def from_environment():
         app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
             runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"])
     cyber_assignments = os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")
+    impact_settings = os.environ.get("EVIDENCE_CYBER_IMPACT_RUNTIME", "")
+    if impact_settings and not cyber_assignments:
+        raise ValueError("Cyber-impact runtime requires explicit cyber-review assignments")
     if cyber_assignments:
         from werkzeug.middleware.dispatcher import DispatcherMiddleware
         from .cyber_review import CyberReview
@@ -421,7 +424,15 @@ def from_environment():
         store = CosmosWorkflowStore(
             PrivateWorkflowContainer(endpoint, credential, document_id="cyber-review"),
             [UTILITY], document_id="cyber-review")
-        cyber = create_cyber_review_app(settings, CyberReview(store, context), grants)
+        review = CyberReview(store, context)
+        impact = None
+        if impact_settings:
+            from .cyber_impact_runtime import CyberImpactRuntime
+            configured = json.loads(impact_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            runtime = CyberImpactRuntime(configured, endpoint, credential, review, provider)
+            app.config["CYBER_IMPACT_RUNTIME"] = runtime
+            impact = runtime.workflow
+        cyber = create_cyber_review_app(settings, review, grants, impact=impact)
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/cyber-review": cyber.wsgi_app})
         app.config["CYBER_REVIEW_ENABLED"] = True
     return app

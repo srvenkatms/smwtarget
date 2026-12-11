@@ -1,5 +1,5 @@
 """Fixed cloud query families with private-address-pinned TLS and no redirects."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import http.client
 import ipaddress
 import json
@@ -113,14 +113,48 @@ TargetEvidence_CL
         return {"utilityId": utility, "workspaceId": self.workspace, "windowStart": start,
                 "windowEnd": end, "records": records, "truncated": len(rows) == 250}
 
-    def _query(self, statement):
+    def historical_window(self, utility, family, start, end, retrieved_at):
+        """Historical observation time is independent of the ingestion retrieval cutoff."""
+        first, last, as_of = utc(start), utc(end), utc(retrieved_at)
+        selections = {
+            "process": 'Source == "plant" and Kind == "process"',
+            "audit": 'Source == "hmi" and Kind == "hmi-audit"',
+            "health": '((Source == "hmi" and Kind == "hmi-health") or (Source == "edge" and Kind == "collection-error"))',
+        }
+        if (utility != UTILITY or family not in selections
+                or not as_of - timedelta(days=30) <= first < last <= as_of
+                or last - first > timedelta(minutes=70)):
+            raise ValueError("Historical evidence requires a bounded absolute UTC window within 30 days")
+        statement = f"""
+TargetEvidence_CL
+| where ObservedAt between (datetime({first.isoformat()}) .. datetime({last.isoformat()}))
+| where UtilityId == "{UTILITY}" and SchemaVersion == "1" and Simulation == true
+| where {selections[family]}
+| extend IngestedAt=ingestion_time()
+| where IngestedAt <= datetime({as_of.isoformat()})
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by ObservedAt desc
+| project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=""
+"""
+        rows = self._query(statement, timespan="P30D")
+        records = [normalize(row, self.workspace, as_of) for row in rows]
+        kinds = {"process": {"process"}, "audit": {"hmi-audit"},
+                 "health": {"hmi-health", "collection-error"}}[family]
+        if any(record["kind"] not in kinds or not first <= utc(record["observedAt"]) <= last
+               or not utc(record["observedAt"]) <= utc(record["ingestedAt"]) <= as_of for record in records):
+            raise SourceUnavailable("Historical evidence family/window differs")
+        return {"utilityId": utility, "workspaceId": self.workspace, "family": family,
+                "windowStart": start, "windowEnd": end, "retrievedAt": retrieved_at,
+                "records": records, "truncated": len(rows) == 250}
+
+    def _query(self, statement, *, timespan="P1D"):
         connection = PrivateConnection(HOST, timeout=20, context=ssl.create_default_context())
         try:
             # Validate and pin private DNS/TLS before obtaining or sending a token.
             connection.connect()
             token = self.credential.get_token(SCOPE).token
             connection.request("POST", f"/v1/workspaces/{self.workspace}/query",
-                               body=json.dumps({"query": statement, "timespan": "P1D"}),
+                               body=json.dumps({"query": statement, "timespan": timespan}),
                                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
             result = connection.getresponse()
             if result.status != 200:

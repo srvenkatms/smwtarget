@@ -39,7 +39,7 @@ const CyberReviewPanel = (() => {
     const el = id => document.getElementById("cyber-" + id);
     const path = "/cyber-review/api/utilities/" + utility;
     let generation = 0, access = null, current = null, mapping = null, boxes = [], reportSource = null;
-    let dirty = false, busy = false, reloadRequired = false, knownNew = false;
+    let dirty = false, busy = false, reloadRequired = false, knownNew = false, impactEnabled = false, initialEnabled = false;
     const note = message => { el("status").textContent = message; };
     const selectedId = () => {
       const id = el("case-id").value.trim();
@@ -59,6 +59,12 @@ const CyberReviewPanel = (() => {
         || latest.submittedBy === access?.actorId || !permissions.includes("review");
       el("handoff-load").disabled = busy || dirty || reloadRequired
         || current?.review?.decision !== "approve" || !permissions.includes("review");
+      el("impact-load").disabled = !latest || busy || dirty || reloadRequired;
+      el("impact-dispatch").disabled = !impactEnabled || !latest || busy || dirty || reloadRequired
+        || current?.review?.decision !== "approve" || !permissions.includes("review");
+      el("initial-load").disabled = !access || busy || !guid.test(el("case-id").value.trim());
+      el("initial-notify").disabled = !initialEnabled || busy || reloadRequired || !permissions.includes("submit")
+        || !guid.test(el("case-id").value.trim());
       el("review-help").textContent = !latest ? "Load a saved version before reviewing."
         : dirty || reloadRequired ? "Unsaved edits or an uncertain change require reloading before review."
         : current.review ? `This version already has a recorded ${current.review.decision} decision.`
@@ -68,7 +74,8 @@ const CyberReviewPanel = (() => {
     }
     function emptyView() {
       el("saved").hidden = true;
-      for (const id of ["summary", "binding", "report", "handoff"]) el(id).textContent = "";
+      for (const id of ["summary", "binding", "report", "handoff", "impact", "initial"]) el(id).textContent = "";
+      impactEnabled = initialEnabled = false;
       el("versions").replaceChildren(); el("audit").replaceChildren();
     }
     function clear() {
@@ -83,7 +90,8 @@ const CyberReviewPanel = (() => {
       emptyView(); buttons(); note("Sign in using the page's existing administration access.");
     }
     function changed() {
-      dirty = true; el("attested").checked = false; el("handoff").textContent = ""; buttons();
+      dirty = true; impactEnabled = false;
+      el("attested").checked = false; el("handoff").textContent = ""; el("impact").textContent = ""; buttons();
     }
     function node(tag, text) {
       const result = document.createElement(tag); result.textContent = text; return result;
@@ -99,6 +107,7 @@ const CyberReviewPanel = (() => {
         el(id).value = packet[field];
       el("note").value = ""; el("attested").checked = false; el("decision").value = "reject";
       el("handoff").textContent = ""; el("saved").hidden = false;
+      el("impact").textContent = ""; impactEnabled = false;
       el("summary").textContent = `Case ${current.id}; revision ${current.revision}; report version ${latest.version}. `
         + (current.review ? `${current.review.decision} by ${current.review.reviewer} at ${current.review.reviewedAt}.`
           : "Awaiting independent review.");
@@ -265,6 +274,69 @@ const CyberReviewPanel = (() => {
         + "Plant impact: not performed. Notification: not sent. Native provenance remains human-attested.";
       note("Current source binding accepted for readiness only; no downstream operation occurred.");
     }));
+    function renderImpact(value) {
+      const latest = current?.versions.at(-1);
+      if (!latest || value.utilityId !== utility || value.caseId !== current.id
+          || value.reportVersion !== latest.version || value.packetSha256 !== latest.packetSha256
+          || typeof value.enabled !== "boolean" || typeof value.notificationsEnabled !== "boolean"
+          || !Array.isArray(value.tasks) || value.tasks.length > 256
+          || !Array.isArray(value.notifications) || value.notifications.length > 256
+          || value.tasks.some(task => task.caseId !== current.id || task.reportVersion !== latest.version
+            || task.packetSha256 !== latest.packetSha256))
+        throw new Error("Historical impact response differs from the exact selected report version.");
+      impactEnabled = value.enabled;
+      el("impact").textContent = JSON.stringify(value, null, 2);
+      note(value.enabled
+        ? "Historical task and final email outbox status loaded. Submitted is not recipient delivery; historical evidence is not current plant state."
+        : "Historical cyber-impact runtime is disabled. Reading this case did not activate it.");
+    }
+    el("impact-load").addEventListener("click", () => run(async active => {
+      if (!current || dirty || reloadRequired) throw new Error("Reload the saved report first.");
+      impactEnabled = false;
+      const value = await api(`${path}/cases/${current.id}/impact/${current.versions.at(-1).version}`);
+      if (active()) renderImpact(value);
+    }));
+    el("impact-dispatch").addEventListener("click", () => run(async (active, attempted) => {
+      const latest = current?.versions.at(-1);
+      if (!latest || !impactEnabled || dirty || reloadRequired
+          || current.review?.decision !== "approve" || !access?.permissions.includes("review"))
+        throw new Error("Reload the exact independently approved version and runtime status before dispatch.");
+      attempted();
+      const value = await api(`${path}/cases/${current.id}/impact`, {
+        expectedRevision: current.revision, reportVersion: latest.version, packetSha256: latest.packetSha256,
+      });
+      if (active()) {
+        renderImpact(value);
+        note("Historical task admission recorded. Refresh status explicitly; no assessment or email delivery is assumed.");
+      }
+    }, true));
+    function renderInitial(value) {
+      if (value.utilityId !== utility || value.caseId !== selectedId()
+          || typeof value.enabled !== "boolean" || typeof value.notificationsEnabled !== "boolean"
+          || value.notification && (value.notification.caseId !== selectedId()
+            || value.notification.utilityId !== utility || value.notification.kind !== "cybersecurity-initial"))
+        throw new Error("Initial notification response differs from the selected incident.");
+      initialEnabled = value.enabled && value.notificationsEnabled;
+      el("initial").textContent = JSON.stringify(value, null, 2);
+      note("Initial security email status loaded. No report, historical assessment or recipient delivery is implied.");
+    }
+    el("initial-load").addEventListener("click", () => run(async active => {
+      const id = selectedId();
+      initialEnabled = false;
+      const value = await api(`${path}/cases/${id}/security-notification`);
+      if (active()) renderInitial(value);
+    }));
+    el("initial-notify").addEventListener("click", () => run(async (active, attempted) => {
+      if (!initialEnabled || reloadRequired || !access?.permissions.includes("submit"))
+        throw new Error("Load notification status and verify your submit grant before queuing initial email.");
+      const id = selectedId();
+      attempted();
+      const value = await api(`${path}/cases/${id}/security-notification`, {});
+      if (active()) {
+        renderInitial(value);
+        note("Actual Sentinel source validated and initial outbox admission recorded. No report approval or email delivery is assumed.");
+      }
+    }, true));
     clear();
     return {connect, clear, hasUnsavedChanges: () => dirty};
   }

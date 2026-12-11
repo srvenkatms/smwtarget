@@ -3,7 +3,7 @@
   <h2 id="cyber-title">Review a security investigation</h2>
   <p>Import an actual Perception Markdown report, link its incident and reviewed plant assets,
     then ask a different authorized person to approve or reject it.</p>
-  <p class="notice"><strong>Review only.</strong> Approval prepares a handoff; it does not run
+  <p class="notice"><strong>Explicit human gates.</strong> Approval prepares a handoff; it does not run
     Perception, assess plant impact, send email or change equipment. Manual report provenance
     is human-attested, not verified by an agent API. Failed sign-ins alone do not prove compromise.</p>
   <button id="cyber-sign-in" type="button">Sign in for security review</button>
@@ -18,6 +18,13 @@
         No case list, native report retrieval or automatic incident creation is implied.</p>
     </fieldset>
   </form>
+  <h3>Initial security notification</h3>
+  <p>An authorized submitter may separately queue the initial email after the server validates the actual
+    Sentinel incident and exact approved detection rule. This does not require or approve a native report.
+    No automatic detection subscription is implied. Source access failures stop admission.</p>
+  <button id="cyber-initial-load" type="button" disabled>Read this incident's initial email status</button>
+  <button id="cyber-initial-notify" type="button" disabled>Validate actual incident and queue initial email</button>
+  <pre id="cyber-initial" class="cyber-text"></pre>
   <form id="cyber-submit-form">
     <fieldset id="cyber-submit" disabled>
       <legend>Import or revise a native report</legend>
@@ -64,4 +71,14 @@
   </form>
   <button id="cyber-handoff-load" type="button" disabled>Check approved handoff readiness</button>
   <pre id="cyber-handoff" class="cyber-text"></pre>
+  <h3>Linked historical plant-impact assessment</h3>
+  <p>Read status for this exact saved report version. A reviewer must separately dispatch an approved
+    version when the opt-in worker is enabled. Missing, sparse or delayed historical telemetry or HMI
+    audit coverage means insufficient evidence, not no impact. Association never proves cyber causation.
+    Short activity windows may use bounded HMI-health polls on either side, but still require an actual
+    process observation and citation inside the activity window; readings are never interpolated.
+    Historical data is not current plant state; HMI actions are not physical equipment readback.</p>
+  <button id="cyber-impact-load" type="button" disabled>Refresh this report's impact and email status</button>
+  <button id="cyber-impact-dispatch" type="button" disabled>Dispatch approved report for historical assessment</button>
+  <pre id="cyber-impact" class="cyber-text"></pre>
 </section>
