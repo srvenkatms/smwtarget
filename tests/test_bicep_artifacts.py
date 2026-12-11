@@ -1,12 +1,21 @@
 import hashlib
 import copy
 import json
+import re
 
 import pytest
 
 import bicep_artifacts
 import lifecycle
 import runner
+
+
+def test_actions_build_produces_every_template_required_by_artifact_packaging():
+    workflow = (lifecycle.ROOT / ".github" / "workflows" / "bicep-build.yml").read_text()
+    compiled = set(re.findall(
+        r'bicep build infra/([a-z-]+)\.bicep --outfile "\$RUNNER_TEMP/target-bicep-build/\1\.json"',
+        workflow))
+    assert set(bicep_artifacts.TEMPLATES) <= compiled
 
 
 @pytest.mark.parametrize("missing", [None, "table", "sentinel"])
