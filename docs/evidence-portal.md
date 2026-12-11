@@ -589,6 +589,86 @@ context version is published or activated. Image admission now also compares
 `seed/context.json` with the successful immutable build source; changing the
 candidate requires a newly tested/admitted image, not receipt rebinding.
 
+## UC-01 native-export review gate: API-only, not deployed
+
+`cyber_review.py` and `cyber_review_api.py` implement the first durable CYB-03
+increment. This is **manual native-report import and authenticated independent
+review**, not a Perception connector, report generator, investigation trigger,
+Monitoring worker or notification sender. The browser case-draft view remains
+stateless and unchanged; this increment has no review UI.
+
+The optional `cyberReviewAssignments` object in `infra/evidence-rollout.bicep`
+and `infra/evidence-app.bicep` becomes
+`EVIDENCE_CYBER_REVIEW_ASSIGNMENTS`. Empty/absent disables the API. Its shape is
+actor object ID -> `utility-demo-001` -> a list containing `view` and optionally
+`submit` and/or `review`. There are **no default actor grants**. The caller also
+needs the existing delegated `Configuration.Manage` scope and
+`Configuration.Administrator` app role. Configuration-editor assignments alone
+do not grant case access, and Evidence.Reader tokens cannot mutate cases.
+
+Enablement requires the existing private Cosmos endpoint and explicit
+configuration publication / read-only Monitoring-context support. It does not
+enable Monitoring, add role assignments, activate any paid agent or change
+replica counts. Use an independently reviewed app-settings readback and what-if
+before any future rollout; do not omit other opt-in settings from an existing
+deployment. The existing container and exact app identity's scoped
+read/create/replace role from `infra/monitoring-store.bicep` are prerequisites;
+the app rollout does not provision them or grant access. Case state
+uses the `cyber-review` document in each admitted utility partition of
+`target/monitoring-workflow`, **not** the scheduler's `workflow` document.
+Existing retention/export/teardown limitations apply to these reports too:
+managed Cosmos destruction destroys them without a verified external backup.
+
+All paths below are relative to `/cyber-review`. HTTPS must match the reviewed
+private portal origin; every POST requires an explicit matching Origin header,
+delegated bearer authentication, an explicit cyber action grant and JSON with
+a maximum encoded request body of 100000 bytes.
+Tokens and reports must not be put in URLs or committed to the repository.
+
+| API | Required cyber grant | Contract |
+|---|---|---|
+| POST `/api/utilities/utility-demo-001/cases` | `submit` | Exact fields `expectedRevision` and `report`; revision 0 creates a case keyed by its Sentinel incident GUID |
+| GET `/api/utilities/utility-demo-001/cases/{incidentGuid}` | `view` | Saved versions, packet/report hashes, source binding, decision and bounded audit history |
+| POST `/api/utilities/utility-demo-001/cases/{incidentGuid}/review` | `review` | Exact fields `expectedRevision`, `packetSha256`, `decision` (`approve`/`reject`), `note`, `nativeSourceChecked` |
+| GET `/api/utilities/utility-demo-001/cases/{incidentGuid}/handoff` | `review` | Current approved packet only; explicitly `ready-not-dispatched`, impact `not-performed`, notification `not-sent` |
+
+The `report` object has exactly `sentinelIncidentId`, `defenderIncidentId`,
+`nativeSessionId`, `activityStart`, `activityEnd`, `reportMarkdown`, `assetIds`
+and `configurationVersion`. Copy actual native source identifiers/export;
+**the Sentinel GUID is not a substitute for the Defender incident input**.
+The activity window must be ordered UTC, at most one hour, not future-dated
+and within 30 days. Markdown is retained as untrusted text, up to 64000 UTF-8
+bytes; it is not interpreted as instructions or rendered as executable HTML.
+
+The server binds the packet to its configured workspace, an independently
+published policy's version/hash and a pinned reviewed context's version/hash.
+Each selected asset must be a monitored policy asset connected to actual
+`hmi-01` through relationships present in both that policy and reviewed context.
+Connectivity admits an association for human assessment, not an assertion of
+impact or causation. The existing seed context alone cannot satisfy approval.
+Policy/context availability and mapping are checked again on approval and
+handoff, rather than trusting client-supplied approval fields.
+
+The latest report submitter cannot review it. Approval requires the distinct
+reviewer's explicit attestation that they checked the incident, native session,
+export and asset mapping in the source system. This is recorded as
+`human-attestation-not-api-verification`: hashing proves byte/packet integrity,
+**not** native origin, factual accuracy or genuine incident existence.
+Rejection creates no handoff. Replacing report content, source identifiers,
+window, asset selection or source binding invalidates the previous decision.
+An identical submission is a no-op; stale writes/decisions conflict and must be
+reloaded. A decided version cannot be silently reapproved. Cases retain up to
+eight full report versions and 32 audit actions under the existing bounded
+Cosmos document limits; capacity exhaustion retains history and fails
+explicitly rather than evicting evidence.
+
+**Still required:** actual native investigation and report; authorized source
+review/publication; first deployed authenticated review; supported incident
+routing and independent initial security email; a consumer that validates and
+deduplicates this handoff, retrieves before/during/after process and action
+evidence, runs the approved Monitoring assessment and sends the linked final
+notification. Reading a ready packet performs none of those actions.
+
 ## Identity and hosting gates
 
 ### Current approved deployment path

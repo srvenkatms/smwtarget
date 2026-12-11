@@ -31,6 +31,8 @@ param monitoringContextReviews object = {}
 param monitoringKnowledge object = {}
 @description('Explicit pinned agent/email runtime configuration. enabled=true requires reviewed source prerequisites and an always-on replica.')
 param monitoringRuntime object = {}
+@description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
+param cyberReviewAssignments object = {}
 @allowed(['', 'r1', 'r2', 'r3'])
 param replacementGeneration string = ''
 
@@ -96,6 +98,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_KNOWLEDGE', value: enableMonitoringContext ? string(monitoringKnowledge) : fail('Knowledge reads require the read-only context endpoint.') }
         ], empty(monitoringRuntime) ? [] : [
           { name: 'EVIDENCE_MONITORING_RUNTIME', value: enableMonitoringContext ? string(monitoringRuntime) : fail('Monitoring runtime requires the scoped IQ reader.') }
+        ], empty(cyberReviewAssignments) ? [] : [
+          { name: 'EVIDENCE_CYBER_REVIEW_ASSIGNMENTS', value: enableMonitoringContext ? string(cyberReviewAssignments) : fail('Cyber review requires the published and reviewed monitoring-context reader.') }
         ])
         probes: [
           { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }

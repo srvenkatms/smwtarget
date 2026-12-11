@@ -72,7 +72,10 @@ def _bounded(document):
 
 
 class PrivateWorkflowContainer:
-    def __init__(self, endpoint, credential):
+    def __init__(self, endpoint, credential, *, document_id="workflow"):
+        if document_id not in ("workflow", "cyber-review"):
+            raise ValueError("An admitted workflow document identity is required")
+        self.document_id = document_id
         parsed = urlsplit(endpoint)
         if (parsed.scheme != "https" or not parsed.hostname
                 or not re.fullmatch(r"cosmos-target-[a-z0-9]{3,31}\.documents\.azure\.com", parsed.hostname)
@@ -87,7 +90,7 @@ class PrivateWorkflowContainer:
             raise ValueError("Only workflow point reads, creates and conditional replacements are supported")
         if method == "GET" and (body is not None or etag is not None):
             raise ValueError("Point reads do not accept a body or ETag")
-        if method != "GET" and (not isinstance(body, dict) or body.get("id") != "workflow"
+        if method != "GET" and (not isinstance(body, dict) or body.get("id") != self.document_id
                                 or body.get("utilityId") != utility):
             raise ValueError("Workflow document must match the admitted partition")
         if method == "POST" and etag is not None:
@@ -111,7 +114,7 @@ class PrivateWorkflowContainer:
                 headers["If-Match"] = etag
             if payload is not None:
                 headers["Content-Type"] = "application/json"
-            connection.request(method, COLLECTION if method == "POST" else COLLECTION + "/workflow",
+            connection.request(method, COLLECTION if method == "POST" else COLLECTION + "/" + self.document_id,
                                body=payload, headers=headers)
             response = connection.getresponse()
             raw = response.read(MAX_BYTES + 1)
@@ -130,9 +133,9 @@ class PrivateWorkflowContainer:
             connection.close()
 
 
-def _initial(utility):
+def _initial(utility, document_id="workflow"):
     return {
-        "id": "workflow", "schemaVersion": "1", "utilityId": utility, "revision": 0,
+        "id": document_id, "schemaVersion": "1", "utilityId": utility, "revision": 0,
         "scheduler": {}, "tasks": {}, "lease": None, "cases": {},
         "notifications": {}, "followUps": {}, "visibility": None, "lastEvaluation": None,
         "assessmentDays": {},
@@ -142,7 +145,11 @@ def _initial(utility):
 class CosmosWorkflowStore:
     """Callbacks mutate a private copy and may run again on conflict; no external effects."""
 
-    def __init__(self, container, utilities):
+    def __init__(self, container, utilities, *, document_id="workflow"):
+        if (document_id not in ("workflow", "cyber-review")
+                or getattr(container, "document_id", document_id) != document_id):
+            raise ValueError("Store and private transport must use the same admitted document identity")
+        self.document_id = document_id
         if isinstance(utilities, str):
             raise ValueError("An explicit collection of allowed utilities is required")
         self.container = container
@@ -158,7 +165,7 @@ class CosmosWorkflowStore:
         if not isinstance(document, dict):
             raise WorkflowUnavailable("Invalid workflow document")
         content = {key: deepcopy(value) for key, value in document.items() if key not in METADATA}
-        if (set(content) != set(_initial(utility)) or content.get("id") != "workflow"
+        if (set(content) != set(_initial(utility, self.document_id)) or content.get("id") != self.document_id
                 or content.get("schemaVersion") != "1" or content.get("utilityId") != utility
                 or type(content.get("revision")) is not int or content["revision"] < 0
                 or not isinstance(document.get("_etag"), str)
@@ -175,7 +182,7 @@ class CosmosWorkflowStore:
         try:
             document = self.container.operation("GET", utility)
         except KeyError:
-            document = self.container.operation("POST", utility, _initial(utility))
+            document = self.container.operation("POST", utility, _initial(utility, self.document_id))
         return self._checked(document, utility), document["_etag"]
 
     def read(self, utility):

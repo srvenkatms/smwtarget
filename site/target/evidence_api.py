@@ -407,4 +407,19 @@ def from_environment():
         from .monitoring_runtime import MonitoringRuntime
         app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
             runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"])
+    cyber_assignments = os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")
+    if cyber_assignments:
+        from werkzeug.middleware.dispatcher import DispatcherMiddleware
+        from .cyber_review import CyberReview
+        from .cyber_review_api import create_cyber_review_app
+        from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
+        context = app.config["MONITORING_CONTEXT_PROVIDER"]
+        if context is None:
+            raise ValueError("Cyber review requires the independently published, reviewed monitoring-context reader")
+        grants = json.loads(cyber_assignments, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        store = CosmosWorkflowStore(
+            PrivateWorkflowContainer(endpoint, credential, document_id="cyber-review"),
+            [UTILITY], document_id="cyber-review")
+        cyber = create_cyber_review_app(settings, CyberReview(store, context), grants)
+        app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/cyber-review": cyber.wsgi_app})
     return app
