@@ -806,10 +806,26 @@ def compatible_demo_sources(previous):
          "scripts/replacement_guest.py"], cwd=lifecycle.ROOT, capture_output=True,
         text=True, timeout=15, check=True)
     changed = set(result.stdout.splitlines())
-    if changed - {"infra/evidence-app.bicep", "infra/evidence-rollout.bicep"}:
+    # These inputs are not consumed by any replacement/startup template.
+    non_site_inputs = {
+        "config/demo-configuration-editors.json", "config/demo-cyber-reviewers.json",
+        "config/monitoring-agent.json", "config/cyber-impact-agent.json",
+        "config/workspace-query-access.json",
+        "infra/detections/firewall-ot-denials.kql", "infra/detections/hmi-login-failures.kql",
+        "infra/detections/linux-login-failures.kql", "infra/detections/operator-login-failures.kql",
+        "infra/entra/evidence-permissions.bicep", "infra/evidence-app.bicep",
+        "infra/evidence-permissions.bicep", "infra/evidence-read-access.bicep",
+        "infra/evidence-rollout.bicep", "infra/monitoring-foundation.bicep",
+        "infra/monitoring-knowledge-read.bicep", "infra/monitoring-knowledge-role.bicep",
+        "infra/monitoring-services.bicep", "infra/monitoring-store.bicep",
+        "infra/security-configuration.bicep", "infra/security-detections.bicep",
+        "infra/utility-configuration-store.bicep", "infra/utility-configuration.bicep",
+        "infra/workspace-query-access.bicep", "infra/workspace.bicep",
+    }
+    if changed - non_site_inputs:
         raise ValueError("Replacement/firewall/bootstrap changes require a separate upgrade review")
     return {"fromSourceSha": previous["sourceSha"], "toSourceSha": source(),
-            "portalOnlyTemplateChanges": sorted(changed)}
+            "nonSiteInputChanges": sorted(changed)}
 
 
 def additional_commands_closed(azure, binding):

@@ -722,13 +722,29 @@ def test_watchdog_persists_failed_cleanup_after_existing_retry_bound(plan, tmp_p
     assert list(tmp_path.glob("*-watchdog-parking-failed.json"))
 
 
-@pytest.mark.parametrize("changed", ["infra/replacement-machines.bicep", "scripts/vm_bootstrap.py"])
+@pytest.mark.parametrize("changed", [
+    "infra/replacement-machines.bicep", "scripts/vm_bootstrap.py",
+    "infra/firewall-service.bicep", "infra/secret-role.bicep",
+    "infra/target-profile.bicep", "config/environment.json", "infra/unknown.bicep",
+])
 def test_demo_adoption_cannot_silently_upgrade_replacement_or_bootstrap(changed, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setattr(recovery.subprocess, "run",
                         lambda *args, **kwargs: SimpleNamespace(stdout=changed + "\n"))
     with pytest.raises(ValueError, match="upgrade review"):
         recovery.compatible_demo_sources({"sourceSha": "a" * 40})
+
+
+def test_demo_adoption_records_only_known_cloud_only_changes(monkeypatch):
+    from types import SimpleNamespace
+    changes = ["config/demo-cyber-reviewers.json", "infra/monitoring-services.bicep",
+               "infra/security-detections.bicep", "infra/workspace.bicep"]
+    monkeypatch.setattr(recovery.subprocess, "run",
+                        lambda *args, **kwargs: SimpleNamespace(stdout="\n".join(changes)))
+    monkeypatch.setattr(recovery, "source", lambda: "b" * 40)
+    result = recovery.compatible_demo_sources({"sourceSha": "a" * 40})
+    assert result == {"fromSourceSha": "a" * 40, "toSourceSha": "b" * 40,
+                      "nonSiteInputChanges": sorted(changes)}
 
 
 def test_measured_latency_cannot_substitute_an_unrelated_cloud_event():

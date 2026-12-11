@@ -536,6 +536,13 @@ Unrestricted KQL authoring and changes to existing native detections remain
 outside these tasks. Tracking does not authorize paid investigations,
 equipment startup, broader permissions or network changes.
 
+For an authorized live test, replacement-window adoption now records an explicit
+allowlist of cloud-only configuration, workspace, detection and portal changes.
+Those files are not consumed by the existing site startup templates. Changes to
+site/bootstrap, firewall, secret-role, tenant/subscription or environment inputs,
+and unknown infrastructure files, still require a separate upgrade review.
+This does not deploy cloud changes or relax the parking and identity checks.
+
 Component assignments below identify logical components to extend/build, not
 claims that those components are deployed. Concrete hosting/provider choices
 remain subject to implementation review.
