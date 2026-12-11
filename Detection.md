@@ -6,6 +6,57 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
+## Use cases
+
+### UC-01: Suspicious HMI access - did it affect plant operations?
+
+**Selected POC test target for December 11, 2026; not yet accepted end to end.**
+Demonstrate one security incident from detection through investigation, human
+review, plant-impact assessment and notification. Prioritize this cyber-to-plant
+story rather than two disconnected security and process incidents.
+
+| Stage | What we demonstrate | Evidence of success |
+|---|---|---|
+| 1. Baseline | Capture normal simulated plant operation and verify fresh audit/process collection | Timestamped tank level, flow, pump state and HMI audit |
+| 2. Controlled trigger | Five failed sign-ins to the demo HMI from one reported address within five minutes; no password guessing or control changes | Five distinct failed-login audit records in Log Analytics |
+| 3. Security detection | Existing Sentinel rule identifies the pattern and creates an incident | Actual incident with linked source events; initial security email received |
+| 4. Investigation | Perception investigates the supported incident/alert | Actual native report showing findings, evidence and gaps |
+| 5. Human review | Reviewer approves or rejects the findings and affected-asset mapping | Recorded reviewer, decision and report version |
+| 6. Plant-impact assessment | After approval, Monitoring checks mapped plant telemetry and action audit before/during/after the incident | Cited assessment distinguishing observed impact, no impact observed, or insufficient evidence |
+| 7. Final communication | Show the linked security and operational findings and notify the operator | Case view and received impact-summary email |
+
+**Expected hypothesis, not a predetermined result:** failed access attempts
+occurred, but no operational impact is observed if the collected evidence
+supports that conclusion. Failed sign-ins are not proof of successful intrusion.
+No successful compromise or plant damage is required. Coincident process
+changes do not by themselves establish cyber causation; missing/stale evidence
+must produce an explicit limitation, not a healthy-state claim.
+
+**First readiness gate:** verify that Perception supports the actual
+HMI-derived Sentinel incident/alert and that srvenkat has the required access.
+If unsupported, select a supported benign Target security scenario while
+preserving the same end-to-end objective; do not substitute a fabricated report.
+Collection freshness, reviewed asset mappings, policy/context publication,
+review/impact integration and notification delivery must also be ready.
+Rejection at human review must not dispatch plant-impact assessment.
+If a stage is blocked, report partial progress, not end-to-end success.
+
+**Work backwards from the final case and received notification:** establish
+the required output/evidence, implement the approved-report-to-impact handoff,
+verify actual native investigation compatibility, then prepare the repeatable
+trigger and initial notification. Initial security delivery must not wait for
+Perception or plant-impact assessment.
+
+**Tracking:** CYB-01 covers incident routing and initial security notification;
+CYB-02 covers native investigation; CYB-03 covers human review and approved
+handoff; MON-07 covers plant-impact assessment; MON-06 covers linked impact
+notification; MON-08 covers case visibility/acknowledgement; MON-10 records
+end-to-end acceptance.
+
+This defines the test target only. It does not authorize VM startup, event
+generation, paid investigation, broader permissions or equipment changes.
+Equipment control remains human-operated and cloud assessment remains read-only.
+
 ## Step 1: Non-agentic detection and notification
 
 **Source -> deterministic rule -> alert -> operator notification.**
