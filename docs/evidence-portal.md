@@ -596,10 +596,37 @@ increment. This is **manual native-report import and authenticated independent
 review**, not a Perception connector, report generator, investigation trigger,
 Monitoring worker or notification sender. The browser case-draft view remains
 stateless and unchanged. The separate security-review screen described below
-is implemented in source; its rollout is still pending. The last independently
-verified deployed revision below is API-only.
+is now deployed on the existing private app.
 
-**December 11 owner-requested deployment:** ready revision
+**December 11 review-screen deployment:** ready revision
+`ca-swutgt-evidence--0000014` runs exact source
+`35360a1cd4c43504bcd1f54329fdb18822e7fe89`, with all jobs passing in
+[Actions run 48883901766](https://github.com/srvenkatms/smwtarget/actions/runs/48883901766).
+Its immutable runtime digest is
+`sha256:ebbdfdbefc26f5c4a91d6d8f95fd405cd736b1bd791d62b58f44baea935fa4c0`.
+CI passed 1594 Python tests (one skipped, nine deselected), all 60 dashboard /
+administration / cyber-review Node tests, and all 13 HMI Node tests; the
+separate actual-OpenPLC, runner-prerequisite and Bicep jobs also succeeded.
+Private DNS/TLS serving, the actual browser screen, four exact-source assets
+and 12 anonymous/method/origin denials were independently verified.
+The existing callback, identity, grants, other settings, resource limits/probes
+and zero-minimum scaling are preserved. Monitoring remains disabled at
+configuration version 0 / agent version 2; all six site VMs remain parked.
+There was no report submission, human source approval, native investigation,
+impact dispatch or email. Authenticated real-report acceptance is still absent.
+
+The initial readback guard stopped because Azure returned HTTP ingress's
+previously admitted, non-TCP `exposedPort` default as `null` instead of `0`.
+Read-only reconciliation verified that exact previewed normalization and all
+other protected settings, then confirmed revision readiness; the deployment
+was **not repeated**. Two HTTPS verification attempts also timed out before
+recovery; an internal listener check and fresh private-client request returned
+200, followed by the complete successful boundary check. No latency guarantee
+or timeout root cause is claimed. New operator receipts are in
+`.local/cyber-review-ui-deploy-20261211/`; they are ignored local artifacts,
+not guaranteed in a fresh clone.
+
+**Earlier December 11 API-only deployment:** ready revision
 `ca-swutgt-evidence--0000013` runs exact source
 `3d82071688fcc5f0215e919eb5713bf07430792e`, validated by all jobs in
 [Actions run 48861749208](https://github.com/srvenkatms/smwtarget/actions/runs/48861749208).
