@@ -589,13 +589,38 @@ context version is published or activated. Image admission now also compares
 `seed/context.json` with the successful immutable build source; changing the
 candidate requires a newly tested/admitted image, not receipt rebinding.
 
-## UC-01 native-export review gate: API-only, not deployed
+## UC-01 native-export review gate: API-only
 
 `cyber_review.py` and `cyber_review_api.py` implement the first durable CYB-03
 increment. This is **manual native-report import and authenticated independent
 review**, not a Perception connector, report generator, investigation trigger,
 Monitoring worker or notification sender. The browser case-draft view remains
 stateless and unchanged; this increment has no review UI.
+
+**December 11 owner-requested deployment:** ready revision
+`ca-swutgt-evidence--0000013` runs exact source
+`3d82071688fcc5f0215e919eb5713bf07430792e`, validated by all jobs in
+[Actions run 48861749208](https://github.com/srvenkatms/smwtarget/actions/runs/48861749208).
+Its immutable runtime digest is
+`sha256:a26384f7c99c630c4fa80d8874c5f2c128be945725941d191940a174a01f660b`.
+Guarded Bicep what-if admitted only the existing Container App update.
+Independent readback preserved identity, private ingress, all existing
+environment values semantically, resource limits/probes and scaling.
+The existing Monitoring runtime remains disabled at configuration version 0,
+agent version 2 and minimum replicas 0. No new Azure role, Perception
+investigation, policy/source approval, notification or VM startup occurred.
+All six existing site VMs were independently rechecked as deallocated.
+
+The explicit app-only grants in `config/demo-cyber-reviewers.json` admit
+the existing admin to view/submit and srvenkat to view/review for
+`utility-demo-001` only. These are separate cyber grants, not implicit
+configuration permissions. Live VPN/private-DNS/TLS serving, exact-source
+unchanged UI assets and ten anonymous/method/origin boundary checks passed.
+**Authenticated real-report review and downstream acceptance remain
+unverified.** Local operator receipts are in
+`.local/cyber-review-deploy-20261211/`; these ignored artifacts are not
+guaranteed in a fresh clone. Native human-source attestation and reviewed
+source bindings remain mandatory, not bypassed by deployment.
 
 The optional `cyberReviewAssignments` object in `infra/evidence-rollout.bicep`
 and `infra/evidence-app.bicep` becomes
@@ -663,7 +688,7 @@ Cosmos document limits; capacity exhaustion retains history and fails
 explicitly rather than evicting evidence.
 
 **Still required:** actual native investigation and report; authorized source
-review/publication; first deployed authenticated review; supported incident
+review/publication; first authenticated real-report review; supported incident
 routing and independent initial security email; a consumer that validates and
 deduplicates this handoff, retrieves before/during/after process and action
 evidence, runs the approved Monitoring assessment and sends the linked final
