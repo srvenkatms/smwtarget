@@ -383,7 +383,8 @@ def from_environment():
             utilities, publication_enabled=publishing,
             **({"monitoring_supported": True} if runtime_settings and runtime_settings.get("agentVersion") else {}))
         admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
-                                 cloud_publication=publishing, base_path="/administration")
+                                 cloud_publication=publishing, base_path="/administration",
+                                 cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
         app.config["UTILITY_ADMIN_ENABLED"] = True
         if monitoring == "true":
@@ -422,4 +423,5 @@ def from_environment():
             [UTILITY], document_id="cyber-review")
         cyber = create_cyber_review_app(settings, CyberReview(store, context), grants)
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/cyber-review": cyber.wsgi_app})
+        app.config["CYBER_REVIEW_ENABLED"] = True
     return app

@@ -87,6 +87,9 @@ def test_report_replacement_invalidates_review_and_stale_review_cannot_authorize
     replaced = workflow.submit(ACTOR, reviewed["revision"], changed)
     assert replaced["review"] is None and replaced["handoff"] is None
     assert len(replaced["versions"]) == 2 and len(replaced["audit"]) == 3
+    assert replaced["audit"][1]["note"] == reviewed["review"]["note"]
+    assert replaced["audit"][1]["nativeSourceCheckedByReviewer"] is True
+    assert replaced["audit"][1]["verificationMethod"] == "human-attestation-not-api-verification"
     with pytest.raises(CyberReviewConflict):
         approve(workflow, saved)
     with pytest.raises(CyberReviewDenied):
@@ -262,6 +265,60 @@ def test_authenticated_api_cannot_bypass_review_scope_revision_or_same_origin():
     assert workflow.read(INCIDENT)["review"]["reviewer"] == APPROVER
 
 
+def test_actor_and_asset_metadata_require_separate_grants_and_cannot_publish_or_create_cases():
+    client, workflow, _, actor = api_fixture()
+    origin = settings().origin
+    headers = {"Authorization": "Bearer fixture-token"}
+    path = f"/api/utilities/{UTILITY}/configuration/2"
+    assert client.get("/api/access", base_url=origin).status_code == 401
+    assert client.get(path, base_url=origin).status_code == 401
+    access = client.get("/api/access", base_url=origin, headers=headers)
+    assert access.json == {"actorId": ACTOR, "utilityId": UTILITY, "permissions": ["view", "submit"]}
+    selected = client.get(path, base_url=origin, headers=headers)
+    assert selected.status_code == 200 and selected.json["configurationVersion"] == 2
+    assert [asset["id"] for asset in selected.json["assets"]] == ["tank-01"]
+    assert selected.json["workspaceId"] == WORKSPACE
+    assert workflow.store.read(UTILITY)["cases"] == {}
+    assert client.get(path.replace(UTILITY, "utility-02"), base_url=origin, headers=headers).status_code == 403
+    assert client.get(path + "?version=1", base_url=origin, headers=headers).status_code == 400
+    actor["id"] = UNKNOWN
+    assert client.get("/api/access", base_url=origin, headers=headers).status_code == 403
+    assert client.get(path, base_url=origin, headers=headers).status_code == 403
+
+
+def test_missing_case_is_distinct_from_a_broken_persistence_contract(monkeypatch):
+    client, workflow, _, _ = api_fixture()
+    path = f"/api/utilities/{UTILITY}/cases/{INCIDENT}"
+    headers = {"Authorization": "Bearer fixture-token"}
+    assert client.get(path, base_url=settings().origin, headers=headers).status_code == 404
+    monkeypatch.setattr(workflow.store, "read", lambda _: {})
+    assert client.get(path, base_url=settings().origin, headers=headers).status_code == 503
+
+
+def test_asset_selection_and_submission_both_reject_missing_monitored_tag_mappings():
+    workflow, packet, container, context, _ = setup_review()
+    original = context.read
+    def missing_mapping(utility, version):
+        value = original(utility, version)
+        value["mappingGaps"].append({"assetId": "tank-01", "tag": "TankLevel",
+                                     "reason": "missing-reviewed-mapping"})
+        return value
+    context.read = missing_mapping
+    with pytest.raises(CyberReviewDenied, match="No monitored assets"):
+        workflow.configuration(2)
+    with pytest.raises(CyberReviewDenied, match="complete tag mappings"):
+        workflow.submit(ACTOR, 0, packet)
+    assert not container.operations
+
+
+def test_asset_selection_cannot_turn_unreviewed_seed_context_into_authority():
+    workflow, _, container, context, _ = setup_review()
+    context.reviews = {}
+    with pytest.raises(CyberReviewDenied, match="pinned reviewed context"):
+        workflow.configuration(2)
+    assert not container.operations
+
+
 @pytest.mark.parametrize("grant", [
     {ACTOR: {"utility-02": ["view", "review"]}}, {ACTOR: {UTILITY: ["review"]}},
     {ACTOR: {UTILITY: ["view", "publish"]}}, {ACTOR: {UTILITY: ["view", "review", "review"]}},
@@ -332,7 +389,18 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
     app = evidence_api.from_environment()
     assert app.config["MONITORING_RUNTIME"] is None
     client, origin = app.test_client(), settings().origin
-    assert client.get("/administration/admin-config", base_url=origin).status_code == 200
+    config = client.get("/administration/admin-config", base_url=origin)
+    assert config.status_code == 200 and config.json["cyberReviewEnabled"] is True
+    assert config.json["redirectUri"] == origin + "/administration/"
+    shell = client.get("/administration/", base_url=origin)
+    assert shell.status_code == 200 and b'id="security-review"' in shell.data
+    assert b'/administration/static/cyber_review.js' in shell.data
+    assert b"script-src 'self'" in shell.headers["Content-Security-Policy"].encode()
+    assert client.get("/administration/static/cyber_review.js", base_url=origin).status_code == 200
+    assert b'/administration/#security-review' in client.get("/", base_url=origin).data
+    assert client.get("/cyber-review/api/access", base_url=origin).status_code == 401
+    assert client.get("/cyber-review/api/access", base_url=origin,
+                      headers={"Authorization": "Bearer " + token()}).json["actorId"] == ACTOR
     now = datetime.now(timezone.utc)
     packet.update(activityStart=(now - timedelta(minutes=10)).isoformat(),
                   activityEnd=(now - timedelta(minutes=5)).isoformat())
@@ -345,6 +413,9 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
     monkeypatch.delenv("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS")
     disabled = evidence_api.from_environment().test_client()
     assert disabled.get(path + "/" + INCIDENT, base_url=origin).status_code == 404
+    assert disabled.get("/administration/admin-config", base_url=origin).json["cyberReviewEnabled"] is False
+    assert b'id="security-review"' not in disabled.get("/administration/", base_url=origin).data
+    assert b'/administration/#security-review' not in disabled.get("/", base_url=origin).data
 
 
 def test_production_wiring_rejects_cyber_opt_in_without_reviewed_context(monkeypatch):

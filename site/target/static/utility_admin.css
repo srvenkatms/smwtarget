@@ -77,3 +77,4 @@ main > details { margin: 1rem 0 1rem 244px; }
   .utility-bar button { justify-self: start; }
   .save-bar { padding: .75rem; }
 }
+.cyber-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32rem; overflow: auto; }

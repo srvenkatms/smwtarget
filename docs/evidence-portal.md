@@ -589,13 +589,15 @@ context version is published or activated. Image admission now also compares
 `seed/context.json` with the successful immutable build source; changing the
 candidate requires a newly tested/admitted image, not receipt rebinding.
 
-## UC-01 native-export review gate: API-only
+## UC-01 native-export review gate
 
 `cyber_review.py` and `cyber_review_api.py` implement the first durable CYB-03
 increment. This is **manual native-report import and authenticated independent
 review**, not a Perception connector, report generator, investigation trigger,
 Monitoring worker or notification sender. The browser case-draft view remains
-stateless and unchanged; this increment has no review UI.
+stateless and unchanged. The separate security-review screen described below
+is implemented in source; its rollout is still pending. The last independently
+verified deployed revision below is API-only.
 
 **December 11 owner-requested deployment:** ready revision
 `ca-swutgt-evidence--0000013` runs exact source
@@ -621,6 +623,42 @@ unverified.** Local operator receipts are in
 `.local/cyber-review-deploy-20261211/`; these ignored artifacts are not
 guaranteed in a fresh clone. Native human-source attestation and reviewed
 source bindings remain mandatory, not bypassed by deployment.
+
+### Security report review screen
+
+When cyber review is enabled, the dashboard links **Security report review**
+to `/administration/#security-review`. This is a separate review section, not
+the equipment-configuration form. It reuses that page's existing delegated
+sign-in, in-memory token and registered `/administration/` callback; no new
+redirect URI, scope, role or actor grant is needed. The fixed review anchor is
+the only additional accepted post-login destination. The screen also requires
+the existing administration assignment; API cyber assignments remain separate
+and are checked on every cyber request, not inferred from that assignment.
+
+Open an actual Sentinel incident GUID first. A genuine missing-case response
+allows a new import; broken storage/source contracts do not masquerade as an
+empty case. Submitters load a specific published policy version to select only
+monitored assets with reviewed HMI relationship paths and complete reviewed tag
+mappings. Unpublished policy or unreviewed seed context remains an explicit
+blocker. Loading choices does not approve any source or produce a health result.
+
+Import an actual UTF-8 native Markdown export or paste report text, enter the
+actual Defender/native-session identifiers and UTC window, and save explicitly.
+File imports reject malformed UTF-8 and preserve BOM/line-ending bytes until
+the user edits the text. Report and asset-label content is displayed literally;
+Markdown links, images and HTML are never executed or fetched. The screen shows
+the exact saved version/hash, binding, actor/time and bounded history.
+
+A different assigned reviewer can reject, or attest to checking the native
+sources and approve that exact saved version. Unsaved report edits disable
+review; stale or uncertain writes preserve edits and require explicit reload,
+without automatic retry. New audit decisions retain their note and
+source-check attestation across later report versions; older records without
+those fields are not backfilled. Logout and rejected/expired authentication
+clear report text, notes and identifiers as well as action controls.
+**Check approved handoff readiness** only reads the revalidated ready packet:
+impact remains **not-performed**, notification **not-sent**. No fixture report,
+source approval, paid investigation or live acceptance is implied by this UI.
 
 The optional `cyberReviewAssignments` object in `infra/evidence-rollout.bicep`
 and `infra/evidence-app.bicep` becomes
@@ -652,6 +690,8 @@ Tokens and reports must not be put in URLs or committed to the repository.
 
 | API | Required cyber grant | Contract |
 |---|---|---|
+| GET `/api/access` | `view` | Authenticated actor, exact utility and explicit action grants; not an authority grant |
+| GET `/api/utilities/utility-demo-001/configuration/{version}` | `view` | Independently published policy/context binding and eligible monitored assets; no source approval or case write |
 | POST `/api/utilities/utility-demo-001/cases` | `submit` | Exact fields `expectedRevision` and `report`; revision 0 creates a case keyed by its Sentinel incident GUID |
 | GET `/api/utilities/utility-demo-001/cases/{incidentGuid}` | `view` | Saved versions, packet/report hashes, source binding, decision and bounded audit history |
 | POST `/api/utilities/utility-demo-001/cases/{incidentGuid}/review` | `review` | Exact fields `expectedRevision`, `packetSha256`, `decision` (`approve`/`reject`), `note`, `nativeSourceChecked` |
@@ -668,7 +708,8 @@ bytes; it is not interpreted as instructions or rendered as executable HTML.
 The server binds the packet to its configured workspace, an independently
 published policy's version/hash and a pinned reviewed context's version/hash.
 Each selected asset must be a monitored policy asset connected to actual
-`hmi-01` through relationships present in both that policy and reviewed context.
+`hmi-01` through relationships present in both that policy and reviewed context,
+with no missing monitored-tag mappings.
 Connectivity admits an association for human assessment, not an assertion of
 impact or causation. The existing seed context alone cannot satisfy approval.
 Policy/context availability and mapping are checked again on approval and

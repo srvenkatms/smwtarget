@@ -1,0 +1,67 @@
+<section id="security-review" class="card" aria-labelledby="cyber-title">
+  <p class="eyebrow">UC-01 / SECURITY REPORT REVIEW</p>
+  <h2 id="cyber-title">Review a security investigation</h2>
+  <p>Import an actual Perception Markdown report, link its incident and reviewed plant assets,
+    then ask a different authorized person to approve or reject it.</p>
+  <p class="notice"><strong>Review only.</strong> Approval prepares a handoff; it does not run
+    Perception, assess plant impact, send email or change equipment. Manual report provenance
+    is human-attested, not verified by an agent API. Failed sign-ins alone do not prove compromise.</p>
+  <button id="cyber-sign-in" type="button">Sign in for security review</button>
+  <button id="cyber-sign-out" type="button" hidden>Clear this page session</button>
+  <p id="cyber-status" role="status" aria-live="polite">Sign in using the page's existing administration access.</p>
+  <form id="cyber-open-form">
+    <fieldset id="cyber-open" disabled>
+      <legend>Open a saved case</legend>
+      <label>Sentinel incident GUID <input id="cyber-case-id" maxlength="36" required></label>
+      <button id="cyber-load" type="submit">Load saved case</button>
+      <p class="help">Use the actual Target Sentinel incident GUID, not its display number.
+        No case list, native report retrieval or automatic incident creation is implied.</p>
+    </fieldset>
+  </form>
+  <form id="cyber-submit-form">
+    <fieldset id="cyber-submit" disabled>
+      <legend>Import or revise a native report</legend>
+      <div class="grid">
+        <label>Published utility settings version <input id="cyber-configuration" type="number" min="1" max="2147483647" required></label>
+        <button id="cyber-assets-load" type="button">Load reviewed plant assets</button>
+      </div>
+      <p id="cyber-mapping" class="help">A published policy and pinned reviewed context are required.
+        Draft or seed mappings cannot authorize a report.</p>
+      <div id="cyber-assets"></div>
+      <div class="grid">
+        <label>Defender incident or alert ID <input id="cyber-defender" maxlength="128" required></label>
+        <label>Native Perception session ID <input id="cyber-session" maxlength="128" required></label>
+        <label>Activity start (UTC, ISO 8601) <input id="cyber-start" placeholder="YYYY-MM-DDTHH:MM:SSZ" required></label>
+        <label>Activity end (UTC, ISO 8601) <input id="cyber-end" placeholder="YYYY-MM-DDTHH:MM:SSZ" required></label>
+      </div>
+      <p class="help">Use actual source identifiers and a window up to one hour within the last 30 days.
+        The Sentinel GUID is not a substitute for the Defender investigation input.</p>
+      <label>Native Markdown export <input id="cyber-file" type="file" accept=".md,text/markdown,text/plain"></label>
+      <label>Report text <textarea id="cyber-markdown" rows="12" required></textarea></label>
+      <p class="help">Up to 64000 UTF-8 bytes. Text is displayed literally, never executed or rendered as HTML.
+        For a new case, enter its Sentinel GUID above. For a revision, load the saved case first.</p>
+      <button id="cyber-save" type="submit" disabled>Save report for independent review</button>
+    </fieldset>
+  </form>
+  <section id="cyber-saved" hidden aria-labelledby="cyber-saved-heading">
+    <h3 id="cyber-saved-heading">Saved report - read-only</h3>
+    <p id="cyber-summary"></p>
+    <pre id="cyber-binding" class="cyber-text"></pre>
+    <pre id="cyber-report" class="cyber-text"></pre>
+    <details><summary>Report versions</summary><div id="cyber-versions"></div></details>
+    <details><summary>Recorded review and submission history</summary><ol id="cyber-audit"></ol></details>
+  </section>
+  <form id="cyber-review-form">
+    <fieldset id="cyber-review" disabled>
+      <legend>Independent human decision</legend>
+      <p id="cyber-review-help">Load the saved version before reviewing.</p>
+      <label>Decision <select id="cyber-decision"><option value="reject">Reject</option><option value="approve">Approve</option></select></label>
+      <label>Review note <textarea id="cyber-note" rows="3" maxlength="2000" required></textarea></label>
+      <label><input id="cyber-attested" type="checkbox"> I checked the actual incident, native session,
+        report export and plant-asset mapping in the source systems.</label>
+      <button id="cyber-decide" type="submit">Record decision on this exact saved version</button>
+    </fieldset>
+  </form>
+  <button id="cyber-handoff-load" type="button" disabled>Check approved handoff readiness</button>
+  <pre id="cyber-handoff" class="cyber-text"></pre>
+</section>

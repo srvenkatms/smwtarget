@@ -7,7 +7,7 @@ from flask import Flask, abort, g, jsonify, request
 import jwt
 
 from .case_handoff import unique_fields
-from .cyber_review import CyberReviewConflict, CyberReviewDenied, checked_assignments
+from .cyber_review import CyberReviewConflict, CyberReviewDenied, CyberReviewNotFound, checked_assignments
 from .evidence import UTILITY, invalid_constant
 from .evidence_api import EntraReader
 from .monitoring_state import WorkflowCapacity, WorkflowConflict, WorkflowUnavailable
@@ -77,6 +77,7 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None):
     @app.errorhandler(WorkflowUnavailable)
     @app.errorhandler(AzureError)
     @app.errorhandler(RuntimeError)
+    @app.errorhandler(KeyError)
     def unavailable(error):
         LOG.exception("Cyber-review source or private persistence unavailable")
         return jsonify(error="Cyber-review source/storage unavailable; no handoff authorized"), 503
@@ -88,9 +89,9 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None):
         LOG.warning("Invalid cyber-review request or source contract; content not logged")
         return jsonify(error="Invalid cyber-review input or source contract"), 400
 
-    @app.errorhandler(KeyError)
+    @app.errorhandler(CyberReviewNotFound)
     def missing(error):
-        return jsonify(error="Case or required source field is unavailable"), 404
+        return jsonify(error=str(error)), 404
 
     def assigned(utility, permission):
         if utility != UTILITY or permission not in grants[g.actor].get(utility, ()):
@@ -103,6 +104,15 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None):
                            object_pairs_hook=unique_fields, parse_constant=invalid_constant)
         fields(value, expected)
         return value
+
+    @app.get("/api/access")
+    def access():
+        return jsonify(actorId=g.actor, utilityId=UTILITY, permissions=list(grants[g.actor][UTILITY]))
+
+    @app.get("/api/utilities/<utility>/configuration/<int:version>")
+    def configuration(utility, version):
+        assigned(utility, "view")
+        return jsonify(workflow.configuration(version))
 
     @app.get("/api/utilities/<utility>/cases/<case_id>")
     def read(utility, case_id):

@@ -19,6 +19,10 @@ class CyberReviewConflict(RuntimeError):
     """A user revision conflict, not a retryable Cosmos ETag conflict."""
 
 
+class CyberReviewNotFound(LookupError):
+    pass
+
+
 def checked_assignments(value):
     if not isinstance(value, dict) or not value:
         raise ValueError("Explicit cyber-review assignments required")
@@ -44,7 +48,7 @@ class CyberReview:
         self.workspace = canonical_guid(context.workspace)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
-    def _binding(self, version, asset_ids):
+    def _scope(self, version):
         joined = self.context.read(UTILITY, version)
         published = joined["configuration"]
         policy = validate_configuration(published["configuration"], UTILITY)
@@ -61,10 +65,8 @@ class CyberReview:
                 or not re.fullmatch(r"[a-f0-9]{64}", reference["contentSha256"])):
             raise CyberReviewDenied("Independently published policy and pinned reviewed context are required")
         assets = {asset["id"]: asset for asset in policy["assets"]}
-        if (assets.get("hmi-01", {}).get("type") != "HMI" or not asset_ids
-                or len(set(asset_ids)) != len(asset_ids)
-                or any(asset not in assets or not assets[asset]["limits"] for asset in asset_ids)):
-            raise CyberReviewDenied("Select unique monitored assets and configure the actual hmi-01 source")
+        if assets.get("hmi-01", {}).get("type") != "HMI":
+            raise CyberReviewDenied("Configure the actual hmi-01 source in the reviewed policy")
         # A reviewed relationship path admits association, never cyber causation.
         reviewed = {(link["source"], link["type"], link["target"])
                     for link in joined["context"]["relationships"]}
@@ -78,11 +80,29 @@ class CyberReview:
                     reachable.update((source, target))
             if len(reachable) == before:
                 break
+        reachable -= {gap["assetId"] for gap in joined["mappingGaps"]}
+        binding = {"workspaceId": self.workspace, "configurationVersion": version,
+                   "configurationSha256": published["contentSha256"],
+                   "contextVersion": reference["version"], "contextSha256": reference["contentSha256"]}
+        return assets, reachable, binding
+
+    def _binding(self, version, asset_ids):
+        assets, reachable, binding = self._scope(version)
+        if (not asset_ids or len(set(asset_ids)) != len(asset_ids)
+                or any(asset not in assets or not assets[asset]["limits"] for asset in asset_ids)):
+            raise CyberReviewDenied("Select unique monitored assets from the reviewed policy")
         if any(asset not in reachable for asset in asset_ids):
-            raise CyberReviewDenied("Every selected asset requires a reviewed relationship path from hmi-01")
-        return {"workspaceId": self.workspace, "configurationVersion": version,
-                "configurationSha256": published["contentSha256"],
-                "contextVersion": reference["version"], "contextSha256": reference["contentSha256"]}
+            raise CyberReviewDenied("Every selected asset requires a reviewed relationship path from hmi-01 and complete tag mappings")
+        return binding
+
+    def configuration(self, version):
+        integer(version, 1, 2_147_483_647)
+        assets, reachable, binding = self._scope(version)
+        eligible = [deepcopy(asset) for key, asset in sorted(assets.items())
+                    if key in reachable and asset["limits"]]
+        if not eligible:
+            raise CyberReviewDenied("No monitored assets have a reviewed HMI relationship path")
+        return {"utilityId": UTILITY, **binding, "assets": eligible}
 
     def _packet(self, value):
         fields(value, "sentinelIncidentId defenderIncidentId nativeSessionId activityStart activityEnd "
@@ -110,7 +130,10 @@ class CyberReview:
 
     def read(self, case_id):
         canonical_guid(case_id)
-        return deepcopy(self.store.read(UTILITY)["cases"][case_id])
+        cases = self.store.read(UTILITY)["cases"]
+        if case_id not in cases:
+            raise CyberReviewNotFound("The requested case has not been submitted")
+        return deepcopy(cases[case_id])
 
     def submit(self, actor, expected_revision, value):
         canonical_guid(actor)
@@ -183,7 +206,9 @@ class CyberReview:
                                if decision == "approve" else None)
             case["revision"] += 1
             case["audit"].append({"action": decision, "actor": actor, "at": now,
-                                  "packetSha256": packet_sha256})
+                                  "packetSha256": packet_sha256, "note": note,
+                                  "nativeSourceCheckedByReviewer": source_checked,
+                                  "verificationMethod": "human-attestation-not-api-verification"})
         saved = self.store.mutate(UTILITY, record)
         return deepcopy(saved["cases"][case_id])
 

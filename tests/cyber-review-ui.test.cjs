@@ -1,0 +1,226 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {createHash} = require("node:crypto");
+const {create, validateCase} = require("../site/target/static/cyber_review.js");
+const utility = "utility-demo-001", id = "a0000000-0000-4000-8000-000000000001";
+const author = "b0000000-0000-4000-8000-000000000001";
+const reviewer = "b0000000-0000-4000-8000-000000000002";
+const digest = value => createHash("sha256").update(value).digest("hex");
+const settle = () => new Promise(resolve => setImmediate(resolve));
+function fixture() {
+  const report = "# FIXTURE, NOT LIVE\n<script>alert('untrusted')</script>\r\n![image](https://invalid.test/image)\r\n";
+  return {id, utilityId: utility, revision: 1, review: null, handoff: null, audit: [],
+    versions: [{version: 1, submittedBy: author, submittedAt: "2026-12-11T18:00:00Z", packetSha256: "a".repeat(64),
+      packet: {sentinelIncidentId: id, defenderIncidentId: "12345", nativeSessionId: "fixture-not-live",
+        activityStart: "2026-12-11T17:00:00Z", activityEnd: "2026-12-11T17:10:00Z",
+        reportMarkdown: report, reportSha256: digest(report), assetIds: ["tank-01"], configurationVersion: 2,
+        binding: {workspaceId: "c0000000-0000-4000-8000-000000000001", configurationVersion: 2,
+          configurationSha256: "b".repeat(64), contextVersion: "1.0.0", contextSha256: "c".repeat(64)}}}]};
+}
+function dom() {
+  const nodes = new Map();
+  function node(tag = "div", id = "") {
+    let value = "";
+    return {tag, id, textContent: "", children: [], events: {}, hidden: false, disabled: false, checked: false, files: [],
+      get value() { return value; },
+      set value(next) { value = id === "cyber-markdown" ? String(next).replace(/\r\n/g, "\n") : String(next); },
+      set innerHTML(_) { throw new Error("Untrusted HTML rendering is forbidden."); },
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      addEventListener(name, callback) { this.events[name] = callback; }};
+  }
+  const e = name => {
+    const id = "cyber-" + name;
+    if (!nodes.has(id)) nodes.set(id, node("div", id));
+    return nodes.get(id);
+  };
+  return {e, document: {getElementById: id => e(id.slice(6)), createElement: node}};
+}
+async function browser(options = {}) {
+  const {e, document} = dom();
+  const state = {value: fixture(), actor: options.actor || reviewer,
+    permissions: options.permissions || ["view", "review"], calls: [], intercept: null, discard: true};
+  async function api(path, body) {
+    state.calls.push({path, body});
+    if (state.intercept) {
+      const response = state.intercept(path, body);
+      if (response !== undefined) return response;
+    }
+    if (path.endsWith("/api/access"))
+      return {actorId: state.actor, utilityId: utility, permissions: state.permissions};
+    if (path.includes("/configuration/"))
+      return {utilityId: utility, ...fixture().versions[0].packet.binding,
+        assets: [{id: "tank-01", label: "<img src=x onerror=alert(1)>", type: "Tank", limits: []}]};
+    if (!state.value && !body) throw Object.assign(new Error("Case unavailable"), {status: 404});
+    if (path.endsWith("/review")) {
+      state.value.review = {decision: body.decision, reviewer: state.actor, reviewedAt: "2026-12-11T18:30:00Z",
+        packetSha256: body.packetSha256, note: body.note, nativeSourceCheckedByReviewer: body.nativeSourceChecked,
+        verificationMethod: "human-attestation-not-api-verification"};
+      state.value.handoff = body.decision === "approve" ? {
+        id: "handoff-fixture", status: "ready-not-dispatched", packetSha256: body.packetSha256} : null;
+      state.value.revision += 1;
+    } else if (path.endsWith("/handoff"))
+      return {utilityId: utility, caseId: id, handoff: structuredClone(state.value.handoff),
+        impactAssessment: "not-performed", notification: "not-sent"};
+    else if (body) {
+      state.value = {id, utilityId: utility, revision: (state.value?.revision || 0) + 1,
+        versions: [...(state.value?.versions || []), {version: (state.value?.versions.length || 0) + 1,
+          submittedBy: state.actor, submittedAt: "2026-12-11T18:00:00Z",
+          packetSha256: "d".repeat(64), packet: {...body.report, reportSha256: digest(body.report.reportMarkdown),
+            binding: fixture().versions[0].packet.binding}}],
+        review: null, handoff: null, audit: []};
+    }
+    return structuredClone(state.value);
+  }
+  const panel = create(document, api, {
+    signIn() {}, signOut() { panel.clear(); }, confirmDiscard: () => state.discard,
+  });
+  await panel.connect();
+  async function fire(name, event = "click") {
+    e(name).events[event]({preventDefault() {}});
+    await settle();
+  }
+  async function load() {
+    e("case-id").value = id;
+    await fire("open-form", "submit");
+  }
+  return {e, state, panel, fire, load};
+}
+test("the actual controller shows literal malicious Markdown and rejects foreign or dispatched responses", async () => {
+  const b = await browser(); await b.load();
+  assert.equal(b.e("report").textContent, fixture().versions[0].packet.reportMarkdown);
+  assert.match(b.e("binding").textContent, /"configurationVersion": 2/);
+  assert.equal(b.e("review").disabled, false);
+  assert.throws(() => validateCase({...fixture(), utilityId: "utility-02"}, id));
+  assert.throws(() => validateCase({...fixture(), handoff: {status: "dispatched"}}, id));
+});
+test("new cases require an explicit missing-case read and deliberate reviewed-asset selection", async () => {
+  const b = await browser({actor: author, permissions: ["view", "submit"]});
+  b.state.value = null;
+  await b.load();
+  assert.match(b.e("status").textContent, /No saved case exists/);
+  b.e("configuration").value = "2";
+  await b.fire("assets-load");
+  assert.equal(b.e("assets").children[0].children[0].checked, false);
+  await b.fire("submit-form", "submit");
+  assert.equal(b.state.calls.filter(call => call.body).length, 0);
+  b.e("assets").children[0].children[0].checked = true;
+  b.e("markdown").value = "Actual-fixture export entered explicitly";
+  const packet = fixture().versions[0].packet;
+  for (const [field, key] of [["defender", "defenderIncidentId"], ["session", "nativeSessionId"],
+    ["start", "activityStart"], ["end", "activityEnd"]]) b.e(field).value = packet[key];
+  await b.fire("submit-form", "submit");
+  assert.equal(b.state.calls.find(call => call.body).body.expectedRevision, 0);
+  assert.match(b.e("status").textContent, /Report saved/);
+});
+test("submitters cannot self-review even when a forged UI event is delivered", async () => {
+  const b = await browser({actor: author, permissions: ["view", "submit", "review"]}); await b.load();
+  assert.equal(b.e("review").disabled, true);
+  b.e("decision").value = "approve"; b.e("attested").checked = true; b.e("note").value = "Fixture self review";
+  await b.fire("review-form", "submit");
+  assert.equal(b.state.calls.filter(call => call.body).length, 0);
+  assert.match(b.e("status").textContent, /independent reviewer/);
+});
+test("source attestation gates approval, not rejection; readiness never dispatches impact or notification", async () => {
+  const b = await browser(); await b.load();
+  b.e("decision").value = "approve"; b.e("note").value = "Fixture independent source review";
+  await b.fire("review-form", "submit");
+  assert.equal(b.state.calls.filter(call => call.body).length, 0);
+  b.e("attested").checked = true;
+  await b.fire("review-form", "submit");
+  const request = b.state.calls.find(call => call.body);
+  assert.equal(request.body.expectedRevision, 1);
+  assert.equal(request.body.packetSha256, fixture().versions[0].packetSha256);
+  assert.equal(request.body.nativeSourceChecked, true);
+  assert.equal(b.e("handoff").textContent, "");
+  await b.fire("handoff-load");
+  assert.match(b.e("handoff").textContent, /NOT dispatched/);
+  assert.match(b.e("handoff").textContent, /not performed.*not sent/);
+  assert.ok(b.state.calls.every(call => call.path.startsWith("/cyber-review/api/")));
+  const rejected = await browser(); await rejected.load();
+  rejected.e("note").value = "Fixture report provenance not established";
+  await rejected.fire("review-form", "submit");
+  assert.equal(rejected.state.calls.find(call => call.body).body.nativeSourceChecked, false);
+  assert.equal(rejected.e("handoff-load").disabled, true);
+});
+test("stale review conflicts preserve notes, never retry, and require explicit reload", async () => {
+  const b = await browser(); await b.load();
+  b.e("decision").value = "approve"; b.e("attested").checked = true; b.e("note").value = "Preserve my review";
+  b.state.intercept = (_path, body) => body
+    ? Promise.reject(Object.assign(new Error("Selected report version changed"), {status: 409})) : undefined;
+  await b.fire("review-form", "submit");
+  assert.equal(b.e("note").value, "Preserve my review");
+  assert.equal(b.e("attested").checked, false);
+  assert.equal(b.e("review").disabled, true);
+  assert.match(b.e("status").textContent, /Copy edits, then reload/);
+  assert.equal(b.state.calls.filter(call => call.body).length, 1);
+});
+test("a failed explicit reload cannot reactivate a previously loaded review", async () => {
+  const b = await browser(); await b.load();
+  b.state.intercept = path => path.endsWith(id) ? Promise.reject(new Error("Private source unavailable")) : undefined;
+  await b.fire("open-form", "submit");
+  assert.equal(b.e("review").disabled, true);
+  assert.match(b.e("status").textContent, /Private source unavailable/);
+});
+test("logout and changing case selection invalidate in-flight reads without redisplaying reports", async () => {
+  for (const action of ["logout", "change-case"]) {
+    const b = await browser();
+    let finish;
+    b.state.intercept = path => path.endsWith(id) ? new Promise(resolve => { finish = resolve; }) : undefined;
+    await b.load();
+    if (action === "logout") b.panel.clear();
+    else { b.e("case-id").value = "a0000000-0000-4000-8000-000000000002"; await b.fire("case-id", "input"); }
+    finish(fixture()); await settle();
+    assert.equal(b.e("report").textContent, "");
+    assert.equal(b.e("saved").hidden, true);
+    assert.equal(b.e("review").disabled, true);
+  }
+});
+test("reviewed asset options cannot inject HTML, and revisions preserve original CRLF export bytes", async () => {
+  const b = await browser({actor: author, permissions: ["view", "submit"]}); await b.load();
+  assert.notEqual(b.e("markdown").value, fixture().versions[0].packet.reportMarkdown);
+  await b.fire("assets-load");
+  assert.equal(b.e("assets").children[0].children[1].textContent, "<img src=x onerror=alert(1)> (tank-01)");
+  await b.fire("submit-form", "submit");
+  assert.equal(b.state.calls.find(call => call.body).body.report.reportMarkdown, fixture().versions[0].packet.reportMarkdown);
+  assert.equal(b.e("review").disabled, true);
+});
+test("file imports preserve UTF-8 BOM and line endings, reject invalid UTF-8, and never save automatically", async () => {
+  const b = await browser({actor: author, permissions: ["view", "submit"]}); await b.load();
+  await b.fire("assets-load");
+  const bytes = Buffer.from("\ufeff# FIXTURE export\r\nExact bytes\r\n", "utf8");
+  b.e("file").files = [{size: bytes.length, arrayBuffer: async () => bytes}];
+  await b.fire("file", "change");
+  assert.equal(b.state.calls.filter(call => call.body).length, 0);
+  await b.fire("submit-form", "submit");
+  assert.equal(b.state.calls.find(call => call.body).body.report.reportMarkdown, bytes.toString("utf8"));
+  const previous = b.e("markdown").value;
+  b.e("file").files = [{size: 1, arrayBuffer: async () => Buffer.from([255])}];
+  await b.fire("file", "change");
+  assert.equal(b.e("markdown").value, previous);
+  assert.match(b.e("status").textContent, /not valid|encoded data/i);
+});
+test("real edits invalidate source confirmation and cannot be approved as the older saved report", async () => {
+  const b = await browser({permissions: ["view", "submit", "review"]}); await b.load();
+  b.e("attested").checked = true; b.e("markdown").value = "A changed report";
+  await b.fire("markdown", "input");
+  assert.equal(b.e("attested").checked, false);
+  assert.equal(b.e("review").disabled, true);
+  b.state.discard = false;
+  const reads = b.state.calls.length;
+  await b.fire("open-form", "submit");
+  assert.equal(b.state.calls.length, reads);
+  assert.equal(b.e("markdown").value, "A changed report");
+  await b.fire("assets-load"); await b.fire("submit-form", "submit");
+  assert.equal(b.state.calls.find(call => call.body).body.report.reportMarkdown, "A changed report");
+});
+test("logout clears report, notes, identifiers and pending file content, not only buttons", async () => {
+  const b = await browser(); await b.load();
+  b.e("note").value = "Private reviewer note";
+  b.panel.clear();
+  for (const field of ["case-id", "markdown", "note", "file", "defender", "session"])
+    assert.equal(b.e(field).value, "");
+  assert.equal(b.e("binding").textContent, "");
+  assert.equal(b.e("report").textContent, "");
+  assert.equal(b.e("audit").children.length, 0);
+});

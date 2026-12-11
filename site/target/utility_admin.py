@@ -36,7 +36,7 @@ def checked_assignments(assignments):
 
 
 def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=False,
-                     cloud_publication=False, base_path=""):
+                     cloud_publication=False, base_path="", cyber_review_enabled=False):
     """Opt-in administration; publication is explicit and never activates runtime."""
     if cloud_publication and (not cloud_drafts or not getattr(store, "publication_enabled", False)):
         raise ValueError("Cloud publication requires an explicitly enabled cloud store")
@@ -109,13 +109,15 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     def index():
         return render_template("utility_admin.html", admin_base=base_path, cloud_drafts=cloud_drafts,
                                cloud_publication=cloud_publication,
-                               monitoring_supported=getattr(store, "monitoring_supported", False))
+                               monitoring_supported=getattr(store, "monitoring_supported", False),
+                               cyber_review_enabled=cyber_review_enabled)
 
     @app.get("/admin-config")
     def config():
         return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin,
                        scope=f"api://{settings.audience}/Configuration.Manage",
                        publicationScope=publication_scope, runtimeActivation="not-connected",
+                       cyberReviewEnabled=cyber_review_enabled,
                        basePath=base_path, redirectUri=settings.origin + base_path + "/",
                        actions=["create", "save"] if drafts_only else ["create", "save", "restore", "approve", "publish"])
 

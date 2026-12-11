@@ -1,0 +1,273 @@
+"use strict";
+const CyberReviewPanel = (() => {
+  const utility = "utility-demo-001";
+  const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  const hash = /^[a-f0-9]{64}$/;
+  function validateCase(value, id) {
+    if (!value || value.id !== id || value.utilityId !== utility
+        || !Number.isSafeInteger(value.revision) || value.revision < 1
+        || !Array.isArray(value.versions) || !value.versions.length || value.versions.length > 8
+        || !Array.isArray(value.audit) || value.audit.length > 32)
+      throw new Error("Saved case differs from the requested scope.");
+    for (const [index, item] of value.versions.entries()) {
+      const packet = item.packet;
+      if (item.version !== index + 1 || !hash.test(item.packetSha256) || !guid.test(item.submittedBy)
+          || !Number.isFinite(Date.parse(item.submittedAt)) || packet?.sentinelIncidentId !== id
+          || typeof packet.reportMarkdown !== "string"
+          || new TextEncoder().encode(packet.reportMarkdown).length > 64000
+          || !hash.test(packet.reportSha256) || !guid.test(packet.binding?.workspaceId)
+          || !hash.test(packet.binding?.configurationSha256) || !hash.test(packet.binding?.contextSha256)
+          || !Number.isSafeInteger(packet.configurationVersion) || packet.configurationVersion < 1
+          || packet.configurationVersion !== packet.binding.configurationVersion
+          || !Array.isArray(packet.assetIds) || !packet.assetIds.length || packet.assetIds.length > 16
+          || new Set(packet.assetIds).size !== packet.assetIds.length)
+        throw new Error("Invalid saved report version or source binding.");
+    }
+    const latest = value.versions.at(-1);
+    if (value.review && (!["approve", "reject"].includes(value.review.decision)
+        || value.review.packetSha256 !== latest.packetSha256 || !guid.test(value.review.reviewer)
+        || value.review.reviewer === latest.submittedBy
+        || value.review.verificationMethod !== "human-attestation-not-api-verification"
+        || value.review.decision === "approve" && value.review.nativeSourceCheckedByReviewer !== true))
+      throw new Error("Invalid independent review response.");
+    if (value.handoff && (value.review?.decision !== "approve"
+        || value.handoff.status !== "ready-not-dispatched" || value.handoff.packetSha256 !== latest.packetSha256))
+      throw new Error("Unexpected dispatched or unapproved handoff.");
+    return value;
+  }
+  function create(document, api, actions) {
+    const el = id => document.getElementById("cyber-" + id);
+    const path = "/cyber-review/api/utilities/" + utility;
+    let generation = 0, access = null, current = null, mapping = null, boxes = [], reportSource = null;
+    let dirty = false, busy = false, reloadRequired = false, knownNew = false;
+    const note = message => { el("status").textContent = message; };
+    const selectedId = () => {
+      const id = el("case-id").value.trim();
+      if (!guid.test(id)) throw new Error("Enter the canonical Sentinel incident GUID.");
+      return id;
+    };
+    function buttons() {
+      const permissions = access?.permissions || [];
+      const latest = current?.versions.at(-1);
+      el("sign-in").hidden = !!access; el("sign-out").hidden = !access;
+      el("open").disabled = !access || busy;
+      el("submit-form").hidden = !permissions.includes("submit");
+      el("submit").disabled = !access || busy || !permissions.includes("submit");
+      el("save").disabled = !mapping || busy || reloadRequired || !(current || knownNew)
+        || Number(el("configuration").value) !== mapping.configurationVersion;
+      el("review").disabled = !latest || busy || dirty || reloadRequired || !!current.review
+        || latest.submittedBy === access?.actorId || !permissions.includes("review");
+      el("handoff-load").disabled = busy || dirty || reloadRequired
+        || current?.review?.decision !== "approve" || !permissions.includes("review");
+      el("review-help").textContent = !latest ? "Load a saved version before reviewing."
+        : dirty || reloadRequired ? "Unsaved edits or an uncertain change require reloading before review."
+        : current.review ? `This version already has a recorded ${current.review.decision} decision.`
+        : latest.submittedBy === access?.actorId ? "A different authorized person must review the report you submitted."
+        : !permissions.includes("review") ? "Your assignment does not allow review."
+        : "Review the literal report and binding below, verify the native sources, then record a decision.";
+    }
+    function emptyView() {
+      el("saved").hidden = true;
+      for (const id of ["summary", "binding", "report", "handoff"]) el(id).textContent = "";
+      el("versions").replaceChildren(); el("audit").replaceChildren();
+    }
+    function clear() {
+      generation += 1;
+      access = current = mapping = reportSource = null; boxes = [];
+      dirty = busy = reloadRequired = knownNew = false;
+      for (const id of ["case-id", "configuration", "defender", "session", "start", "end", "markdown", "file", "note"])
+        el(id).value = "";
+      el("attested").checked = false; el("decision").value = "reject";
+      el("assets").replaceChildren();
+      el("mapping").textContent = "Load a published policy with pinned reviewed context; no draft/seed fallback.";
+      emptyView(); buttons(); note("Sign in using the page's existing administration access.");
+    }
+    function changed() {
+      dirty = true; el("attested").checked = false; el("handoff").textContent = ""; buttons();
+    }
+    function node(tag, text) {
+      const result = document.createElement(tag); result.textContent = text; return result;
+    }
+    function render(value) {
+      current = validateCase(value, selectedId()); knownNew = false; dirty = false; reloadRequired = false;
+      mapping = null; boxes = []; el("assets").replaceChildren();
+      const latest = current.versions.at(-1), packet = latest.packet;
+      reportSource = packet.reportMarkdown; el("file").value = "";
+      el("configuration").value = packet.configurationVersion;
+      for (const [id, field] of [["defender", "defenderIncidentId"], ["session", "nativeSessionId"],
+        ["start", "activityStart"], ["end", "activityEnd"], ["markdown", "reportMarkdown"]])
+        el(id).value = packet[field];
+      el("note").value = ""; el("attested").checked = false; el("decision").value = "reject";
+      el("handoff").textContent = ""; el("saved").hidden = false;
+      el("summary").textContent = `Case ${current.id}; revision ${current.revision}; report version ${latest.version}. `
+        + (current.review ? `${current.review.decision} by ${current.review.reviewer} at ${current.review.reviewedAt}.`
+          : "Awaiting independent review.");
+      el("binding").textContent = JSON.stringify({
+        packetSha256: latest.packetSha256, reportSha256: packet.reportSha256,
+        submittedBy: latest.submittedBy, submittedAt: latest.submittedAt,
+        defenderIncidentId: packet.defenderIncidentId, nativeSessionId: packet.nativeSessionId,
+        activityStart: packet.activityStart, activityEnd: packet.activityEnd,
+        assetIds: packet.assetIds, binding: packet.binding,
+      }, null, 2);
+      el("report").textContent = packet.reportMarkdown;
+      el("versions").replaceChildren(...current.versions.map(item => {
+        const detail = node("details", "");
+        detail.append(node("summary", `Version ${item.version}; ${item.submittedAt}; ${item.packetSha256}`));
+        const text = node("pre", item.packet.reportMarkdown); text.className = "cyber-text"; detail.append(text);
+        return detail;
+      }));
+      el("audit").replaceChildren(...current.audit.map(item => node("li",
+        `${item.action} by ${item.actor} at ${item.at}; packet ${item.packetSha256}`
+        + (item.note ? `; note: ${item.note}` : ""))));
+      el("mapping").textContent = "Stored source bindings are shown above. Reload reviewed assets before submitting a revision.";
+      buttons();
+    }
+    async function run(operation, mutation = false) {
+      if (busy) return;
+      const ticket = generation;
+      let attempted = false;
+      busy = true; buttons(); el("handoff").textContent = "";
+      try { await operation(() => ticket === generation, () => { attempted = true; }); }
+      catch (error) {
+        if (ticket === generation) {
+          if (mutation && attempted) { reloadRequired = true; el("attested").checked = false; }
+          note(error.message + (mutation && attempted ? " Outcome is not assumed. Copy edits, then reload the saved case before another change." : ""));
+        }
+      } finally { if (ticket === generation) { busy = false; buttons(); } }
+    }
+    async function connect() {
+      clear();
+      const ticket = generation;
+      try {
+        const value = await api("/cyber-review/api/access");
+        if (ticket !== generation) return;
+        if (value.utilityId !== utility || !guid.test(value.actorId) || !Array.isArray(value.permissions)
+            || !value.permissions.includes("view") || new Set(value.permissions).size !== value.permissions.length
+            || value.permissions.some(item => !["view", "submit", "review"].includes(item)))
+          throw new Error("Invalid independent cyber-review assignment.");
+        access = value; buttons();
+        note(`Signed in for ${utility}. Actions: ${value.permissions.join(", ")}. Load an actual case GUID first.`);
+      } catch (error) { if (ticket === generation) note("Security review unavailable: " + error.message); }
+    }
+    el("sign-in").addEventListener("click", actions.signIn);
+    el("sign-out").addEventListener("click", actions.signOut);
+    el("case-id").addEventListener("input", () => {
+      generation += 1; busy = false; current = mapping = null; boxes = [];
+      knownNew = reloadRequired = false;
+      el("assets").replaceChildren(); el("attested").checked = false; emptyView(); buttons();
+      note("Load this Sentinel GUID before importing or reviewing a report.");
+    });
+    el("configuration").addEventListener("input", () => {
+      generation += 1; busy = false;
+      mapping = null; boxes = []; el("assets").replaceChildren(); changed();
+    });
+    el("submit-form").addEventListener("input", changed);
+    el("markdown").addEventListener("input", () => { reportSource = null; changed(); });
+    el("open-form").addEventListener("submit", event => {
+      event.preventDefault();
+      if (dirty && !actions.confirmDiscard("Reloading discards unsaved report edits. Continue?")) return;
+      run(async active => {
+        const id = selectedId();
+        reloadRequired = true; buttons();
+        let value;
+        try { value = await api(`${path}/cases/${id}`); }
+        catch (error) {
+          if (!active()) return;
+          if (error.status !== 404) throw error;
+          current = null; knownNew = true; reloadRequired = false; dirty = false;
+          emptyView(); note("No saved case exists for this GUID. An authorized submitter can import the actual native report.");
+          return;
+        }
+        if (active()) { render(value); note("Saved version loaded. Verify the native sources before any decision."); }
+      });
+    });
+    el("assets-load").addEventListener("click", () => run(async active => {
+      const version = Number(el("configuration").value);
+      if (!Number.isSafeInteger(version) || version < 1 || version > 2147483647)
+        throw new Error("Enter the published utility settings version.");
+      mapping = null; boxes = []; el("assets").replaceChildren();
+      const value = await api(`${path}/configuration/${version}`);
+      if (!active()) return;
+      if (value.utilityId !== utility || value.configurationVersion !== version
+          || !hash.test(value.configurationSha256) || !hash.test(value.contextSha256)
+          || !Array.isArray(value.assets) || !value.assets.length || value.assets.length > 64
+          || value.assets.some(asset => !/^[a-z][a-z0-9-]{1,63}$/.test(asset.id) || typeof asset.label !== "string")
+          || new Set(value.assets.map(asset => asset.id)).size !== value.assets.length)
+        throw new Error("Invalid reviewed asset selection.");
+      mapping = value;
+      for (const asset of value.assets) {
+        const label = node("label", ""), box = document.createElement("input");
+        box.type = "checkbox"; box.value = asset.id;
+        box.checked = current?.versions.at(-1).packet.assetIds.includes(asset.id) || false;
+        box.addEventListener("change", changed); boxes.push(box);
+        label.append(box, node("span", `${asset.label} (${asset.id})`)); el("assets").append(label);
+      }
+      el("mapping").textContent = `Reviewed configuration ${version}, context ${value.contextVersion}. `
+        + `Configuration SHA-256 ${value.configurationSha256}; context SHA-256 ${value.contextSha256}. `
+        + "Select associated monitored assets. Association does not prove plant impact or causation.";
+      note("Reviewed assets loaded. Import actual source content; saving does not approve it.");
+    }));
+    el("file").addEventListener("change", () => run(async active => {
+      const file = el("file").files[0];
+      if (!file || file.size > 64000) throw new Error("Select an actual native Markdown export up to 64000 bytes.");
+      const report = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(await file.arrayBuffer());
+      if (active()) {
+        reportSource = report; el("markdown").value = report; changed();
+        note("UTF-8 export loaded locally with original text bytes preserved. Save explicitly to persist it.");
+      }
+    }));
+    el("submit-form").addEventListener("submit", event => {
+      event.preventDefault();
+      run(async (active, attempted) => {
+        const id = selectedId();
+        if (!access?.permissions.includes("submit") || !mapping || reloadRequired || !(knownNew || current)
+            || Number(el("configuration").value) !== mapping.configurationVersion)
+          throw new Error("Load the case and reviewed asset mapping before submitting.");
+        const report = {sentinelIncidentId: id, defenderIncidentId: el("defender").value,
+          nativeSessionId: el("session").value, activityStart: el("start").value, activityEnd: el("end").value,
+          reportMarkdown: reportSource === null ? el("markdown").value : reportSource,
+          configurationVersion: mapping.configurationVersion,
+          assetIds: boxes.filter(box => box.checked).map(box => box.value)};
+        if (!report.assetIds.length) throw new Error("Select at least one reviewed monitored asset.");
+        if (!report.reportMarkdown.trim() || new TextEncoder().encode(report.reportMarkdown).length > 64000)
+          throw new Error("An actual native report up to 64000 UTF-8 bytes is required.");
+        attempted();
+        const value = await api(`${path}/cases`, {expectedRevision: current?.revision || 0, report});
+        if (active()) { render(value); note("Report saved. A different authorized person must review this version."); }
+      }, true);
+    });
+    el("review-form").addEventListener("submit", event => {
+      event.preventDefault();
+      run(async (active, attempted) => {
+        const latest = current?.versions.at(-1), decision = el("decision").value;
+        if (!latest || dirty || reloadRequired || current.review || !access?.permissions.includes("review")
+            || latest.submittedBy === access.actorId || decision === "approve" && !el("attested").checked)
+          throw new Error("An unchanged saved version, independent reviewer and approval source check are required.");
+        attempted();
+        const value = await api(`${path}/cases/${current.id}/review`, {
+          expectedRevision: current.revision, packetSha256: latest.packetSha256, decision,
+          note: el("note").value, nativeSourceChecked: el("attested").checked,
+        });
+        if (active()) { render(value); note("Decision recorded. No plant-impact task or email was dispatched."); }
+      }, true);
+    });
+    el("handoff-load").addEventListener("click", () => run(async active => {
+      if (!current || dirty || reloadRequired || current.review?.decision !== "approve")
+        throw new Error("Reload an independently approved current version.");
+      const value = await api(`${path}/cases/${current.id}/handoff`);
+      if (!active()) return;
+      if (value.utilityId !== utility || value.caseId !== current.id
+          || value.handoff?.status !== "ready-not-dispatched"
+          || value.handoff.packetSha256 !== current.versions.at(-1).packetSha256
+          || value.impactAssessment !== "not-performed" || value.notification !== "not-sent")
+        throw new Error("Unexpected or dispatched handoff response.");
+      el("handoff").textContent = `Ready - NOT dispatched. Handoff ${value.handoff.id}. `
+        + "Plant impact: not performed. Notification: not sent. Native provenance remains human-attested.";
+      note("Current source binding accepted for readiness only; no downstream operation occurred.");
+    }));
+    clear();
+    return {connect, clear, hasUnsavedChanges: () => dirty};
+  }
+  return {create, validateCase};
+})();
+if (typeof module !== "undefined") module.exports = CyberReviewPanel;

@@ -248,7 +248,7 @@ if (typeof document !== "undefined") (() => {
   const basePath = document.body?.dataset.adminBase || "";
   const selection = new UtilityAdministration.Selection();
   let config, token = "", expiry = 0, assignments = [], current = null, dirty = false, busy = false, loaded = false;
-  let selectedController;
+  let selectedController, cyberReview;
   const note = message => { el("status").textContent = message; };
   const saveError = error => {
     const message = error.status === 409 && /changed[.;]?\s+reload/i.test(error.message)
@@ -304,6 +304,7 @@ if (typeof document !== "undefined") (() => {
   }
   function clearSession() {
     token = ""; expiry = 0; assignments = [];
+    cyberReview?.clear();
     selection.select(""); selectedController?.abort(); clearFields();
     el("utility").replaceChildren(); el("utility").disabled = true;
     el("sign-in").hidden = false; el("sign-out").hidden = true;
@@ -455,13 +456,14 @@ if (typeof document !== "undefined") (() => {
     } finally { busy = false; el("utility").disabled = !token; buttons(); }
   }
   const base64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  async function signIn() {
+  async function signIn(returnTo = "") {
     try {
       if (!config || !window.isSecureContext) throw new Error("Secure configuration unavailable.");
       const verifier = base64(crypto.getRandomValues(new Uint8Array(32)));
       const state = base64(crypto.getRandomValues(new Uint8Array(32)));
       const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-      sessionStorage.setItem("target-admin-pkce", JSON.stringify({verifier, state, createdAt: Date.now()}));
+      sessionStorage.setItem("target-admin-pkce", JSON.stringify({verifier, state, createdAt: Date.now(),
+        returnTo: returnTo === "#security-review" ? "#security-review" : ""}));
       const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
         redirect_uri: config.redirectUri, response_mode: "query", scope: config.scope,
         code_challenge: challenge, code_challenge_method: "S256", state});
@@ -484,6 +486,12 @@ if (typeof document !== "undefined") (() => {
           || !/^api:\/\/[a-f0-9-]{36}\/Configuration\.Manage$/.test(config.scope))
         throw new Error("Unexpected administration scope/origin.");
       el("sign-in").disabled = false;
+      if (config.cyberReviewEnabled) {
+        if (typeof CyberReviewPanel === "undefined") throw new Error("Security review screen failed to load.");
+        cyberReview = CyberReviewPanel.create(document, api, {
+          signIn: () => signIn("#security-review"), signOut, confirmDiscard: message => window.confirm(message),
+        });
+      }
       if (callback.has("error")) throw new Error("Entra sign-in did not complete.");
       if (!callback.has("code")) { note("Sign in to choose a utility and manage its settings."); return; }
       const raw = sessionStorage.getItem("target-admin-pkce"); sessionStorage.removeItem("target-admin-pkce");
@@ -512,10 +520,16 @@ if (typeof document !== "undefined") (() => {
       el("utility").value = assignments[0]?.utilityId || "";
       el("utility").disabled = false; el("sign-in").hidden = true; el("sign-out").hidden = false;
       await load();
+      await cyberReview?.connect();
+      if (config.cyberReviewEnabled && pending.returnTo === "#security-review")
+        window.location.hash = "#security-review";
     } catch (error) { clearSession(); note(error.message); }
   }
   el("sign-in").addEventListener("click", signIn);
-  el("sign-out").addEventListener("click", () => { clearSession(); note("Local session cleared; other Microsoft sessions unchanged."); });
+  function signOut() {
+    clearSession(); note("Local session cleared; other Microsoft sessions unchanged.");
+  }
+  el("sign-out").addEventListener("click", signOut);
   async function reloadWithWarning() {
     if (dirty && !window.confirm("You have unsaved changes. Discard them and load saved settings?")) {
       el("utility").value = selection.utility; return;
@@ -526,7 +540,7 @@ if (typeof document !== "undefined") (() => {
   el("reload").addEventListener("click", reloadWithWarning);
   el("configuration").addEventListener("input", changed);
   window.addEventListener("beforeunload", event => {
-    if (dirty) { event.preventDefault(); event.returnValue = ""; }
+    if (dirty || cyberReview?.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ""; }
   });
   el("configuration").addEventListener("submit", event => {
     event.preventDefault();

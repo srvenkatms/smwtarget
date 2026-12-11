@@ -75,6 +75,7 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   const basePath = cloud ? "/administration" : "";
   const publicationScope = options.publishing ? "cloud-configuration" : cloud ? "cloud-draft" : "local-development";
   const grantedPermissions = options.permissions || ["view", "edit", "approve", "publish"];
+  const cyberDenied = options.cyberDenied;
   const state = {pending: false, failure: false, resolve: null, calls: [], discard: true,
     record: options.record || {}, nextResponse: {}};
   const packet = utility => ({
@@ -89,14 +90,17 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
     clientId: "11111111-2222-4333-8444-555555555555", origin,
     scope: "api://11111111-2222-4333-8444-555555555555/Configuration.Manage",
     publicationScope, runtimeActivation: "not-connected",
+    cyberReviewEnabled: options.cyber || false,
     basePath, redirectUri: origin + basePath + "/",
     actions: cloud && !options.publishing ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
   const context = vm.createContext({
+    CyberReviewPanel: require("../site/target/static/cyber_review.js"),
     document: {...document, body: {dataset: {adminBase: basePath}}},
     window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin},
       addEventListener() {}, confirm: () => state.discard},
     history: {replaceState() {}}, URLSearchParams, AbortSignal, AbortController,
-    sessionStorage: {getItem: () => JSON.stringify({state: "state", verifier: "fixture", createdAt: now}), removeItem() {}},
+    sessionStorage: {getItem: () => JSON.stringify({state: "state", verifier: "fixture", createdAt: now,
+      returnTo: options.returnTo}), removeItem() {}},
     fetch: async (path, options) => {
       state.calls.push({path, options});
       if (basePath && path.startsWith(basePath)) path = path.slice(basePath.length);
@@ -107,6 +111,12 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
         return response({utilities: ["utility-01", "utility-02"].map(utilityId => ({
           utilityId, permissions: grantedPermissions,
         }))});
+      if (path === "/cyber-review/api/access")
+        return cyberDenied ? {ok: false, status: 403, json: async () => ({error: "No explicit cyber-review assignment"})}
+          : response({utilityId: "utility-demo-001", actorId: "b0000000-0000-4000-8000-000000000002",
+            permissions: ["view", "review"]});
+      if (path.startsWith("/cyber-review/api/"))
+        return {ok: false, status: 401, json: async () => ({error: "Fixture expired token"})};
       if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(packet("utility-01"))); });
       if (state.failure) {
         const failure = state.failure === true ? {status: 503, error: "Storage unavailable"} : state.failure;
@@ -128,8 +138,36 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   });
   vm.runInContext(readFileSync(require.resolve("../site/target/static/utility_admin.js"), "utf8"), context);
   await settle(); await settle();
-  return {element, state};
+  return {element, state, location: context.window.location};
 }
+
+test("security review shares the existing in-memory delegated session and expiry clears both screens", async () => {
+  const b = await browser(true, initial("utility-01"), {cyber: true, returnTo: "#security-review"});
+  const access = b.state.calls.find(call => call.path === "/cyber-review/api/access");
+  assert.equal(access.options.headers.Authorization, "Bearer fixture-not-a-token");
+  assert.equal(access.options.credentials, "omit");
+  assert.equal(access.options.redirect, "error");
+  assert.equal(b.location.hash, "#security-review");
+  assert.match(b.element("cyber-status").textContent, /view, review/);
+  b.element("cyber-report").textContent = "Fixture private content";
+  b.element("cyber-note").value = "Fixture private note";
+  b.element("cyber-case-id").value = "a0000000-0000-4000-8000-000000000001";
+  b.element("cyber-open-form").events.submit({preventDefault() {}});
+  await settle();
+  assert.equal(b.element("cyber-report").textContent, "");
+  assert.equal(b.element("cyber-note").value, "");
+  assert.equal(b.element("utility").disabled, true);
+  assert.equal(b.element("sign-in").hidden, false);
+});
+
+test("configuration access does not imply cyber access and callback navigation accepts only its fixed anchor", async () => {
+  const b = await browser(true, initial("utility-01"), {cyber: true, cyberDenied: true,
+    returnTo: "https://invalid.test/"});
+  assert.equal(b.element("editor").disabled, false);
+  assert.equal(b.element("cyber-open").disabled, true);
+  assert.match(b.element("cyber-status").textContent, /No explicit cyber-review assignment/);
+  assert.equal(b.location.hash, undefined);
+});
 
 test("real admin script loads only assigned configuration and clears prior utility before switching", async () => {
   const b = await browser();

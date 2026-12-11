@@ -37,6 +37,7 @@
       {% if config.UTILITY_ADMIN_ENABLED %}
       <p class="nav-group">Configure</p>
       <a href="/administration/">Utility configuration drafts</a>
+      {% if config.CYBER_REVIEW_ENABLED %}<a href="/administration/#security-review">Security report review</a>{% endif %}
       {% endif %}
     </nav>
     <div class="sidebar-note"><strong>Observation only</strong>
