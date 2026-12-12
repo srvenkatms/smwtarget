@@ -594,8 +594,8 @@ candidate requires a newly tested/admitted image, not receipt rebinding.
 ### Normal group-based approval and publication
 
 The replacement implementation uses normal Entra security groups, not named
-account exceptions or a POC-only role. **Deployed December 12, 2026:**
-ready revision `ca-swutgt-evidence--0000018` runs exact source
+account exceptions or a POC-only role. **First deployed December 12, 2026:**
+revision `ca-swutgt-evidence--0000018` ran exact source
 `21d3c1180ac9bc68eee3b179b9ad7b37cb41a77c`.
 [Actions run 48930085647](https://github.com/srvenkatms/smwtarget/actions/runs/48930085647)
 passed all four jobs before publication, including actual OpenPLC and Bicep.
@@ -933,6 +933,26 @@ guaranteed in a fresh clone. Native human-source attestation and reviewed
 source bindings remain mandatory, not bypassed by deployment.
 
 ### Security investigations on the dashboard
+
+**Deployed December 12, 2026:** ready revision
+`ca-swutgt-evidence--0000019` runs exact application source
+`5d796ebac8310c360b583acc82c4a1eac7ef80a9`, image
+`acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:6b92a01b9bcc8e3a14cc01fd37571078bb7fb74d5bd7ae49936cf723ed000a61`.
+[Exact-source Actions run 48935827393](https://github.com/srvenkatms/smwtarget/actions/runs/48935827393)
+passed all four jobs, including actual OpenPLC and Bicep.
+The existing Target VPN required a human reconnect; the private-network gate
+stopped before any mutation until normal private DNS/routes were restored.
+The separately inspected IaC preview and single app submission changed only
+the image, with ARM expression/default and probe-order normalization.
+Asynchronous readiness was reconciled read-only, without another submission.
+At **06:06 UTC**, eight actual served pages/assets matched source and fifteen
+real access-boundary denials passed. Both worker gates remained disabled, all
+six site VMs deallocated and the firewall parked. The real browser selected
+the new sidebar view and returned to Process overview without signing in or
+performing a report action. Human sign-in and authenticated report acceptance
+remain separate. Temporary image archives were hash-verified and removed;
+build/publication/deployment receipts remain in
+`.local/target-dashboard-rollout-20261212/` (ignored, not guaranteed in a fresh clone).
 
 When cyber review is enabled, **Security investigations** is a first-class
 dashboard option at `/#investigations`, beside the other operational views.

@@ -1,10 +1,13 @@
 # Small Water Utility Target
 
-**Dashboard navigation:** when security review is configured, open
+**Security investigations deployed (December 12):** open
 **Security investigations** on the main dashboard (`/#investigations`) to
 import/review genuine reports and inspect linked notification/impact status.
 Utility administration remains for settings. This does not enable automatic
 Perception retrieval, start an investigation or send notifications.
+Ready revision `ca-swutgt-evidence--0000019` runs exact application source
+`5d796ebac8310c360b583acc82c4a1eac7ef80a9`.
+See [dashboard investigations](docs/evidence-portal.md#security-investigations-on-the-dashboard).
 
 **Group-based approval deployed (December 12):** both srvenkat and Target admin
 belong to **Target Approvers and Publishers**. Either can save, approve and
@@ -13,9 +16,8 @@ publish settings/context, and import and review a genuine report, on
 **Target Approvers** is a separate, initially empty approval-only group.
 Self-review records the real author/reviewer and is not independent review;
 existing POC publication history is not relabeled.
-Ready revision `ca-swutgt-evidence--0000018` runs exact source
-`21d3c1180ac9bc68eee3b179b9ad7b37cb41a77c`. Existing reader and other-utility
-access, published data and disabled runtime gates are preserved.
+Existing reader and other-utility access, published data and disabled runtime
+gates are preserved in the dashboard update.
 Save unsaved edits before refreshing; sign in again once to obtain new group
 role claims. Human sign-in/action acceptance after this update remains separate.
 No report approval, investigation, monitoring activation or email was performed.
@@ -26,8 +28,8 @@ concern promptly, then update the same case with evidence-based operational
 implications and approved operator playbook guidance**. Initial notification
 must not wait for Perception. A security finding does not automatically imply
 plant impact; distinguish observed impact, no observed impact within available
-coverage and insufficient evidence. Automatic report retrieval, the combined
-dashboard and full alert-to-guidance acceptance remain incomplete.
+coverage and insufficient evidence. Automatic report retrieval, coordinated
+multi-agent case execution and full alert-to-guidance acceptance remain incomplete.
 
 **Perception foundation staged (December 9):** Microsoft's Attack Investigation
 Agent is deployed, with read-only permissions and no explicit View/Run
