@@ -1,5 +1,25 @@
 # Small Water Utility Target
 
+**Routing deployment checkpoint (December 12):** the routing application is
+deployed at ready revision `ca-swutgt-evidence--0000024`, with immutable
+`target-monitoring` version **3**. The private app, exact committed source,
+assessor dependency wiring and original five-record input validation were
+verified; original case/report documents are unchanged. Both workers and
+notifications remain disabled, and all six site VMs are deallocated.
+**The live model test is blocked:** outbound TCP to the Foundry endpoint
+`20.125.157.138` times out before authentication. Actual service-tag metadata
+places that address in `CognitiveServicesManagement`, which the app NSG does
+not currently allow. No model request or extra email was sent. No broad
+network allowance, role grant or site startup was substituted.
+
+**Utility IQ enrichment, source only:** Monitoring signal intake now joins the
+full reviewed asset graph/tag mappings, context provenance and effective time,
+and only the utility's published, exact-version procedure references. The
+existing Cosmos/published-configuration reader is reused; no new query platform
+or agent is introduced. Missing procedures remain explicit and initial
+notification remains independent of enrichment. This follow-up is not yet
+deployed; ready24 contains the preceding routing change only.
+
 **Monitoring-Agent routing, source only (December 12):** failed-login intake now
 uses the existing pinned `target-monitoring` agent before admitting historical
 plant assessment. The initial notification remains the default first step and

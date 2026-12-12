@@ -162,7 +162,7 @@ class FailedSignInFlow:
                     or case.get("monitoringAssessment", {}).get("status") in MONITORING_HELD):
                 continue
             try:
-                joined = owner.review.context.read_binding(UTILITY, case["configurationVersion"])
+                joined = owner.review.context.read_signal_context(UTILITY, case["configurationVersion"])
                 owner.review.configuration(case["configurationVersion"])
                 if configuration_digest(case["sourceFinding"]) != case["sourceEvidenceSha256"]:
                     raise CyberReviewDenied("Original failed-login evidence changed")
@@ -192,6 +192,18 @@ class FailedSignInFlow:
                 current["monitoringAssessment"] = {
                     "status": "running", "reservation": token, "bindingSha256": binding,
                     "agentName": "target-monitoring", "agentVersion": owner.monitoring_assessor.agent_version,
+                    "utilityIQ": {
+                        "source": joined["utilityIQ"]["source"],
+                        "configurationVersion": joined["utilityIQ"]["configurationVersion"],
+                        "configurationSha256": joined["utilityIQ"]["configurationSha256"],
+                        "contextVersion": joined["utilityIQ"]["context"]["version"],
+                        "contextSha256": joined["utilityIQ"]["contentSha256"],
+                        "knowledgeStatus": joined["utilityIQ"]["knowledgeStatus"],
+                        "documents": [{
+                            "documentId": item["documentId"], "version": item["version"], "status": item["status"],
+                            "contentSha256": item["document"]["contentSha256"] if item["document"] else None,
+                        } for item in joined["utilityIQ"]["knowledge"]],
+                    },
                     "startedAt": now.isoformat(), "assessmentScope": "failed-login-security-signal-only"}
             saved = owner.store.mutate(UTILITY, reserve)
             if saved["cases"][case["id"]].get("monitoringAssessment", {}).get("reservation") != token:
@@ -201,7 +213,7 @@ class FailedSignInFlow:
                 result = owner.monitoring_assessor.evaluate_signal(deepcopy(case["sourceFinding"]), joined)
                 current = owner.store.read(UTILITY)["cases"][case["id"]]
                 if (configuration_digest(current["sourceFinding"]) != case["sourceEvidenceSha256"]
-                        or configuration_digest(owner.review.context.read_binding(
+                        or configuration_digest(owner.review.context.read_signal_context(
                             UTILITY, case["configurationVersion"])) != binding):
                     raise CyberReviewDenied("Signal/context changed during Monitoring Agent assessment")
                 owner.review.configuration(case["configurationVersion"])
@@ -232,7 +244,7 @@ class FailedSignInFlow:
             try:
                 offer = owner.review.configuration(case["configurationVersion"])
                 if (owner.monitoring_assessor is not None
-                        and configuration_digest(owner.review.context.read_binding(
+                        and configuration_digest(owner.review.context.read_signal_context(
                             UTILITY, case["configurationVersion"])) != case["monitoringAssessment"]["bindingSha256"]):
                     raise CyberReviewDenied("Monitoring Agent context binding changed before plant assessment")
                 binding = {key: value for key, value in offer.items() if key not in ("utilityId", "assets")}
@@ -309,7 +321,7 @@ class FailedSignInFlow:
                     try:
                         self.impact.review.configuration(case["configurationVersion"])
                         if (configuration_digest(case["sourceFinding"]) != case["sourceEvidenceSha256"]
-                                or configuration_digest(self.impact.review.context.read_binding(
+                                or configuration_digest(self.impact.review.context.read_signal_context(
                                     UTILITY, case["configurationVersion"])) != monitoring["bindingSha256"]):
                             raise CyberReviewDenied("Monitoring Agent signal/context binding changed")
                     except EXPECTED_FAILURES:

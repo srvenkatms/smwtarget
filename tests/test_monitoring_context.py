@@ -84,6 +84,56 @@ def test_join_reads_exact_published_snapshot_context_and_chronological_cited_his
     assert source.read(UTILITY, 1)["configuration"]["configuration"] == policy
 
 
+def test_signal_enrichment_preserves_full_reviewed_iq_graph_and_does_not_read_current_telemetry():
+    source, _, policy, control, calls = sources()
+    body = source.read_signal_context(UTILITY, 1)
+    iq = body["utilityIQ"]
+    assert iq["utilityId"] == UTILITY and iq["workspaceId"] == WORKSPACE
+    assert iq["source"] == "CosmosDB/target/context" and iq["approvalVerified"] is True
+    assert iq["context"]["entities"] == control["context"]["entities"]
+    assert iq["context"]["relationships"] == control["context"]["relationships"]
+    assert iq["context"]["tags"] == control["context"]["tags"]
+    assert iq["contentSha256"] == body["context"]["reference"]["contentSha256"]
+    assert iq["configurationSha256"] == configuration_digest(policy)
+    assert iq["knowledge"] == [] and iq["knowledgeStatus"] == "not-required"
+    assert calls == [("context", "context-1.0.0", UTILITY)]
+    assert "evaluation" not in body
+
+
+def test_unreviewed_signal_enrichment_fails_instead_of_promoting_candidate_graph():
+    source, _, _, _, calls = sources(reviewed=False)
+    with pytest.raises(ValueError, match="reviewed Utility IQ"):
+        source.read_signal_context(UTILITY, 1)
+    assert calls == [("context", "context-1.0.0", UTILITY)]
+
+
+def test_signal_enrichment_reports_missing_procedures_without_inventing_content():
+    source, _, _, _, calls = sources(procedures=True)
+    iq = source.read_signal_context(UTILITY, 1)["utilityIQ"]
+    assert iq["knowledgeStatus"] == "unavailable"
+    assert iq["knowledge"] == [{"documentId": "tank-procedure", "version": "1.0.0",
+                                "status": "not-configured", "document": None}]
+    assert iq["sourceErrors"] == ["knowledge-unavailable"]
+    assert not any(call[0] == "process" for call in calls)
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_signal_enrichment_reads_only_published_procedure_versions_and_excludes_unapproved_content(approved):
+    source, _, _, _, calls = sources(procedures=True)
+    reads = []
+    def read(utility, document_id, version):
+        reads.append((utility, document_id, version))
+        return {"utilityId": utility, "documentId": document_id, "version": version,
+                "approvalVerified": approved, "content": "Fixture procedure; not live operational instructions.",
+                "contentSha256": "a" * 64}
+    source.knowledge = SimpleNamespace(read=read)
+    iq = source.read_signal_context(UTILITY, 1)["utilityIQ"]
+    assert reads == [(UTILITY, "tank-procedure", "1.0.0")]
+    assert iq["knowledgeStatus"] == ("complete" if approved else "unavailable")
+    assert (iq["knowledge"][0]["document"] is not None) is approved
+    assert not any(call[0] == "process" for call in calls)
+
+
 def test_no_publication_or_foreign_utility_never_queries_other_sources():
     source, _, _, _, calls = sources(publish=False)
     with pytest.raises(PublishedConfigurationRequired):

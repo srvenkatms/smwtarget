@@ -43,6 +43,17 @@ class FoundryAssessor:
                 or finding["utilityId"] != UTILITY or finding["workspaceId"] != self.workspace):
             raise AssessmentUnavailable("Owned signal and independently reviewed context required")
         start, end, retrieved = (utc(finding[key]) for key in ("activityStart", "activityEnd", "retrievedAt"))
+        iq = joined["utilityIQ"]
+        if (iq["utilityId"] != UTILITY or iq["workspaceId"] != self.workspace
+                or iq["approvalVerified"] is not True
+                or iq["configurationVersion"] != published["version"]
+                or iq["configurationSha256"] != published["contentSha256"]
+                or iq["contentSha256"] != configuration_digest(iq["context"])
+                or iq["contentSha256"] != joined["context"]["reference"]["contentSha256"]
+                or iq["context"]["version"] != policy["contextVersion"]
+                or iq["context"]["utilityId"] != UTILITY
+                or utc(iq["context"]["validFrom"]) > start):
+            raise AssessmentUnavailable("Reviewed Utility IQ binding must match the signal's utility and effective time")
         records = []
         for record in finding["records"]:
             rebuilt = normalize([record["eventId"], record["observedAt"], record["ingestedAt"],
@@ -57,7 +68,7 @@ class FoundryAssessor:
         if finding_records(source, self.workspace, start, end, retrieved) != [finding]:
             raise AssessmentUnavailable("Exact bounded failed-login finding required")
         packet = {"kind": "security-signal", "sourceFinding": finding, "configuration": policy,
-                  "context": joined["context"],
+                  "context": joined["context"], "utilityIQ": iq,
                   "assessmentScope": "Local failed-login concern only; plant impact is assessed separately."}
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring",
                                     "version": self.agent_version},

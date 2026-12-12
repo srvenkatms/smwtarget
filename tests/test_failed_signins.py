@@ -375,7 +375,14 @@ def test_monitoring_agent_receives_signal_after_initial_notification_before_plan
     assert calls[0]["agent_reference"] == {
         "type": "agent_reference", "name": "target-monitoring", "version": "3"}
     assert calls[0]["store"] is False
+    packet = json.loads(calls[0]["input"][0]["content"])
+    iq = packet["utilityIQ"]
+    assert iq["approvalVerified"] is True
+    assert any(entity["id"] == "hmi-01" for entity in iq["context"]["entities"])
+    assert any(link["source"] == "hmi-01" for link in iq["context"]["relationships"])
+    assert iq["context"]["tags"] and iq["knowledgeStatus"] == "not-required"
     assert case["monitoringAssessment"]["status"] == "completed"
+    assert case["monitoringAssessment"]["utilityIQ"]["contextSha256"] == iq["contentSha256"]
     assert case["monitoringAssessment"]["result"]["outcome"] == "potential-concern"
     assert case["assessment"]["result"]["outcome"] == "insufficient-evidence"
     assert "process-during-no-actual-observation" in case["assessment"]["result"]["gaps"]
@@ -470,7 +477,8 @@ def test_completed_monitoring_result_is_suppressed_and_cannot_admit_work_after_c
     assert case["assessment"] is None
 
 
-@pytest.mark.parametrize("damage", ["foreign-source", "changed-record", "unreviewed", "healthy", "foreign-citation"])
+@pytest.mark.parametrize("damage", ["foreign-source", "changed-record", "unreviewed", "healthy", "foreign-citation",
+                                  "changed-graph", "foreign-iq", "future-context"])
 def test_monitoring_signal_validation_rejects_wrong_scope_and_false_healthy_interpretation(damage):
     impact, _, review, _ = setup()
     candidate = None
@@ -483,13 +491,22 @@ def test_monitoring_signal_validation_rejects_wrong_scope_and_false_healthy_inte
     admit(impact)
     case = impact.failed_signins.status()["cases"][0]
     finding = case["sourceFinding"]
-    joined = review.context.read_binding(UTILITY, case["configurationVersion"])
+    joined = review.context.read_signal_context(UTILITY, case["configurationVersion"])
     if damage == "foreign-source":
         finding["workspaceId"] = str(uuid.uuid4())
     elif damage == "changed-record":
         finding["records"][0]["payload"]["result"] = 200
     elif damage == "unreviewed":
         joined["context"]["approvalVerified"] = False
+    elif damage == "changed-graph":
+        joined["utilityIQ"]["context"]["entities"][0]["label"] = "Unreviewed replacement"
+    elif damage == "foreign-iq":
+        joined["utilityIQ"]["utilityId"] = "utility-other"
+    elif damage == "future-context":
+        from target.utility_config import configuration_digest
+        joined["utilityIQ"]["context"]["validFrom"] = NOW.isoformat()
+        joined["utilityIQ"]["contentSha256"] = configuration_digest(joined["utilityIQ"]["context"])
+        joined["context"]["reference"]["contentSha256"] = joined["utilityIQ"]["contentSha256"]
     with pytest.raises((AssessmentUnavailable, SourceUnavailable, ValueError)):
         model.evaluate_signal(finding, joined)
     assert len(calls) == (1 if damage in ("healthy", "foreign-citation") else 0)

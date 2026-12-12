@@ -1084,6 +1084,47 @@ is implemented, but reading a ready packet still performs none of those actions.
 
 #### UC-01 without Perception (source-only continuation)
 
+**Deployed routing checkpoint, December 12:** ready revision
+`ca-swutgt-evidence--0000024` runs exact application source
+`72af18e52590008c7409d152dc422f3a1acdd075`, image
+`sha256:d9d373fe3a8c9ad7eca90fb591c7e48e5a9d6263c7ac923dee8004a3c63ded48`,
+and pins `target-monitoring` version **3**, definition SHA-256
+`12896d0067477626dfb433aabd4a844746773977761786c09f72e215bafd9bd8`.
+The finite reconciler exited successfully using its existing deployment identity.
+No new role/model was created. Private serving, exact committed source hashes,
+assessor dependency wiring and dry-run validation of the five original login
+records passed; both workflow documents were fingerprinted unchanged.
+
+The paid live agent test was **not submitted**: a read-only agent-version
+request from the app failed at TCP connect, before authentication.
+Foundry resolves there to `20.125.157.138`; subscription-scoped West US 3
+service-tag metadata includes it in `CognitiveServicesManagement`, not any
+current app NSG allowance. Do not mark model or end-to-end acceptance complete.
+An explicit network decision is required: allow that service tag on outbound
+TCP 443 (broader than this single account), or use a separately reviewed private
+endpoint/FQDN-filtered route. No such allowance, permission expansion or public
+app ingress was silently added. Both workers, notifications and site VMs remain
+stopped; original unknown emails were not resent.
+
+**Additional Utility IQ context, source follow-up:** `read_signal_context`
+reuses the existing reviewed Cosmos/published-configuration source and reads
+no current telemetry. It includes the full approved entity/relationship graph,
+tag mappings, provenance and effective date, plus only published exact-version
+procedure documents. This avoids dropping HMI/controller links merely because
+they lack numeric measurements. The original published policy still supplies
+operating limits. An unreviewed/foreign/modified graph or a context effective
+after the historical login activity is rejected before a model request.
+Unavailable/unapproved procedures are explicit gaps, not invented guidance.
+Context/document content is data, never tool authority. A model input that
+exceeds the existing budget fails without silent truncation.
+
+Monitoring result metadata records source, configuration/context hashes and
+procedure version/status/hash references. Changing/revoking this joined context
+suppresses interpretation and downstream admission. The first alert does not
+wait for these reads. This is enrichment of the existing Utility IQ reader,
+not a new reasoning platform or a Coach workflow. It remains source-only at
+this checkpoint; the ready24 routing deployment does not contain it.
+
 **Monitoring-Agent routing implemented in source, December 12:** the existing
 failed-login worker now receives the assessor from `MonitoringRuntime`.
 After durable case admission it attempts the default initial notification,
