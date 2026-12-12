@@ -29,6 +29,7 @@ class CyberImpact:
         self.enabled, self.notifications_enabled = enabled, notifications_enabled
         self.initial_router = None
         self.failed_signins = None
+        self.monitoring_assessor = None
         self.utility = UTILITY
         selected_clock = clock or (lambda: datetime.now(timezone.utc))
         self.clock = lambda: _now(selected_clock())

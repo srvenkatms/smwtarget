@@ -48,9 +48,11 @@ class MonitoringRuntime:
         self.sender = AcsEmailSender(configuration["emailEndpoint"], credential,
                                      sender_address=configuration["senderAddress"], recipient=RECIPIENT)
         self.workflow = None
+        self.assessor = None
         if configuration["agentVersion"]:
             assessor = FoundryAssessor(configuration["agentEndpoint"], credential,
                                         agent_version=configuration["agentVersion"], workspace=context.workspace)
+            self.assessor = assessor
             if self.configuration_version:
                 self.workflow = MonitoringWorkflow(
                     store, RuntimeContext(context, RECIPIENT), assessor, utility=UTILITY,

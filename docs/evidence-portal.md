@@ -1084,6 +1084,38 @@ is implemented, but reading a ready packet still performs none of those actions.
 
 #### UC-01 without Perception (source-only continuation)
 
+**Monitoring-Agent routing implemented in source, December 12:** the existing
+failed-login worker now receives the assessor from `MonitoringRuntime`.
+After durable case admission it attempts the default initial notification,
+invokes the pinned **`target-monitoring`** prompt agent with the original
+failed-login finding and reviewed utility context, and only then admits the
+separate historical plant assessment. It does not start the scheduled
+Monitoring worker or use present-time plant readings to interpret the old signal.
+This is a real Responses API `agent_reference` route, not a renamed deterministic
+assessment. The prompt remains tool-free; the application sends notifications.
+
+The result is retained as `monitoringAssessment`, with actual agent name/version
+and context binding. Security interpretation permits only cited
+`potential-concern` or `insufficient-evidence`; a failed-login finding cannot
+become a healthy-state claim. At most one model request is admitted per tick,
+using the existing daily reservation budget. A persisted in-flight/unknown
+request is never automatically resubmitted. Missing/revoked context, invalid
+responses and budget exhaustion hold downstream admission without withdrawing
+the initial notification. Readers suppress stale interpretations. Original
+cases already holding historical tasks are not rerun or reset.
+
+Activation with failed-login detection now requires the explicitly pinned
+Monitoring assessor; the previous no-model runtime bypass is rejected.
+Existing offline deterministic historical assessment remains available as a
+separate implementation, and incomplete plant evidence remains insufficient
+even when the Monitoring Agent identifies a security concern. No Coach or
+Perception workflow is added by this step. This source change is not deployed:
+an approved rollout must reconcile `config/monitoring-agent.json`, select its
+returned immutable version in `EVIDENCE_MONITORING_RUNTIME`, and deploy the
+application before a separately approved bounded live test. Keep both workers
+and notifications disabled until then. No live model call or additional email
+was performed during implementation.
+
 **Later live checkpoint, December 12:** application source
 `e6cea81052febb1183bbf5a1e1c529e6b9ec7b0d` was deployed and the owner approved
 one non-AI historical test. Case `30793880-a762-58f5-b68a-99239e4b376c` retained

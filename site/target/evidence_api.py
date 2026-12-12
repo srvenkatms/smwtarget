@@ -445,7 +445,8 @@ def from_environment():
         if impact_settings:
             from .cyber_impact_runtime import CyberImpactRuntime
             configured = json.loads(impact_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
-            runtime = CyberImpactRuntime(configured, endpoint, credential, review, provider)
+            runtime = CyberImpactRuntime(configured, endpoint, credential, review, provider,
+                monitoring_assessor=getattr(app.config["MONITORING_RUNTIME"], "assessor", None))
             app.config["CYBER_IMPACT_RUNTIME"] = runtime
             impact = runtime.workflow
         cyber = create_cyber_review_app(settings, review, grants, impact=impact)

@@ -1,5 +1,18 @@
 # Small Water Utility Target
 
+**Monitoring-Agent routing, source only (December 12):** failed-login intake now
+uses the existing pinned `target-monitoring` agent before admitting historical
+plant assessment. The initial notification remains the default first step and
+does not wait for the model or plant evidence. The application reuses the
+scheduled Monitoring runtime's assessor without starting that scheduler.
+Missing agent configuration fails activation; unknown model outcomes are held
+without retry or deterministic bypass. Historical assessment still uses the
+existing evidence gates and deterministic limits; this is not a Coach-agent
+implementation. The updated prompt definition and application have **not been
+deployed or activated**. A later approved rollout must reconcile the definition
+and pin its returned immutable version before live acceptance. No new email,
+live agent call or site activation was performed for this source change.
+
 **Email egress correction (December 12, 16:23 UTC):** the owner-approved
 `AzureFrontDoor.Frontend` outbound TCP 443 rule is deployed on `nsg-evidence`.
 Existing rules, private inbound access and app configuration were preserved.

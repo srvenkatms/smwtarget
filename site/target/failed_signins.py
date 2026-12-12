@@ -11,7 +11,7 @@ from .cyber_review import CyberReviewDenied
 from .evidence import UTILITY, normalize, utc
 from .evidence_query import SourceUnavailable
 from .monitoring_email import RECIPIENT
-from .monitoring_state import WorkflowCapacity
+from .monitoring_state import DAILY_ASSESSMENT_LIMIT, WorkflowCapacity
 from .monitoring_workflow import EXPECTED_FAILURES
 from .utility_config import configuration_digest, integer, text
 
@@ -19,6 +19,7 @@ LOG = logging.getLogger(__name__)
 KIND = "hmi-failed-signins"
 RECORD_FIELDS = ("eventId", "sourceAssetId", "sourceKind", "observedAt",
                  "ingestedAt", "payload", "provenance")
+MONITORING_HELD = {"running", "completed", "unknown", "stale"}
 
 
 def finding_records(source, workspace, start, end, now):
@@ -152,6 +153,70 @@ class FailedSignInFlow:
                 }
         return owner.store.mutate(UTILITY, enqueue)
 
+    def monitor(self):
+        owner = self.impact
+        if not owner.enabled or owner.monitoring_assessor is None:
+            raise CyberReviewDenied("Monitoring Agent signal intake is not enabled/configured")
+        for case in owner.store.read(UTILITY)["cases"].values():
+            if (case.get("sourceKind") != KIND or case["taskId"] is not None
+                    or case.get("monitoringAssessment", {}).get("status") in MONITORING_HELD):
+                continue
+            try:
+                joined = owner.review.context.read_binding(UTILITY, case["configurationVersion"])
+                owner.review.configuration(case["configurationVersion"])
+                if configuration_digest(case["sourceFinding"]) != case["sourceEvidenceSha256"]:
+                    raise CyberReviewDenied("Original failed-login evidence changed")
+                binding = configuration_digest(joined)
+            except EXPECTED_FAILURES as error:
+                LOG.warning("Monitoring Agent signal context unavailable: %s", type(error).__name__)
+                def unavailable(document):
+                    current = document["cases"][case["id"]]
+                    if (current["taskId"] is None
+                            and current.get("monitoringAssessment", {}).get("status") not in MONITORING_HELD):
+                        current["monitoringAssessment"] = {
+                            "status": "context-unavailable", "error": type(error).__name__}
+                owner.store.mutate(UTILITY, unavailable)
+                continue
+            token, now = str(uuid.uuid4()), owner.clock()
+            day = now.date().isoformat()
+            def reserve(document):
+                current = document["cases"][case["id"]]
+                if (current["taskId"] is not None
+                        or configuration_digest(current["sourceFinding"]) != case["sourceEvidenceSha256"]
+                        or current.get("monitoringAssessment", {}).get("status") in MONITORING_HELD):
+                    return
+                if document["assessmentDays"].get(day, 0) >= DAILY_ASSESSMENT_LIMIT:
+                    current["monitoringAssessment"] = {"status": "daily-assessment-cap-reached"}
+                    return
+                document["assessmentDays"][day] = document["assessmentDays"].get(day, 0) + 1
+                current["monitoringAssessment"] = {
+                    "status": "running", "reservation": token, "bindingSha256": binding,
+                    "agentName": "target-monitoring", "agentVersion": owner.monitoring_assessor.agent_version,
+                    "startedAt": now.isoformat(), "assessmentScope": "failed-login-security-signal-only"}
+            saved = owner.store.mutate(UTILITY, reserve)
+            if saved["cases"][case["id"]].get("monitoringAssessment", {}).get("reservation") != token:
+                continue
+            result, status, error_name = None, "completed", None
+            try:
+                result = owner.monitoring_assessor.evaluate_signal(deepcopy(case["sourceFinding"]), joined)
+                current = owner.store.read(UTILITY)["cases"][case["id"]]
+                if (configuration_digest(current["sourceFinding"]) != case["sourceEvidenceSha256"]
+                        or configuration_digest(owner.review.context.read_binding(
+                            UTILITY, case["configurationVersion"])) != binding):
+                    raise CyberReviewDenied("Signal/context changed during Monitoring Agent assessment")
+                owner.review.configuration(case["configurationVersion"])
+            except EXPECTED_FAILURES as error:
+                status = "stale" if isinstance(error, CyberReviewDenied) else "unknown"
+                result, error_name = None, type(error).__name__
+                LOG.warning("Monitoring Agent signal result held: %s", error_name)
+            def finish(document):
+                assessment = document["cases"][case["id"]].get("monitoringAssessment", {})
+                if assessment.get("reservation") == token:
+                    assessment.update(status=status, result=result, error=error_name,
+                                      finishedAt=owner.clock().isoformat())
+            owner.store.mutate(UTILITY, finish)
+            return
+
     def enqueue_assessments(self):
         owner = self.impact
         if not owner.enabled:
@@ -159,8 +224,17 @@ class FailedSignInFlow:
         for case in owner.store.read(UTILITY)["cases"].values():
             if case.get("sourceKind") != KIND or case["taskId"] is not None:
                 continue
+            if (owner.monitoring_assessor is not None
+                    and case.get("monitoringAssessment", {}).get("status") != "completed"):
+                owner.store.mutate(UTILITY, lambda document: document["cases"][case["id"]].update(
+                    assessmentAdmission="waiting-monitoring-agent"))
+                continue
             try:
                 offer = owner.review.configuration(case["configurationVersion"])
+                if (owner.monitoring_assessor is not None
+                        and configuration_digest(owner.review.context.read_binding(
+                            UTILITY, case["configurationVersion"])) != case["monitoringAssessment"]["bindingSha256"]):
+                    raise CyberReviewDenied("Monitoring Agent context binding changed before plant assessment")
                 binding = {key: value for key, value in offer.items() if key not in ("utilityId", "assets")}
                 packet = {"activityStart": case["sourceFinding"]["activityStart"],
                           "activityEnd": case["sourceFinding"]["activityEnd"],
@@ -180,6 +254,12 @@ class FailedSignInFlow:
             def enqueue(document):
                 current = document["cases"][case["id"]]
                 if current["taskId"] is not None:
+                    return
+                if (owner.monitoring_assessor is not None
+                        and (current.get("monitoringAssessment", {}).get("status") != "completed"
+                             or current["monitoringAssessment"]["bindingSha256"]
+                             != case["monitoringAssessment"]["bindingSha256"])):
+                    current["assessmentAdmission"] = "waiting-monitoring-agent"
                     return
                 current.update(taskId=task_id, assessmentAdmission="admitted", assessmentPacket=packet)
                 current.pop("admissionError", None)
@@ -222,6 +302,18 @@ class FailedSignInFlow:
                 continue
             item = deepcopy(case)
             item.pop("assessmentPacket", None)
+            monitoring = item.get("monitoringAssessment")
+            if monitoring:
+                monitoring.pop("reservation", None)
+                if monitoring["status"] == "completed":
+                    try:
+                        self.impact.review.configuration(case["configurationVersion"])
+                        if (configuration_digest(case["sourceFinding"]) != case["sourceEvidenceSha256"]
+                                or configuration_digest(self.impact.review.context.read_binding(
+                                    UTILITY, case["configurationVersion"])) != monitoring["bindingSha256"]):
+                            raise CyberReviewDenied("Monitoring Agent signal/context binding changed")
+                    except EXPECTED_FAILURES:
+                        monitoring.update(result=None, visibility="stale-context-result-suppressed")
             task = deepcopy(document["tasks"].get(case["taskId"]))
             if task:
                 task.pop("lease", None)

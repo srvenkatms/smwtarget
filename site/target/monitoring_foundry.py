@@ -9,9 +9,9 @@ from urllib.parse import urlsplit
 from azure.core.exceptions import AzureError
 
 from .case_handoff import unique_fields
-from .evidence import invalid_constant
+from .evidence import UTILITY, invalid_constant, normalize, utc
 from .monitoring_contract import evidence_gaps, validate_input, validate_result
-from .utility_config import encoded, identifier
+from .utility_config import configuration_digest, encoded, identifier, validate_configuration
 
 
 class AssessmentUnavailable(RuntimeError):
@@ -30,6 +30,70 @@ class FoundryAssessor:
             raise ValueError("An exact owned Foundry project and immutable agent version are required")
         self.host, self.path, self.credential = parsed.hostname, parsed.path, credential
         self.agent_version, self.workspace = agent_version, workspace
+
+    def evaluate_signal(self, finding, joined):
+        """Interpret admitted login evidence, never substitute for plant assessment."""
+        from .failed_signins import RECORD_FIELDS, finding_records
+
+        published = joined["configuration"]
+        policy = validate_configuration(published["configuration"], UTILITY)
+        if (joined["utilityId"] != UTILITY or published["utilityId"] != UTILITY
+                or published["contentSha256"] != configuration_digest(policy)
+                or joined["context"]["approvalVerified"] is not True
+                or finding["utilityId"] != UTILITY or finding["workspaceId"] != self.workspace):
+            raise AssessmentUnavailable("Owned signal and independently reviewed context required")
+        start, end, retrieved = (utc(finding[key]) for key in ("activityStart", "activityEnd", "retrievedAt"))
+        records = []
+        for record in finding["records"]:
+            rebuilt = normalize([record["eventId"], record["observedAt"], record["ingestedAt"],
+                                 "hmi", "hmi-audit", json.dumps(record["payload"]), ""],
+                                self.workspace, retrieved)
+            if record != {key: rebuilt[key] for key in RECORD_FIELDS}:
+                raise AssessmentUnavailable("Signal citation differs from its original HMI source")
+            records.append(rebuilt)
+        source = {"utilityId": UTILITY, "workspaceId": self.workspace, "family": "audit",
+                  "windowStart": start.isoformat(), "windowEnd": end.isoformat(),
+                  "retrievedAt": retrieved.isoformat(), "truncated": False, "records": records}
+        if finding_records(source, self.workspace, start, end, retrieved) != [finding]:
+            raise AssessmentUnavailable("Exact bounded failed-login finding required")
+        packet = {"kind": "security-signal", "sourceFinding": finding, "configuration": policy,
+                  "context": joined["context"],
+                  "assessmentScope": "Local failed-login concern only; plant impact is assessed separately."}
+        body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring",
+                                    "version": self.agent_version},
+                "input": [{"role": "user", "content": encoded(packet)}], "store": False,
+                "max_output_tokens": 1200}
+        payload = encoded(body).encode()
+        if len(payload) > 32000:
+            raise AssessmentUnavailable("Signal exceeds the model input budget; no truncation fallback")
+        response = self._invoke(payload)
+        try:
+            if response["status"] != "completed" or len(response["output"]) != 1:
+                raise ValueError("Incomplete Monitoring Agent signal response")
+            output = response["output"][0]
+            if (output["type"] != "message" or output["role"] != "assistant"
+                    or len(output["content"]) != 1 or output["content"][0]["type"] != "output_text"):
+                raise ValueError("Only a literal signal assessment without tools is admitted")
+            candidate = json.loads(output["content"][0]["text"], parse_constant=invalid_constant,
+                                   object_pairs_hook=unique_fields)
+            ids = {record["eventId"] for record in finding["records"]}
+            if (not isinstance(candidate, dict)
+                    or set(candidate) != {"outcome", "severity", "summary", "evidenceIds"}
+                    or candidate["outcome"] not in ("potential-concern", "insufficient-evidence")
+                    or not isinstance(candidate["summary"], str) or not candidate["summary"].strip()
+                    or len(candidate["summary"]) > 2000
+                    or any(ord(char) < 32 for char in candidate["summary"])
+                    or not isinstance(candidate["evidenceIds"], list)
+                    or not all(isinstance(item, str) and item in ids for item in candidate["evidenceIds"])
+                    or len(candidate["evidenceIds"]) != len(set(candidate["evidenceIds"]))
+                    or (candidate["outcome"] == "potential-concern"
+                        and (candidate["severity"] not in ("low", "medium", "high", "critical")
+                             or not candidate["evidenceIds"]))
+                    or candidate["outcome"] == "insufficient-evidence" and candidate["severity"] != "none"):
+                raise ValueError("Signal outcome/severity/citations differ")
+            return candidate
+        except (ValueError, KeyError, TypeError) as error:
+            raise AssessmentUnavailable("Invalid Monitoring Agent signal result; no fallback interpretation") from error
 
     def evaluate(self, joined):
         policy, published = joined["configuration"]["configuration"], joined["configuration"]

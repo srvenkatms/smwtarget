@@ -14,7 +14,8 @@ LOG = logging.getLogger(__name__)
 
 
 class CyberImpactRuntime:
-    def __init__(self, configuration, endpoint, credential, review, evidence, *, clock=None):
+    def __init__(self, configuration, endpoint, credential, review, evidence, *,
+                 clock=None, monitoring_assessor=None):
         expected = {"enabled", "notificationsEnabled", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
         if (not isinstance(configuration, dict)
@@ -28,6 +29,8 @@ class CyberImpactRuntime:
         selected_version = configuration.get("failedSignInConfigurationVersion", 0)
         if type(selected_version) is not int or not 0 <= selected_version <= 2_147_483_647:
             raise ValueError("An explicit published version or zero-disabled UC-01 admission is required")
+        if configuration["enabled"] and selected_version and monitoring_assessor is None:
+            raise ValueError("Failed-login runtime requires a pinned Monitoring Agent; deterministic bypass is not allowed")
         self.failed_signin_window = configuration.get("failedSignInWindow")
         if self.failed_signin_window is not None:
             window = self.failed_signin_window
@@ -50,6 +53,7 @@ class CyberImpactRuntime:
         self.sender = sender
         self.workflow = CyberImpact(store, review, evidence, assessor, enabled=self.enabled,
                                    notifications_enabled=configuration["notificationsEnabled"], clock=self.clock)
+        self.workflow.monitoring_assessor = monitoring_assessor
         if selected_version:
             from .failed_signins import FailedSignInFlow
             self.workflow.failed_signins = FailedSignInFlow(self.workflow, selected_version,
@@ -91,6 +95,8 @@ class CyberImpactRuntime:
                     "details": [type(error).__name__]}))
             if self.sender is not None:
                 self.workflow.deliver(self.sender)
+            if self.workflow.monitoring_assessor is not None:
+                self.workflow.failed_signins.monitor()
             self.workflow.failed_signins.enqueue_assessments()
         result = self.workflow.tick()
         if self.sender is not None:

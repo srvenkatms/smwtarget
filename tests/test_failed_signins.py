@@ -15,6 +15,7 @@ from target.evidence import UTILITY, normalize, utc
 from target.evidence_query import SourceUnavailable
 from target.failed_signins import FailedSignInFlow, KIND, finding_records
 from target.monitoring_email import RECIPIENT
+from target.monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from target.monitoring_state import CosmosWorkflowStore
 from test_cyber_impact import HistoricalEvidence
 from test_cyber_review import INCIDENT, setup_review
@@ -302,7 +303,7 @@ def test_operator_guidance_uses_only_published_exact_versions_and_discloses_miss
     assert "not an incident-specific authorized action plan" in guidance["limitations"][0]
 
 
-def test_fixed_window_runtime_sends_initial_before_impact_and_never_constructs_model(monkeypatch):
+def test_fixed_window_runtime_requires_monitoring_agent_without_constructing_another_model(monkeypatch):
     from target import cyber_impact_runtime as runtime
     impact, source, review, native_case = setup(missing_process=True)
     container, sent = MemoryContainer(), []
@@ -317,13 +318,178 @@ def test_fixed_window_runtime_sends_initial_before_impact_and_never_constructs_m
         "failedSignInConfigurationVersion": 2,
         "failedSignInWindow": {"start": (NOW - timedelta(minutes=10)).isoformat(), "end": NOW.isoformat()},
     }
-    instance = CyberImpactRuntime(configuration, "fixture", None, review, source, clock=lambda: NOW)
-    assert instance.thread is None and instance.workflow.assessor is None
-    assert instance.tick_once()["status"] == "completed"
-    assert [entry["kind"] for entry in sent] == ["cybersecurity-initial", "utility-impact-final"]
-    assert {call[1] for call in source.calls[:1]} == {"audit"}
-    source.damage = "outage"
-    assert instance.tick_once()["status"] == "idle"
-    assert len(sent) == 2
-    assert instance.workflow.store.read(UTILITY)["visibility"]["status"] == "uc01-admission-unavailable"
+    with pytest.raises(ValueError, match="pinned Monitoring Agent"):
+        CyberImpactRuntime(configuration, "fixture", None, review, source, clock=lambda: NOW)
+    assert not sent and not source.calls
     assert review.read(INCIDENT) == native_case
+
+
+def monitoring_signal(impact, response=None):
+    model = FoundryAssessor("https://ai-swutgt-fixture.services.ai.azure.com/api/projects/target-monitoring",
+                            None, agent_version="3", workspace=WORKSPACE)
+    calls = []
+    def invoke(raw):
+        request = json.loads(raw)
+        calls.append(request)
+        finding = json.loads(request["input"][0]["content"])["sourceFinding"]
+        candidate = response if response is not None else {
+            "outcome": "potential-concern", "severity": "medium",
+            "summary": "Repeated local HMI failures require review; compromise and plant impact are not established.",
+            "evidenceIds": [finding["records"][0]["eventId"]]}
+        return {"status": "completed", "output": [{"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": json.dumps(candidate)}]}]}
+    model._invoke = invoke
+    impact.monitoring_assessor = model
+    return model, calls
+
+
+def test_monitoring_agent_receives_signal_after_initial_notification_before_plant_assessment(monkeypatch):
+    from target import cyber_impact_runtime as module
+    impact, source, review, native_case = setup(missing_process=True)
+    model, calls = monitoring_signal(impact)
+    sent = []
+    transport = sender(sent)
+    invoke = model._invoke
+    def after_initial(raw):
+        assert len(sent) == 1 and sent[0]["kind"] == "cybersecurity-initial"
+        assert {call[1] for call in source.calls} == {"audit"}
+        return invoke(raw)
+    model._invoke = after_initial
+    container = MemoryContainer()
+    container.document_id = "cyber-impact"
+    monkeypatch.setattr(module, "PrivateWorkflowContainer", lambda *args, **kwargs: container)
+    monkeypatch.setattr(module, "AcsEmailSender", lambda *args, **kwargs: transport)
+    monkeypatch.setattr(module, "CyberImpactAssessor", lambda *args, **kwargs: pytest.fail("No second agent"))
+    configuration = {
+        "enabled": True, "notificationsEnabled": True, "agentEndpoint": "", "agentVersion": "",
+        "emailEndpoint": "fixture", "senderAddress": "fixture", "recipient": RECIPIENT,
+        "failedSignInConfigurationVersion": 2,
+        "failedSignInWindow": {"start": (NOW - timedelta(minutes=10)).isoformat(), "end": NOW.isoformat()}}
+    runtime = CyberImpactRuntime(configuration, "fixture", None, review, source,
+                                clock=lambda: NOW, monitoring_assessor=model)
+    impact = runtime.workflow
+    assert runtime.thread is None and impact.assessor is None and impact.monitoring_assessor is model
+    assert runtime.tick_once()["status"] == "completed"
+    case = impact.failed_signins.status()["cases"][0]
+    assert len(calls) == 1
+    assert calls[0]["agent_reference"] == {
+        "type": "agent_reference", "name": "target-monitoring", "version": "3"}
+    assert calls[0]["store"] is False
+    assert case["monitoringAssessment"]["status"] == "completed"
+    assert case["monitoringAssessment"]["result"]["outcome"] == "potential-concern"
+    assert case["assessment"]["result"]["outcome"] == "insufficient-evidence"
+    assert "process-during-no-actual-observation" in case["assessment"]["result"]["gaps"]
+    assert [entry["kind"] for entry in sent] == ["cybersecurity-initial", "utility-impact-final"]
+    assert sum(impact.store.read(UTILITY)["assessmentDays"].values()) == 1
+    assert runtime.tick_once()["status"] == "idle"
+    assert len(calls) == 1 and len(sent) == 2 and review.read(INCIDENT) == native_case
+
+
+def test_unknown_monitoring_call_never_retries_or_bypasses_agent_but_initial_remains_independent():
+    impact, _, _, _ = setup()
+    model, calls = monitoring_signal(impact)
+    def unavailable(raw):
+        calls.append(raw)
+        raise AssessmentUnavailable("unknown model response")
+    model._invoke = unavailable
+    admit(impact)
+    sent = []
+    impact.deliver(sender(sent))
+    for _ in range(2):
+        impact.failed_signins.monitor()
+        impact.failed_signins.enqueue_assessments()
+    case = impact.failed_signins.status()["cases"][0]
+    assert len(calls) == 1 and len(sent) == 1
+    assert case["monitoringAssessment"]["status"] == "unknown"
+    assert case["assessmentAdmission"] == "waiting-monitoring-agent"
+    assert case["assessment"] is None
+
+
+def test_context_revocation_during_monitoring_call_suppresses_interpretation_and_downstream_task():
+    impact, _, review, _ = setup()
+    model, _ = monitoring_signal(impact)
+    invoke = model._invoke
+    def revoke(raw):
+        result = invoke(raw)
+        review.context.reviews = {}
+        return result
+    model._invoke = revoke
+    admit(impact)
+    impact.failed_signins.monitor()
+    impact.failed_signins.enqueue_assessments()
+    case = impact.failed_signins.status()["cases"][0]
+    assert case["monitoringAssessment"]["status"] in ("stale", "unknown")
+    assert case["monitoringAssessment"]["result"] is None and case["assessment"] is None
+
+
+def test_monitoring_daily_cap_preserves_initial_and_does_not_submit_a_model_request():
+    from target.monitoring_state import DAILY_ASSESSMENT_LIMIT
+    impact, _, _, _ = setup()
+    _, calls = monitoring_signal(impact)
+    admit(impact)
+    impact.store.mutate(UTILITY, lambda document: document["assessmentDays"].update({
+        NOW.date().isoformat(): DAILY_ASSESSMENT_LIMIT}))
+    sent = []
+    impact.deliver(sender(sent))
+    impact.failed_signins.monitor()
+    impact.failed_signins.enqueue_assessments()
+    case = impact.failed_signins.status()["cases"][0]
+    assert not calls and len(sent) == 1
+    assert case["monitoringAssessment"]["status"] == "daily-assessment-cap-reached"
+    assert case["assessment"] is None
+
+
+def test_context_failure_cannot_overwrite_another_workers_durable_model_reservation(monkeypatch):
+    impact, _, review, _ = setup()
+    _, calls = monitoring_signal(impact)
+    admit(impact)
+    case_id = impact.failed_signins.status()["cases"][0]["id"]
+    def racing_configuration(_):
+        impact.store.mutate(UTILITY, lambda document: document["cases"][case_id].update(
+            monitoringAssessment={"status": "running", "reservation": "other-worker"}))
+        raise CyberReviewDenied("Context unavailable to this worker")
+    monkeypatch.setattr(review, "configuration", racing_configuration)
+    impact.failed_signins.monitor()
+    impact.failed_signins.monitor()
+    assert not calls
+    assert impact.store.read(UTILITY)["cases"][case_id]["monitoringAssessment"] == {
+        "status": "running", "reservation": "other-worker"}
+
+
+def test_completed_monitoring_result_is_suppressed_and_cannot_admit_work_after_context_revocation():
+    impact, _, review, _ = setup()
+    _, calls = monitoring_signal(impact)
+    admit(impact)
+    impact.failed_signins.monitor()
+    assert len(calls) == 1
+    review.context.reviews = {}
+    impact.failed_signins.enqueue_assessments()
+    case = impact.failed_signins.status()["cases"][0]
+    assert case["monitoringAssessment"]["result"] is None
+    assert case["monitoringAssessment"]["visibility"] == "stale-context-result-suppressed"
+    assert case["assessment"] is None
+
+
+@pytest.mark.parametrize("damage", ["foreign-source", "changed-record", "unreviewed", "healthy", "foreign-citation"])
+def test_monitoring_signal_validation_rejects_wrong_scope_and_false_healthy_interpretation(damage):
+    impact, _, review, _ = setup()
+    candidate = None
+    if damage == "healthy":
+        candidate = {"outcome": "no-concern", "severity": "none", "summary": "All fine", "evidenceIds": []}
+    elif damage == "foreign-citation":
+        candidate = {"outcome": "potential-concern", "severity": "medium",
+                     "summary": "Concern", "evidenceIds": ["foreign-record"]}
+    model, calls = monitoring_signal(impact, candidate)
+    admit(impact)
+    case = impact.failed_signins.status()["cases"][0]
+    finding = case["sourceFinding"]
+    joined = review.context.read_binding(UTILITY, case["configurationVersion"])
+    if damage == "foreign-source":
+        finding["workspaceId"] = str(uuid.uuid4())
+    elif damage == "changed-record":
+        finding["records"][0]["payload"]["result"] = 200
+    elif damage == "unreviewed":
+        joined["context"]["approvalVerified"] = False
+    with pytest.raises((AssessmentUnavailable, SourceUnavailable, ValueError)):
+        model.evaluate_signal(finding, joined)
+    assert len(calls) == (1 if damage in ("healthy", "foreign-citation") else 0)
