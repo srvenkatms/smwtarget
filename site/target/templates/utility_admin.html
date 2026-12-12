@@ -30,6 +30,9 @@
       {% if poc_self_approval %}<strong>POC exception:</strong> explicitly assigned accounts may approve their own
       configuration on their assigned utility. This is recorded as POC self-approval, not independent review.
       Security-report review is unchanged.{% endif %}
+      {% if role_self_approval %}<strong>Group-based authorization:</strong> assigned approvers may review their
+      own saved settings and imported reports. Actual author and reviewer identities are recorded;
+      self-approval is not independent review. Only assigned publishers can publish settings.{% endif %}
       {% if not cloud_drafts %}This is the local development environment.{% endif %}
     </div>
     <section class="utility-bar" aria-labelledby="utility-heading">
@@ -85,7 +88,7 @@
               <label><input id="include-plant-context" type="checkbox"> Include plant context in the same saved, approved and published version</label>
               <p class="help">The equipment and connections above become this context's inventory and relationships.
                 No seed data or existing mapping is automatically approved.
-                {% if poc_self_approval %}Assigned POC self-approvers may review their own saved settings and context;
+                {% if poc_self_approval or role_self_approval %}Assigned self-approvers may review their own saved settings and context;
                 other accounts/utilities still require a different reviewer.{% else %}
                 A different assigned person must review both the settings and context before publication.{% endif %}
                 This does not start monitoring or send email.</p>
@@ -175,7 +178,7 @@
     </details>
     <section id="publication" class="card publication-panel" {% if cloud_drafts and not cloud_publication %}hidden{% endif %}>
       <h2>{% if cloud_publication %}Review and publish settings and plant context{% else %}Local development review{% endif %}</h2>
-      <p>Save your changes, {% if poc_self_approval %}review and approve them if explicitly assigned POC self-approval,
+      <p>Save your changes, {% if poc_self_approval or role_self_approval %}review and approve them if explicitly assigned self-approval,
         or ask a different authorized reviewer to approve them,{% else %}ask a different authorized reviewer to approve them,{% endif %}
         then publish the reviewed version. Publishing never starts monitoring or sends notifications.</p>
       <p id="publication-state" class="workflow-state" role="status" aria-live="polite">Choose a utility to review its saved settings.</p>

@@ -2,7 +2,9 @@
   <p class="eyebrow">UC-01 / SECURITY REPORT REVIEW</p>
   <h2 id="cyber-title">Review a security investigation</h2>
   <p>Import an actual Perception Markdown report, link its incident and reviewed plant assets,
-    then ask a different authorized person to approve or reject it.</p>
+    {% if role_self_approval %}then review it using your assigned role. Approvers may review their own import;
+    this is recorded as self-review, not independent review.{% else %}
+    then ask a different authorized person to approve or reject it.{% endif %}</p>
   <p class="notice"><strong>Explicit human gates.</strong> Approval prepares a handoff; it does not run
     Perception, assess plant impact, send email or change equipment. Manual report provenance
     is human-attested, not verified by an agent API. Failed sign-ins alone do not prove compromise.</p>
@@ -47,7 +49,7 @@
       <label>Report text <textarea id="cyber-markdown" rows="12" required></textarea></label>
       <p class="help">Up to 64000 UTF-8 bytes. Text is displayed literally, never executed or rendered as HTML.
         For a new case, enter its Sentinel GUID above. For a revision, load the saved case first.</p>
-      <button id="cyber-save" type="submit" disabled>Save report for independent review</button>
+      <button id="cyber-save" type="submit" disabled>Save report for {% if role_self_approval %}authorized{% else %}independent{% endif %} review</button>
     </fieldset>
   </form>
   <section id="cyber-saved" hidden aria-labelledby="cyber-saved-heading">
@@ -60,7 +62,7 @@
   </section>
   <form id="cyber-review-form">
     <fieldset id="cyber-review" disabled>
-      <legend>Independent human decision</legend>
+      <legend>{% if role_self_approval %}Authorized{% else %}Independent{% endif %} human decision</legend>
       <p id="cyber-review-help">Load the saved version before reviewing.</p>
       <label>Decision <select id="cyber-decision"><option value="reject">Reject</option><option value="approve">Approve</option></select></label>
       <label>Review note <textarea id="cyber-note" rows="3" maxlength="2000" required></textarea></label>

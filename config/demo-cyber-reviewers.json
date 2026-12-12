@@ -1,8 +1,8 @@
 {
-  "cf90ed60-a38b-4dab-a33b-d4456b20800a": {
-    "utility-demo-001": ["view", "submit"]
+  "role:Target.ApproverPublisher": {
+    "utility-demo-001": ["view", "submit", "review", "review-own"]
   },
-  "9b9790d6-f4e2-4726-90d7-68b2eecce546": {
-    "utility-demo-001": ["view", "review"]
+  "role:Target.Approver": {
+    "utility-demo-001": ["view", "review", "review-own"]
   }
 }

@@ -9,6 +9,7 @@ from .case_handoff import canonical_guid
 from .evidence import UTILITY, utc
 from .monitoring_state import WorkflowCapacity
 from .utility_config import configuration_approval_mode, configuration_digest, encoded, fields, integer, items, text, validate_configuration
+from .authorization import assignment_principal, SELF_APPROVAL
 
 
 class CyberReviewDenied(RuntimeError):
@@ -28,14 +29,16 @@ def checked_assignments(value):
         raise ValueError("Explicit cyber-review assignments required")
     result = {}
     for actor, bindings in value.items():
-        canonical_guid(actor)
+        assignment_principal(actor)
         if not isinstance(bindings, dict) or set(bindings) != {UTILITY}:
             raise ValueError("Cyber review is restricted to the initial Target utility")
         permissions = bindings[UTILITY]
         if (not isinstance(permissions, list) or not permissions or "view" not in permissions
-                or any(not isinstance(item, str) or item not in ("view", "submit", "review")
+                or any(not isinstance(item, str) or item not in ("view", "submit", "review", "review-own")
                        for item in permissions) or len(set(permissions)) != len(permissions)):
             raise ValueError("Explicit supported cyber-review permissions required")
+        if "review-own" in permissions and "review" not in permissions:
+            raise ValueError("Self-review requires explicit review authority")
         result[actor] = {UTILITY: tuple(permissions)}
     return result
 
@@ -164,7 +167,8 @@ class CyberReview:
         saved = self.store.mutate(UTILITY, save)
         return deepcopy(saved["cases"][case_id])
 
-    def review(self, case_id, actor, expected_revision, packet_sha256, decision, note, source_checked):
+    def review(self, case_id, actor, expected_revision, packet_sha256, decision, note, source_checked,
+               *, allow_self_approval=False):
         canonical_guid(case_id)
         canonical_guid(actor)
         integer(expected_revision, 1, 2_147_483_647)
@@ -177,7 +181,9 @@ class CyberReview:
         selected = current["versions"][-1]
         if (current["revision"] != expected_revision or selected["packetSha256"] != packet_sha256):
             raise CyberReviewConflict("Selected report version changed; reload before reviewing")
-        if actor == selected["submittedBy"]:
+        if type(allow_self_approval) is not bool:
+            raise ValueError("Explicit server-side self-review authorization required")
+        if actor == selected["submittedBy"] and not allow_self_approval:
             raise CyberReviewDenied("The report submitter cannot perform its independent human review")
         if current["review"] is not None:
             raise CyberReviewConflict("This version already has a decision; submit a revised report for another review")
@@ -200,6 +206,7 @@ class CyberReview:
                 raise CyberReviewConflict("This version already has a decision; submit a revised report for another review")
             case["review"] = {"decision": decision, "reviewer": actor, "reviewedAt": now,
                               "packetSha256": packet_sha256, "note": note,
+                              **({"approvalMode": SELF_APPROVAL} if actor == latest["submittedBy"] else {}),
                               "nativeSourceCheckedByReviewer": source_checked,
                               "verificationMethod": "human-attestation-not-api-verification"}
             case["handoff"] = ({"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{UTILITY}/{case_id}/{packet_sha256}")),
@@ -208,6 +215,7 @@ class CyberReview:
             case["revision"] += 1
             case["audit"].append({"action": decision, "actor": actor, "at": now,
                                   "packetSha256": packet_sha256, "note": note,
+                                  **({"approvalMode": SELF_APPROVAL} if actor == latest["submittedBy"] else {}),
                                   "nativeSourceCheckedByReviewer": source_checked,
                                   "verificationMethod": "human-attestation-not-api-verification"})
         saved = self.store.mutate(UTILITY, record)
@@ -219,7 +227,10 @@ class CyberReview:
         if (case["review"] is None or case["review"]["decision"] != "approve"
                 or case["handoff"] is None or case["review"]["packetSha256"] != selected["packetSha256"]
                 or case["handoff"]["packetSha256"] != selected["packetSha256"]):
-            raise CyberReviewDenied("No independently approved current report is available for handoff")
+            raise CyberReviewDenied("No approved current report is available for handoff")
+        mode = configuration_approval_mode(selected["submittedBy"], case["review"]["reviewer"], case["review"])
+        if mode not in ("independent", SELF_APPROVAL):
+            raise CyberReviewDenied("Security-report self-review requires explicit role authorization")
         packet = selected["packet"]
         if self._binding(packet["configurationVersion"], packet["assetIds"]) != packet["binding"]:
             raise CyberReviewDenied("Source bindings changed; this review cannot authorize a new handoff")

@@ -26,10 +26,12 @@ const CyberReviewPanel = (() => {
     const latest = value.versions.at(-1);
     if (value.review && (!["approve", "reject"].includes(value.review.decision)
         || value.review.packetSha256 !== latest.packetSha256 || !guid.test(value.review.reviewer)
-        || value.review.reviewer === latest.submittedBy
+        || (value.review.reviewer === latest.submittedBy
+          ? value.review.approvalMode !== "role-authorized-self-approval"
+          : Object.hasOwn(value.review, "approvalMode"))
         || value.review.verificationMethod !== "human-attestation-not-api-verification"
         || value.review.decision === "approve" && value.review.nativeSourceCheckedByReviewer !== true))
-      throw new Error("Invalid independent review response.");
+      throw new Error("Invalid review identity or approval record.");
     if (value.handoff && (value.review?.decision !== "approve"
         || value.handoff.status !== "ready-not-dispatched" || value.handoff.packetSha256 !== latest.packetSha256))
       throw new Error("Unexpected dispatched or unapproved handoff.");
@@ -56,7 +58,8 @@ const CyberReviewPanel = (() => {
       el("save").disabled = !mapping || busy || reloadRequired || !(current || knownNew)
         || Number(el("configuration").value) !== mapping.configurationVersion;
       el("review").disabled = !latest || busy || dirty || reloadRequired || !!current.review
-        || latest.submittedBy === access?.actorId || !permissions.includes("review");
+        || latest.submittedBy === access?.actorId && !permissions.includes("review-own")
+        || !permissions.includes("review");
       el("handoff-load").disabled = busy || dirty || reloadRequired
         || current?.review?.decision !== "approve" || !permissions.includes("review");
       el("impact-load").disabled = !latest || busy || dirty || reloadRequired;
@@ -68,7 +71,9 @@ const CyberReviewPanel = (() => {
       el("review-help").textContent = !latest ? "Load a saved version before reviewing."
         : dirty || reloadRequired ? "Unsaved edits or an uncertain change require reloading before review."
         : current.review ? `This version already has a recorded ${current.review.decision} decision.`
-        : latest.submittedBy === access?.actorId ? "A different authorized person must review the report you submitted."
+        : latest.submittedBy === access?.actorId ? permissions.includes("review-own")
+          ? "Your assigned role permits reviewing your own import. Verify the source and record a decision; this is not independent review."
+          : "A different authorized person must review the report you submitted."
         : !permissions.includes("review") ? "Your assignment does not allow review."
         : "Review the literal report and binding below, verify the native sources, then record a decision.";
     }
@@ -109,8 +114,9 @@ const CyberReviewPanel = (() => {
       el("handoff").textContent = ""; el("saved").hidden = false;
       el("impact").textContent = ""; impactEnabled = false;
       el("summary").textContent = `Case ${current.id}; revision ${current.revision}; report version ${latest.version}. `
-        + (current.review ? `${current.review.decision} by ${current.review.reviewer} at ${current.review.reviewedAt}.`
-          : "Awaiting independent review.");
+        + (current.review ? `${current.review.decision} by ${current.review.reviewer} at ${current.review.reviewedAt}.${
+          current.review.approvalMode ? " Role-authorized self-review; not independent review." : ""}`
+          : "Awaiting authorized review.");
       el("binding").textContent = JSON.stringify({
         packetSha256: latest.packetSha256, reportSha256: packet.reportSha256,
         submittedBy: latest.submittedBy, submittedAt: latest.submittedAt,
@@ -152,8 +158,8 @@ const CyberReviewPanel = (() => {
         if (ticket !== generation) return;
         if (value.utilityId !== utility || !guid.test(value.actorId) || !Array.isArray(value.permissions)
             || !value.permissions.includes("view") || new Set(value.permissions).size !== value.permissions.length
-            || value.permissions.some(item => !["view", "submit", "review"].includes(item)))
-          throw new Error("Invalid independent cyber-review assignment.");
+            || value.permissions.some(item => !["view", "submit", "review", "review-own"].includes(item)))
+          throw new Error("Invalid cyber-review assignment.");
         access = value; buttons();
         note(`Signed in for ${utility}. Actions: ${value.permissions.join(", ")}. Load an actual case GUID first.`);
       } catch (error) { if (ticket === generation) note("Security review unavailable: " + error.message); }
@@ -242,7 +248,9 @@ const CyberReviewPanel = (() => {
           throw new Error("An actual native report up to 64000 UTF-8 bytes is required.");
         attempted();
         const value = await api(`${path}/cases`, {expectedRevision: current?.revision || 0, report});
-        if (active()) { render(value); note("Report saved. A different authorized person must review this version."); }
+        if (active()) { render(value); note(access.permissions.includes("review-own")
+          ? "Report saved. Your role permits source-verified review of this exact version."
+          : "Report saved. A different authorized person must review this version."); }
       }, true);
     });
     el("review-form").addEventListener("submit", event => {
@@ -250,8 +258,9 @@ const CyberReviewPanel = (() => {
       run(async (active, attempted) => {
         const latest = current?.versions.at(-1), decision = el("decision").value;
         if (!latest || dirty || reloadRequired || current.review || !access?.permissions.includes("review")
-            || latest.submittedBy === access.actorId || decision === "approve" && !el("attested").checked)
-          throw new Error("An unchanged saved version, independent reviewer and approval source check are required.");
+            || latest.submittedBy === access.actorId && !access.permissions.includes("review-own")
+            || decision === "approve" && !el("attested").checked)
+          throw new Error("An unchanged saved version, authorized reviewer and approval source check are required.");
         attempted();
         const value = await api(`${path}/cases/${current.id}/review`, {
           expectedRevision: current.revision, packetSha256: latest.packetSha256, decision,
@@ -262,7 +271,7 @@ const CyberReviewPanel = (() => {
     });
     el("handoff-load").addEventListener("click", () => run(async active => {
       if (!current || dirty || reloadRequired || current.review?.decision !== "approve")
-        throw new Error("Reload an independently approved current version.");
+        throw new Error("Reload an approved current version.");
       const value = await api(`${path}/cases/${current.id}/handoff`);
       if (!active()) return;
       if (value.utilityId !== utility || value.caseId !== current.id
@@ -300,7 +309,7 @@ const CyberReviewPanel = (() => {
       const latest = current?.versions.at(-1);
       if (!latest || !impactEnabled || dirty || reloadRequired
           || current.review?.decision !== "approve" || !access?.permissions.includes("review"))
-        throw new Error("Reload the exact independently approved version and runtime status before dispatch.");
+        throw new Error("Reload the exact approved version and runtime status before dispatch.");
       attempted();
       const value = await api(`${path}/cases/${current.id}/impact`, {
         expectedRevision: current.revision, reportVersion: latest.version, packetSha256: latest.packetSha256,

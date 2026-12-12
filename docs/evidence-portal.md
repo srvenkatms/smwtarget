@@ -591,6 +591,81 @@ candidate requires a newly tested/admitted image, not receipt rebinding.
 
 ## POC combined settings and plant-context publication
 
+### Normal group-based approval and publication
+
+The replacement implementation uses normal Entra security groups, not named
+account exceptions or a POC-only role. **This section describes source pending
+rollout; the deployed revision 17 below remains the current baseline.**
+
+| Group | Application role | Assigned utility actions |
+|---|---|---|
+| Target Approvers and Publishers | `Target.ApproverPublisher` | View, edit, import reports, approve and publish |
+| Target Approvers | `Target.Approver` | View and approve existing saved settings/reports; no editing, import or publication |
+
+Both groups are bound only to `utility-demo-001` by the explicit configuration
+and report-review profiles. Membership in another group, a display name or a
+browser-provided permission is not authority. The API verifies the signed
+delegated token's issuer, tenant, audience, authorized SPA client, scope and
+native application roles before resolving these server-side action grants.
+Existing reader access and other utilities are not expanded. Nested membership
+is not assumed to produce application-role claims.
+
+The requested initial membership is both existing demo users in the full group
+and an empty approval-only group. Neither group confers Azure, Defender,
+directory-administration or Perception permissions. Members need existing
+supported Entra group-based application-assignment licensing. A fresh sign-in
+may be required once to receive a changed role claim; repeated account switching
+is not required to approve one's own saved work.
+
+Authorized self-review keeps the real, identical author/reviewer identities and
+`approvalMode: role-authorized-self-approval` in persistent records and audit.
+It is **not independent review**. Historical POC configuration approvals remain
+explicitly POC; no old publication is rewritten. Configuration review still
+requires explicit context confirmation, and report approval still requires
+checking the native source, exact report version and reviewed asset mapping.
+An approval-only member can approve but cannot publish. Report approval is
+readiness only: it does not dispatch an investigation, model, email or command.
+
+`infra/target-role-groups.bicep` declares the two groups, native API application
+roles and the existing API/SPA sign-in assignments. It preserves the API's
+existing app roles using a verified snapshot; it adds no OAuth permission.
+`scripts/target_role_groups.py prepare` checks the exact tenant/subscription,
+owned credential-free applications, members' existing licenses, group-name
+conflicts and enabled assignment-required principals, then records an immutable
+plan. Inspect that plan before `apply --confirmation
+"CREATE TARGET APPLICATION ROLE GROUPS"` with the same receipt directory.
+The CLI also requires `--azure-cli` and explicit repeatable
+`--full-member-object-id` inputs at preparation.
+An apply submission is recorded before the single deployment attempt.
+After an interrupted or failed attempt, use `verify` and inspect the deployment;
+do not blindly repeat or adopt a conflicting group. Verification checks actual
+members/owners/assignments and preservation of other registration properties.
+The app's tested image and both action profiles require a separate guarded
+app-only rollout; creating directory groups alone does not deploy this behavior.
+These tenant objects outlive disposable Azure environment resource groups;
+environment teardown must not delete shared group membership or registrations.
+
+### Perception retrieval versus live monitoring
+
+Perception's Attack Investigation Agent starts from an alert or incident and
+runs asynchronously. In-progress status is not a completed finding, and a
+completed report is a historical investigation artifact, not continuous
+real-time plant monitoring. The main operational dashboard should distinguish
+plant observation time, investigation progress and completed-report time;
+administration remains the setup/approval surface.
+
+**Automatic retrieval and that combined dashboard view are not implemented.**
+The documented Graph beta preview supports delegated work/school
+`Perception.Read.All` for reading existing sessions, listing outputs and
+downloading complete output bytes. It does not support application/app-only
+access. An authorized signed-in user's Defender access and separately approved
+delegated consent are required; a Target-audience token cannot be sent to Graph.
+`Perception.Manage.All` is not needed to read the existing report. No permission
+was granted, declined incident-read permission revisited, investigation rerun
+or source-verification requirement removed by this access change.
+See [the investigation lifecycle](https://learn.microsoft.com/en-us/security/agentic-security/attack-investigation-agent)
+and [the preview Graph contract](https://learn.microsoft.com/en-us/graph/api/resources/agenticsecurity-apioverview?view=graph-rest-beta).
+
 ### Explicit POC self-approval exception
 
 The owner explicitly selected allowing either demo account to save, approve

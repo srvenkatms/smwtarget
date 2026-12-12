@@ -13,6 +13,7 @@ import sqlite3
 import uuid
 
 from .evidence import METRICS
+from .authorization import SELF_APPROVAL
 
 
 class ConfigurationConflict(RuntimeError):
@@ -28,11 +29,11 @@ POC_SELF_APPROVAL = "poc-self-approval"
 
 def configuration_approval_mode(author, approver, record):
     if author == approver:
-        if record.get("approvalMode") != POC_SELF_APPROVAL:
-            raise ValueError("Self-approval requires the explicit POC approval record")
-        return POC_SELF_APPROVAL
+        if record.get("approvalMode") not in (POC_SELF_APPROVAL, SELF_APPROVAL):
+            raise ValueError("Self-approval requires an explicit authorized approval record")
+        return record["approvalMode"]
     if "approvalMode" in record:
-        raise ValueError("POC self-approval cannot claim a different reviewer")
+        raise ValueError("Self-approval cannot claim a different reviewer")
     return "independent"
 
 

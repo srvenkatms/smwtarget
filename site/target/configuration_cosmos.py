@@ -17,6 +17,7 @@ from .utility_config import (
     ConfigurationConflict, ConfigurationDenied, configuration_digest as digest,
     configuration_approval_mode, encoded, identifier, integer, POC_SELF_APPROVAL, validate_configuration,
 )
+from .authorization import SELF_APPROVAL
 
 SCOPE = "https://cosmos.azure.com/.default"
 COLLECTION = "/dbs/target/colls/utility-configuration/docs"
@@ -134,7 +135,7 @@ class CosmosConfigurationStore:
             for entry in audit:
                 if (not isinstance(entry, dict)
                         or set(entry) != {"actor", "action", "revision", "recorded_at"}
-                        or entry["action"] not in (("create", "save", "restore", "approve", "approve-own-poc", "publish")
+                        or entry["action"] not in (("create", "save", "restore", "approve", "approve-own-poc", "approve-own", "publish")
                                                    if versioned else ("create", "save"))):
                     raise ValueError("Invalid audit entry")
                 checked_actor(entry["actor"])
@@ -241,7 +242,7 @@ class CosmosConfigurationStore:
         raise KeyError("Published configuration version does not exist")
 
     def change(self, utility, actor, action, expected_revision, value=None, *, context_reviewed=False,
-               allow_poc_self_approval=False):
+               allow_poc_self_approval=False, allow_self_approval=False):
         self._admit(utility)
         actor = str(uuid.UUID(actor))
         integer(expected_revision, 0, 2_147_483_647)
@@ -249,6 +250,9 @@ class CosmosConfigurationStore:
             raise ValueError("Unsupported configuration action")
         if type(allow_poc_self_approval) is not bool or allow_poc_self_approval and action != "approve":
             raise ValueError("POC self-approval authorization applies only to approval")
+        if (type(allow_self_approval) is not bool or allow_self_approval and action != "approve"
+                or allow_self_approval and allow_poc_self_approval):
+            raise ValueError("Unambiguous self-approval authorization applies only to approval")
         if not self.publication_enabled and action not in ("create", "save"):
             raise ValueError("Cloud validation slice supports inactive drafts only; publication is disabled")
         if action in ("create", "save", "restore"):
@@ -273,7 +277,7 @@ class CosmosConfigurationStore:
         now = datetime.now(timezone.utc).isoformat()
         author = actor if action in ("create", "save", "restore") else content["draftAuthor"]
         if action == "approve":
-            if actor == author and not allow_poc_self_approval:
+            if actor == author and not (allow_poc_self_approval or allow_self_approval):
                 raise ConfigurationDenied("A different assigned reviewer must approve changes you saved")
             if content["approval"] is not None:
                 raise ConfigurationConflict("The current draft has already been approved")
@@ -281,7 +285,8 @@ class CosmosConfigurationStore:
                 raise ConfigurationDenied("Explicit review of both saved plant context and settings is required")
             approval = {"actor": actor, "revision": expected_revision + 1,
                         "recorded_at": now, "digest": digest(value),
-                        **({"approvalMode": POC_SELF_APPROVAL} if actor == author else {}),
+                        **({"approvalMode": SELF_APPROVAL if allow_self_approval else POC_SELF_APPROVAL}
+                           if actor == author else {}),
                         **({"contextReviewed": True} if "plantContext" in value else {})}
         elif action == "publish":
             approved = content["approval"]
@@ -301,7 +306,7 @@ class CosmosConfigurationStore:
             "id": "configuration", "schemaVersion": "1", "recordType": "inactive-utility-draft",
             "utilityId": utility, "revision": expected_revision + 1,
             "draft": value, "draftAuthor": author, "updatedAt": now,
-            "audit": (previous + [{"actor": actor, "action": "approve-own-poc"
+            "audit": (previous + [{"actor": actor, "action": ("approve-own" if allow_self_approval else "approve-own-poc")
                                    if action == "approve" and actor == author else action,
                                    "revision": expected_revision + 1, "recorded_at": now}])[-100:],
         }

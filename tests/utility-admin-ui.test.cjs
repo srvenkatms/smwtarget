@@ -177,18 +177,21 @@ test("context imports cannot assert approval or hide foreign mapping types", () 
   assert.throws(() => validateDraft(value, "utility-01"));
 });
 
-test("assigned cloud POC authors may explicitly self-review; default and local authors remain blocked", async () => {
-  const permissions = ["view", "edit", "approve", "publish", "approve-own-poc"];
+for (const [permission, mode, description] of [
+  ["approve-own-poc", "poc-self-approval", "POC"],
+  ["approve-own", "role-authorized-self-approval", "Role-authorized"],
+]) test(`assigned cloud ${description} authors may explicitly self-review; local authors remain blocked`, async () => {
+  const permissions = ["view", "edit", "approve", "publish", permission];
   const b = await browser(true, initial("utility-01"), {publishing: true, author: true, permissions});
   assert.equal(b.element("review-confirmed").disabled, false);
   assert.equal(b.element("approve").disabled, true);
-  assert.match(b.element("review-help").textContent, /POC self-review/);
+  assert.ok(b.element("review-help").textContent.includes(description + " self-review"));
   b.element("review-confirmed").checked = true;
   const actor = "cf90ed60-a38b-4dab-a33b-d4456b20800a";
-  b.state.nextResponse = {approved: true, approvedBy: actor, draftAuthor: actor, approvalMode: "poc-self-approval"};
+  b.state.nextResponse = {approved: true, approvedBy: actor, draftAuthor: actor, approvalMode: mode};
   await b.element("approve").events.click();
   assert.equal(b.element("publish").disabled, false);
-  assert.match(b.element("publication-state").textContent, /POC self-approved \(not independently reviewed\)/);
+  assert.match(b.element("publication-state").textContent, /self-approved \(not independently reviewed\)/);
   b.element("display-name").value = "Changed after approval";
   b.element("configuration").events.input();
   assert.equal(b.element("publish").disabled, true);

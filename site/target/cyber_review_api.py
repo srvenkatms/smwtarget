@@ -37,15 +37,19 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
             abort(400, "Case review does not accept query parameters")
         token = request.headers.get("Authorization", "")
         try:
-            g.actor = reader.identity(token[7:] if token.startswith("Bearer ") else "",
-                                      scope="Configuration.Manage", role="Configuration.Administrator")
+            bearer = token[7:] if token.startswith("Bearer ") else ""
+            if any(key.startswith("role:") for key in grants):
+                g.actor, g.grants = reader.assigned_identity(bearer, grants)
+            else:
+                g.actor = reader.identity(bearer, scope="Configuration.Manage", role="Configuration.Administrator")
+                g.grants = grants.get(g.actor, {})
         except jwt.PyJWKClientConnectionError:
             LOG.exception("Cyber-review identity service unavailable")
             abort(503, "Identity verification unavailable")
         except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError, KeyError, TypeError):
             LOG.warning("Cyber-review authentication denied; claims not logged")
             abort(401, "Delegated administrator scope and role required")
-        if g.actor not in grants:
+        if not g.grants:
             abort(403, "No explicit cyber-review assignment")
 
     @app.after_request
@@ -94,7 +98,7 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
         return jsonify(error=str(error)), 404
 
     def assigned(utility, permission):
-        if utility != UTILITY or permission not in grants[g.actor].get(utility, ()):
+        if utility != UTILITY or permission not in g.grants.get(utility, ()):
             abort(403, "Utility or action is outside the explicit cyber-review scope")
 
     def body(expected):
@@ -107,7 +111,7 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
 
     @app.get("/api/access")
     def access():
-        return jsonify(actorId=g.actor, utilityId=UTILITY, permissions=list(grants[g.actor][UTILITY]))
+        return jsonify(actorId=g.actor, utilityId=UTILITY, permissions=list(g.grants[UTILITY]))
 
     @app.get("/api/utilities/<utility>/configuration/<int:version>")
     def configuration(utility, version):
@@ -130,7 +134,8 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
         assigned(utility, "review")
         value = body("expectedRevision packetSha256 decision note nativeSourceChecked")
         return jsonify(workflow.review(case_id, g.actor, value["expectedRevision"], value["packetSha256"],
-                                        value["decision"], value["note"], value["nativeSourceChecked"]))
+                                        value["decision"], value["note"], value["nativeSourceChecked"],
+                                        **({"allow_self_approval": True} if "review-own" in g.grants[utility] else {})))
 
     @app.get("/api/utilities/<utility>/cases/<case_id>/handoff")
     def handoff(utility, case_id):

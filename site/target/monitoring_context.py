@@ -14,7 +14,7 @@ from .evidence_query import SourceUnavailable
 from .iq import ContextUnavailable
 from .monitoring_contract import evidence_gaps, validate_input
 from .monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
-from .utility_config import configuration_approval_mode, configuration_context, configuration_digest, encoded, fields, identifier, integer, POC_SELF_APPROVAL, text, validate_configuration, version
+from .utility_config import configuration_approval_mode, configuration_context, configuration_digest, encoded, fields, identifier, integer, text, validate_configuration, version
 from .utility_impact import checked_context
 
 LOG = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ class MonitoringContext:
                 context = configuration_context(
                     policy, approver=published["approver"],
                     approval_reference=f"configuration:{utility}:{selected_version}:{published['contentSha256']}"
-                    + (f":{approval_mode}" if approval_mode == POC_SELF_APPROVAL else ""))
+                    + (f":{approval_mode}" if approval_mode != "independent" else ""))
                 context_hash = configuration_digest(context)
                 pin = {"contentSha256": context_hash, "reviewer": published["approver"],
                        "approvalReference": context["approvalReference"]}
@@ -214,8 +214,8 @@ class MonitoringContext:
                          "ingestionScan": "P1D", "completePlantHistory": False},
             "runtimeActivation": "not-connected",
             "limitations": [
-                *(["POC configuration self-approval is not independent review."]
-                  if approval_mode == POC_SELF_APPROVAL else []),
+                *(["Configuration self-approval is not independent review."]
+                  if approval_mode != "independent" else []),
                 "Read-only cloud data; no evaluation, health verdict, notification or equipment action.",
                 "Bounded observed-time history, not complete trends or guaranteed timely ingestion.",
                 "Unreviewed mappings are candidates only and cannot enter trusted evaluation observations.",

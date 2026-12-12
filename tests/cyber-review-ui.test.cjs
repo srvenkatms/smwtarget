@@ -119,7 +119,32 @@ test("submitters cannot self-review even when a forged UI event is delivered", a
   b.e("decision").value = "approve"; b.e("attested").checked = true; b.e("note").value = "Fixture self review";
   await b.fire("review-form", "submit");
   assert.equal(b.state.calls.filter(call => call.body).length, 0);
-  assert.match(b.e("status").textContent, /independent reviewer/);
+  assert.match(b.e("status").textContent, /authorized reviewer/);
+});
+test("assigned group reviewers may review their own import with explicit truthful mode and source attestation", async () => {
+  const b = await browser({actor: author, permissions: ["view", "submit", "review", "review-own"]});
+  await b.load();
+  assert.equal(b.e("review").disabled, false);
+  b.e("decision").value = "approve"; b.e("note").value = "Fixture role-authorized source review";
+  await b.fire("review-form", "submit");
+  assert.equal(b.state.calls.filter(call => call.body).length, 0);
+  b.state.intercept = (path, body) => {
+    if (!path.endsWith("/review")) return undefined;
+    const value = fixture();
+    value.review = {decision: "approve", reviewer: author, packetSha256: body.packetSha256,
+      reviewedAt: "2026-12-11T18:30:00Z", nativeSourceCheckedByReviewer: true,
+      verificationMethod: "human-attestation-not-api-verification", approvalMode: "role-authorized-self-approval"};
+    value.handoff = {status: "ready-not-dispatched", packetSha256: body.packetSha256};
+    return value;
+  };
+  b.e("attested").checked = true;
+  await b.fire("review-form", "submit");
+  assert.match(b.e("summary").textContent, /Role-authorized self-review; not independent review/);
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/review")).length, 1);
+  const tampered = fixture();
+  tampered.review = {decision: "approve", reviewer: author, packetSha256: tampered.versions[0].packetSha256,
+    verificationMethod: "human-attestation-not-api-verification", nativeSourceCheckedByReviewer: true};
+  assert.throws(() => validateCase(tampered, id), /approval record/);
 });
 test("source attestation gates approval, not rejection; readiness never dispatches impact or notification", async () => {
   const b = await browser(); await b.load();

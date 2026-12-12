@@ -2,7 +2,6 @@
 import json
 import logging
 import sqlite3
-import uuid
 
 from flask import Flask, abort, g, jsonify, render_template, request
 import jwt
@@ -12,9 +11,10 @@ from .evidence import invalid_constant, TENANT
 from .evidence_api import EntraReader
 from .utility_config import ConfigurationConflict, ConfigurationDenied, identifier
 from .configuration_cosmos import ConfigurationUnavailable
+from .authorization import assignment_principal
 
 LOG = logging.getLogger(__name__)
-PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc"}
+PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc", "approve-own"}
 
 
 def checked_assignments(assignments):
@@ -22,7 +22,8 @@ def checked_assignments(assignments):
         raise ValueError("Explicit server-side utility administrator assignments are required")
     result = {}
     for actor, utilities in assignments.items():
-        if str(uuid.UUID(actor)) != actor or not isinstance(utilities, dict) or not utilities:
+        assignment_principal(actor)
+        if not isinstance(utilities, dict) or not utilities:
             raise ValueError("Canonical actor and explicit utility grants required")
         result[actor] = {}
         for utility, permissions in utilities.items():
@@ -33,6 +34,8 @@ def checked_assignments(assignments):
                 raise ValueError("Explicit supported per-utility permissions required")
             if "approve-own-poc" in permissions and not {"edit", "approve", "publish"} <= set(permissions):
                 raise ValueError("POC self-approval requires explicit editing, approval and publication grants")
+            if "approve-own" in permissions and "approve" not in permissions:
+                raise ValueError("Self-approval requires explicit approval authority")
             result[actor][utility] = tuple(permissions)
     return result
 
@@ -68,16 +71,19 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         if request.path.startswith("/api/"):
             token = request.headers.get("Authorization", "")
             try:
-                g.actor = reader.identity(
-                    token[7:] if token.startswith("Bearer ") else "",
-                    scope="Configuration.Manage", role="Configuration.Administrator")
+                bearer = token[7:] if token.startswith("Bearer ") else ""
+                if any(key.startswith("role:") for key in grants):
+                    g.actor, g.grants = reader.assigned_identity(bearer, grants)
+                else:
+                    g.actor = reader.identity(bearer, scope="Configuration.Manage", role="Configuration.Administrator")
+                    g.grants = grants.get(g.actor, {})
             except jwt.PyJWKClientConnectionError:
                 LOG.exception("Configuration identity service unavailable")
                 abort(503, "Identity verification unavailable")
             except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError, KeyError, TypeError):
                 LOG.warning("Configuration access denied; token not logged")
                 abort(401, "Delegated configuration administrator token required")
-            if g.actor not in grants:
+            if not g.grants:
                 abort(403, "No server-side configuration assignment")
 
     @app.after_request
@@ -104,7 +110,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         return jsonify(error="Configuration storage unavailable; reload before retrying"), 503
 
     def assigned(utility, permission):
-        if permission not in grants[g.actor].get(utility, ()):
+        if permission not in g.grants.get(utility, ()):
             abort(403, "Utility or action is outside the assigned scope")
 
     @app.get("/")
@@ -118,6 +124,9 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                                cyber_review_enabled=cyber_review_enabled,
                                poc_self_approval=cloud_publication and any(
                                    "approve-own-poc" in permissions
+                                   for utilities in grants.values() for permissions in utilities.values()),
+                               role_self_approval=cloud_publication and any(
+                                   "approve-own" in permissions
                                    for utilities in grants.values() for permissions in utilities.values()),
                                context_tags=[(tag, kind, MAP[tag], METRICS[tag][0], SCALE)
                                              for tag, kind in TAG_TYPES.items()])
@@ -136,7 +145,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     def utilities():
         return jsonify(utilities=[
             {"utilityId": utility, "permissions": list(permissions)}
-            for utility, permissions in sorted(grants[g.actor].items())
+            for utility, permissions in sorted(g.grants.items())
         ], runtimeActivation="not-connected")
 
     @app.get("/api/configuration/utilities/<utility>")
@@ -189,7 +198,10 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                                   **({"context_reviewed": True} if combined_review else {}),
                                   **({"allow_poc_self_approval": True}
                                      if cloud_publication and action == "approve"
-                                     and "approve-own-poc" in grants[g.actor][utility] else {}))
+                                     and "approve-own-poc" in g.grants[utility] else {}),
+                                  **({"allow_self_approval": True}
+                                     if cloud_publication and action == "approve"
+                                     and "approve-own" in g.grants[utility] else {}))
         except ConfigurationConflict as error:
             LOG.warning("Configuration revision/approval conflict")
             abort(409, str(error))

@@ -204,14 +204,16 @@ def test_signed_admin_lifecycle_and_foreign_utility_denial(administration):
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-def test_target_demo_assignments_do_not_enable_cloud_poc_self_approval_in_local_store(store, reverse):
+def test_target_group_assignments_do_not_enable_cloud_self_approval_in_local_store(store, reverse):
+    from target.authorization import assigned_permissions
     assignments = json.loads(
         (Path(__file__).resolve().parents[1] / "config" / "demo-configuration-editors.json").read_text())
     author = "cf90ed60-a38b-4dab-a33b-d4456b20800a"
     reviewer = "9b9790d6-f4e2-4726-90d7-68b2eecce546"
     if reverse:
         author, reviewer = reviewer, author
-    reader = SimpleNamespace(identity=lambda token, **_: token)
+    reader = SimpleNamespace(assigned_identity=lambda token, grants:
+                             (token, assigned_permissions(token, ["Target.ApproverPublisher"], grants)))
     client = create_admin_app(settings(), store, assignments, reader=reader).test_client()
     utility = "utility-demo-001"
     created = request(client, author, utility, "create",

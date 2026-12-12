@@ -103,11 +103,13 @@ def test_combined_context_cloud_api_requires_the_extra_review_confirmation():
 
 @pytest.mark.parametrize("actor", ["cf90ed60-a38b-4dab-a33b-d4456b20800a",
                                   "9b9790d6-f4e2-4726-90d7-68b2eecce546"])
-def test_requested_demo_actors_can_self_approve_and_publish_with_explicit_truthful_poc_lineage(actor):
+def test_requested_demo_group_members_can_self_approve_and_publish_with_truthful_lineage(actor):
+    from target.authorization import assigned_permissions
     grants = json.loads((Path(__file__).resolve().parents[1] / "config" / "demo-configuration-editors.json").read_text())
     store = CosmosConfigurationStore(Container(), ["utility-demo-001"], publication_enabled=True)
     client = create_admin_app(settings(), store, grants,
-        reader=SimpleNamespace(identity=lambda token, **_: token),
+        reader=SimpleNamespace(assigned_identity=lambda token, grants:
+                               (token, assigned_permissions(token, ["Target.ApproverPublisher"], grants))),
         cloud_drafts=True, cloud_publication=True).test_client()
     def post(action, body):
         return client.post(f"/api/configuration/utilities/utility-demo-001/{action}",
@@ -119,13 +121,13 @@ def test_requested_demo_actors_can_self_approve_and_publish_with_explicit_truthf
     assert post("approve", {"expectedRevision": 1}).status_code == 403
     reviewed = post("approve", {"expectedRevision": 1, "contextReviewed": True})
     assert reviewed.status_code == 200
-    assert reviewed.json["approvalMode"] == "poc-self-approval"
+    assert reviewed.json["approvalMode"] == "role-authorized-self-approval"
     assert reviewed.json["draftAuthor"] == reviewed.json["approvedBy"] == actor
-    assert reviewed.json["audit"][0]["action"] == "approve-own-poc"
+    assert reviewed.json["audit"][0]["action"] == "approve-own"
     assert post("publish", {"expectedRevision": 2}).status_code == 200
     published = store.read_published("utility-demo-001", 1)
     assert published["author"] == published["approver"] == published["publishedBy"] == actor
-    assert published["approvalMode"] == "poc-self-approval" and published["contextReviewed"] is True
+    assert published["approvalMode"] == "role-authorized-self-approval" and published["contextReviewed"] is True
     assert store.read("utility-demo-001")["runtimeActivation"] == "not-connected"
     assert all("approve-own-poc" not in permissions for utilities in grants.values()
                for utility, permissions in utilities.items() if utility != "utility-demo-001")

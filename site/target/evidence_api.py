@@ -23,6 +23,7 @@ from .iq import AssetNotFound, ContextUnavailable, CosmosContext, UtilityIQ, ass
 from .iq_transport import PrivateContextContainer
 from .utility_impact import build_impact_draft, checked_context, read_input
 from . import knowledge
+from .authorization import APPLICATION_ROLES, assigned_permissions
 
 LOG = logging.getLogger(__name__)
 ISSUER = f"https://login.microsoftonline.com/{TENANT}/v2.0"
@@ -34,7 +35,7 @@ class EntraReader:
         self.settings = settings
         self.keys = PyJWKClient(JWKS, timeout=10)
 
-    def identity(self, token, scope="Evidence.Read", role="Evidence.Reader"):
+    def claims(self, token, scope, role):
         if not token or len(token) > 16384:
             raise jwt.InvalidTokenError("Missing or oversized access token")
         key = self.keys.get_signing_key_from_jwt(token)
@@ -44,9 +45,20 @@ class EntraReader:
                 or claims.get("ver") != "2.0" or claims.get("idtyp") == "app"
                 or not isinstance(claims.get("oid"), str) or not isinstance(claims.get("scp"), str)
                 or scope not in claims.get("scp", "").split()
-                or not isinstance(claims.get("roles"), list) or role not in claims["roles"]):
+                or not isinstance(claims.get("roles"), list)
+                or not all(isinstance(item, str) for item in claims["roles"])
+                or not any(item in claims["roles"] for item in ((role,) if isinstance(role, str) else role))):
             raise jwt.InvalidTokenError("Required delegated role/scope missing")
+        return claims
+
+    def identity(self, token, scope="Evidence.Read", role="Evidence.Reader"):
+        claims = self.claims(token, scope, role)
         return str(uuid.UUID(claims["oid"]))
+
+    def assigned_identity(self, token, assignments):
+        claims = self.claims(token, "Configuration.Manage", ("Configuration.Administrator", *APPLICATION_ROLES))
+        actor = str(uuid.UUID(claims["oid"]))
+        return actor, assigned_permissions(actor, claims["roles"], assignments)
 
     def authorize(self, token):
         actor = self.identity(token)
