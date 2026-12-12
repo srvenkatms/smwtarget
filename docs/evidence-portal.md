@@ -1114,6 +1114,24 @@ unknown. No new send, outbox replacement, worker activation or new grant occurre
 Do not blindly resend either operation. These later checkpoints supersede the
 source-only/revision-20 status in the original implementation description below.
 
+**Subsequent isolated email proof, December 12:** anonymous and short-invalid
+status requests returned HTTP 401 immediately; an equally large non-auth header
+also returned 401, while authenticated reads of the old operation IDs timed out.
+An authenticated root request returned HTTP 404, and the newer API version did
+not resolve the old-operation timeout. The configured hostname matched the
+actual provisioned ACS resource and linked managed domain. The old status
+timeouts are not proof that a fresh send cannot work.
+
+The owner then explicitly approved **one new labeled transport-test email** to
+`srvenkat@microsoft.com`, using the existing app managed identity and sender.
+Notification `email-plumbing-20261212-01` submitted once; operation
+`7bd1c606-d30a-5444-9fec-0095516697cc` returned `Running`, then a read-only status
+check returned `Succeeded`. The recipient explicitly confirmed **Received**.
+No original outbox was reset or resent, and no workers, agents, new grants or
+site resources were activated. This proves email transport/recipient receipt,
+not the incomplete Monitoring-Agent-led UC-01 flow. The cause of the old
+authenticated operation-status timeout remains unresolved.
+
 `FailedSignInFlow` reuses the existing fixed-utility private Monitor audit reader.
 It validates complete, nontruncated source envelopes and original normalized
 citations, then applies the existing HMI pattern: at least five distinct
