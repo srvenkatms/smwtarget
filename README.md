@@ -1,7 +1,8 @@
 # Small Water Utility Target
 
-**Routing deployment checkpoint (December 12):** the routing application is
-deployed at ready revision `ca-swutgt-evidence--0000024`, with immutable
+**Current deployment checkpoint (December 12):** routing and Utility IQ
+enrichment are deployed at ready revision `ca-swutgt-evidence--0000025`,
+application source `a3685353482fc1f0063d951740176ae2c80e10bf`, with immutable
 `target-monitoring` version **3**. The private app, exact committed source,
 assessor dependency wiring and original five-record input validation were
 verified; original case/report documents are unchanged. Both workers and
@@ -12,15 +13,20 @@ places that address in `CognitiveServicesManagement`, which the app NSG does
 not currently allow. No model request or extra email was sent. No broad
 network allowance, role grant or site startup was substituted.
 
-**Utility IQ enrichment, source only:** Monitoring signal intake now joins the
+**Utility IQ enrichment deployed:** Monitoring signal intake now joins the
 full reviewed asset graph/tag mappings, context provenance and effective time,
 and only the utility's published, exact-version procedure references. The
 existing Cosmos/published-configuration reader is reused; no new query platform
 or agent is introduced. Missing procedures remain explicit and initial
-notification remains independent of enrichment. This follow-up is not yet
-deployed; ready24 contains the preceding routing change only.
+notification remains independent of enrichment. The deployed dry run joined
+the actual published context: five entities, four relationships and three tag
+mappings, producing a validated 9,034-byte agent request without sending it.
+No procedure references are published, so no operator procedure was invented.
+Exact-source CI passed 1,871 unit/IaC tests, nine actual OpenPLC tests and 89
+browser tests; all Bicep entry points compiled. This is not live-model or
+complete notification-flow acceptance.
 
-**Monitoring-Agent routing, source only (December 12):** failed-login intake now
+**Earlier source checkpoint (December 12):** failed-login intake now
 uses the existing pinned `target-monitoring` agent before admitting historical
 plant assessment. The initial notification remains the default first step and
 does not wait for the model or plant evidence. The application reuses the

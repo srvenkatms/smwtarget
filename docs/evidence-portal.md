@@ -1084,6 +1084,30 @@ is implemented, but reading a ready packet still performs none of those actions.
 
 #### UC-01 without Perception (source-only continuation)
 
+**Latest deployed checkpoint, December 12:** ready revision
+`ca-swutgt-evidence--0000025` runs Utility IQ enrichment source
+`a3685353482fc1f0063d951740176ae2c80e10bf`, image
+`sha256:6bbb0222b76f7e472dfd0235500713b0a2e261a334d0a5dcb9e89fadbca5426f`.
+It retains Monitoring Agent version **3**. The image-only IaC rollout preserved
+identity, assignments, private ingress, scale and both disabled runtime gates.
+Live read-only verification joined the original five failed-login records with
+published context `1.0.0` / SHA-256
+`3bf5aac178a07b3f6285a5dd4d18f81f684d8a5a2addfd70cc68298e4b6f680c`:
+five entities, four relationships, three tag mappings and zero published
+procedure references. The 9,034-byte enriched request passed the deployed
+assessor's input validation; its transport was replaced with a stop-before-send
+hook for that check. No paid model request, equipment action, email or durable
+case mutation occurred. Both original workflow-document fingerprints match.
+
+Exact-source export run `49012537024` passed all four jobs: 1,871 unit/IaC
+tests (one skipped), nine actual OpenPLC tests, 89 browser tests, Bicep builds
+and limited-resource listener checks. Separately, 402 focused local tests passed.
+Public pages remain private-network-served and anonymous evidence API access
+returns 401. The Foundry outbound network blocker below is unchanged; this
+verification does **not** establish live-model or full case/email acceptance.
+The next step requires an explicitly reviewed Foundry connectivity decision
+before the single bounded model call and later full case rehearsal.
+
 **Deployed routing checkpoint, December 12:** ready revision
 `ca-swutgt-evidence--0000024` runs exact application source
 `72af18e52590008c7409d152dc422f3a1acdd075`, image
@@ -1106,7 +1130,7 @@ endpoint/FQDN-filtered route. No such allowance, permission expansion or public
 app ingress was silently added. Both workers, notifications and site VMs remain
 stopped; original unknown emails were not resent.
 
-**Additional Utility IQ context, source follow-up:** `read_signal_context`
+**Utility IQ context design (subsequently deployed at ready25):** `read_signal_context`
 reuses the existing reviewed Cosmos/published-configuration source and reads
 no current telemetry. It includes the full approved entity/relationship graph,
 tag mappings, provenance and effective date, plus only published exact-version
@@ -1122,8 +1146,8 @@ Monitoring result metadata records source, configuration/context hashes and
 procedure version/status/hash references. Changing/revoking this joined context
 suppresses interpretation and downstream admission. The first alert does not
 wait for these reads. This is enrichment of the existing Utility IQ reader,
-not a new reasoning platform or a Coach workflow. It remains source-only at
-this checkpoint; the ready24 routing deployment does not contain it.
+not a new reasoning platform or a Coach workflow. Ready25 contains this
+enrichment; the earlier ready24 deployment did not.
 
 **Monitoring-Agent routing implemented in source, December 12:** the existing
 failed-login worker now receives the assessor from `MonitoringRuntime`.
