@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import uuid
 
 from .case_handoff import canonical_guid
-from .cyber_impact_contract import LIMITATIONS, historical_packet, validate_result
+from .cyber_impact_contract import EVIDENCE_FAMILIES, LIMITATIONS, historical_packet, validate_result
 from .cyber_review import CyberReviewConflict, CyberReviewDenied
 from .evidence import UTILITY, utc
 from .monitoring_state import DAILY_ASSESSMENT_LIMIT
@@ -189,7 +189,10 @@ class CyberImpact:
                                        else getattr(self.assessor, "agent_version", None),
                                        "windows": request["windows"], "coverage": request["coverage"],
                                        "gaps": request["gaps"], "limitations": LIMITATIONS,
-                                       "evidence": {key: request.get(key, []) for key in ("observations", "audit", "health")}})
+                                       "binding": request["binding"],
+                                       "securityAssociation": request["securityAssociation"],
+                                       "relationships": request.get("relationships", []),
+                                       "evidence": {key: request.get(key, []) for key in EVIDENCE_FAMILIES}})
                 if self.notifications_enabled:
                     message_id = "impact-" + uuid.uuid5(uuid.NAMESPACE_URL, task_id).hex
                     document["notifications"][message_id] = {

@@ -22,9 +22,21 @@ FAMILIES = ("windows", "linux", "firewall", "vpn", "hmi")
 WINDOWS_EVENTS = (4624, 4625, 4634, 4672, 4688, 1102)
 
 
-def query_text(family, minutes):
-    if family not in FAMILIES or type(minutes) is not int or not 1 <= minutes <= 60:
+def query_text(family, minutes=None, *, start=None, end=None, retrieved_at=None):
+    if family not in FAMILIES:
         raise ValueError("Unsupported bounded security query")
+    if start is None and end is None and retrieved_at is None:
+        if type(minutes) is not int or not 1 <= minutes <= 60:
+            raise ValueError("Unsupported bounded security query")
+        window = f"TimeGenerated between (ago({minutes}m) .. now())"
+        cutoff = ""
+    else:
+        first, last, as_of = utc(start), utc(end), utc(retrieved_at)
+        if (minutes is not None or not as_of - timedelta(days=30) <= first < last <= as_of
+                or last - first > timedelta(minutes=70)):
+            raise ValueError("Historical security requires a bounded absolute UTC window within 30 days")
+        window = f"TimeGenerated between (datetime({first.isoformat()}) .. datetime({last.isoformat()}))"
+        cutoff = f"| where IngestedAt <= datetime({as_of.isoformat()})"
     if family in ("windows", "linux"):
         resources = {name: identifier for name, identifier in VM_IDS.items()
                      if (name == "operator") == (family == "windows")}
@@ -48,9 +60,10 @@ def query_text(family, minutes):
         )
         return f"""
 {selection}
-| where TimeGenerated between (ago({minutes}m) .. now()) and _ResourceId in~ ({identifiers})
+| where {window} and _ResourceId in~ ({identifiers})
 | extend IngestedAt=ingestion_time(), Source=case({sources},"unowned"),
  EventId=hash_sha256(tostring(pack_array(_ResourceId, TimeGenerated, Kind, IdentityFields)))
+{cutoff}
 | summarize arg_max(IngestedAt, *) by EventId
 | top 250 by TimeGenerated desc
 | project EventId, ObservedAt=TimeGenerated, IngestedAt, Source, Kind, Payload, ResourceId=_ResourceId
@@ -65,7 +78,7 @@ def query_text(family, minutes):
     categories = ",".join(json.dumps(value) for value in CATEGORIES[family])
     return f"""
 AzureDiagnostics
-| where TimeGenerated between (ago({minutes}m) .. now())
+| where {window}
 | where _ResourceId in~ ({identifiers}) and Category in ({categories})
 | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(),
  Source=case({sources},"unowned"), Kind="{KINDS[family]}", ResourceId=_ResourceId,
@@ -82,6 +95,7 @@ AzureDiagnostics
  DiagnosticSourceIp=coalesce(tostring(column_ifexists("SourceIP", "")),
  tostring(column_ifexists("SourceIp", "")), tostring(column_ifexists("source_ip_s", ""))),
  ItemId=tostring(column_ifexists("_ItemId", ""))
+{cutoff}
 | extend EventId=hash_sha256(tostring(pack_array(ResourceId, ObservedAt, Kind, DiagnosticCategory,
  DiagnosticOperation, DiagnosticMessage, DiagnosticAction, DiagnosticSourceIp, ItemId))),
  Payload=tostring(pack("category", DiagnosticCategory, "operation", DiagnosticOperation,

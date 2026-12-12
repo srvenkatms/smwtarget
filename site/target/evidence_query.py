@@ -17,7 +17,9 @@ LOG = logging.getLogger(__name__)
 
 
 class SourceUnavailable(RuntimeError):
-    pass
+    def __init__(self, message, *, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class PrivateConnection(http.client.HTTPSConnection):
@@ -121,11 +123,16 @@ TargetEvidence_CL
             "audit": 'Source == "hmi" and Kind == "hmi-audit"',
             "health": '((Source == "hmi" and Kind == "hmi-health") or (Source == "edge" and Kind == "collection-error"))',
         }
-        if (utility != UTILITY or family not in selections
+        security_family = family in ("windows", "linux", "firewall", "vpn")
+        if (utility != UTILITY or not (family in selections or security_family)
                 or not as_of - timedelta(days=30) <= first < last <= as_of
                 or last - first > timedelta(minutes=70)):
             raise ValueError("Historical evidence requires a bounded absolute UTC window within 30 days")
-        statement = f"""
+        if security_family:
+            statement = security_evidence.query_text(
+                family, start=start, end=end, retrieved_at=retrieved_at)
+        else:
+            statement = f"""
 TargetEvidence_CL
 | where ObservedAt between (datetime({first.isoformat()}) .. datetime({last.isoformat()}))
 | where UtilityId == "{UTILITY}" and SchemaVersion == "1" and Simulation == true
@@ -137,9 +144,12 @@ TargetEvidence_CL
 | project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=""
 """
         rows = self._query(statement, timespan="P30D")
-        records = [normalize(row, self.workspace, as_of) for row in rows]
+        records = ([security_evidence.normalize(row, self.workspace, as_of, family) for row in rows]
+                   if security_family else [normalize(row, self.workspace, as_of) for row in rows])
         kinds = {"process": {"process"}, "audit": {"hmi-audit"},
-                 "health": {"hmi-health", "collection-error"}}[family]
+                 "health": {"hmi-health", "collection-error"},
+                 "windows": {"windows-event"}, "linux": {"syslog"},
+                 "firewall": {"firewall-diagnostic"}, "vpn": {"vpn-diagnostic"}}[family]
         if any(record["kind"] not in kinds or not first <= utc(record["observedAt"]) <= last
                or not utc(record["observedAt"]) <= utc(record["ingestedAt"]) <= as_of for record in records):
             raise SourceUnavailable("Historical evidence family/window differs")
@@ -158,7 +168,7 @@ TargetEvidence_CL
                                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
             result = connection.getresponse()
             if result.status != 200:
-                raise SourceUnavailable(f"Monitor query failed with HTTP {result.status}")
+                raise SourceUnavailable(f"Monitor query failed with HTTP {result.status}", status_code=result.status)
             raw = result.read(2_000_001)
             if len(raw) > 2_000_000:
                 raise SourceUnavailable("Monitor response exceeds bounded size")

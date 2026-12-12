@@ -203,6 +203,9 @@ Freshness is labeled **at query time**; this view is a historical snapshot.
 Network records are not yet imported into IQ/case drafts, mapped to physical
 assets, correlated with Entra/MFA, or promoted into attack/impact findings.
 The existing four-family IQ/case contracts and their authorization are unchanged.
+The source-only historical impact extension below assembles selected security
+rows for that separate assessment handoff; it is not deployed or an expansion
+of the interactive IQ/case-draft APIs.
 Native Sentinel incidents/alerts still need a separately reviewed read adapter;
 creating analytics rules does not make their results appear in Target.
 
@@ -1078,6 +1081,43 @@ enabled, source-bound impact execution. The separate consumer described below
 is implemented, but reading a ready packet still performs none of those actions.
 
 ### Historical impact worker and linked notifications
+
+**Source-only combined evidence extension (December 12):** the existing
+historical reader now also queries the existing selected Windows Security,
+Linux authentication/service, firewall and VPN families. It reuses their exact
+resource/category/event selections, private Monitor transport and existing
+identity permissions; it adds no connector, source or permission. Process,
+HMI login/action audit, collection health and these four security families
+share the case's unchanged five-minute-before/activity/five-minute-after window,
+with an absolute observation window of at most 70 minutes inside 30 days and
+a separate ingestion/retrieval cutoff. Each family remains capped at 250 rows.
+Historical queries do not substitute current dashboard snapshots.
+
+The assessment input and durable impact result include `security` records with
+their original IDs, resource identities, timestamps, table/workspace provenance
+and before/during/after phase. The packet also carries the pinned reviewed
+relationships. Native host/network resource identities are not relabeled as
+physical plant assets: `securityAssociation` explicitly records time/resource
+association only, unverified physical mapping and no established causation.
+The original saved report, its version/hash and its review are not modified.
+
+Coverage distinguishes successful `no-records-in-window`, returned records,
+`partial`/truncated, `unauthorized` (HTTP 401/403) and unavailable/invalid
+families. One failed family does not erase the other families or become an
+empty healthy feed. Partial/unauthorized/unavailable families gate the existing
+handoff to insufficient evidence without a model call. Quiet successful
+queries are disclosed, not treated as proof of complete auditing or no attack.
+The bounded packet is rejected explicitly if oversized; evidence is not
+silently truncated to fit. Available security rows become valid model citations,
+and a non-insufficient combined result must cite at least one when present,
+in addition to the existing mandatory operational and HMI citations.
+
+Security rows never repair `process-during-no-actual-observation`, prove a
+physical impact, or permit widening the original activity window. This code
+and the matching tool-free prompt definition require a separately authorized
+deployment and explicit runtime activation before live use. No deployment,
+permission change, original-case edit, paid invocation, notification or site
+startup is implied by these source changes.
 
 The optional `cyberImpactRuntime` app parameter becomes
 `EVIDENCE_CYBER_IMPACT_RUNTIME`. Its exact keys are `enabled`,

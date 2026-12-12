@@ -154,6 +154,57 @@ def test_successful_empty_security_query_is_no_records_not_healthy(monkeypatch):
     assert all(item["status"] == "no-records-in-window" for item in body["coverage"])
 
 
+@pytest.mark.parametrize("family", ["windows", "linux", "firewall", "vpn"])
+def test_historical_security_reuses_selected_resources_with_absolute_bounds_and_retrieval_cutoff(monkeypatch, family):
+    now = datetime.now(timezone.utc)
+    first, last = now - timedelta(hours=3), now - timedelta(hours=2)
+    row = host_row(family) if family in ("windows", "linux") else network_row(
+        "firewall" if family == "firewall" else "vpn-cloud")
+    row[1], row[2] = first.isoformat(), now.isoformat()
+    provider, calls = MonitorEvidence(WORKSPACE, None), []
+    monkeypatch.setattr(provider, "_query", lambda statement, **kwargs: calls.append((statement, kwargs)) or [row])
+    source = provider.historical_window(UTILITY, family, first.isoformat(), last.isoformat(), now.isoformat())
+    statement, options = calls[0]
+    assert "ago(" not in statement and "now()" not in statement
+    assert f"TimeGenerated between (datetime({first.isoformat()}) .. datetime({last.isoformat()}))" in statement
+    assert f"IngestedAt <= datetime({now.isoformat()})" in statement
+    assert statement.index("IngestedAt <=") < statement.index("top 250")
+    assert options == {"timespan": "P30D"}
+    assert source["records"][0]["observedAt"] == first.isoformat()
+    assert source["records"][0]["ingestedAt"] == now.isoformat()
+    assert source["records"][0]["family"] == family
+    assert source["records"][0]["sourceAssetId"] == row[-1]
+    row[1] = (first - timedelta(seconds=1)).isoformat()
+    with pytest.raises(SourceUnavailable, match="family/window"):
+        provider.historical_window(UTILITY, family, first.isoformat(), last.isoformat(), now.isoformat())
+
+
+@pytest.mark.parametrize("damage", ["utility", "lookback", "duration", "future", "kql", "family", "mixed-window"])
+def test_historical_security_rejects_unscoped_or_unbounded_requests_before_query(monkeypatch, damage):
+    now = datetime.now(timezone.utc)
+    first, last = now - timedelta(minutes=15), now
+    utility, family = UTILITY, "firewall"
+    if damage == "utility":
+        utility = "other"
+    elif damage == "lookback":
+        first -= timedelta(days=31)
+    elif damage == "duration":
+        first -= timedelta(minutes=56)
+    elif damage == "future":
+        last += timedelta(seconds=1)
+    elif damage == "family":
+        family = "SecurityEvent"
+    provider = MonitorEvidence(WORKSPACE, None)
+    monkeypatch.setattr(provider, "_query", lambda *args, **kwargs: pytest.fail("No invalid historical query"))
+    if damage == "mixed-window":
+        with pytest.raises(ValueError):
+            security.query_text(family, 15, start=first.isoformat(), end=last.isoformat(), retrieved_at=now.isoformat())
+    else:
+        start = first.isoformat() if damage != "kql" else '2026-01-01Z) | union SecurityEvent'
+        with pytest.raises(ValueError):
+            provider.historical_window(utility, family, start, last.isoformat(), now.isoformat())
+
+
 def test_security_endpoint_shares_reader_boundary_and_returns_explicit_partial(portal):
     client, token, provider = portal
     calls = []
