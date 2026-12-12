@@ -204,7 +204,7 @@ def test_signed_admin_lifecycle_and_foreign_utility_denial(administration):
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-def test_target_demo_assignments_allow_both_users_to_edit_review_and_publish_but_not_self_approve(store, reverse):
+def test_target_demo_assignments_do_not_enable_cloud_poc_self_approval_in_local_store(store, reverse):
     assignments = json.loads(
         (Path(__file__).resolve().parents[1] / "config" / "demo-configuration-editors.json").read_text())
     author = "cf90ed60-a38b-4dab-a33b-d4456b20800a"

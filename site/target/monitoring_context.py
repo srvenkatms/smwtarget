@@ -14,7 +14,7 @@ from .evidence_query import SourceUnavailable
 from .iq import ContextUnavailable
 from .monitoring_contract import evidence_gaps, validate_input
 from .monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
-from .utility_config import configuration_context, configuration_digest, encoded, fields, identifier, integer, text, validate_configuration, version
+from .utility_config import configuration_approval_mode, configuration_context, configuration_digest, encoded, fields, identifier, integer, POC_SELF_APPROVAL, text, validate_configuration, version
 from .utility_impact import checked_context
 
 LOG = logging.getLogger(__name__)
@@ -70,9 +70,9 @@ class MonitoringContext:
         policy = validate_configuration(published["configuration"], utility)
         if (published["utilityId"] != utility or type(published["version"]) is not int
                 or published["version"] != selected_version
-                or published["contentSha256"] != configuration_digest(policy)
-                or published["author"] == published["approver"]):
-            raise ValueError("Published configuration binding/independent approval differs")
+                or published["contentSha256"] != configuration_digest(policy)):
+            raise ValueError("Published configuration binding differs")
+        approval_mode = configuration_approval_mode(published["author"], published["approver"], published)
         for field in ("author", "approver", "publishedBy"):
             canonical_guid(published[field])
         utc(published["publishedAt"])
@@ -84,10 +84,11 @@ class MonitoringContext:
         try:
             if "plantContext" in policy:
                 if published.get("contextReviewed") is not True:
-                    raise ContextUnavailable("Combined context lacks explicit independent review")
+                    raise ContextUnavailable("Combined context lacks explicit review")
                 context = configuration_context(
                     policy, approver=published["approver"],
-                    approval_reference=f"configuration:{utility}:{selected_version}:{published['contentSha256']}")
+                    approval_reference=f"configuration:{utility}:{selected_version}:{published['contentSha256']}"
+                    + (f":{approval_mode}" if approval_mode == POC_SELF_APPROVAL else ""))
                 context_hash = configuration_digest(context)
                 pin = {"contentSha256": context_hash, "reviewer": published["approver"],
                        "approvalReference": context["approvalReference"]}
@@ -137,6 +138,7 @@ class MonitoringContext:
             assets = {asset["id"] for asset in policy["assets"]}
             return {
                 "schemaVersion": "1", "utilityId": utility, "configuration": published,
+                "configurationApprovalMode": approval_mode,
                 "mappingGaps": mapping_gaps,
                 "context": {"reference": context_reference, "approvalVerified": reviewed,
                             "validFrom": context["validFrom"] if context else None,
@@ -196,7 +198,8 @@ class MonitoringContext:
         result = {
             "schemaVersion": "1", "utilityId": utility, "tool": "utility-iq.read-context",
             "status": "partial" if gaps or mapping_gaps or errors else "ready",
-            "configuration": published, "evaluation": request, "gaps": gaps,
+            "configuration": published, "configurationApprovalMode": approval_mode,
+            "evaluation": request, "gaps": gaps,
             "context": {"reference": context_reference, "approvalVerified": reviewed,
                         "activeVersionVerified": False,
                         "relationships": [deepcopy(link) for link in context["relationships"]
@@ -211,6 +214,8 @@ class MonitoringContext:
                          "ingestionScan": "P1D", "completePlantHistory": False},
             "runtimeActivation": "not-connected",
             "limitations": [
+                *(["POC configuration self-approval is not independent review."]
+                  if approval_mode == POC_SELF_APPROVAL else []),
                 "Read-only cloud data; no evaluation, health verdict, notification or equipment action.",
                 "Bounded observed-time history, not complete trends or guaranteed timely ingestion.",
                 "Unreviewed mappings are candidates only and cannot enter trusted evaluation observations.",

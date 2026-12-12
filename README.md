@@ -1,5 +1,11 @@
 # Small Water Utility Target
 
+**POC self-approval update (source):** the two assigned demo accounts can each
+save, explicitly self-approve and publish their own configuration/context.
+The exception is recorded as **POC self-approval, not independent review**.
+Other utility grants, security-report independent review and runtime gates are
+unchanged. An exact-source app rollout is required before this update is live.
+
 **POC configuration update deployed (December 12):** settings and plant context can now be
 saved, independently approved and published together in Utility configuration.
 The demo profile gives both Target admin and srvenkat editor/publisher and

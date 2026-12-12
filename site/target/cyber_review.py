@@ -8,7 +8,7 @@ import uuid
 from .case_handoff import canonical_guid
 from .evidence import UTILITY, utc
 from .monitoring_state import WorkflowCapacity
-from .utility_config import configuration_digest, encoded, fields, integer, items, text, validate_configuration
+from .utility_config import configuration_approval_mode, configuration_digest, encoded, fields, integer, items, text, validate_configuration
 
 
 class CyberReviewDenied(RuntimeError):
@@ -58,12 +58,13 @@ class CyberReview:
         if (joined["utilityId"] != UTILITY or published["utilityId"] != UTILITY
                 or type(published["version"]) is not int or published["version"] != version
                 or published["contentSha256"] != configuration_digest(policy)
-                or published["author"] == published["approver"]
+                or configuration_approval_mode(published["author"], published["approver"], published)
+                   != joined.get("configurationApprovalMode", "independent")
                 or joined["context"]["approvalVerified"] is not True
                 or reference["status"] != "reviewed" or reference["version"] != policy["contextVersion"]
                 or not isinstance(reference["contentSha256"], str)
                 or not re.fullmatch(r"[a-f0-9]{64}", reference["contentSha256"])):
-            raise CyberReviewDenied("Independently published policy and pinned reviewed context are required")
+            raise CyberReviewDenied("Approved published policy and pinned reviewed context are required")
         assets = {asset["id"]: asset for asset in policy["assets"]}
         if assets.get("hmi-01", {}).get("type") != "HMI":
             raise CyberReviewDenied("Configure the actual hmi-01 source in the reviewed policy")

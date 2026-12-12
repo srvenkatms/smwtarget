@@ -27,6 +27,9 @@
       <strong>{% if monitoring_supported %}Settings only - runtime activation is separate.{% else %}Settings only - monitoring is not running.{% endif %}</strong>
       Saving here does not send emails, change equipment controls or start monitoring.
       {% if cloud_publication %}Publishing saves a reviewed version only; it does not start monitoring.{% endif %}
+      {% if poc_self_approval %}<strong>POC exception:</strong> explicitly assigned accounts may approve their own
+      configuration on their assigned utility. This is recorded as POC self-approval, not independent review.
+      Security-report review is unchanged.{% endif %}
       {% if not cloud_drafts %}This is the local development environment.{% endif %}
     </div>
     <section class="utility-bar" aria-labelledby="utility-heading">
@@ -81,8 +84,11 @@
               <h2>Plant context - review and publish with these settings</h2>
               <label><input id="include-plant-context" type="checkbox"> Include plant context in the same saved, approved and published version</label>
               <p class="help">The equipment and connections above become this context's inventory and relationships.
-                No seed data or existing mapping is automatically approved. A different assigned person must review
-                both the settings and context before publication. This does not start monitoring or send email.</p>
+                No seed data or existing mapping is automatically approved.
+                {% if poc_self_approval %}Assigned POC self-approvers may review their own saved settings and context;
+                other accounts/utilities still require a different reviewer.{% else %}
+                A different assigned person must review both the settings and context before publication.{% endif %}
+                This does not start monitoring or send email.</p>
               <label>Mappings valid from (UTC)
                 <input id="context-valid-from" maxlength="80" placeholder="YYYY-MM-DDTHH:MM:SSZ">
               </label>
@@ -126,7 +132,7 @@
                 </label>
               </div>
               <label>Maintenance or handover note <input id="maintenance" maxlength="500" placeholder="For example, tank inspection planned for Monday"></label>
-              <label {% if cloud_drafts and not monitoring_supported %}hidden{% endif %}><input id="enabled" type="checkbox" {% if cloud_drafts and not monitoring_supported %}disabled{% endif %}> Request monitoring in this policy (requires independent publication and a separate, version-pinned runtime deployment)</label>
+              <label {% if cloud_drafts and not monitoring_supported %}hidden{% endif %}><input id="enabled" type="checkbox" {% if cloud_drafts and not monitoring_supported %}disabled{% endif %}> Request monitoring in this policy (requires approved publication and a separate, version-pinned runtime deployment)</label>
             </section>
             <section id="notifications">
               <p class="step">STEP 5</p>
@@ -169,7 +175,9 @@
     </details>
     <section id="publication" class="card publication-panel" {% if cloud_drafts and not cloud_publication %}hidden{% endif %}>
       <h2>{% if cloud_publication %}Review and publish settings and plant context{% else %}Local development review{% endif %}</h2>
-      <p>Save your changes, ask a different authorized reviewer to approve them, then publish the reviewed version. Publishing never starts monitoring or sends notifications.</p>
+      <p>Save your changes, {% if poc_self_approval %}review and approve them if explicitly assigned POC self-approval,
+        or ask a different authorized reviewer to approve them,{% else %}ask a different authorized reviewer to approve them,{% endif %}
+        then publish the reviewed version. Publishing never starts monitoring or sends notifications.</p>
       <p id="publication-state" class="workflow-state" role="status" aria-live="polite">Choose a utility to review its saved settings.</p>
       <p id="review-help" class="help"></p>
       <label {% if not cloud_publication %}hidden{% endif %}>

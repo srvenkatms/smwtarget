@@ -26,6 +26,9 @@ const UtilityAdministration = (() => {
               || value.publishedVersion !== Math.max(...value.history.map(item => item.version)))
           || value.approved && !/^[a-f0-9-]{36}$/.test(value.approvedBy))
         throw new Error("Published configuration response is invalid.");
+      if (Object.hasOwn(value, "approvalMode") && (!value.approved
+          || value.approvalMode !== "poc-self-approval" || value.approvedBy !== value.draftAuthor))
+        throw new Error("POC self-approval response is invalid.");
       if (value.published) validateDraft(value.published, utility);
     }
     return value;
@@ -286,10 +289,12 @@ if (typeof document !== "undefined") (() => {
     el("reload").disabled = !token || !selection.utility || busy;
     el("approve").disabled = !current || dirty || busy || !config?.actions?.includes("approve") || !allowed.includes("approve") || current.approved;
     const cloudPublication = config?.publicationScope === "cloud-configuration";
-    if (current?.viewerIsDraftAuthor || cloudPublication && !el("review-confirmed").checked)
+    const ownReviewBlocked = current?.viewerIsDraftAuthor
+      && !(cloudPublication && allowed.includes("approve-own-poc"));
+    if (ownReviewBlocked || cloudPublication && !el("review-confirmed").checked)
       el("approve").disabled = true;
     el("review-confirmed").disabled = !current || dirty || busy || current.approved
-      || current.viewerIsDraftAuthor || !allowed.includes("approve");
+      || ownReviewBlocked || !allowed.includes("approve");
     el("publish").disabled = !current || dirty || busy || !config?.actions?.includes("publish") || !allowed.includes("publish") || !current.approved;
     el("restore").disabled = !current || busy || !config?.actions?.includes("restore") || !allowed.includes("edit") || !current.history.length;
     el("history-version").disabled = !current || busy || !current.history.length;
@@ -297,7 +302,9 @@ if (typeof document !== "undefined") (() => {
     el("publication-state").textContent = !current ? "Choose a utility to review its saved settings."
       : `${current.publishedVersion ? `Published version ${current.publishedVersion}. ` : "No published version yet. "}${
         dirty ? "Unsaved edits must be saved before review."
-        : current.approved ? "Saved draft approved and ready to publish."
+        : current.approved ? current.approvalMode === "poc-self-approval"
+          ? "Saved draft POC self-approved (not independently reviewed) and ready to publish."
+          : "Saved draft approved and ready to publish."
         : current.draftMatchesPublished ? "The saved draft matches the published version."
         : "Saved draft is awaiting approval."} ${
         current.draft.plantContext ? "Plant context is included; approval and publication cover both."
@@ -305,6 +312,8 @@ if (typeof document !== "undefined") (() => {
     el("review-help").textContent = !current ? ""
       : current.approved ? "Review recorded. An authorized publisher can publish these saved settings."
       : current.draftMatchesPublished ? "The published copy is unchanged. Edit and save settings to prepare another version."
+      : current.viewerIsDraftAuthor && !ownReviewBlocked
+        ? "POC self-review is enabled for your account on this utility. Review and confirm the saved version; this is not independent review."
       : current.viewerIsDraftAuthor ? "Another authorized reviewer must approve changes you saved. Reload saved settings after their review."
       : !allowed.includes("approve") ? "Your account is not assigned to approve this utility."
       : "Review the saved settings above, then confirm the review before approving.";
@@ -382,13 +391,15 @@ if (typeof document !== "undefined") (() => {
     el("history").replaceChildren(...value.audit.map(entry => {
       const item = document.createElement("li");
       const action = {create: "Utility settings created", save: "Settings saved", approve: "Draft reviewed",
+        "approve-own-poc": "Draft POC self-approved (not independent review)",
         publish: "Development version published", restore: "Earlier version restored"}[entry.action] || "Settings updated";
       item.textContent = `${action} - ${new Date(entry.recorded_at).toLocaleString()} (revision ${entry.revision})`;
       return item;
     }));
     el("history-version").replaceChildren(...value.history.map(item => {
       const option = document.createElement("option"); option.value = item.version;
-      option.textContent = `Version ${item.version} - ${item.recorded_at}`; return option;
+      option.textContent = `Version ${item.version} - ${item.recorded_at}${
+        item.approvalMode === "poc-self-approval" ? " - POC self-approved" : ""}`; return option;
     }));
     showPublished(value.published, value.publishedVersion);
     buttons();
@@ -404,6 +415,8 @@ if (typeof document !== "undefined") (() => {
     const heading = document.createElement("h3"); heading.textContent = `Published version ${version} (read-only)`;
     const list = document.createElement("ul");
     const line = text => { const item = document.createElement("li"); item.textContent = text; list.append(item); };
+    if (current?.history.find(item => item.version === version)?.approvalMode === "poc-self-approval")
+      line("Approval: POC self-approved; not independently reviewed.");
     line(`Utility: ${value.displayName}`);
     for (const asset of value.assets) {
       line(`Equipment: ${asset.label} (${asset.type})`);

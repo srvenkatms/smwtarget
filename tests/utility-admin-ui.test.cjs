@@ -177,6 +177,26 @@ test("context imports cannot assert approval or hide foreign mapping types", () 
   assert.throws(() => validateDraft(value, "utility-01"));
 });
 
+test("assigned cloud POC authors may explicitly self-review; default and local authors remain blocked", async () => {
+  const permissions = ["view", "edit", "approve", "publish", "approve-own-poc"];
+  const b = await browser(true, initial("utility-01"), {publishing: true, author: true, permissions});
+  assert.equal(b.element("review-confirmed").disabled, false);
+  assert.equal(b.element("approve").disabled, true);
+  assert.match(b.element("review-help").textContent, /POC self-review/);
+  b.element("review-confirmed").checked = true;
+  const actor = "cf90ed60-a38b-4dab-a33b-d4456b20800a";
+  b.state.nextResponse = {approved: true, approvedBy: actor, draftAuthor: actor, approvalMode: "poc-self-approval"};
+  await b.element("approve").events.click();
+  assert.equal(b.element("publish").disabled, false);
+  assert.match(b.element("publication-state").textContent, /POC self-approved \(not independently reviewed\)/);
+  b.element("display-name").value = "Changed after approval";
+  b.element("configuration").events.input();
+  assert.equal(b.element("publish").disabled, true);
+  const local = await browser(false, initial("utility-01"), {author: true, permissions});
+  assert.equal(local.element("review-confirmed").disabled, true);
+  assert.equal(local.element("approve").disabled, true);
+});
+
 test("security review shares the existing in-memory delegated session and expiry clears both screens", async () => {
   const b = await browser(true, initial("utility-01"), {cyber: true, returnTo: "#security-review"});
   const access = b.state.calls.find(call => call.path === "/cyber-review/api/access");

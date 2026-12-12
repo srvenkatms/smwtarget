@@ -1,6 +1,7 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from pathlib import Path
 import json
 
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -98,6 +99,76 @@ def test_combined_context_cloud_api_requires_the_extra_review_confirmation():
     assert post(APPROVER, "approve", {"expectedRevision": 1, "contextReviewed": True}).status_code == 200
     assert post(ACTOR, "publish", {"expectedRevision": 2}).status_code == 200
     assert client.get("/admin-config", base_url=settings().origin).json["combinedContextPublication"] is True
+
+
+@pytest.mark.parametrize("actor", ["cf90ed60-a38b-4dab-a33b-d4456b20800a",
+                                  "9b9790d6-f4e2-4726-90d7-68b2eecce546"])
+def test_requested_demo_actors_can_self_approve_and_publish_with_explicit_truthful_poc_lineage(actor):
+    grants = json.loads((Path(__file__).resolve().parents[1] / "config" / "demo-configuration-editors.json").read_text())
+    store = CosmosConfigurationStore(Container(), ["utility-demo-001"], publication_enabled=True)
+    client = create_admin_app(settings(), store, grants,
+        reader=SimpleNamespace(identity=lambda token, **_: token),
+        cloud_drafts=True, cloud_publication=True).test_client()
+    def post(action, body):
+        return client.post(f"/api/configuration/utilities/utility-demo-001/{action}",
+            base_url=settings().origin,
+            headers={"Authorization": f"Bearer {actor}", "Origin": settings().origin}, json=body)
+    policy = configuration("utility-demo-001")
+    policy["plantContext"] = {"validFrom": "2026-12-01T00:00:00Z", "provenance": "Fixture candidate mapping reference"}
+    assert post("create", {"expectedRevision": 0, "configuration": policy}).status_code == 200
+    assert post("approve", {"expectedRevision": 1}).status_code == 403
+    reviewed = post("approve", {"expectedRevision": 1, "contextReviewed": True})
+    assert reviewed.status_code == 200
+    assert reviewed.json["approvalMode"] == "poc-self-approval"
+    assert reviewed.json["draftAuthor"] == reviewed.json["approvedBy"] == actor
+    assert reviewed.json["audit"][0]["action"] == "approve-own-poc"
+    assert post("publish", {"expectedRevision": 2}).status_code == 200
+    published = store.read_published("utility-demo-001", 1)
+    assert published["author"] == published["approver"] == published["publishedBy"] == actor
+    assert published["approvalMode"] == "poc-self-approval" and published["contextReviewed"] is True
+    assert store.read("utility-demo-001")["runtimeActivation"] == "not-connected"
+    assert all("approve-own-poc" not in permissions for utilities in grants.values()
+               for utility, permissions in utilities.items() if utility != "utility-demo-001")
+
+
+def test_self_approval_cannot_be_requested_by_the_client_without_server_assignment():
+    store = CosmosConfigurationStore(Container(), ["utility-01"], publication_enabled=True)
+    client = create_admin_app(settings(), store,
+        {ACTOR: {"utility-01": ["view", "edit", "approve", "publish"]}},
+        reader=SimpleNamespace(identity=lambda token, **_: token),
+        cloud_drafts=True, cloud_publication=True).test_client()
+    def post(action, body):
+        return client.post(f"/api/configuration/utilities/utility-01/{action}", base_url=settings().origin,
+            headers={"Authorization": f"Bearer {ACTOR}", "Origin": settings().origin}, json=body)
+    assert post("create", {"expectedRevision": 0, "configuration": configuration()}).status_code == 200
+    assert post("approve", {"expectedRevision": 1}).status_code == 403
+    for spoof in ({"approvalMode": "poc-self-approval"}, {"allow_poc_self_approval": True}):
+        assert post("approve", {"expectedRevision": 1, **spoof}).status_code == 400
+    assert store.read("utility-01")["approved"] is False
+
+
+@pytest.mark.parametrize("damage", ["missing-mode", "unrecognized-mode", "different-reviewer"])
+def test_poc_self_approval_restore_requires_review_and_history_never_masquerades_as_independent(damage):
+    container = Container()
+    store = CosmosConfigurationStore(container, ["utility-01"], publication_enabled=True)
+    store.change("utility-01", ACTOR, "create", 0, configuration())
+    store.change("utility-01", ACTOR, "approve", 1, allow_poc_self_approval=True)
+    store.change("utility-01", ACTOR, "publish", 2)
+    original = store.read_published("utility-01", 1)
+    restored = store.change("utility-01", ACTOR, "restore", 3, original["configuration"])
+    assert restored["approved"] is False and "approvalMode" not in restored
+    assert store.read_published("utility-01", 1) == original
+    with pytest.raises(ConfigurationConflict):
+        store.change("utility-01", ACTOR, "publish", 4)
+    item = container.documents["utility-01"]["versions"][0]
+    if damage == "missing-mode":
+        del item["approvalMode"]
+    elif damage == "unrecognized-mode":
+        item["approvalMode"] = "independent"
+    else:
+        item["approver"] = APPROVER
+    with pytest.raises(ConfigurationUnavailable):
+        store.read_published("utility-01", 1)
 
 
 @pytest.fixture

@@ -55,14 +55,16 @@ def approve(workflow, case):
                            "approve", "Fixture: checked actual report and mapping in native UI.", True)
 
 
-def test_combined_publication_supplies_exact_reviewed_context_without_legacy_pins_or_context_writes():
+@pytest.mark.parametrize("poc_self_approval", [False, True])
+def test_combined_publication_supplies_exact_reviewed_context_without_legacy_pins_or_context_writes(poc_self_approval):
     workflow, packet, _, context, _ = setup_review()
     configurations = context.configurations
     policy = configurations.read_published(UTILITY, 2)["configuration"]
     policy["plantContext"] = {"validFrom": (NOW - timedelta(days=1)).isoformat(),
                               "provenance": "Fixture human-checked simulator mappings"}
     configurations.change(UTILITY, ACTOR, "save", 6, policy)
-    configurations.change(UTILITY, APPROVER, "approve", 7, context_reviewed=True)
+    configurations.change(UTILITY, ACTOR if poc_self_approval else APPROVER, "approve", 7,
+                          context_reviewed=True, allow_poc_self_approval=poc_self_approval)
     configurations.change(UTILITY, ACTOR, "publish", 8)
     context.reviews = {}
     context.contexts = SimpleNamespace(read=lambda *args: pytest.fail("No separate context read/write or pin fallback"))
@@ -70,9 +72,16 @@ def test_combined_publication_supplies_exact_reviewed_context_without_legacy_pin
     offered = workflow.configuration(3)
     assert [asset["id"] for asset in offered["assets"]] == ["tank-01"]
     saved = workflow.submit(ACTOR, 0, packet)
+    with pytest.raises(CyberReviewDenied, match="submitter"):
+        workflow.review(INCIDENT, ACTOR, saved["revision"], saved["versions"][-1]["packetSha256"],
+                        "approve", "Fixture: this must not self-approve a security report.", True)
     approve(workflow, saved)
     handoff = workflow.handoff(INCIDENT)
     assert handoff["packet"]["binding"]["contextSha256"] == offered["contextSha256"]
+    joined = context.read(UTILITY, 3)
+    assert joined["configurationApprovalMode"] == ("poc-self-approval" if poc_self_approval else "independent")
+    if poc_self_approval:
+        assert any("not independent review" in limitation for limitation in joined["limitations"])
     assert handoff["impactAssessment"] == "not-performed" and handoff["notification"] == "not-sent"
     changed = deepcopy(policy)
     changed["plantContext"]["validFrom"] = (NOW + timedelta(days=1)).isoformat()

@@ -591,6 +591,38 @@ candidate requires a newly tested/admitted image, not receipt rebinding.
 
 ## POC combined settings and plant-context publication
 
+### Explicit POC self-approval exception
+
+The owner explicitly selected allowing either demo account to save, approve
+and publish its own configuration. The source now gives only those two accounts
+the additional `approve-own-poc` permission on `utility-demo-001`; other
+configuration utilities and all cyber-report reviewer assignments are unchanged.
+An exact-source rollout is required before this additional permission is live.
+
+On that assigned cloud utility, save the completed settings/context, confirm
+**I have reviewed...**, click **Approve saved version**, then
+**Publish approved version** using the same account. Another reviewer is not
+required for this explicit POC configuration exception. The source reference,
+genuine effective date and actual review of saved contents are still required.
+Other accounts/utilities and local development retain independent approval.
+
+Authorization comes only from the server-side per-utility assignment, never
+from an imported policy or a caller-supplied mode/permission field. A self-review
+is persisted as `approvalMode: poc-self-approval` with the **same real actor**
+as author and approver, plus an `approve-own-poc` audit action; immutable
+publication history/UI retain that distinction. It is not recorded or presented
+as independent review. Missing/contradictory mode metadata is rejected.
+Edits/restores invalidate this approval just like an independent approval.
+Combined-context hashes include this approval mode in their publication
+reference; Monitoring/security-review reads accept the explicitly recorded
+POC configuration mode without weakening the separate security-report
+submitter/reviewer separation. Legacy independent context pins are unchanged.
+
+This permission does not approve any existing data, activate a worker/model,
+run an investigation, grant incident-read access, send mail or start a VM.
+
+### Initial independently reviewed configuration rollout
+
 Both are deployed in **Utility configuration** (`/administration/`).
 Ready revision `ca-swutgt-evidence--0000016` runs exact source
 `ea13ea06705e9e6a4e7551569eaa54050ca99a75`, whose four jobs passed in

@@ -14,7 +14,7 @@ from .utility_config import ConfigurationConflict, ConfigurationDenied, identifi
 from .configuration_cosmos import ConfigurationUnavailable
 
 LOG = logging.getLogger(__name__)
-PERMISSIONS = {"view", "edit", "approve", "publish"}
+PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc"}
 
 
 def checked_assignments(assignments):
@@ -31,6 +31,8 @@ def checked_assignments(assignments):
                     or not all(isinstance(item, str) and item in PERMISSIONS for item in permissions)
                     or len(set(permissions)) != len(permissions) or "view" not in permissions):
                 raise ValueError("Explicit supported per-utility permissions required")
+            if "approve-own-poc" in permissions and not {"edit", "approve", "publish"} <= set(permissions):
+                raise ValueError("POC self-approval requires explicit editing, approval and publication grants")
             result[actor][utility] = tuple(permissions)
     return result
 
@@ -114,6 +116,9 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                                cloud_publication=cloud_publication,
                                monitoring_supported=getattr(store, "monitoring_supported", False),
                                cyber_review_enabled=cyber_review_enabled,
+                               poc_self_approval=cloud_publication and any(
+                                   "approve-own-poc" in permissions
+                                   for utilities in grants.values() for permissions in utilities.values()),
                                context_tags=[(tag, kind, MAP[tag], METRICS[tag][0], SCALE)
                                              for tag, kind in TAG_TYPES.items()])
 
@@ -181,7 +186,10 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
             if not isinstance(body, dict) or set(body) != expected:
                 raise ValueError("Explicit expected revision and exact action fields required")
             result = store.change(utility, g.actor, action, body["expectedRevision"], body.get("configuration"),
-                                  **({"context_reviewed": True} if combined_review else {}))
+                                  **({"context_reviewed": True} if combined_review else {}),
+                                  **({"allow_poc_self_approval": True}
+                                     if cloud_publication and action == "approve"
+                                     and "approve-own-poc" in grants[g.actor][utility] else {}))
         except ConfigurationConflict as error:
             LOG.warning("Configuration revision/approval conflict")
             abort(409, str(error))

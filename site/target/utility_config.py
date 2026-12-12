@@ -23,6 +23,19 @@ class ConfigurationDenied(RuntimeError):
     pass
 
 
+POC_SELF_APPROVAL = "poc-self-approval"
+
+
+def configuration_approval_mode(author, approver, record):
+    if author == approver:
+        if record.get("approvalMode") != POC_SELF_APPROVAL:
+            raise ValueError("Self-approval requires the explicit POC approval record")
+        return POC_SELF_APPROVAL
+    if "approvalMode" in record:
+        raise ValueError("POC self-approval cannot claim a different reviewer")
+    return "independent"
+
+
 def identifier(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9-]{1,63}", value):
         raise ValueError("A lowercase identifier of 2-64 characters is required")
