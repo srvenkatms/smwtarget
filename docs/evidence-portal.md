@@ -1084,6 +1084,36 @@ is implemented, but reading a ready packet still performs none of those actions.
 
 #### UC-01 without Perception (source-only continuation)
 
+**Later live checkpoint, December 12:** application source
+`e6cea81052febb1183bbf5a1e1c529e6b9ec7b0d` was deployed and the owner approved
+one non-AI historical test. Case `30793880-a762-58f5-b68a-99239e4b376c` retained
+the original five failed-login records. Its assessment completed with
+`insufficient-evidence`: no actual during-process reading, truncated Linux/
+firewall coverage and the bounded input limit remained explicit. Published
+operator-procedure references were not configured. The original native report
+remained revision 1 / report 1 with both hashes unchanged.
+Each initial/final email has exactly one held, unknown attempt; no resend occurred.
+The worker was disabled afterward, leaving ready revision
+`ca-swutgt-evidence--0000023`, minimum replicas 0 and scheduled Monitoring off.
+This deterministic path does not implement the agreed Monitoring-Agent-led flow.
+
+**Email network correction, December 12, 16:23 UTC:** the exact app NSG
+`nsg-evidence` previously allowed `AzureFrontDoor.FirstParty`, but the email
+endpoint's resolved IPv4 addresses belong to `AzureFrontDoor.Frontend`.
+The owner approved the broader Frontend service-tag trade-off. One Bicep
+deployment, `target-email-egress-20261212`, created only child rule
+`required-platform-5`, priority 205, outbound TCP 443 to
+`AzureFrontDoor.Frontend`. All existing rules, app identity/configuration,
+disabled workers and private inbound access were independently verified unchanged.
+The normal environment template includes the same rule for recreation; the
+guarded `infra/evidence-email-egress.bicep` provides the exact-rule update path.
+TCP and TLS connection now succeed from the app. Reads of the original
+operations `82ac3d76-6804-5062-80e8-01b2833c0dfa` and
+`35ecfcec-0959-5c67-bdee-5f9a7cb17a92` still time out at HTTP, so delivery remains
+unknown. No new send, outbox replacement, worker activation or new grant occurred.
+Do not blindly resend either operation. These later checkpoints supersede the
+source-only/revision-20 status in the original implementation description below.
+
 `FailedSignInFlow` reuses the existing fixed-utility private Monitor audit reader.
 It validates complete, nontruncated source envelopes and original normalized
 citations, then applies the existing HMI pattern: at least five distinct

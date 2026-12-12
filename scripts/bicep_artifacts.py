@@ -14,7 +14,8 @@ TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-a
              "evidence-registration", "evidence-portal", "evidence-permissions", "evidence-rollout",
              "replacement-pair", "replacement-addresses", "replacement-maintenance", "replacement-access",
              "paired-runtime-maintenance", "security-configuration", "utility-configuration",
-             "monitoring-knowledge-read", "monitoring-foundation", "cyber-impact-agent", "target-role-groups")
+             "monitoring-knowledge-read", "monitoring-foundation", "cyber-impact-agent", "target-role-groups",
+             "evidence-email-egress")
 MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 

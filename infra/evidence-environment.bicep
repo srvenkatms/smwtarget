@@ -7,7 +7,7 @@ var subnetPrefix = '10.60.5.0/27'
 var environmentName = 'cae-swutgt-evidence'
 var infrastructureGroup = 'rg-swutgt-evidence-managed'
 var platformRules = [for (service, i) in [
-  'MicrosoftContainerRegistry', 'AzureFrontDoor.FirstParty', 'AzureActiveDirectory', 'AzureMonitor', 'Storage.WestUS3'
+  'MicrosoftContainerRegistry', 'AzureFrontDoor.FirstParty', 'AzureActiveDirectory', 'AzureMonitor', 'Storage.WestUS3', 'AzureFrontDoor.Frontend'
 ]: {
   name: 'required-platform-${i}'
   properties: {

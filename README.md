@@ -1,5 +1,17 @@
 # Small Water Utility Target
 
+**Email egress correction (December 12, 16:23 UTC):** the owner-approved
+`AzureFrontDoor.Frontend` outbound TCP 443 rule is deployed on `nsg-evidence`.
+Existing rules, private inbound access and app configuration were preserved.
+The app now establishes TCP/TLS connections to the ACS email endpoint; reads of
+the two original send-operation IDs still time out. No emails were resent and
+both workers remain disabled at revision `ca-swutgt-evidence--0000023`.
+The service tag permits other Front Door endpoints too, not only ACS.
+Recreation includes the same allowance; the scoped
+[`evidence-email-egress.bicep`](infra/evidence-email-egress.bicep) entry point
+updates only that rule, with exact tenant/subscription/resource-group guards.
+This network correction is not email-delivery or Monitoring-Agent acceptance.
+
 **Security investigations deployed (December 12):** open
 **Security investigations** on the main dashboard (`/#investigations`) to
 import/review genuine reports and inspect linked notification/impact status.
