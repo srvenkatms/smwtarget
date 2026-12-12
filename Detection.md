@@ -57,13 +57,16 @@ This defines the test target only. It does not authorize VM startup, event
 generation, paid investigation, broader permissions or equipment changes.
 Equipment control remains human-operated and cloud assessment remains read-only.
 
-**UC-01 implementation increment, not live acceptance:** the separate Target
+**Earlier UC-01 access check, not current authorization:** the separate Target
 admin's user-activated Security Administrator role was independently verified.
 After a fresh in-app sign-in, the native agent shows **Run access** and enables
 Edit. The ordinary operator still is not offered in the explicit View/Run
 picker, despite the existing Target-only data-read assignment; the precise
 qualification failure is unresolved. The exploratory role draft was discarded:
 no new role, broader workload access or dynamic run access was saved.
+A refreshed December 12 00:01 UTC browser check subsequently showed
+**No access** and **No sessions found**. The access-loss cause is unverified;
+the earlier Run/Edit state must not be used to bypass the current denial.
 
 The optional `/cyber-review` JSON API now persists manual native-report exports,
 version/hash/source bindings and independent approval/rejection in isolated
@@ -72,36 +75,64 @@ bindings cannot reuse approval. A successful handoff is explicitly
 **ready-not-dispatched**: reading it never runs the separate impact worker or
 sends mail. The security-review screen
 is now deployed under the existing administration sign-in as **ready revision
-`ca-swutgt-evidence--0000014`**. Use **Security report review**, not equipment
+`ca-swutgt-evidence--0000015`**. Use **Security report review**, not equipment
 setup, to import an actual report or independently review its saved version.
-The actual browser screen, four exact-source assets and 12 live
+The actual browser screen, four exact-source assets and 14 live
 anonymous/method/origin denials were verified. Exact-source Actions run
-`48883901766` passed every job. Explicit
+`48893346977` passed every job for source
+`d9a419c6dbc532bfa3f8294051f63151c1a94868`. Explicit
 `config/demo-cyber-reviewers.json` grants admin submission and independent
 srvenkat review for the demo utility only. Authenticated real-report review
 acceptance remains unverified. See [the review-gate contract](docs/evidence-portal.md#uc-01-native-export-review-gate).
-That review-only deployment did not generate an incident, invoke a native
-investigation or send mail.
+That application deployment did not itself generate an incident, invoke a
+native investigation or send mail. The separate controlled trial is below.
 The full POC acceptance remains **6/22**.
 
-**Subsequent implementation, not live acceptance:** the repository now includes
+**Deployed but inactive implementation, not live acceptance:** the app includes
 explicit approved-version dispatch, historical process/action evidence,
-durable task/case state, a separate `target-cyber-impact` prompt definition and
+durable task/case state and
 initial/final email outboxes. Initial security admission is an explicit action
 against the real, exact-rule Sentinel incident; it does not depend on a report
 or review and is not an automatic Sentinel event subscription. The linked
 screen reads statuses separately from dispatch. Neither implementation nor
 fixtures prove real report review, model execution or recipient delivery.
+The separate `target-cyber-impact` prompt definition and its guarded IaC are
+in source only; that definition has not been deployed or invoked.
 
-**Current live prerequisites:** the demo utility has no saved/published policy,
-and reviewed context pins are empty. The app lacks
+**Current live prerequisites:** demo utility draft revision 1 is saved but
+unapproved/unpublished, and reviewed context pins are empty. The app lacks
 `Microsoft.SecurityInsights/incidents/read` at the Target workspace; the owner
 declined that narrowly scoped grant, so it must not be added or bypassed.
 Runtime and notifications remain disabled. One native metered investigation
 was separately authorized after the subscription estimator returned
 USD 2.69-18.82; actual cost is not capped, and USD 100 is a planning budget,
 not an enforceable ceiling. This authorization is not proof of an execution.
-The bounded lab test and its parking receipts are tracked separately.
+**Actual December 11 controlled trial:** exactly five failed HMI sign-ins
+returned HTTP 401. Five distinct audit events from one source address reached
+Log Analytics at 23:20:39 UTC. The exact HMI rule created Sentinel incident
+`e07f9720-02fe-4986-a47f-b8b17319f0a3` at 23:27:10 UTC, with provider
+**Microsoft XDR**, provider incident ID **1**. This verifies detection, not
+compromise, plant impact or notification delivery. No equipment action,
+native investigation, report import, approval, impact dispatch or email ran.
+
+The original observer's exact client-start cutoff excluded three audit events
+because their source timestamps preceded the client clock by fractions of a
+second. A separate bounded read verified all five original event IDs without
+another trigger or changing their source times. The actual source activity
+was 23:20:30.127575-23:20:30.806057 UTC; a correlation allowance is not a
+license to widen an impact-assessment activity window.
+
+The observer/initial parking encountered a scoped Azure token-provider
+timeout. Its independent watchdog subsequently parked all six VMs and the
+firewall; independent readback at **December 12 00:06:47 UTC** verified all
+six deallocated, firewall `Succeeded` with no IP configurations, and no
+pending deployment. Parking completed at 00:05:47 UTC, **after** the original
+23:43:46 UTC deadline. Neither on-time shutdown nor a hard spend cap is
+claimed: a local watchdog cannot guarantee either during host, authentication
+or provider interruptions. End-to-end UC-01 did not finish within the requested
+hour. Ignored operator receipts are in `.local/uc01-live-20261211-03/`; they
+are not guaranteed in a fresh clone. Existing incident 1 can be investigated
+after authorized Run access is restored without repeating the five sign-ins.
 
 ## Step 1: Non-agentic detection and notification
 
@@ -585,13 +616,13 @@ human query is not agentic-user or end-to-end investigation acceptance.
 | MON-04 | In progress | Real tool-free Foundry Monitoring Agent version 2 deployed; deployment-identity calls returned concern, no-concern and insufficient-evidence for three synthetic fixtures. Reviewed utility activation remains separate | Monitoring Agent evaluation worker and bounded IQ tools | Implement the Monitoring Agent's initial contextual evaluation with bounded IQ tools and structured outcomes: no concern, potential concern, or insufficient evidence | MON-02, MON-03 | A contextual fixture produces a cited concern without a prior native alert; normal/maintenance and missing-data fixtures avoid unsupported attack/healthy-state claims. Validate model output and authority; evidence/document text cannot grant tools or notification permissions |
 | MON-05 | In progress | Concern identity/deduplication and atomic notification/follow-up outboxes implemented. Basic read-only Signals UI/API brought forward from MON-08; no human acknowledgement/resolution workflow claimed | Case/alert API, Cosmos case state and transactional outbox or equivalent | Persist concern/alert identity and lifecycle through the authorized case API; atomically create notification and follow-up work using an outbox or equivalent durable mechanism | MON-01 | Duplicate/concurrent concern submissions update one alert; creation/restart cannot lose notification or assessment work. Track concern, delivery and assessment states separately; preserve rule/source links without incorrectly merging unrelated incidents |
 | MON-06 | In progress | ACS email service/managed domain and exact-resource role provisioned; approved single-recipient adapter implemented. Actual recipient receipt and delayed-follow-up delivery acceptance remain unverified; cyber initial routing tracked in CYB-01 | Notification worker and approved channel adapter | Connect the initial concern to approved operator notification delivery; deliver linked reviewed cyber-impact assessment updates from MON-07 with cited observations, severity, case ID and investigation/review status | MON-04, MON-05; cyber-impact updates also require MON-07 | Approved test recipient receives the initial message before a deliberately delayed assessment completes. A later impact update preserves the originating incident/case and approved finding references; it does not present an unreviewed report as verified. Failed/unknown receipt is visible; retries are bounded and idempotent where supported, with uncertain sends held for review. Continuing concern does not notify on every poll |
-| MON-07 | Not started | No accepted reviewed Perception-to-plant-impact integration | Monitoring assessment worker, Operator Coach and case-update API | Continue assessment as durable follow-up work; for the cyber lane, consume only CYB-03's approved finding and reviewed utility/asset mapping, retrieve additional scoped evidence, assess plant impact/uncertainty and update the linked case with authorized Coach playbook references | MON-02, MON-04, MON-05; cyber input also requires CYB-03 | Assessment can run independently of delivery success; failure leaves the initial alert intact with assessment unavailable. Ground findings/guidance in evidence and approved document versions; distinguish cyber findings from inferred plant effects. Unreviewed/rejected reports or foreign/unknown asset mappings cannot trigger cyber-impact assessment. Missing evidence/playbook is explicit. No PLC/host actions |
+| MON-07 | In progress | Historical cyber-impact worker, approved-version dispatch, isolated state and linked final outbox implemented/deployed in revision 0000015, disabled. Separate agent definition remains source-only; real reviewed-report execution and Coach integration are not accepted | Monitoring assessment worker, Operator Coach and case-update API | Continue assessment as durable follow-up work; for the cyber lane, consume only CYB-03's approved finding and reviewed utility/asset mapping, retrieve additional scoped evidence, assess plant impact/uncertainty and update the linked case with authorized Coach playbook references | MON-02, MON-04, MON-05; cyber input also requires CYB-03 | Assessment can run independently of delivery success; failure leaves the initial alert intact with assessment unavailable. Ground findings/guidance in evidence and approved document versions; distinguish cyber findings from inferred plant effects. Unreviewed/rejected reports or foreign/unknown asset mappings cannot trigger cyber-impact assessment. Missing evidence/playbook is explicit. No PLC/host actions |
 | MON-08 | Not started | | Private Target operator portal and authenticated case/acknowledgement API | Extend the private operator view and case workflow for preliminary concerns, delivery/assessment status, cited findings/guidance and authenticated acknowledgement; display cyber incident, investigation report, review decision and linked impact assessment separately | MON-05; cyber review/status integration also requires CYB-03 | Show pending/failed assessment separately from notification delivery, security review and human acknowledgement; acknowledgement is neither finding approval nor resolution. Deny unauthorized access/updates; preserve source links and never render AI output as verified equipment action |
 | MON-09 | Not started | | Bicep infrastructure, deployment pipeline and operational monitoring | Declare the selected scheduler, workers, queues/state, identities, private connectivity, model configuration and diagnostics in IaC; externalize secrets and monitor failures/queue age | MON-01, MON-03, MON-05 | Offline build/configuration checks pass; enabled-resource tenant/subscription guards and least privilege remain intact. Define cost/concurrency/token limits and replay-safe recovery; deployment needs separate approved prerequisites. Recreation preserves or explicitly restores reviewed policy and required durable state |
-| MON-10 | Not started | Neither the full monitoring flow nor the reviewed cyber-impact flow is accepted | Integration/acceptance test harness and evidence reporting | Execute end-to-end acceptance for both monitoring and Sentinel incident -> Perception investigation -> human review -> plant-impact assessment -> notification; document measured latency/cost, delivery evidence and remaining limits | MON-06, MON-07, MON-08, MON-09, UTL-03, CYB-03 | Prove concern discovery -> initial delivery -> same-alert assessment/guidance. For the cyber lane, use a genuine supported Target incident/alert, actual native report, authenticated review and linked impact result/recipient receipt; reject unreviewed/rejected findings, foreign mappings and duplicate handoffs. Record access/permission failures and insufficient evidence without fabricated success. Retain no-concern, stale context, replay, restart, poison work, model/tool outage and failed notification cases as full acceptance targets, subject to the POC priority below. Test utility isolation and measure notification/assessment latency separately; no one-minute guarantee or full POC claim |
-| CYB-01 | In progress | Target Sentinel Primary/Connected and unified RBAC Active; December 9 authenticated API and Advanced Hunting counts succeeded after the approved public-query exception. No supported incident handoff or independent security notification accepted | Sentinel detection/incident routing and scoped case adapter | Establish the Target incident -> supported Defender incident/alert reference -> cyber case path and independent initial security notification, preserving source identity and utility/asset scope | UTL-01, MON-05 | A genuine approved Target detection produces a traceable incident/case and approved-recipient notification independently of Perception completion. Verify the supported Defender input reference; do not substitute a PLC event ID, KQL row or Sentinel ARM GUID. Foreign scope and duplicate delivery are handled explicitly; no tenant-wide connector or detection change assumed |
-| CYB-02 | In progress | Native agent Active, scoped to Target Sentinel; human custom-table access works. User-activated admin Security Administrator independently verified; fresh admin browser now has native Run/Edit. Explicit srvenkat View/Run picker still has no candidate; no broad-role shortcut saved. Agentic-user evidence access, real incident/run/cost acceptance remain open; MDE withheld pending device isolation | Native Perception Investigate attack playbook and supported integration adapter | Verify approved human/agent permissions, supported input and bounded run/cost scope; initiate an authorized Target investigation and retrieve the actual report/status using supported interfaces | CYB-01 | A separately authorized run accepts a genuine supported Target incident/alert and yields a traceable native report or explicit failure with evidence-access gaps. Preserve incident, investigation and report identifiers/version or content hash. No fabricated report, custom raw-log injection, unrelated-device access or response action; deployment/human query success is not run acceptance |
-| CYB-03 | In progress | Private manual-export JSON API and review screen deployed in ready revision 0000014; exact-source CI passed, live private screen/assets and 12 anonymous/method/origin denials verified. Existing sign-in, literal reports, reviewed asset choices, version/hash/history and independent decisions. Durable isolated Cosmos CAS and explicit two-person grants. Provenance human-attested, not API-verified. Ready packet only: no dispatch or accepted authenticated real-report handoff | Authenticated security-review API/UI, versioned finding store and scoped handoff adapter | Present the native report for human review; record approval/rejection and reviewed utility/asset mappings, then admit only an approved version as a linked MON-07 plant-impact task | CYB-02, UTL-02, MON-05 | Persist reviewer identity/time, decision, report provenance/hash/version, approved findings and mapping version. Missing/foreign mappings and unreviewed/rejected reports cannot dispatch impact work; changed reports require renewed review and duplicate handoffs do not duplicate assessment. Human acknowledgement is not approval; preserve cyber findings separately from plant-impact conclusions and keep equipment read-only |
+| MON-10 | In progress | Five actual HMI failures, their ingested audit events and real Sentinel/XDR incident1 verified. Full cyber flow blocked by current native No access, unpublished policy/context and declined app incident-read grant. No actual report, assessment or delivery acceptance; shutdown recovered after deadline | Integration/acceptance test harness and evidence reporting | Execute end-to-end acceptance for both monitoring and Sentinel incident -> Perception investigation -> human review -> plant-impact assessment -> notification; document measured latency/cost, delivery evidence and remaining limits | MON-06, MON-07, MON-08, MON-09, UTL-03, CYB-03 | Prove concern discovery -> initial delivery -> same-alert assessment/guidance. For the cyber lane, use a genuine supported Target incident/alert, actual native report, authenticated review and linked impact result/recipient receipt; reject unreviewed/rejected findings, foreign mappings and duplicate handoffs. Record access/permission failures and insufficient evidence without fabricated success. Retain no-concern, stale context, replay, restart, poison work, model/tool outage and failed notification cases as full acceptance targets, subject to the POC priority below. Test utility isolation and measure notification/assessment latency separately; no one-minute guarantee or full POC claim |
+| CYB-01 | In progress | Exact HMI rule produced real Sentinel incident e07f9720-02fe-4986-a47f-b8b17319f0a3, Microsoft XDR provider ID1, from five verified audit events. Explicit initial-admission/outbox code deployed but disabled; app incident-read grant declined. No automatic Sentinel subscription or independent security delivery accepted | Sentinel detection/incident routing and scoped case adapter | Establish the Target incident -> supported Defender incident/alert reference -> cyber case path and independent initial security notification, preserving source identity and utility/asset scope | UTL-01, MON-05 | A genuine approved Target detection produces a traceable incident/case and approved-recipient notification independently of Perception completion. Verify the supported Defender input reference; do not substitute a PLC event ID, KQL row or Sentinel ARM GUID. Foreign scope and duplicate delivery are handled explicitly; no tenant-wide connector or detection change assumed |
+| CYB-02 | In progress | Native agent Active; earlier admin Run/Edit is superseded by refreshed No access and No sessions found. One metered run authorized after actual 2.69-18.82 USD estimate, not executed or hard-capped. Actual XDR provider incident1 exists, but native input admission/report and agentic-user evidence access remain unverified. No broad-role shortcut saved; MDE withheld pending device isolation | Native Perception Investigate attack playbook and supported integration adapter | Verify approved human/agent permissions, supported input and bounded run/cost scope; initiate an authorized Target investigation and retrieve the actual report/status using supported interfaces | CYB-01 | A separately authorized run accepts a genuine supported Target incident/alert and yields a traceable native report or explicit failure with evidence-access gaps. Preserve incident, investigation and report identifiers/version or content hash. No fabricated report, custom raw-log injection, unrelated-device access or response action; deployment/human query success is not run acceptance |
+| CYB-03 | In progress | Private manual-export review and explicit approved-version dispatch/status UI/API deployed in ready revision 0000015; exact-source CI, private assets and 14 real boundary denials verified. Durable isolated Cosmos CAS, literal reports, version/hash/history and independent grants preserved. Provenance human-attested, not API-verified. No authenticated real-report approval or dispatch accepted; policy/context remain unreviewed | Authenticated security-review API/UI, versioned finding store and scoped handoff adapter | Present the native report for human review; record approval/rejection and reviewed utility/asset mappings, then admit only an approved version as a linked MON-07 plant-impact task | CYB-02, UTL-02, MON-05 | Persist reviewer identity/time, decision, report provenance/hash/version, approved findings and mapping version. Missing/foreign mappings and unreviewed/rejected reports cannot dispatch impact work; changed reports require renewed review and duplicate handoffs do not duplicate assessment. Human acknowledgement is not approval; preserve cyber findings separately from plant-impact conclusions and keep equipment read-only |
 
 **Cyber-path dependencies:** CYB-01 -> CYB-02 -> CYB-03 -> MON-07 ->
 MON-06's linked impact update, with review/status visibility in MON-08 and

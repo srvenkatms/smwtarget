@@ -598,7 +598,39 @@ Monitoring worker or notification sender. The browser case-draft view remains
 stateless and unchanged. The separate security-review screen described below
 is now deployed on the existing private app.
 
-**December 11 review-screen deployment:** ready revision
+**Latest December 11 application deployment:** ready revision
+`ca-swutgt-evidence--0000015` runs exact source
+`d9a419c6dbc532bfa3f8294051f63151c1a94868`, with every job passing in
+[Actions run 48893346977](https://github.com/srvenkatms/smwtarget/actions/runs/48893346977).
+Its immutable runtime digest is
+`sha256:2916466d63059f7191bc331e315292ac9226b15b8ec73023b83274f247cfe0d2`.
+Local offline validation passed 1775 tests (two skipped, nine deselected);
+focused worker validation passed 430 tests and cyber DOM validation passed 15.
+Private readback verified four exact-source assets, 14 real boundary denials
+and revision readiness. The app update was submitted once; initial readiness
+lag was reconciled read-only, not by repeating deployment.
+
+This version adds explicit initial-incident admission, approved-version
+historical impact dispatch, isolated durable tasks, initial/final outboxes
+and linked case status. Both workers remain disabled; existing identities,
+networking, protected settings/probes/resources and zero-minimum scaling are
+preserved. The separate impact-agent definition is source-only, not deployed.
+Demo policy draft 1 is saved but unapproved/unpublished; context pins are empty.
+The owner declined the app's workspace-only incident-read grant; it has not
+been added or bypassed. Authenticated real-report review, paid impact execution
+and recipient delivery remain unaccepted.
+
+The separate controlled trial produced five real ingested HMI audit events
+and Sentinel/Microsoft XDR incident 1. Fresh native Defender readback then
+showed **No access** and **No sessions found**; no native run was submitted.
+All six VMs and the firewall were independently verified parked at December
+12 00:06:47 UTC, after the planned shutdown deadline. See
+[the actual trial and limitations](../Detection.md) rather than interpreting
+deployment or fixture results as end-to-end acceptance. Receipts:
+`.local/uc01-impact-deploy-20261211/` and `.local/uc01-live-20261211-03/`.
+These ignored local artifacts are not guaranteed in a fresh clone.
+
+**Earlier December 11 review-screen deployment:** ready revision
 `ca-swutgt-evidence--0000014` runs exact source
 `35360a1cd4c43504bcd1f54329fdb18822e7fe89`, with all jobs passing in
 [Actions run 48883901766](https://github.com/srvenkatms/smwtarget/actions/runs/48883901766).
