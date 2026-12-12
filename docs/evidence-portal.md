@@ -591,9 +591,12 @@ candidate requires a newly tested/admitted image, not receipt rebinding.
 
 ## POC combined settings and plant-context publication
 
-The source now supports both in **Utility configuration** (`/administration/`).
-An exact-source image/app rollout is required before this option is available
-live; the older deployment notes below do not prove this feature is deployed.
+Both are deployed in **Utility configuration** (`/administration/`).
+Ready revision `ca-swutgt-evidence--0000016` runs exact source
+`ea13ea06705e9e6a4e7551569eaa54050ca99a75`, whose four jobs passed in
+[Actions run 48919019459](https://github.com/srvenkatms/smwtarget/actions/runs/48919019459).
+The tested private image digest is
+`sha256:0af4870b4ab9b81bbdf2a0c7b3b678bcb80b344751d07453e4592e5611059dec`.
 
 1. Either assigned editor prepares the equipment, limits and connections,
    selects **Include plant context**, supplies the mappings' actual UTC
@@ -635,6 +638,26 @@ native report, activate either worker/model, run Perception, change equipment,
 send email or establish recipient receipt. Those remain separate gates.
 The declined incident-read permission specifically blocks initial incident-mail
 admission; it is not an implicit prerequisite of final approved-impact dispatch.
+
+The guarded Bicep preview admitted only the existing app update. ARM readback
+confirmed the exact requested configuration-role delta, unchanged identities,
+other environment values, private ingress, probes/resources and zero-minimum
+scaling; both workers remain disabled. The deployment was submitted once.
+The first readback stopped on asynchronous readiness; subsequent read-only
+reconciliation confirmed the new ready/healthy revision without redeploying.
+
+Private TLS/browser verification showed the new page/capability. Four served
+assets match canonical committed source (rather than Windows checkout line
+endings), and twelve actual anonymous/invalid-token/method/origin denials passed.
+Python HTTP probes intermittently timed out; the native browser and curl client
+then succeeded, including the complete source/boundary checks. No root cause,
+availability guarantee or live authenticated human approval is claimed.
+At 02:41 UTC all six VMs were independently verified deallocated and the owned
+`fw-site` firewall Succeeded with zero IP configurations. Local offline
+validation passed 1783 Python tests (two skipped, nine deselected) and 79 browser
+controller tests. Operator receipts are in `.local/combined-context-20261212/`,
+ignored artifacts not guaranteed in a fresh clone. Existing genuine report and
+human approval gates remain untouched; full POC acceptance remains 6/22.
 
 ## UC-01 native-export review gate
 

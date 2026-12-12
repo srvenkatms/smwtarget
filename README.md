@@ -1,10 +1,11 @@
 # Small Water Utility Target
 
-**POC configuration update (source):** settings and plant context can now be
+**POC configuration update deployed (December 12):** settings and plant context can now be
 saved, independently approved and published together in Utility configuration.
 The demo profile gives both Target admin and srvenkat editor/publisher and
 reviewer capabilities; they must still approve each other's changes, not their
-own. These changes require an app rollout and do not activate monitoring or email.
+own. Ready revision `ca-swutgt-evidence--0000016` serves this flow; it does not
+activate monitoring or email. Genuine source review/publication remains a human action.
 See [the combined publication flow](docs/evidence-portal.md#poc-combined-settings-and-plant-context-publication).
 
 **Perception foundation staged (December 9):** Microsoft's Attack Investigation
