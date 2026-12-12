@@ -622,13 +622,38 @@ and recipient delivery remain unaccepted.
 
 The separate controlled trial produced five real ingested HMI audit events
 and Sentinel/Microsoft XDR incident 1. Fresh native Defender readback then
-showed **No access** and **No sessions found**; no native run was submitted.
+showed **No access** and **No sessions found**; no native run was submitted
+during that lab window.
 All six VMs and the firewall were independently verified parked at December
 12 00:06:47 UTC, after the planned shutdown deadline. See
 [the actual trial and limitations](../Detection.md) rather than interpreting
 deployment or fixture results as end-to-end acceptance. Receipts:
 `.local/uc01-impact-deploy-20261211/` and `.local/uc01-live-20261211-03/`.
 These ignored local artifacts are not guaranteed in a fresh clone.
+
+**Subsequent December 12 native result:** after the owner's operator-role
+activation, independently verified Run access and fresh explicit post-window,
+uncapped-cost authorization, exactly one native investigation accepted existing
+incident 1.
+[Session `2a55f5ab-f7a0-4b12-9b40-c6b2b01af803`](https://security.microsoft.com/perception/session/2a55f5ab-f7a0-4b12-9b40-c6b2b01af803?tid=bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf)
+completed; its genuine Report Download was preserved without byte changes as
+`.local/uc01-native-20261211-01/report.md` (11,049 bytes, SHA-256
+`2f964f64129196818badd28cb2dab018f26771a23b17f7764c371d913cfc11bb`).
+The native verdict is **True Positive - Security testing, Medium confidence**:
+five rejected attempts, no confirmed compromise, testing authorization not
+verified from its sources. Source/session semantics, endpoint/cloud/delayed
+coverage and a Defender IP-attribution `ViewData` 403 remain documented gaps.
+Actual metered cost is unverified; no retry or follow-up was submitted.
+
+This is genuine native execution/report acceptance, **not** independent human
+approval or approved Monitoring plant-impact execution. The original source
+activity window remains unchanged; the native report's broader probe/follow-on
+timeline must not silently replace the reviewed impact window. Policy/context
+publication, report import/review, declined app incident-read permission,
+disabled runtime and recipient delivery retain their separate gates.
+No new grants, VM startup, equipment action or email accompanied this run.
+Read-only Azure confirmation at 01:08 UTC again verified all six VMs deallocated
+and the firewall parked. Full acceptance remains **6/22**.
 
 **Earlier December 11 review-screen deployment:** ready revision
 `ca-swutgt-evidence--0000014` runs exact source
