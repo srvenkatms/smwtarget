@@ -594,10 +594,25 @@ candidate requires a newly tested/admitted image, not receipt rebinding.
 ### Explicit POC self-approval exception
 
 The owner explicitly selected allowing either demo account to save, approve
-and publish its own configuration. The source now gives only those two accounts
+and publish its own configuration. The deployed profile gives only those two accounts
 the additional `approve-own-poc` permission on `utility-demo-001`; other
 configuration utilities and all cyber-report reviewer assignments are unchanged.
-An exact-source rollout is required before this additional permission is live.
+Ready revision `ca-swutgt-evidence--0000017` runs source
+`8200b978e14e120aa60325a990e0ebb437c2fcc9`;
+[exact-source Actions run 48923768804](https://github.com/srvenkatms/smwtarget/actions/runs/48923768804)
+passed all four jobs before publication. The deployed image is
+`acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:107768c4324d84a6b16cf37853c544603c7f3ad7f790a26f653aea35b0b22dbb`.
+The separately inspected IaC preview admitted only the existing app image and
+those two demo permission additions. Read-only reconciliation verified readiness
+after the single deployment submission; it was not resubmitted.
+
+At **03:21 UTC on December 12**, four real private served assets matched the exact
+source, twelve real authentication/origin/method denials passed, and the browser
+displayed the POC exception. Both workers remain disabled; all six site VMs are
+deallocated and `fw-site` is Succeeded with zero IP configurations.
+Receipts remain in `.local\poc-self-approval-20261212\`. No actual human data
+approval/publication was performed. The user's existing configuration tab was
+not refreshed; save any unsaved edits before refreshing to load the new UI.
 
 On that assigned cloud utility, save the completed settings/context, confirm
 **I have reviewed...**, click **Approve saved version**, then

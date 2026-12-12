@@ -1,17 +1,14 @@
 # Small Water Utility Target
 
-**POC self-approval update (source):** the two assigned demo accounts can each
-save, explicitly self-approve and publish their own configuration/context.
-The exception is recorded as **POC self-approval, not independent review**.
-Other utility grants, security-report independent review and runtime gates are
-unchanged. An exact-source app rollout is required before this update is live.
-
 **POC configuration update deployed (December 12):** settings and plant context can now be
-saved, independently approved and published together in Utility configuration.
-The demo profile gives both Target admin and srvenkat editor/publisher and
-reviewer capabilities; they must still approve each other's changes, not their
-own. Ready revision `ca-swutgt-evidence--0000016` serves this flow; it does not
-activate monitoring or email. Genuine source review/publication remains a human action.
+saved, approved and published together in Utility configuration.
+Either assigned demo account can now do all three alone on `utility-demo-001`,
+including its own draft, after explicitly confirming review. This owner-approved
+exception is recorded as **POC self-approval, not independent review**.
+Ready revision `ca-swutgt-evidence--0000017` runs exact source
+`8200b978e14e120aa60325a990e0ebb437c2fcc9`. Other utility grants,
+independent security-report review and runtime gates are unchanged.
+No actual source approval, monitoring activation or email was performed by this rollout.
 See [the combined publication flow](docs/evidence-portal.md#poc-combined-settings-and-plant-context-publication).
 
 **Perception foundation staged (December 9):** Microsoft's Attack Investigation
