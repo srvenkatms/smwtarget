@@ -128,12 +128,16 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
 
     @app.get("/")
     def index():
-        return render_template("evidence.html")
+        return render_template("evidence.html",
+                               role_self_approval=app.config.get("CYBER_REVIEW_SELF_APPROVAL", False))
 
     @app.get("/portal-config")
     def config():
-        return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
-                       scope=f"api://{settings.audience}/Evidence.Read")
+        value = dict(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
+                     scope=f"api://{settings.audience}/Evidence.Read")
+        if app.config.get("CYBER_REVIEW_ENABLED"):
+            value["investigations"] = {"scope": f"api://{settings.audience}/Configuration.Manage"}
+        return jsonify(value)
 
     def query_snapshot(minutes):
         try:
@@ -447,4 +451,6 @@ def from_environment():
         cyber = create_cyber_review_app(settings, review, grants, impact=impact)
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/cyber-review": cyber.wsgi_app})
         app.config["CYBER_REVIEW_ENABLED"] = True
+        app.config["CYBER_REVIEW_SELF_APPROVAL"] = any(
+            "review-own" in permissions for utilities in grants.values() for permissions in utilities.values())
     return app

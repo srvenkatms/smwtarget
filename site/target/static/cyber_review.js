@@ -92,7 +92,7 @@ const CyberReviewPanel = (() => {
       el("attested").checked = false; el("decision").value = "reject";
       el("assets").replaceChildren();
       el("mapping").textContent = "Load a published policy with pinned reviewed context; no draft/seed fallback.";
-      emptyView(); buttons(); note("Sign in using the page's existing administration access.");
+      emptyView(); buttons(); note("Sign in with an assigned investigation role. Evidence-reader access alone does not authorize report changes.");
     }
     function changed() {
       dirty = true; impactEnabled = false;

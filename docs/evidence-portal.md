@@ -932,16 +932,29 @@ unverified.** Local operator receipts are in
 guaranteed in a fresh clone. Native human-source attestation and reviewed
 source bindings remain mandatory, not bypassed by deployment.
 
-### Security report review screen
+### Security investigations on the dashboard
 
-When cyber review is enabled, the dashboard links **Security report review**
-to `/administration/#security-review`. This is a separate review section, not
-the equipment-configuration form. It reuses that page's existing delegated
-sign-in, in-memory token and registered `/administration/` callback; no new
-redirect URI, scope, role or actor grant is needed. The fixed review anchor is
-the only additional accepted post-login destination. The screen also requires
-the existing administration assignment; API cyber assignments remain separate
-and are checked on every cyber request, not inferred from that assignment.
+When cyber review is enabled, **Security investigations** is a first-class
+dashboard option at `/#investigations`, beside the other operational views.
+The actual import, review, initial-notification status and linked plant-impact
+workspace is embedded there, not in utility administration. The former
+`/administration/#security-review` bookmark shows a link to the new location;
+settings, equipment and policy publishing remain in administration.
+
+The existing root SPA callback and already preauthorized delegated scopes are
+reused; no redirect URI, consent, role or actor grant is added. Normal dashboard
+sign-in requests `Evidence.Read` and `Configuration.Manage` together, but each
+API independently enforces its existing roles and per-utility assignments.
+Evidence-reader access never implies investigation rights. An investigation-only
+sign-in requests **only** `Configuration.Manage`, with no evidence-reader or
+configuration-editor assignment prerequisite. Tokens stay in memory, callback
+transactions are scope-isolated and one-use, and logout/expiry invalidates
+pending requests. Switching dashboard views preserves unsaved report edits;
+leaving the page or explicitly signing out warns before discarding them.
+
+Manual native report import is supported. Automatic Perception retrieval and
+end-to-end coordinated investigation are **not** enabled by this navigation
+change. A security finding does not itself establish plant impact.
 
 Open an actual Sentinel incident GUID first. A genuine missing-case response
 allows a new import; broken storage/source contracts do not masquerade as an
@@ -957,8 +970,10 @@ the user edits the text. Report and asset-label content is displayed literally;
 Markdown links, images and HTML are never executed or fetched. The screen shows
 the exact saved version/hash, binding, actor/time and bounded history.
 
-A different assigned reviewer can reject, or attest to checking the native
-sources and approve that exact saved version. Unsaved report edits disable
+An independently assigned reviewer, or an assigned approver with explicit
+`review-own` authority, can reject or attest to checking the native sources and
+approve that exact saved version. Self-review preserves the actual identities
+and is not described as independent review. Unsaved report edits disable
 review; stale or uncertain writes preserve edits and require explicit reload,
 without automatic retry. New audit decisions retain their note and
 source-check attestation across later report versions; older records without

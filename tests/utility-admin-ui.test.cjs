@@ -200,31 +200,18 @@ for (const [permission, mode, description] of [
   assert.equal(local.element("approve").disabled, true);
 });
 
-test("security review shares the existing in-memory delegated session and expiry clears both screens", async () => {
+test("administration retains its legacy bookmark but no longer loads or authorizes investigations", async () => {
   const b = await browser(true, initial("utility-01"), {cyber: true, returnTo: "#security-review"});
-  const access = b.state.calls.find(call => call.path === "/cyber-review/api/access");
-  assert.equal(access.options.headers.Authorization, "Bearer fixture-not-a-token");
-  assert.equal(access.options.credentials, "omit");
-  assert.equal(access.options.redirect, "error");
+  assert.equal(b.state.calls.some(call => call.path.startsWith("/cyber-review/")), false);
   assert.equal(b.location.hash, "#security-review");
-  assert.match(b.element("cyber-status").textContent, /view, review/);
-  b.element("cyber-report").textContent = "Fixture private content";
-  b.element("cyber-note").value = "Fixture private note";
-  b.element("cyber-case-id").value = "a0000000-0000-4000-8000-000000000001";
-  b.element("cyber-open-form").events.submit({preventDefault() {}});
-  await settle();
-  assert.equal(b.element("cyber-report").textContent, "");
-  assert.equal(b.element("cyber-note").value, "");
-  assert.equal(b.element("utility").disabled, true);
-  assert.equal(b.element("sign-in").hidden, false);
+  assert.equal(b.element("editor").disabled, false);
 });
 
-test("configuration access does not imply cyber access and callback navigation accepts only its fixed anchor", async () => {
+test("administration callback navigation still rejects foreign return locations", async () => {
   const b = await browser(true, initial("utility-01"), {cyber: true, cyberDenied: true,
     returnTo: "https://invalid.test/"});
   assert.equal(b.element("editor").disabled, false);
-  assert.equal(b.element("cyber-open").disabled, true);
-  assert.match(b.element("cyber-status").textContent, /No explicit cyber-review assignment/);
+  assert.equal(b.state.calls.some(call => call.path.startsWith("/cyber-review/")), false);
   assert.equal(b.location.hash, undefined);
 });
 

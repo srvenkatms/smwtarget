@@ -33,12 +33,13 @@ test("feed freshness expires without another successful query", () => {
 });
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
-async function browser() {
-  const nodes = new Map(), intervals = new Map();
+async function browser(options = {}) {
+  const fixtureOptions = options;
+  const nodes = new Map(), intervals = new Map(), events = {}, storage = new Map();
   function element(id) {
     if (!nodes.has(id)) {
       const classes = new Set();
-      nodes.set(id, {textContent:"", hidden:false, disabled:false,
+      nodes.set(id, {textContent:"", hidden:false, disabled:["cyber-open", "cyber-submit", "cyber-review"].includes(id),
         value:id === "security-family" ? "all" : ["case-title", "case-summary"].includes(id) ? "" : "15",
         children:[], events:{}, attributes:{},
         classList:{toggle:(name, active) => active ? classes.add(name) : classes.delete(name),
@@ -57,29 +58,57 @@ async function browser() {
     process: {...snapshot(10).process, payload:{TankLevelPct:62.4, ClResidual:1.22, PumpState:1, DoseRate:1.2}}
   };
   const state = {pending:false, resolve:null, clock:now, calls:[], draftPending:false, draftResolve:null, draftError:null,
+    cyberDenied:options.cyberDenied, cyberPending:false, cyberResolve:null,
     iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket(),
     knowledgePending:false, knowledgeResolve:null,
     securityPending:false, securityResolve:null, securityPacket:securityPacket(),
     signalsPending:false, signalsResolve:null, signalsPacket:signalsPacket(), signalsError:null};
   const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
-    clientId:"fixture-client", origin:"https://portal.platform.swutgt.internal", scope:"fixture-scope",
+    clientId:"22222222-2222-4222-8222-222222222222", origin:"https://portal.platform.swutgt.internal",
+    scope:"api://33333333-3333-4333-8333-333333333333/Evidence.Read",
     workspaceId:"11111111-1111-4111-8111-111111111111"};
+  if (options.investigations) config.investigations = {
+    scope:options.investigationScope || config.scope.replace("Evidence.Read", "Configuration.Manage")};
+  const kind = options.callbackKind || "evidence";
+  const callbackState = kind === "evidence" ? "fixture-state" : "investigations.fixture-state";
+  storage.set(`target-${kind}-pkce`, JSON.stringify({
+    verifier:"fixture-verifier", state:options.storedState || callbackState, createdAt:now - (options.transactionAge || 0)}));
+  const location = {search:options.callback === false ? "" : `?code=fixture&state=${callbackState}`,
+    pathname:"/", origin:config.origin, hash:options.hash || "",
+    assign:url => { state.authorizeUrl = url; }};
   const response = data => ({ok:true, status:200, json:async () => data});
   const context = vm.createContext({
     document:{getElementById:element, createElement:tag => element(Symbol(tag)), body:element("body")},
-    window:{location:{search:"?code=fixture&state=fixture-state", pathname:"/", origin:config.origin}},
+    window:{location, isSecureContext:true, addEventListener:(name, callback) => { events[name] = callback; },
+      confirm:() => options.discard !== false},
     history:{replaceState(){}}, URLSearchParams, AbortSignal, Blob, FormData,
     URL:{createObjectURL:blob => { state.downloadBlob = blob; return "blob:fixture-local-only"; },
       revokeObjectURL:url => { state.revokedUrl = url; }},
-    sessionStorage:{getItem:() => JSON.stringify({verifier:"fixture-verifier", state:"fixture-state", createdAt:now}),
-      removeItem(){}},
+    sessionStorage:{getItem:key => storage.get(key), removeItem:key => storage.delete(key),
+      setItem:(key, value) => storage.set(key, value)},
+    crypto:require("node:crypto").webcrypto, btoa, TextEncoder, TextDecoder,
     Date:class extends Date { static now() { return state.clock; } },
     setInterval:(callback, delay) => intervals.set(delay, callback),
     fetch:async (path, options) => {
       state.calls.push({path, options});
       if (path === "/portal-config") return response(config);
-      if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`)
-        return response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
+      if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`) {
+        const result = response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
+        if (fixtureOptions.tokenPending) return new Promise(resolve => { state.tokenResolve = () => resolve(result); });
+        return result;
+      }
+      if (path === "/cyber-review/api/access") {
+        const result = state.cyberDenied ? {ok:false, status:403, json:async () => ({error:"No explicit cyber-review assignment"})}
+          : response({utilityId:"utility-demo-001", actorId:"b0000000-0000-4000-8000-000000000002",
+            permissions:fixtureOptions.permissions || ["view", "review"]});
+        if (fixtureOptions.accessPending) return new Promise(resolve => { state.accessResolve = () => resolve(result); });
+        return result;
+      }
+      if (path.startsWith("/cyber-review/api/")) {
+        const result = {ok:false, status:404, json:async () => ({error:"Case unavailable"})};
+        if (state.cyberPending) return new Promise(resolve => { state.cyberResolve = () => resolve(result); });
+        return result;
+      }
       if (path.startsWith("/api/utilities/utility-demo-001/signals?")) {
         const result = state.signalsError ? {ok:false, status:503, json:async () => ({error:state.signalsError})}
           : response(state.signalsPacket);
@@ -120,9 +149,10 @@ async function browser() {
       return response(body);
     }
   });
-  vm.runInContext(readFileSync(require.resolve("../site/target/static/evidence.js"), "utf8"), context);
+  for (const script of ["delegated_auth", "cyber_review", "evidence"])
+    vm.runInContext(readFileSync(require.resolve(`../site/target/static/${script}.js`), "utf8"), context);
   await settle(); await settle();
-  return {element, state, intervals, body};
+  return {element, state, intervals, body, events, storage, location, config};
 }
 
 function signalsPacket() {
@@ -134,6 +164,105 @@ function signalsPacket() {
         observedAt:new Date(now - 10000).toISOString(),
         provenance:{workspaceId:"11111111-1111-4111-8111-111111111111", table:"TargetEvidence_CL", recordId:"fixture-record"}}]}]};
 }
+
+test("Security investigations is a first-class dashboard view and normal sign-in reuses separately checked access", async () => {
+  const b = await browser({investigations:true});
+  const token = b.state.calls.find(call => call.path.includes("/oauth2/v2.0/token"));
+  assert.equal(token.options.body.get("scope"), b.config.scope + " " + b.config.investigations.scope);
+  const access = b.state.calls.find(call => call.path === "/cyber-review/api/access");
+  assert.equal(access.options.headers.Authorization, "Bearer fixture-not-a-real-access-token");
+  assert.equal(access.options.credentials, "omit");
+  assert.equal(access.options.redirect, "error");
+  b.element("investigations-tab").events.click();
+  assert.equal(b.element("view-title").textContent, "Security investigations");
+  assert.equal(b.element("investigations-panel").hidden, false);
+  assert.equal(b.element("process-panel").hidden, true);
+  assert.equal(b.element("investigations-tab").attributes["aria-current"], "page");
+  assert.equal(b.element("evidence-auth").hidden, true);
+  assert.match(b.element("cyber-status").textContent, /view, review/);
+  assert.equal(b.state.calls.filter(call => call.options?.method === "POST").length, 1);
+  assert.equal([...b.storage.values()].some(value => value.includes("fixture-not-a-real-access-token")), false);
+});
+
+test("investigation-only root callback needs no Evidence.Read session or evidence query", async () => {
+  const b = await browser({investigations:true, callbackKind:"investigations"});
+  const token = b.state.calls.find(call => call.path.includes("/oauth2/v2.0/token"));
+  assert.equal(token.options.body.get("scope"), b.config.investigations.scope);
+  assert.equal(token.options.body.get("redirect_uri"), b.config.origin + "/");
+  assert.equal(b.element("view-title").textContent, "Security investigations");
+  assert.equal(b.element("cyber-open").disabled, false);
+  assert.equal(b.element("cyber-submit").disabled, true);
+  assert.equal(b.state.calls.some(call => call.path.startsWith("/api/utilities/")), false);
+});
+
+test("the dashboard deep link enables its own existing scope and no extra permission or redirect URI", async () => {
+  const b = await browser({investigations:true, callback:false, hash:"#investigations"});
+  assert.equal(b.element("investigations-panel").hidden, false);
+  await b.element("cyber-sign-in").events.click();
+  const authorization = new URL(b.state.authorizeUrl);
+  assert.equal(authorization.searchParams.get("scope"), b.config.investigations.scope);
+  assert.equal(authorization.searchParams.get("redirect_uri"), b.config.origin + "/");
+  assert.match(authorization.searchParams.get("state"), /^investigations\./);
+  assert.equal(authorization.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(b.state.calls.length, 1);
+});
+
+test("reader access never implies investigation rights and foreign scopes or expired callbacks stop admission", async () => {
+  const denied = await browser({investigations:true, cyberDenied:true});
+  assert.equal(denied.element("cyber-open").disabled, true);
+  assert.match(denied.element("cyber-status").textContent, /No explicit cyber-review assignment/);
+  assert.equal(denied.element("refresh").disabled, false);
+  for (const options of [{transactionAge:600001}, {transactionAge:-1000}, {storedState:"foreign-state"},
+    {investigationScope:"https://graph.microsoft.com/Perception.Read.All"}]) {
+    const b = await browser({investigations:true, callbackKind:"investigations", ...options});
+    assert.equal(b.state.calls.some(call => call.path.includes("/oauth2/v2.0/token")), false);
+    assert.equal(b.state.calls.some(call => call.path.startsWith("/cyber-review/api/")), false);
+    assert.equal(b.element("cyber-open").disabled, true);
+  }
+});
+
+test("dashboard navigation preserves unsaved reports, while logout and expiry clear pending investigation data", async () => {
+  const b = await browser({investigations:true});
+  b.element("investigations-tab").events.click();
+  b.element("cyber-markdown").value = "Fixture unsaved source; not live";
+  b.element("cyber-submit-form").events.input();
+  b.element("process-tab").events.click();
+  b.element("investigations-tab").events.click();
+  assert.equal(b.element("cyber-markdown").value, "Fixture unsaved source; not live");
+  let warned = false;
+  b.events.beforeunload({preventDefault() { warned = true; }});
+  assert.equal(warned, true);
+  b.element("sign-out").events.click();
+  assert.equal(b.element("cyber-markdown").value, "");
+  assert.equal(b.element("cyber-open").disabled, true);
+  const pending = await browser({investigations:true, callbackKind:"investigations"});
+  pending.state.cyberPending = true;
+  pending.element("cyber-case-id").value = "a0000000-0000-4000-8000-000000000001";
+  pending.element("cyber-open-form").events.submit({preventDefault() {}});
+  await settle();
+  pending.state.clock += 3600001; pending.intervals.get(1000)();
+  pending.state.cyberResolve(); await settle(); await settle();
+  assert.equal(pending.element("cyber-report").textContent, "");
+  assert.equal(pending.element("cyber-open").disabled, true);
+  assert.match(pending.element("cyber-status").textContent, /Sign in with an assigned investigation role/);
+});
+
+test("logout cancels token exchange or access lookup without reviving either dashboard session", async () => {
+  for (const options of [{tokenPending:true}, {accessPending:true}]) {
+    const b = await browser({investigations:true, ...options});
+    b.element("sign-out").events.click();
+    (b.state.tokenResolve || b.state.accessResolve)(); await settle(); await settle();
+    assert.equal(b.element("sign-in").hidden, false);
+    assert.equal(b.element("cyber-open").disabled, true);
+    assert.equal(b.state.calls.some(call => call.path.startsWith("/api/utilities/")), false);
+  }
+  const b = await browser({investigations:true, discard:false});
+  b.element("cyber-markdown").value = "Fixture unsaved content";
+  b.element("cyber-submit-form").events.input();
+  b.element("cyber-sign-out").events.click();
+  assert.equal(b.element("cyber-markdown").value, "Fixture unsaved content");
+  assert.equal(b.element("cyber-open").disabled, false);
+});
 
 test("Signals shows plain-English preliminary concerns with expandable evidence and honest delivery state", async () => {
   const b = await browser();

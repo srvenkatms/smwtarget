@@ -11,7 +11,7 @@ from target.authorization import SELF_APPROVAL
 from target.configuration_cosmos import CosmosConfigurationStore
 from target.cyber_review_api import create_cyber_review_app
 from target.evidence import TENANT, UTILITY
-from target.evidence_api import EntraReader, ISSUER
+from target.evidence_api import EntraReader, ISSUER, create_app
 from target.utility_admin import create_admin_app
 from test_configuration_cosmos import Container
 from test_cyber_review import setup_review, INCIDENT
@@ -42,6 +42,28 @@ def request(client, token, path, body=None):
     return client.open(path, method="POST" if body is not None else "GET",
         base_url=settings().origin, headers={"Authorization": "Bearer " + token, "Origin": settings().origin},
         **({"json": body} if body is not None else {}))
+
+
+@pytest.mark.parametrize("scopes,roles,read_status,review_status", [
+    ("Evidence.Read Configuration.Manage", ["Evidence.Reader", "Target.ApproverPublisher"], 200, 200),
+    ("Evidence.Read Configuration.Manage", ["Evidence.Reader"], 200, 401),
+    ("Evidence.Read Configuration.Manage", ["Target.ApproverPublisher"], 401, 200),
+    ("Configuration.Manage", ["Target.Approver"], 401, 200),
+    ("Evidence.Read", ["Evidence.Reader", "Target.ApproverPublisher"], 200, 401),
+])
+def test_dashboard_shared_token_does_not_merge_reader_and_investigation_authority(
+        scopes, roles, read_status, review_status):
+    reader, token = signed_reader()
+    workflow, *_ = setup_review()
+    evidence = create_app(settings(), SimpleNamespace(snapshot=lambda _: {"sourceErrors": []}), reader).test_client()
+    review = create_cyber_review_app(settings(), workflow, profile("demo-cyber-reviewers.json"),
+                                    reader=reader).test_client()
+    bearer = token(ACTOR, roles[0], roles=roles, scp=scopes)
+    assert request(evidence, bearer, f"/api/utilities/{UTILITY}/evidence").status_code == read_status
+    result = request(review, bearer, "/api/access")
+    assert result.status_code == review_status
+    if review_status == 200:
+        assert result.json["utilityId"] == UTILITY
 
 
 @pytest.mark.parametrize("actor", [ACTOR, APPROVER])

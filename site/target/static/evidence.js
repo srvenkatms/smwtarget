@@ -201,9 +201,11 @@ if (typeof document !== "undefined") {
   let knowledgeRevision = 0, knowledgeBusy = false, knowledgeCandidate = null;
   let securityRevision = 0, securityBusy = false, securitySnapshot = null;
   let signalsRevision = 0, signalsBusy = false, activeView = "process";
+  let evidenceAuth = null, investigationsAuth = null, investigations = null, investigationSession = null;
   const note = text => { el("notice").textContent = text; };
   function clear() {
     generation++;
+    evidenceAuth?.clear();
     accessToken = null; tokenExpires = 0; snapshot = null;
     el("sign-in").hidden = false; el("sign-out").hidden = true; el("refresh").disabled = true;
     el("activity-rows").replaceChildren(); el("health-rows").replaceChildren(); el("coverage").replaceChildren();
@@ -631,19 +633,35 @@ if (typeof document !== "undefined") {
       if (accessToken && requestedWindow !== el("window").value) refresh();
     }
   }
-  const base64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   async function signIn() {
-    try {
-      if (!config || !window.isSecureContext) throw new Error("Secure portal configuration is unavailable.");
-      const verifier = base64(crypto.getRandomValues(new Uint8Array(32)));
-      const state = base64(crypto.getRandomValues(new Uint8Array(32)));
-      const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-      sessionStorage.setItem("target-evidence-pkce", JSON.stringify({verifier, state, createdAt: Date.now()}));
-      const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
-        redirect_uri: config.origin + "/", response_mode: "query", scope: config.scope,
-        code_challenge: challenge, code_challenge_method: "S256", state});
-      window.location.assign(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize?${query}`);
-    } catch (error) { note(`Sign-in failed: ${error.message}`); }
+    try { if (!evidenceAuth) throw new Error("Portal configuration unavailable."); await evidenceAuth.signIn(); }
+    catch (error) { note(`Sign-in failed: ${error.message}`); }
+  }
+  function clearInvestigations() {
+    investigationSession = null; investigationsAuth?.clear(); investigations?.clear();
+  }
+  async function investigationApi(path, body) {
+    const admitted = investigationSession;
+    if (!admitted || Date.now() >= admitted.expiresAt) {
+      clearInvestigations(); throw new Error("Investigation session expired. Sign in again.");
+    }
+    const response = await fetch(path, {method: body ? "POST" : "GET",
+      headers: {Authorization: `Bearer ${admitted.token}`, ...(body ? {"Content-Type": "application/json"} : {})},
+      body: body ? JSON.stringify(body) : undefined, credentials: "omit", cache: "no-store",
+      redirect: "error", signal: AbortSignal.timeout(20000)});
+    if (investigationSession !== admitted) throw new Error("Investigation session changed.");
+    if (Date.now() >= admitted.expiresAt || response.status === 401) {
+      clearInvestigations(); throw new Error("Investigation authentication expired or rejected. Sign in again.");
+    }
+    const value = await response.json();
+    if (investigationSession !== admitted || Date.now() >= admitted.expiresAt) {
+      clearInvestigations(); throw new Error("Investigation session expired during request.");
+    }
+    if (!response.ok) {
+      const error = new Error(value.error || `Investigation request failed (${response.status}).`);
+      error.status = response.status; throw error;
+    }
+    return value;
   }
   async function initialize() {
     const callback = new URLSearchParams(window.location.search);
@@ -654,33 +672,59 @@ if (typeof document !== "undefined") {
       config = await response.json();
       if (config.tenantId !== "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
           || config.origin !== window.location.origin) throw new Error("Unexpected Target tenant/origin.");
+      evidenceAuth = TargetDelegatedAuth.create({...config,
+        scope: config.investigations ? `${config.scope} ${config.investigations.scope}` : config.scope}, "evidence");
+      if (config.investigations) {
+        if (config.investigations.scope !== config.scope.replace(/\/Evidence\.Read$/, "/Configuration.Manage")
+            || typeof CyberReviewPanel === "undefined")
+          throw new Error("Investigation scope or workspace unavailable.");
+        investigationsAuth = TargetDelegatedAuth.create({...config, scope: config.investigations.scope}, "investigations");
+        investigations = CyberReviewPanel.create(document, investigationApi, {
+          signIn: async () => {
+            try { await investigationsAuth.signIn(); }
+            catch (error) { el("cyber-status").textContent = `Investigation sign-in failed: ${error.message}`; }
+          },
+          signOut: () => {
+            if (investigations.hasUnsavedChanges() && !window.confirm("Discard unsaved investigation edits and sign out?")) return;
+            clearInvestigations();
+          },
+          confirmDiscard: message => window.confirm(message),
+        });
+        views.investigations = ["Security investigations", "Review genuine investigation reports, source evidence and linked plant-impact status. No automatic investigation or equipment action."];
+        el("investigations-tab").addEventListener("click", () => showView("investigations"));
+        window.addEventListener("hashchange", () => {
+          if (window.location.hash === "#investigations") showView("investigations");
+        });
+        window.addEventListener("beforeunload", event => {
+          if (investigations.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ""; }
+        });
+        if (["#investigations", "#security-review"].includes(window.location.hash)) showView("investigations");
+      }
+      if (callback.get("state")?.startsWith("investigations.")) {
+        if (!investigationsAuth) throw new Error("Investigations are not enabled.");
+        showView("investigations");
+        try {
+          investigationSession = await investigationsAuth.complete(callback);
+          await investigations.connect();
+        } catch (error) { clearInvestigations(); el("cyber-status").textContent = error.message; }
+        return;
+      }
       if (callback.has("error")) throw new Error("Entra sign-in did not complete; no access granted.");
       if (callback.has("code")) {
-        const stored = sessionStorage.getItem("target-evidence-pkce");
-        sessionStorage.removeItem("target-evidence-pkce");
-        const pending = stored ? JSON.parse(stored) : null;
-        if (!pending || pending.state !== callback.get("state") || Date.now() - pending.createdAt > 600000)
-          throw new Error("Expired or mismatched sign-in transaction.");
-        const result = await fetch(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`,
-          {method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(20000),
-           headers: {"Content-Type": "application/x-www-form-urlencoded"},
-           body: new URLSearchParams({client_id: config.clientId, grant_type: "authorization_code",
-             code: callback.get("code"), redirect_uri: config.origin + "/", scope: config.scope,
-             code_verifier: pending.verifier})});
-        if (!result.ok) throw new Error("Entra token exchange failed; check approved SPA registration/consent.");
-        const token = await result.json();
-        if (typeof token.access_token !== "string" || token.token_type !== "Bearer"
-            || !Number.isFinite(token.expires_in) || token.expires_in <= 0)
-          throw new Error("Invalid token exchange response.");
-        accessToken = token.access_token;
-        tokenExpires = Date.now() + Math.min(token.expires_in, 3600) * 1000;
+        const session = await evidenceAuth.complete(callback);
+        accessToken = session.token; tokenExpires = session.expiresAt;
+        if (investigations) { investigationSession = session; await investigations.connect(); }
+        if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
         el("sign-in").hidden = true; el("sign-out").hidden = false; await refresh();
         syncIQ();
       }
     } catch (error) { clear(); note(error.message); }
   }
   el("sign-in").addEventListener("click", signIn);
-  el("sign-out").addEventListener("click", () => { clear(); note("Signed out of this view. Other Microsoft sessions were not signed out."); });
+  el("sign-out").addEventListener("click", () => {
+    if (investigations?.hasUnsavedChanges() && !window.confirm("Discard unsaved investigation edits and sign out?")) return;
+    clear(); clearInvestigations(); note("Signed out of this dashboard. Other Microsoft sessions were not signed out.");
+  });
   el("refresh").addEventListener("click", () => activeView === "signals" ? loadSignals() : refresh());
   el("signals-load").addEventListener("click", loadSignals);
   el("iq-load").addEventListener("click", loadIQ);
@@ -721,11 +765,15 @@ if (typeof document !== "undefined") {
     }
     el("view-title").textContent = views[panel][0];
     el("view-description").textContent = views[panel][1];
+    for (const id of ["evidence-auth", "evidence-toolbar", "notice"]) el(id).hidden = panel === "investigations";
+    if (panel === "investigations") window.location.hash = "#investigations";
+    else if (window.location.hash === "#investigations") history.replaceState(null, "", window.location.pathname);
     if (panel === "signals") loadSignals();
   }
   for (const panel of Object.keys(views)) el(`${panel}-tab`).addEventListener("click", () => showView(panel));
   setInterval(() => {
     if (accessToken && Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); }
+    if (investigationSession && Date.now() >= investigationSession.expiresAt) clearInvestigations();
     renderProcess(); syncCaseButtons(); syncIQ();
   }, 1000);
   setInterval(() => { if (!caseInFlight) refresh(); if (activeView === "signals") loadSignals(); }, 30000);

@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Target cloud evidence</title>
+  <title>Target dashboard</title>
   <link rel="stylesheet" href="/static/evidence.css">
+  <script src="/static/delegated_auth.js" defer></script>
+  {% if config.CYBER_REVIEW_ENABLED %}<script src="/static/cyber_review.js" defer></script>{% endif %}
   <script src="/static/evidence.js" defer></script>
 </head>
 <body class="stale">
@@ -31,28 +33,32 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Z"/><path d="M14 3v5h5M8 12h8m-8 4h6"/></svg>
         <span>Document review</span></button>
       <p class="nav-group">Review</p>
+      {% if config.CYBER_REVIEW_ENABLED %}
+      <button id="investigations-tab" aria-pressed="false" aria-current="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-5 8-8 9-3-1-8-5-8-9V6Z"/><circle cx="11" cy="11" r="3"/><path d="m13 13 4 4"/></svg>
+        <span>Security investigations</span></button>
+      {% endif %}
       <button id="case-tab" aria-pressed="false" aria-current="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 12h18m-11 0v3h4v-3"/></svg>
         <span>Case drafts</span></button>
       {% if config.UTILITY_ADMIN_ENABLED %}
       <p class="nav-group">Configure</p>
       <a href="/administration/">Utility configuration drafts</a>
-      {% if config.CYBER_REVIEW_ENABLED %}<a href="/administration/#security-review">Security report review</a>{% endif %}
       {% endif %}
     </nav>
-    <div class="sidebar-note"><strong>Observation only</strong>
+    <div class="sidebar-note"><strong>No equipment controls</strong>
       <p>Human control stays at the local HMI. No equipment controls or automatic containment.</p></div>
   </aside>
   <div class="workspace">
   <header><div><span class="eyebrow">PRIVATE CLOUD / UTILITY-DEMO-001</span>
     <h1 id="view-title">Process overview</h1>
     <p id="view-description">Collected water-process readings and feed health. Actual OpenPLC, simulated water process.</p></div>
-    <div class="auth-actions"><span class="scope-badge">Read-only workspace</span>
-      <button id="sign-in" class="primary">Sign in with Entra</button><button id="sign-out" hidden>Sign out of this view</button></div>
+    <div id="evidence-auth" class="auth-actions"><span class="scope-badge">Read-only evidence</span>
+      <button id="sign-in" class="primary">Sign in with Entra</button><button id="sign-out" hidden>Sign out of this dashboard</button></div>
   </header>
   <main id="main-content" tabindex="-1">
     <p id="notice" class="notice" role="status" aria-live="polite">Sign in to query authorized cloud evidence. This is not the local HMI.</p>
-    <div class="toolbar evidence-toolbar"><span class="toolbar-label">Evidence window</span>
+    <div id="evidence-toolbar" class="toolbar evidence-toolbar"><span class="toolbar-label">Evidence window</span>
       <label class="window-filter">Look back <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="refresh" disabled>Refresh evidence</button></div>
     <section id="signals-panel" aria-label="Monitoring concerns" hidden>
@@ -133,10 +139,19 @@
         <p id="security-count">No security query yet.</p><p id="security-limitations"></p>
       </article>
       <article class="card"><h2>Perception and utility assessments</h2>
-        <p><strong>Perception: unavailable.</strong> No live integration or imported finding is enabled. Native Defender findings also have no live adapter in this view.</p>
-        <p>Perception setup is parked. Case drafts can cite selected Monitor evidence, but cannot import genuine Perception findings or confirm utility impact.</p>
+        {% if config.CYBER_REVIEW_ENABLED %}
+        <p>Open <a href="/#investigations">Security investigations</a> to import and review a genuine Perception report and inspect its linked assessment status.
+          Automatic native report retrieval is not connected. A security finding alone does not establish plant impact.</p>
+        {% else %}
+        <p><strong>Perception: unavailable.</strong> No native report integration is configured in this deployment.</p>
+        {% endif %}
       </article>
     </section>
+    {% if config.CYBER_REVIEW_ENABLED %}
+    <section id="investigations-panel" aria-label="Security investigations" hidden>
+      {% include "cyber_review.html" %}
+    </section>
+    {% endif %}
     <section id="iq-panel" hidden>
       <article class="card"><h2>Utility IQ: versioned asset context and bounded history</h2>
         <p>Cosmos DB supplies an explicit context version; KQL runs against the scoped Log Analytics workspace.
@@ -216,7 +231,7 @@
         <pre id="case-json"></pre>
       </article>
     </section>
-    <footer>Private cloud evidence / bounded read-only queries / no equipment controls / no automatic containment.</footer>
+    <footer>Private cloud evidence / bounded read-only queries{% if config.CYBER_REVIEW_ENABLED %} / role-authorized report review{% endif %} / no equipment controls / no automatic containment.</footer>
   </main>
   </div>
 </body>

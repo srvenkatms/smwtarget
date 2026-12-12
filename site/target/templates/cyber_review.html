@@ -1,5 +1,5 @@
 <section id="security-review" class="card" aria-labelledby="cyber-title">
-  <p class="eyebrow">UC-01 / SECURITY REPORT REVIEW</p>
+  <p class="eyebrow">SECURITY / INVESTIGATION WORKSPACE</p>
   <h2 id="cyber-title">Review a security investigation</h2>
   <p>Import an actual Perception Markdown report, link its incident and reviewed plant assets,
     {% if role_self_approval %}then review it using your assigned role. Approvers may review their own import;
@@ -9,8 +9,8 @@
     Perception, assess plant impact, send email or change equipment. Manual report provenance
     is human-attested, not verified by an agent API. Failed sign-ins alone do not prove compromise.</p>
   <button id="cyber-sign-in" type="button">Sign in for security review</button>
-  <button id="cyber-sign-out" type="button" hidden>Clear this page session</button>
-  <p id="cyber-status" role="status" aria-live="polite">Sign in using the page's existing administration access.</p>
+  <button id="cyber-sign-out" type="button" hidden>Sign out of investigations</button>
+  <p id="cyber-status" role="status" aria-live="polite">Sign in with an assigned investigation role. Evidence-reader access alone does not authorize report changes.</p>
   <form id="cyber-open-form">
     <fieldset id="cyber-open" disabled>
       <legend>Open a saved case</legend>

@@ -1,5 +1,11 @@
 # Small Water Utility Target
 
+**Dashboard navigation:** when security review is configured, open
+**Security investigations** on the main dashboard (`/#investigations`) to
+import/review genuine reports and inspect linked notification/impact status.
+Utility administration remains for settings. This does not enable automatic
+Perception retrieval, start an investigation or send notifications.
+
 **Group-based approval deployed (December 12):** both srvenkat and Target admin
 belong to **Target Approvers and Publishers**. Either can save, approve and
 publish settings/context, and import and review a genuine report, on

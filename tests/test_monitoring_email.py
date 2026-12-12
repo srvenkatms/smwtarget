@@ -101,7 +101,7 @@ def test_sender_credentials_and_destination_cannot_be_redirected(endpoint, addre
 
 INCIDENT = "00000000-0000-4000-8000-0000000000ab"
 REVIEW_URL = ("https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/"
-              "administration/#security-review")
+              "#investigations")
 
 
 def cyber_entry(**changes):

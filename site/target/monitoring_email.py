@@ -113,7 +113,7 @@ class AcsEmailSender:
                     f"{assessment}\n\nSummary:\n{summary}\n\n"
                     "Private case review: "
                     "https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/"
-                    "administration/#security-review\n"
+                    "#investigations\n"
                     "Open the private case-review page and manually load the Sentinel incident GUID above. "
                     "This is not a case-specific deep link."
                 ),

@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Target - utility settings</title>
   <link rel="stylesheet" href="{{ admin_base }}/static/utility_admin.css">
-  {% if cyber_review_enabled %}<script src="{{ admin_base }}/static/cyber_review.js" defer></script>{% endif %}
   <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
 <body data-admin-base="{{ admin_base }}">
@@ -20,7 +19,7 @@
         <button id="sign-in" type="button" disabled>Sign in</button>
         <button id="sign-out" type="button" hidden>Sign out of this page</button>
         {% if cloud_drafts %}<a href="/">Back to monitoring dashboard</a>{% endif %}
-        {% if cyber_review_enabled %}<a href="#security-review">Security report review</a>{% endif %}
+        {% if cyber_review_enabled %}<a href="/#investigations">Security investigations</a>{% endif %}
       </div>
     </header>
     <div class="notice">
@@ -198,7 +197,12 @@
         <div id="published-preview"></div>
       </details>
     </section>
-    {% if cyber_review_enabled %}{% include "cyber_review.html" %}{% endif %}
+    {% if cyber_review_enabled %}
+    <section id="security-review" class="notice">
+      Security investigations has moved to the main dashboard.
+      <a href="/#investigations">Open Security investigations</a>.
+    </section>
+    {% endif %}
   </main>
 </body>
 </html>
