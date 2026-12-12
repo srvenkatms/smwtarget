@@ -1082,7 +1082,7 @@ is implemented, but reading a ready packet still performs none of those actions.
 
 ### Historical impact worker and linked notifications
 
-**Source-only combined evidence extension (December 12):** the existing
+**Combined evidence application extension deployed (December 12):** the existing
 historical reader now also queries the existing selected Windows Security,
 Linux authentication/service, firewall and VPN families. It reuses their exact
 resource/category/event selections, private Monitor transport and existing
@@ -1113,11 +1113,28 @@ and a non-insufficient combined result must cite at least one when present,
 in addition to the existing mandatory operational and HMI citations.
 
 Security rows never repair `process-during-no-actual-observation`, prove a
-physical impact, or permit widening the original activity window. This code
-and the matching tool-free prompt definition require a separately authorized
-deployment and explicit runtime activation before live use. No deployment,
-permission change, original-case edit, paid invocation, notification or site
-startup is implied by these source changes.
+physical impact, or permit widening the original activity window.
+
+The user-requested application-image-only deployment
+`target-combined-evidence-20261212` succeeded with one ARM submission. Ready
+revision `ca-swutgt-evidence--0000020` runs exact source
+`07c6e637d68e905edd1051e8a73cbdd10680d1e6`, immutable image
+`acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:ea0a6949a283dbfb60f12704683b98d418ebae1aa65f3d0bab403181909c4b72`.
+Exact-source export/test Actions run `48943838332` succeeded. Read-only
+reconciliation confirmed readiness and unchanged disabled worker gates;
+eight private served assets and fifteen access/method/origin denials were
+verified at `2026-12-12T07:01:34Z`. All six site VMs remained deallocated and
+the firewall parked. An authenticated read-only reload preserved case revision
+1 / report version 1, its original 11049-byte report hash and packet hash,
+still awaiting authorized review. No review/attestation, permission change,
+runtime activation, model/native investigation, notification or site startup
+was performed. Only the two hash-verified temporary deployment archives were
+removed; rollout receipts were retained locally.
+
+The matching tool-free agent definition remains source-only and requires a
+separately authorized deployment; live execution also requires explicit
+runtime activation. The deployed reader is not evidence of an autonomous
+analysis/notification flow or full POC acceptance.
 
 The optional `cyberImpactRuntime` app parameter becomes
 `EVIDENCE_CYBER_IMPACT_RUNTIME`. Its exact keys are `enabled`,

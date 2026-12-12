@@ -6,7 +6,9 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
-**December 12 source-only integration update:** the historical impact path now
+**December 12 application integration deployed:** ready revision
+`ca-swutgt-evidence--0000020`, source
+`07c6e637d68e905edd1051e8a73cbdd10680d1e6`, now
 assembles the existing selected Windows/Linux security and firewall/VPN records
 alongside plant observations, HMI login/action audit and collection health for
 the same bounded case window. IDs, original observation/ingestion times,
@@ -15,10 +17,11 @@ coverage remain explicit. Native host/network identities are not inferred to
 be physical equipment. Missing/partial/unauthorized sources and the original
 in-window process-observation gap cannot be replaced by other logs.
 The existing saved native report remains unchanged; source changes do not
-approve it, deploy/enable the worker, invoke an agent or send an email.
+approve it, enable the worker, invoke an agent or send an email. The matching
+agent definition remains source-only; this was an application-image-only update.
 See [combined historical evidence](docs/evidence-portal.md#historical-impact-worker-and-linked-notifications).
 Earlier deployment/readiness entries below are dated historical checkpoints,
-not evidence that this new integration has been deployed or accepted live.
+not evidence that combined analysis or the full POC has been accepted live.
 
 ## Use cases
 

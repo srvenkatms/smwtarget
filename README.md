@@ -5,8 +5,10 @@
 import/review genuine reports and inspect linked notification/impact status.
 Utility administration remains for settings. This does not enable automatic
 Perception retrieval, start an investigation or send notifications.
-Ready revision `ca-swutgt-evidence--0000019` runs exact application source
-`5d796ebac8310c360b583acc82c4a1eac7ef80a9`.
+Ready revision `ca-swutgt-evidence--0000020` runs exact application source
+`07c6e637d68e905edd1051e8a73cbdd10680d1e6`, including the combined historical
+plant, HMI, host and network evidence reader. The image update does not enable
+analysis/notification workers; the separate agent definition remains source-only.
 See [dashboard investigations](docs/evidence-portal.md#security-investigations-on-the-dashboard).
 
 **Group-based approval deployed (December 12):** both srvenkat and Target admin
