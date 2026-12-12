@@ -1106,6 +1106,12 @@ cases already holding historical tasks are not rerun or reset.
 
 Activation with failed-login detection now requires the explicitly pinned
 Monitoring assessor; the previous no-model runtime bypass is rejected.
+`infra/monitoring-agent-update.bicep` is the narrow definition-only deployment
+entry point: exact Target tenant/subscription/platform-group guards, the existing
+deployer identity and its existing scoped permissions, and one finite,
+version-specific reconciler container. It does not rewrite the Foundry
+account/project, model deployment, Cosmos store or role assignments.
+It reconciles the source manifest without invoking a model.
 Existing offline deterministic historical assessment remains available as a
 separate implementation, and incomplete plant evidence remains insufficient
 even when the Monitoring Agent identifies a security concern. No Coach or

@@ -81,6 +81,7 @@ jobs:
           bicep build infra/target-role-groups.bicep --outfile "$RUNNER_TEMP/target-bicep-build/target-role-groups.json"
           bicep build infra/monitoring-knowledge-read.bicep --outfile "$RUNNER_TEMP/target-bicep-build/monitoring-knowledge-read.json"
           bicep build infra/monitoring-foundation.bicep --outfile "$RUNNER_TEMP/target-bicep-build/monitoring-foundation.json"
+          bicep build infra/monitoring-agent-update.bicep --outfile "$RUNNER_TEMP/target-bicep-build/monitoring-agent-update.json"
           bicep build infra/cyber-impact-agent.bicep --outfile "$RUNNER_TEMP/target-bicep-build/cyber-impact-agent.json"
           bicep build infra/replacement-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-access.json"
       - name: Verify alternate tenant/subscription compilation without Azure access
