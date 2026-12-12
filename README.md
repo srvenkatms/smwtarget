@@ -1,15 +1,27 @@
 # Small Water Utility Target
 
-**POC configuration update deployed (December 12):** settings and plant context can now be
-saved, approved and published together in Utility configuration.
-Either assigned demo account can now do all three alone on `utility-demo-001`,
-including its own draft, after explicitly confirming review. This owner-approved
-exception is recorded as **POC self-approval, not independent review**.
-Ready revision `ca-swutgt-evidence--0000017` runs exact source
-`8200b978e14e120aa60325a990e0ebb437c2fcc9`. Other utility grants,
-independent security-report review and runtime gates are unchanged.
-No actual source approval, monitoring activation or email was performed by this rollout.
-See [the combined publication flow](docs/evidence-portal.md#poc-combined-settings-and-plant-context-publication).
+**Group-based approval deployed (December 12):** both srvenkat and Target admin
+belong to **Target Approvers and Publishers**. Either can save, approve and
+publish settings/context, and import and review a genuine report, on
+`utility-demo-001` without switching to the other account.
+**Target Approvers** is a separate, initially empty approval-only group.
+Self-review records the real author/reviewer and is not independent review;
+existing POC publication history is not relabeled.
+Ready revision `ca-swutgt-evidence--0000018` runs exact source
+`21d3c1180ac9bc68eee3b179b9ad7b37cb41a77c`. Existing reader and other-utility
+access, published data and disabled runtime gates are preserved.
+Save unsaved edits before refreshing; sign in again once to obtain new group
+role claims. Human sign-in/action acceptance after this update remains separate.
+No report approval, investigation, monitoring activation or email was performed.
+See [group authorization and deployment](docs/evidence-portal.md#normal-group-based-approval-and-publication).
+
+The POC's end-to-end objective remains **notify the plant team of a security
+concern promptly, then update the same case with evidence-based operational
+implications and approved operator playbook guidance**. Initial notification
+must not wait for Perception. A security finding does not automatically imply
+plant impact; distinguish observed impact, no observed impact within available
+coverage and insufficient evidence. Automatic report retrieval, the combined
+dashboard and full alert-to-guidance acceptance remain incomplete.
 
 **Perception foundation staged (December 9):** Microsoft's Attack Investigation
 Agent is deployed, with read-only permissions and no explicit View/Run

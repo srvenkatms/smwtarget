@@ -594,8 +594,24 @@ candidate requires a newly tested/admitted image, not receipt rebinding.
 ### Normal group-based approval and publication
 
 The replacement implementation uses normal Entra security groups, not named
-account exceptions or a POC-only role. **This section describes source pending
-rollout; the deployed revision 17 below remains the current baseline.**
+account exceptions or a POC-only role. **Deployed December 12, 2026:**
+ready revision `ca-swutgt-evidence--0000018` runs exact source
+`21d3c1180ac9bc68eee3b179b9ad7b37cb41a77c`.
+[Actions run 48930085647](https://github.com/srvenkatms/smwtarget/actions/runs/48930085647)
+passed all four jobs before publication, including actual OpenPLC and Bicep.
+The tested private image is
+`acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:68e82a9844412b28481bbda11f4030bf32346b70082b14f253b4c852fb4cddd9`.
+The separately inspected IaC preview admitted only the existing app image and
+the two configuration/report action profiles. ARM succeeded on the single
+submission; asynchronous revision readiness was reconciled read-only.
+At **04:32 UTC**, actual private served assets and twelve access-boundary
+denials matched the source, both workers remained disabled, all six VMs
+remained deallocated, and the firewall remained parked. A separate fresh
+browser tab displayed normal group authorization; the user's existing tab
+and saved contents were not edited or refreshed.
+Fresh human sign-in/role-claim and authenticated action acceptance remain
+separate; no real settings/report decision, investigation or notification
+was performed by this rollout.
 
 | Group | Application role | Assigned utility actions |
 |---|---|---|
@@ -610,8 +626,9 @@ native application roles before resolving these server-side action grants.
 Existing reader access and other utilities are not expanded. Nested membership
 is not assumed to produce application-role claims.
 
-The requested initial membership is both existing demo users in the full group
-and an empty approval-only group. Neither group confers Azure, Defender,
+The actual directory membership/ownership and both groups' native API/SPA
+assignments were independently verified: both existing demo users are in the
+full group and the approval-only group is empty. Neither group confers Azure, Defender,
 directory-administration or Perception permissions. Members need existing
 supported Entra group-based application-assignment licensing. A fresh sign-in
 may be required once to receive a changed role claim; repeated account switching
@@ -640,8 +657,8 @@ An apply submission is recorded before the single deployment attempt.
 After an interrupted or failed attempt, use `verify` and inspect the deployment;
 do not blindly repeat or adopt a conflicting group. Verification checks actual
 members/owners/assignments and preservation of other registration properties.
-The app's tested image and both action profiles require a separate guarded
-app-only rollout; creating directory groups alone does not deploy this behavior.
+The app's tested image and both action profiles were delivered by a separate
+guarded app-only rollout; creating directory groups alone does not deploy this behavior.
 These tenant objects outlive disposable Azure environment resource groups;
 environment teardown must not delete shared group membership or registrations.
 Creation and explicit ownership reconciliation are ordered IaC stages because
@@ -653,6 +670,12 @@ If roles were added but group creation failed, a fresh preparation may use
 `--reconcile-plan` pointing to the original immutable plan. It accepts only the
 exact two expected added roles, unchanged applications and original membership,
 with no groups yet created. It does not erase or reuse a previous submission.
+The initial duplicate-owner failure added only the two expected API roles.
+Its immutable plan and read-only reconciliation remain in
+`.local/target-role-groups-20261212/`. The corrected two-stage creation and
+exact directory readbacks are in `.local/target-role-groups-20261212-recovery/`;
+no original failed submission was repeated. App image/preview/readback and
+private-boundary receipts are in `.local/target-group-rollout-20261212-r2/`.
 
 ### Perception retrieval versus live monitoring
 
