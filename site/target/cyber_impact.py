@@ -1,4 +1,4 @@
-"""Explicit approved-report dispatch, durable historical tasks and final-only outbox."""
+"""Approved-report or audit-derived historical tasks with independent case outboxes."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import uuid
@@ -28,11 +28,16 @@ class CyberImpact:
         self.store, self.review, self.evidence, self.assessor = store, review, evidence, assessor
         self.enabled, self.notifications_enabled = enabled, notifications_enabled
         self.initial_router = None
+        self.failed_signins = None
         self.utility = UTILITY
         selected_clock = clock or (lambda: datetime.now(timezone.utc))
         self.clock = lambda: _now(selected_clock())
 
     def _current(self, task):
+        if task.get("kind") == "hmi-failed-signins":
+            if self.failed_signins is None:
+                raise CyberReviewDenied("Audit-derived UC-01 processing is not configured")
+            return self.failed_signins.handoff(task)
         handoff = self.review.handoff(task["caseId"])
         if (handoff["reportVersion"] != task["reportVersion"]
                 or handoff["handoff"]["packetSha256"] != task["packetSha256"]
@@ -41,7 +46,7 @@ class CyberImpact:
         return handoff
 
     def dispatch(self, case_id, actor, expected_revision, report_version, packet_sha256):
-        if not self.enabled:
+        if not self.enabled or self.assessor is None:
             raise CyberReviewDenied("Historical cyber-impact dispatch is disabled")
         canonical_guid(actor)
         integer(expected_revision, 1, 2_147_483_647)
@@ -116,6 +121,7 @@ class CyberImpact:
         entry = document["notifications"].get(message_id)
         return {"utilityId": UTILITY, "caseId": case_id, "enabled": self.enabled,
                 "notificationsEnabled": self.notifications_enabled,
+                "admissionEnabled": self.initial_router is not None,
                 "securityIncident": deepcopy(case.get("securityIncident")),
                 "notification": {key: deepcopy(value) for key, value in entry.items()
                                  if key not in ("recipient", "lease", "pollLease")} if entry else None,
@@ -132,6 +138,9 @@ class CyberImpact:
         now, token = self.clock(), str(uuid.uuid4())
         def claim(document):
             for task in document["tasks"].values():
+                if (task["status"] == "pending" and task.get("kind") != "hmi-failed-signins"
+                        and self.assessor is None):
+                    task.update(status="held", error="report-assessor-not-configured")
                 if task["status"] == "running" and utc(task["lease"]["until"]) <= now:
                     task.update(status="unknown" if task["reservation"] else "pending", lease=None,
                                 error="interrupted-reserved-call-no-automatic-retry" if task["reservation"] else "lease-expired")
@@ -156,6 +165,9 @@ class CyberImpact:
                 result = {"outcome": "insufficient-evidence", "severity": "low", "evidenceIds": [],
                           "summary": "Historical assessment is insufficient: " + "; ".join(request["gaps"])}
                 result["summary"] = result["summary"][:2000]
+            elif task.get("kind") == "hmi-failed-signins":
+                from .failed_signins import deterministic_assessment
+                result = deterministic_assessment(request)
             else:
                 reserved_at = self.clock()
                 day = reserved_at.date().isoformat()
@@ -174,6 +186,8 @@ class CyberImpact:
                 self._current(task)
                 result = validate_result(self.assessor.evaluate(request), request)
             result = validate_result(result, request)
+            guidance = (self.review.context.operator_guidance(UTILITY, task["binding"]["configurationVersion"])
+                        if task.get("kind") == "hmi-failed-signins" else None)
             self._current(task)
             finished = self.clock()
             def commit(document):
@@ -183,9 +197,11 @@ class CyberImpact:
                 current.update(status="completed", lease=None, completedAt=finished.isoformat(),
                                result={**result, "retrievedAt": request["retrievedAt"],
                                        "assessmentMethod": "historical-evidence-gate-no-model" if request["gaps"]
+                                       else "deterministic-configured-limits" if task.get("kind") == "hmi-failed-signins"
                                        else "pinned-foundry-agent",
-                                       "agentName": None if request["gaps"] else "target-cyber-impact",
-                                       "agentVersion": None if request["gaps"]
+                                       "agentName": None if request["gaps"] or task.get("kind") == "hmi-failed-signins"
+                                       else "target-cyber-impact",
+                                       "agentVersion": None if request["gaps"] or task.get("kind") == "hmi-failed-signins"
                                        else getattr(self.assessor, "agent_version", None),
                                        "windows": request["windows"], "coverage": request["coverage"],
                                        "gaps": request["gaps"], "limitations": LIMITATIONS,
@@ -193,6 +209,8 @@ class CyberImpact:
                                        "securityAssociation": request["securityAssociation"],
                                        "relationships": request.get("relationships", []),
                                        "evidence": {key: request.get(key, []) for key in EVIDENCE_FAMILIES}})
+                if guidance is not None:
+                    current["result"].update(sourceFinding=request["sourceFinding"], operatorGuidance=guidance)
                 if self.notifications_enabled:
                     message_id = "impact-" + uuid.uuid5(uuid.NAMESPACE_URL, task_id).hex
                     document["notifications"][message_id] = {
@@ -201,6 +219,8 @@ class CyberImpact:
                         "packetSha256": task["packetSha256"], "recipient": APPROVED_RECIPIENT,
                         "severity": result["severity"], "summary": result["outcome"] + ": " + result["summary"][:1800],
                         "status": "pending", "attempts": 0, "lease": None}
+                    if task.get("kind") == "hmi-failed-signins":
+                        document["notifications"][message_id]["sourceKind"] = "hmi-failed-signins"
             saved = self.store.mutate(UTILITY, commit)
             return {"status": saved["tasks"][task_id]["status"], "taskId": task_id}
         except EXPECTED_FAILURES as error:

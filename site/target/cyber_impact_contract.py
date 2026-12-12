@@ -51,7 +51,9 @@ def historical_packet(handoff, joined, evidence, now):
                "health": [], "security": [],
                "securityAssociation": {"basis": "owned-utility-resources-and-time-window-only",
                                        "physicalAssetMapping": "unverified", "causation": "not-established"},
-               "nativeReport": packet["reportMarkdown"], "limitations": LIMITATIONS}
+               "nativeReport": packet.get("reportMarkdown"), "limitations": LIMITATIONS}
+    if "sourceFinding" in packet:
+        request["sourceFinding"] = deepcopy(packet["sourceFinding"])
     gaps = request["gaps"]
     if not now - timedelta(days=30) <= start < first < last < end <= now:
         gaps.append("historical-window-not-yet-available-or-outside-lookback")
@@ -163,6 +165,10 @@ def historical_packet(handoff, joined, evidence, now):
     request["audit"] = [{key: item[key] for key in (
         "eventId", "sourceAssetId", "sourceKind", "observedAt", "ingestedAt", "payload", "provenance")}
                         for item in records["audit"]]
+    if "sourceFinding" in request:
+        by_id = {item["eventId"]: item for item in request["audit"]}
+        if any(by_id.get(item["eventId"]) != item for item in request["sourceFinding"]["records"]):
+            gaps.append("failed-signin-trigger-history-differs")
     request["health"] = [{key: item[key] for key in (
         "eventId", "sourceAssetId", "sourceKind", "kind", "observedAt", "ingestedAt", "payload", "provenance")}
                          for item in health]

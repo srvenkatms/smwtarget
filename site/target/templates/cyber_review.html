@@ -1,16 +1,24 @@
 <section id="security-review" class="card" aria-labelledby="cyber-title">
   <p class="eyebrow">SECURITY / INVESTIGATION WORKSPACE</p>
-  <h2 id="cyber-title">Review a security investigation</h2>
-  <p>Import an actual Perception Markdown report, link its incident and reviewed plant assets,
+  <h2 id="cyber-title">Security cases and optional investigations</h2>
+  <p>UC-01 below uses existing failed-login audit evidence without Perception.
+    For optional native enrichment, import an actual Perception Markdown report, link its incident and reviewed plant assets,
     {% if role_self_approval %}then review it using your assigned role. Approvers may review their own import;
     this is recorded as self-review, not independent review.{% else %}
     then ask a different authorized person to approve or reject it.{% endif %}</p>
-  <p class="notice"><strong>Explicit human gates.</strong> Approval prepares a handoff; it does not run
+  <p class="notice"><strong>Native-report human gates.</strong> Report approval prepares a handoff; it does not run
     Perception, assess plant impact, send email or change equipment. Manual report provenance
     is human-attested, not verified by an agent API. Failed sign-ins alone do not prove compromise.</p>
   <button id="cyber-sign-in" type="button">Sign in for security review</button>
   <button id="cyber-sign-out" type="button" hidden>Sign out of investigations</button>
   <p id="cyber-status" role="status" aria-live="polite">Sign in with an assigned investigation role. Evidence-reader access alone does not authorize report changes.</p>
+  <h3>UC-01: failed sign-ins, without Perception</h3>
+  <p>When explicitly enabled, existing HMI audit evidence admits a separate case and initial notification.
+    Historical plant assessment uses configured limits and preserves missing evidence.
+    Approved utility procedures are references, not an automatic action plan.
+    This view does not import, approve or modify a native report.</p>
+  <button id="cyber-failed-signins-load" type="button" disabled>Refresh UC-01 cases and delivery status</button>
+  <div id="cyber-failed-signins" aria-live="polite"></div>
   <form id="cyber-open-form">
     <fieldset id="cyber-open" disabled>
       <legend>Open a saved case</legend>

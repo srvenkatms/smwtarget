@@ -53,6 +53,7 @@ const CyberReviewPanel = (() => {
       const latest = current?.versions.at(-1);
       el("sign-in").hidden = !!access; el("sign-out").hidden = !access;
       el("open").disabled = !access || busy;
+      el("failed-signins-load").disabled = !access || busy;
       el("submit-form").hidden = !permissions.includes("submit");
       el("submit").disabled = !access || busy || !permissions.includes("submit");
       el("save").disabled = !mapping || busy || reloadRequired || !(current || knownNew)
@@ -80,6 +81,8 @@ const CyberReviewPanel = (() => {
     function emptyView() {
       el("saved").hidden = true;
       for (const id of ["summary", "binding", "report", "handoff", "impact", "initial"]) el(id).textContent = "";
+      el("failed-signins").textContent = "";
+      el("failed-signins").replaceChildren();
       impactEnabled = initialEnabled = false;
       el("versions").replaceChildren(); el("audit").replaceChildren();
     }
@@ -325,10 +328,62 @@ const CyberReviewPanel = (() => {
           || value.notification && (value.notification.caseId !== selectedId()
             || value.notification.utilityId !== utility || value.notification.kind !== "cybersecurity-initial"))
         throw new Error("Initial notification response differs from the selected incident.");
-      initialEnabled = value.enabled && value.notificationsEnabled;
+      initialEnabled = value.enabled && value.notificationsEnabled && value.admissionEnabled !== false;
       el("initial").textContent = JSON.stringify(value, null, 2);
       note("Initial security email status loaded. No report, historical assessment or recipient delivery is implied.");
     }
+    el("failed-signins-load").addEventListener("click", () => run(async active => {
+      const value = await api(`${path}/failed-signins`);
+      if (value.utilityId !== utility || value.sourceKind !== "hmi-failed-signins"
+          || typeof value.enabled !== "boolean" || typeof value.notificationsEnabled !== "boolean"
+          || !Array.isArray(value.cases) || value.cases.length > 128
+          || value.cases.some(item => item.utilityId !== utility || item.sourceKind !== "hmi-failed-signins"
+            || !guid.test(item.id) || !hash.test(item.sourceEvidenceSha256)))
+        throw new Error("UC-01 response differs from the owned audit-derived scope.");
+      if (active()) {
+        const view = el("failed-signins");
+        view.replaceChildren(node("p", `Automatic UC-01 processing: ${value.enabled ? "enabled" : "paused"}. `
+          + `Notifications: ${value.notificationsEnabled ? "enabled" : "paused"}.`));
+        if (value.visibility?.status === "uc01-admission-unavailable")
+          view.append(node("p", "Audit admission is unavailable. An empty case list is not proof of no suspicious activity."));
+        if (!value.cases.length) view.append(node("p", "No audit-derived UC-01 case has been admitted. No Perception report is required."));
+        const outcomes = {"insufficient-evidence": "Insufficient evidence to assess plant impact",
+          "observed-operational-anomaly": "A configured-limit anomaly was observed",
+          "no-impact-observed-in-available-evidence": "No configured-limit anomaly observed in the available evidence"};
+        for (const item of value.cases) {
+          const section = node("section", ""), result = item.assessment?.result;
+          section.append(node("h4", "UC-01: repeated failed HMI sign-ins"), node("p", `Case: ${item.id}`));
+          section.append(node("p", `${item.sourceFinding?.records?.length ?? "Unknown number of"} distinct failed logins. `
+            + "Source: Target HMI audit; not a verified Sentinel incident read or Perception report."));
+          section.append(node("p", "Plant assessment: " + (result ? outcomes[result.outcome] || result.outcome
+            : item.assessment?.visibility ? "Unavailable because the context binding changed"
+            : item.assessment?.status || item.assessmentAdmission || "pending")));
+          if (result) {
+            section.append(node("p", result.summary));
+            if (result.gaps?.includes("process-during-no-actual-observation"))
+              section.append(node("p", "No plant reading was captured during the sign-in burst. Other logs cannot fill that gap."));
+            const guidance = result.operatorGuidance;
+            section.append(node("p", `Operator procedure references: ${guidance?.status || "unavailable"}. `
+              + "These are not an incident-specific authorized action plan. No equipment action has been taken."));
+            for (const entry of guidance?.documents || []) {
+              section.append(node("p", `${entry.documentId} / ${entry.version}: ${entry.status}`));
+              if (entry.status === "available" && typeof entry.document?.content === "string")
+                section.append(node("pre", entry.document.content));
+            }
+          }
+          for (const entry of item.notifications || [])
+            section.append(node("p", `${entry.kind === "cybersecurity-initial" ? "Initial security email" : "Plant-assessment email"}: `
+              + `${entry.status}${entry.serviceStatus ? ` / service ${entry.serviceStatus}` : ""}.`));
+          section.append(node("p", "Service acceptance is not proof of inbox receipt. Findings do not establish compromise or cyber causation."));
+          const details = node("details", "");
+          details.append(node("summary", "Evidence, coverage and provenance"), node("pre", JSON.stringify(item, null, 2)));
+          section.append(details); view.append(section);
+        }
+        note(value.enabled
+          ? "UC-01 audit-derived cases loaded. Perception is optional; missing evidence and delivery uncertainty remain explicit."
+          : "UC-01 automatic admission is disabled. Reading this view did not activate it.");
+      }
+    }));
     el("initial-load").addEventListener("click", () => run(async active => {
       const id = selectedId();
       initialEnabled = false;

@@ -11,6 +11,15 @@ plant, HMI, host and network evidence reader. The image update does not enable
 analysis/notification workers; the separate agent definition remains source-only.
 See [dashboard investigations](docs/evidence-portal.md#security-investigations-on-the-dashboard).
 
+**UC-01 continuation, source only:** the basic failed-HMI-login path no longer
+requires a Perception report. It reuses existing approved audit/history readers,
+reviewed utility context and the case/outbox infrastructure for an initial
+security notification followed by a deterministic historical configured-limit
+assessment and approved procedure references, or explicit missing-evidence/
+guidance status. It does not claim a native Sentinel incident read, AI reasoning,
+compromise or causation. The existing native report is separate and unchanged.
+This continuation is not deployed or activated by revision 20.
+
 **Group-based approval deployed (December 12):** both srvenkat and Target admin
 belong to **Target Approvers and Publishers**. Either can save, approve and
 publish settings/context, and import and review a genuine report, on

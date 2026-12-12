@@ -58,6 +58,20 @@ class MonitoringContext:
         """Validate reviewed source bindings without querying present-time telemetry."""
         return self._read(utility, selected_version, include_evidence=False)
 
+    def operator_guidance(self, utility, selected_version):
+        joined = self.read_binding(utility, selected_version)
+        if joined["context"]["approvalVerified"] is not True:
+            raise ContextUnavailable("Reviewed context is required for operator procedure references")
+        errors = []
+        documents, status = self._knowledge(joined["configuration"]["configuration"], errors)
+        if len(encoded(documents).encode()) > 32_000:
+            return {"status": "over-budget", "documents": [], "gaps": ["guidance-budget-exceeded-no-truncation"]}
+        if status == "not-required":
+            status, errors = "not-configured", ["no-published-operator-procedure-references"]
+        return {"status": status, "documents": documents, "gaps": errors,
+                "limitations": ["Version-pinned utility procedures are references, not an incident-specific authorized action plan.",
+                                "Unavailable/unapproved procedures have no substitute steps. Equipment actions remain human-operated."]}
+
     def _read(self, utility, selected_version, include_evidence=True):
         if utility != self.utility:
             raise ValueError("Monitoring context is outside the configured utility scope")

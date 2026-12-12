@@ -1,11 +1,11 @@
 """Opt-in cyber-impact worker. HTTP reads never start it or admit a task."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import threading
 
 from .cyber_impact import CyberImpact
 from .cyber_impact_foundry import CyberImpactAssessor
-from .evidence import UTILITY
+from .evidence import UTILITY, utc
 from .monitoring_email import AcsEmailSender, RECIPIENT
 from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
 from .monitoring_workflow import EXPECTED_FAILURES
@@ -17,12 +17,23 @@ class CyberImpactRuntime:
     def __init__(self, configuration, endpoint, credential, review, evidence, *, clock=None):
         expected = {"enabled", "notificationsEnabled", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
-        if (not isinstance(configuration, dict) or set(configuration) != expected
+        if (not isinstance(configuration, dict)
+                or not expected <= set(configuration)
+                or set(configuration) - expected - {"failedSignInConfigurationVersion", "failedSignInWindow"}
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["notificationsEnabled"]) is not bool
                 or configuration["recipient"] != RECIPIENT
                 or configuration["notificationsEnabled"] and not configuration["enabled"]):
             raise ValueError("Exact explicit cyber-impact runtime and separate notification enablement required")
+        selected_version = configuration.get("failedSignInConfigurationVersion", 0)
+        if type(selected_version) is not int or not 0 <= selected_version <= 2_147_483_647:
+            raise ValueError("An explicit published version or zero-disabled UC-01 admission is required")
+        self.failed_signin_window = configuration.get("failedSignInWindow")
+        if self.failed_signin_window is not None:
+            window = self.failed_signin_window
+            if (not selected_version or not isinstance(window, dict) or set(window) != {"start", "end"}
+                    or not 0 < (utc(window["end"]) - utc(window["start"])).total_seconds() <= 600):
+                raise ValueError("The fixed UC-01 historical window must be explicit and at most ten minutes")
         self.enabled = configuration["enabled"]
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.stopping, self.thread, self.error = threading.Event(), None, None
@@ -30,15 +41,20 @@ class CyberImpactRuntime:
                                     [UTILITY], document_id="cyber-impact")
         assessor = sender = None
         if self.enabled:
-            assessor = CyberImpactAssessor(configuration["agentEndpoint"], credential,
-                                           agent_version=configuration["agentVersion"], workspace=review.workspace)
+            if configuration["agentVersion"] or not selected_version:
+                assessor = CyberImpactAssessor(configuration["agentEndpoint"], credential,
+                                               agent_version=configuration["agentVersion"], workspace=review.workspace)
             if configuration["notificationsEnabled"]:
                 sender = AcsEmailSender(configuration["emailEndpoint"], credential,
                                          sender_address=configuration["senderAddress"], recipient=RECIPIENT)
         self.sender = sender
         self.workflow = CyberImpact(store, review, evidence, assessor, enabled=self.enabled,
                                    notifications_enabled=configuration["notificationsEnabled"], clock=self.clock)
-        if self.enabled and configuration["notificationsEnabled"]:
+        if selected_version:
+            from .failed_signins import FailedSignInFlow
+            self.workflow.failed_signins = FailedSignInFlow(self.workflow, selected_version,
+                                                           window=self.failed_signin_window)
+        if self.enabled and configuration["notificationsEnabled"] and assessor is not None:
             from .cyber_incident import CyberIncidentRouter, SentinelIncidentSource
             self.workflow.initial_router = CyberIncidentRouter(
                 store, SentinelIncidentSource(credential, clock=self.clock), clock=self.clock, recipient=RECIPIENT)
@@ -62,6 +78,20 @@ class CyberImpactRuntime:
     def tick_once(self):
         if not self.enabled:
             return {"status": "disabled"}
+        if self.workflow.failed_signins is not None:
+            now = self.clock()
+            window = self.failed_signin_window or {
+                "start": (now - timedelta(minutes=10)).isoformat(), "end": now.isoformat()}
+            try:
+                self.workflow.failed_signins.admit(window["start"], window["end"])
+            except EXPECTED_FAILURES as error:
+                LOG.exception("UC-01 audit admission failed; existing admitted outboxes remain independent")
+                self.workflow.store.mutate(UTILITY, lambda document: document.update(visibility={
+                    "status": "uc01-admission-unavailable", "observedAt": now.isoformat(),
+                    "details": [type(error).__name__]}))
+            if self.sender is not None:
+                self.workflow.deliver(self.sender)
+            self.workflow.failed_signins.enqueue_assessments()
         result = self.workflow.tick()
         if self.sender is not None:
             self.workflow.deliver(self.sender)

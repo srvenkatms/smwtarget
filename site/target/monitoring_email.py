@@ -84,14 +84,21 @@ class AcsEmailSender:
             raise ValueError("Exact utility, approved recipient and admitted severity required")
         case_id = canonical_guid(entry["caseId"])
         summary = text(entry["summary"], 2000)
+        audit_derived = entry.get("sourceKind") == "hmi-failed-signins"
         if kind == "utility-impact-final":
             digest = entry.get("packetSha256")
             if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
                 raise ValueError("The reviewed report's canonical SHA256 is required")
             assessment = (
-                f"Reviewed report SHA256: {digest}\n"
+                f"{'Audit-derived assessment packet' if audit_derived else 'Reviewed report'} SHA256: {digest}\n"
                 "Any operational association is not evidence of cyber causation. "
                 "No plant action has been taken. This notification provides no water-safety guarantee."
+            )
+        elif audit_derived:
+            assessment = (
+                "Existing Target HMI audit evidence indicates repeated local failed logins, not established compromise "
+                "or plant impact. This is not a native Sentinel incident read or Perception report. "
+                "Perception is optional later enrichment. No plant action has been taken."
             )
         else:
             assessment = (
@@ -109,12 +116,16 @@ class AcsEmailSender:
                 "plainText": (
                     f"Security incident notification\nSimulated water utility: {utility}\n"
                     f"Notification kind: {kind}\nMessage ID: {message_id}\n"
-                    f"Sentinel incident GUID: {case_id}\nSeverity: {entry['severity']}\n\n"
+                    f"{'Audit-derived case GUID' if audit_derived else 'Sentinel incident GUID'}: {case_id}\n"
+                    f"Severity: {entry['severity']}\n\n"
                     f"{assessment}\n\nSummary:\n{summary}\n\n"
                     "Private case review: "
                     "https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/"
                     "#investigations\n"
-                    "Open the private case-review page and manually load the Sentinel incident GUID above. "
+                    + ("Use the UC-01 failed-sign-in cases view; no Perception import or review is required. "
+                       if audit_derived else
+                       "Open the private case-review page and manually load the Sentinel incident GUID above. ")
+                    +
                     "This is not a case-specific deep link."
                 ),
             },

@@ -1082,6 +1082,74 @@ is implemented, but reading a ready packet still performs none of those actions.
 
 ### Historical impact worker and linked notifications
 
+#### UC-01 without Perception (source-only continuation)
+
+`FailedSignInFlow` reuses the existing fixed-utility private Monitor audit reader.
+It validates complete, nontruncated source envelopes and original normalized
+citations, then applies the existing HMI pattern: at least five distinct
+`POST /login` results `401` from the same **reported** source within a rolling
+five minutes. This is local HMI evidence, not Entra/MFA or attacker identity.
+No incident-read permission, native investigation or synthetic report is used.
+The separate audit-derived case UUID and frozen evidence hash are never labeled
+as a Sentinel incident ID or reviewed Perception report. The genuine saved
+native case/report remains immutable and available for optional later enrichment.
+
+One atomic existing `cyber-impact` transaction admits the case and initial outbox
+entry before context/plant assessment. Overlapping polls/CAS retries do not reset
+or resend its notification. The existing worker delivers that initial entry
+before looking up the reviewed context or querying impact evidence. Unavailable
+context records an explicit admission status without blocking the initial alert.
+Existing admitted outboxes remain independent of a later audit-query failure.
+Cases/tasks/outboxes retain existing capacity/lease/unknown-send safeguards.
+
+Assessment then pins the existing published configuration, reviewed relationship
+scope and context hash; it reuses the seven-family historical packet and result
+contract. Original trigger rows must still match the historical HMI audit.
+Missing/truncated/unauthorized evidence, including the original
+`process-during-no-actual-observation`, produces insufficient evidence without
+a model. Otherwise the explicitly labeled `deterministic-configured-limits`
+method checks monitored limits, cites before/during/after readings and audit
+plus available security evidence. It is not AI/agent reasoning, a complete
+security investigation, proof of no impact, or cyber-causal attribution.
+No paid model reservation/call or Perception report/review is substituted.
+
+Only exact-version procedure references in that published configuration are
+retrieved through existing approved knowledge pins. The case retains actual
+available text and provenance, or explicit not-configured/unavailable/over-budget
+status. These are utility procedure references, not an automatically authorized
+incident response plan. No substitute steps, auto-containment or equipment
+actions are generated. Assessment and initial/final delivery status appear in
+the dashboard's **UC-01: failed sign-ins, without Perception** view; literal
+evidence/procedure text is not executed or rendered as trusted HTML.
+
+The existing runtime object optionally accepts
+`failedSignInConfigurationVersion` (default/zero disables this admission path).
+A positive value explicitly selects a published version; `enabled` and
+`notificationsEnabled` remain separate existing gates. In this mode an empty
+`agentVersion` allows the deterministic path without constructing a Foundry
+assessor; native-report model dispatch and native Sentinel notification admission
+are unavailable rather than silently invoking a model/declined source.
+An optional `failedSignInWindow: {"start": "<UTC>", "end": "<UTC>"}` restricts
+admission to that exact historical window (maximum ten minutes, within thirty
+days) and at most one finding. Without it, an enabled worker polls the previous
+ten minutes and deduplicates overlapping five-minute findings.
+
+`GET /cyber-review/api/utilities/utility-demo-001/failed-signins` requires existing
+utility view authority and never dispatches. `POST` to the same route requires
+existing submit authority and exact JSON `windowStart`/`windowEnd`; it validates
+actual source evidence and queues only, respecting a configured fixed window.
+It accepts no report text, source override, recipient or invented incident
+metadata. Activation/real emails require a separate bounded live-operation
+decision; a code/test success or dashboard GET does not enable them.
+
+The current application remains revision 20 / source `07c6e63`; this continuation
+has not yet been deployed. Live acceptance must show the exact source finding,
+unchanged native report, cited result or honest gaps, actual available procedure
+references, one initial and one final outbox and actual recipient receipt.
+Service submission/`Succeeded` is not inbox receipt. Do not retrigger the five
+logins, start site resources, grant declined incident-read or invoke Perception
+to obtain that proof.
+
 **Combined evidence application extension deployed (December 12):** the existing
 historical reader now also queries the existing selected Windows Security,
 Linux authentication/service, firewall and VPN families. It reuses their exact
@@ -1137,9 +1205,10 @@ runtime activation. The deployed reader is not evidence of an autonomous
 analysis/notification flow or full POC acceptance.
 
 The optional `cyberImpactRuntime` app parameter becomes
-`EVIDENCE_CYBER_IMPACT_RUNTIME`. Its exact keys are `enabled`,
+`EVIDENCE_CYBER_IMPACT_RUNTIME`. Its base keys are `enabled`,
 `notificationsEnabled`, `agentEndpoint`, `agentVersion`, `emailEndpoint`,
-`senderAddress`, and `recipient`. Empty/absent disables it. Notifications cannot
+`senderAddress`, and `recipient`, with the optional UC-01 fields described above.
+Empty/absent disables it. Notifications cannot
 be enabled while the worker is disabled. The fixed existing recipient and
 approved sender/project endpoints are validated; no equipment access, new
 source approval, role grant or native Perception invocation is added.

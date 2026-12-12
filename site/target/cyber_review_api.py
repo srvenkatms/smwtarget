@@ -113,6 +113,23 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
     def access():
         return jsonify(actorId=g.actor, utilityId=UTILITY, permissions=list(g.grants[UTILITY]))
 
+    @app.get("/api/utilities/<utility>/failed-signins")
+    def failed_signins(utility):
+        assigned(utility, "view")
+        if impact is None or impact.failed_signins is None:
+            return jsonify(utilityId=utility, sourceKind="hmi-failed-signins", enabled=False,
+                           notificationsEnabled=False, cases=[])
+        return jsonify(impact.failed_signins.status())
+
+    @app.post("/api/utilities/<utility>/failed-signins")
+    def admit_failed_signins(utility):
+        assigned(utility, "submit")
+        value = body("windowStart windowEnd")
+        if impact is None or impact.failed_signins is None:
+            raise CyberReviewDenied("Audit-derived UC-01 admission is disabled")
+        impact.failed_signins.admit(value["windowStart"], value["windowEnd"], actor=g.actor)
+        return jsonify(impact.failed_signins.status()), 202
+
     @app.get("/api/utilities/<utility>/configuration/<int:version>")
     def configuration(utility, version):
         assigned(utility, "view")

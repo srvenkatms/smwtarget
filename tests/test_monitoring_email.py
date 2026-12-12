@@ -154,6 +154,18 @@ def test_final_security_notification_binds_reviewed_hash_without_claiming_causat
     assert "concern" not in content.lower()
 
 
+@pytest.mark.parametrize("kind", ["cybersecurity-initial", "utility-impact-final"])
+def test_audit_derived_email_never_claims_sentinel_read_or_reviewed_perception_report(monkeypatch, kind):
+    client, calls = sender(monkeypatch)
+    client.send_cyber(cyber_entry(kind=kind, sourceKind="hmi-failed-signins", packetSha256="a" * 64))
+    content = calls[2][2]["content"]["plainText"]
+    assert "Audit-derived case GUID:" in content and "Sentinel incident GUID:" not in content
+    assert "Reviewed report SHA256:" not in content and "manually load" not in content
+    assert "no Perception import or review is required" in content
+    if kind == "utility-impact-final":
+        assert "Audit-derived assessment packet SHA256: " + "a" * 64 in content
+
+
 @pytest.mark.parametrize("changes", [
     {"status": "pending"}, {"status": "submitted"}, {"status": None},
     {"kind": "concern"}, {"kind": "cybersecurity-initial\n"}, {"kind": None},

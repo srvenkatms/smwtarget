@@ -27,19 +27,22 @@ not evidence that combined analysis or the full POC has been accepted live.
 
 ### UC-01: Suspicious HMI access - did it affect plant operations?
 
-**Selected POC test target for December 11, 2026; not yet accepted end to end.**
-Demonstrate one security incident from detection through investigation, human
-review, plant-impact assessment and notification. Prioritize this cyber-to-plant
-story rather than two disconnected security and process incidents.
+**December 12 direction: park Perception; finish the basic UC-01 flow.**
+The primary path is now audit-derived failed-login detection, initial security
+notification, historical plant-context assessment and operator procedure
+references. It does not require an imported native report or a report-review
+decision. The earlier native-report workflow remains optional enrichment, with
+its own truthful source-review gates; it is not being forged or auto-approved.
+This report-independent continuation is source-only, not yet accepted live.
 
 | Stage | What we demonstrate | Evidence of success |
 |---|---|---|
 | 1. Baseline | Capture normal simulated plant operation and verify fresh audit/process collection | Timestamped tank level, flow, pump state and HMI audit |
 | 2. Controlled trigger | Five failed sign-ins to the demo HMI from one reported address within five minutes; no password guessing or control changes | Five distinct failed-login audit records in Log Analytics |
-| 3. Security detection | Existing Sentinel rule identifies the pattern and creates an incident | Actual incident with linked source events; initial security email received |
-| 4. Investigation | Perception investigates the supported incident/alert | Actual native report showing findings, evidence and gaps |
-| 5. Human review | Reviewer approves or rejects the findings and affected-asset mapping | Recorded reviewer, decision and report version |
-| 6. Plant-impact assessment | After approval, Monitoring checks mapped plant telemetry and action audit before/during/after the incident | Cited assessment distinguishing observed impact, no impact observed, or insufficient evidence |
+| 3. Security detection | Validate the existing failed-login pattern from the approved HMI reader; existing Sentinel detection remains separate | Original event IDs, explicitly audit-derived case and initial email receipt; no claim of a new native Sentinel incident read |
+| 4. Bound context | Use published utility settings and reviewed HMI-to-monitored-asset relationships | Pinned configuration/context versions and hashes; initial notification does not wait for this read |
+| 5. Plant-context assessment | Read the same historical process/audit/health and selected host/network sources; evaluate configured limits without a model | Cited limit-anomaly/no-observed-limit-anomaly result, or explicit insufficient evidence; no causal claim |
+| 6. Operator references | Retrieve only the published exact-version procedures allowed by existing knowledge pins | Actual approved procedure text/provenance, or explicit unavailable/not-configured status; no invented response plan |
 | 7. Final communication | Show the linked security and operational findings and notify the operator | Case view and received impact-summary email |
 
 **Expected hypothesis, not a predetermined result:** failed access attempts
@@ -49,7 +52,15 @@ No successful compromise or plant damage is required. Coincident process
 changes do not by themselves establish cyber causation; missing/stale evidence
 must produce an explicit limitation, not a healthy-state claim.
 
-**First readiness gate:** verify that Perception supports the actual
+**Primary-path readiness:** existing approved HMI/Monitor and scoped workflow
+read/write access, published reviewed context, explicit worker/notification
+activation, provisioned sender and approved recipient. No new Sentinel incident
+read grant or Perception invocation is required for the audit-derived path.
+Existing genuine historical evidence must not be relabeled as fresh or complete.
+The original subsecond incident has no actual in-window plant observation, so
+its assessment must remain insufficient; initial notification remains possible.
+
+**Optional native-enrichment readiness, not a primary-path prerequisite:** verify that Perception supports the actual
 HMI-derived Sentinel incident/alert and that srvenkat has the required access.
 If unsupported, select a supported benign Target security scenario while
 preserving the same end-to-end objective; do not substitute a fabricated report.
@@ -58,7 +69,7 @@ review/impact integration and notification delivery must also be ready.
 Rejection at human review must not dispatch plant-impact assessment.
 If a stage is blocked, report partial progress, not end-to-end success.
 
-**Work backwards from the final case and received notification:** establish
+**Earlier native-enrichment approach:** establish
 the required output/evidence, implement the approved-report-to-impact handoff,
 verify actual native investigation compatibility, then prepare the repeatable
 trigger and initial notification. Initial security delivery must not wait for

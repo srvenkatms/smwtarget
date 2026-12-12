@@ -94,6 +94,27 @@ test("the actual controller shows literal malicious Markdown and rejects foreign
   assert.throws(() => validateCase({...fixture(), utilityId: "utility-02"}, id));
   assert.throws(() => validateCase({...fixture(), handoff: {status: "dispatched"}}, id));
 });
+test("UC-01 status needs no native report and renders audit-derived data literally", async () => {
+  const b = await browser();
+  b.state.value = null;
+  const value = {utilityId: utility, sourceKind: "hmi-failed-signins", enabled: true,
+    notificationsEnabled: false, cases: [{id, utilityId: utility, sourceKind: "hmi-failed-signins",
+      sourceEvidenceSha256: "a".repeat(64), sourceFinding: {records: []},
+      assessment: {result: {outcome: "insufficient-evidence", summary: "<script>fixture, not live</script>",
+        gaps: ["process-during-no-actual-observation"], operatorGuidance: {status: "not-configured", documents: []}}}}]};
+  b.state.intercept = path => path.endsWith("/failed-signins") ? value : undefined;
+  await b.fire("failed-signins-load");
+  const section = b.e("failed-signins").children[1];
+  assert.equal(section.children[0].textContent, "UC-01: repeated failed HMI sign-ins");
+  assert.equal(section.children[4].textContent, "<script>fixture, not live</script>");
+  assert.match(section.children[5].textContent, /No plant reading/);
+  assert.equal(b.state.calls.at(-1).body, undefined);
+  assert.match(b.e("status").textContent, /Perception is optional/);
+  b.panel.clear();
+  assert.equal(b.e("failed-signins").textContent, "");
+  assert.equal(b.e("failed-signins").children.length, 0);
+  assert.equal(b.e("failed-signins-load").disabled, true);
+});
 test("new cases require an explicit missing-case read and deliberate reviewed-asset selection", async () => {
   const b = await browser({actor: author, permissions: ["view", "submit"]});
   b.state.value = null;
