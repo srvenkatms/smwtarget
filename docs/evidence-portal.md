@@ -644,6 +644,15 @@ The app's tested image and both action profiles require a separate guarded
 app-only rollout; creating directory groups alone does not deploy this behavior.
 These tenant objects outlive disposable Azure environment resource groups;
 environment teardown must not delete shared group membership or registrations.
+Creation and explicit ownership reconciliation are ordered IaC stages because
+Graph's [known duplicate-caller-owner issue](https://github.com/microsoftgraph/msgraph-bicep-types/issues/167)
+can reject an explicit creator owner on initial group creation. The guarded
+preflight requires the signed-in creator to own the existing applications;
+readback verifies the groups' exact final ownership.
+If roles were added but group creation failed, a fresh preparation may use
+`--reconcile-plan` pointing to the original immutable plan. It accepts only the
+exact two expected added roles, unchanged applications and original membership,
+with no groups yet created. It does not erase or reuse a previous submission.
 
 ### Perception retrieval versus live monitoring
 

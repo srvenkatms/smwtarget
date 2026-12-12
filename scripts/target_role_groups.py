@@ -44,11 +44,39 @@ def applications(azure):
     return result
 
 
-def prepare(azure, directory, members):
+def role_identifier(value):
+    return str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+        lifecycle.TENANT + "-" + ("smwtarget-approver-publisher" if value.endswith("Publisher") else "smwtarget-approver")))
+
+
+def verify_applications(current, before):
+    for name in APPLICATIONS:
+        old, new = before[name], current[name]
+        if name == APPLICATIONS[0]:
+            old, new = ({key: value for key, value in item.items() if key != "appRoles"} for item in (old, new))
+        if old != new:
+            raise ValueError("An unrelated application property changed; inspect, do not overwrite")
+    prior = [{key: role[key] for key in ROLE_FIELDS} for role in before[APPLICATIONS[0]]["appRoles"]]
+    normalized = [{key: role[key] for key in ROLE_FIELDS} for role in current[APPLICATIONS[0]]["appRoles"]]
+    if any(role not in normalized for role in prior) or len(normalized) != len(prior) + 2:
+        raise ValueError("Existing application roles must be preserved, with only two added roles")
+    for _, _, value in GROUPS:
+        found = [role for role in normalized if role["value"] == value]
+        if (len(found) != 1 or found[0]["id"] != role_identifier(value)
+                or found[0]["allowedMemberTypes"] != ["User"] or found[0]["isEnabled"] is not True):
+            raise ValueError("Only the exact enabled native Target user roles may have been added")
+
+
+def prepare(azure, directory, members, reconcile=None):
     members = sorted(identifier(value) for value in members)
     if not members or len(members) != len(set(members)):
         raise ValueError("An explicit nonduplicate member list is required")
     apps = applications(azure)
+    if reconcile is not None:
+        if (reconcile.get("tenantId") != lifecycle.TENANT or reconcile.get("subscriptionId") != lifecycle.SUBSCRIPTION
+                or reconcile.get("fullMemberObjectIds") != members):
+            raise ValueError("Recovery must preserve the original exact scope and membership")
+        verify_applications(apps, reconcile["applications"])
     me = azure.invoke("rest", "--method", "get", "--url", "https://graph.microsoft.com/v1.0/me?$select=id")
     owner = identifier(me["id"])
     for app in apps.values():
@@ -68,7 +96,7 @@ def prepare(azure, directory, members):
         if collection(azure, f"/groups?$filter=uniqueName%20eq%20'{unique}'"):
             raise ValueError("A matching group exists: reconcile it read-only instead of recreating or adopting it")
     api, spa = (apps[name] for name in APPLICATIONS)
-    if any(role.get("value") in {group[2] for group in GROUPS} for role in api["appRoles"]):
+    if reconcile is None and any(role.get("value") in {group[2] for group in GROUPS} for role in api["appRoles"]):
         raise ValueError("Target roles already exist: inspect before attempting any mutation")
     principals = {}
     for app in (api, spa):
@@ -78,6 +106,7 @@ def prepare(azure, directory, members):
         principals[app["appId"]] = found[0]
     plan = {"sourceSha": source(), "tenantId": lifecycle.TENANT, "subscriptionId": lifecycle.SUBSCRIPTION,
             "ownerObjectId": owner, "fullMemberObjectIds": members, "applications": apps,
+            "baselineApplications": reconcile["applications"] if reconcile else apps,
             "principals": principals, "groups": GROUPS,
             "createdAt": datetime.now(timezone.utc).isoformat(),
             "consentChanges": False, "azureRolesChanged": False, "defenderAccessChanged": False}
@@ -87,24 +116,14 @@ def prepare(azure, directory, members):
 
 def verify(azure, plan, directory):
     current = applications(azure)
-    before = plan["applications"]
+    before = plan["baselineApplications"]
     api = current[APPLICATIONS[0]]
-    for name in APPLICATIONS:
-        old, new = before[name], current[name]
-        if name == APPLICATIONS[0]:
-            old, new = ({key: value for key, value in item.items() if key != "appRoles"} for item in (old, new))
-        if old != new:
-            raise ValueError("An unrelated application property changed; inspect, do not overwrite")
-    prior = [{key: role[key] for key in ROLE_FIELDS} for role in before[APPLICATIONS[0]]["appRoles"]]
-    normalized = [{key: role[key] for key in ROLE_FIELDS} for role in api["appRoles"]]
-    if any(role not in normalized for role in prior) or len(normalized) != len(prior) + 2:
-        raise ValueError("Existing application roles must be preserved, with only two added roles")
+    verify_applications(current, before)
     groups = []
     for unique, display, value in GROUPS:
         found = collection(azure, f"/groups?$filter=uniqueName%20eq%20'{unique}'")
         roles = [role for role in api["appRoles"] if role["value"] == value]
-        expected_id = str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
-            lifecycle.TENANT + "-" + ("smwtarget-approver-publisher" if value.endswith("Publisher") else "smwtarget-approver")))
+        expected_id = role_identifier(value)
         if (len(found) != 1 or len(roles) != 1 or roles[0]["id"] != expected_id
                 or roles[0].get("allowedMemberTypes") != ["User"] or roles[0].get("isEnabled") is not True):
             raise ValueError("Exact native application roles and groups required")
@@ -146,7 +165,8 @@ def apply(azure, plan, directory, confirmation):
     values = {"allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
               "creationApproved": True, "apiAppId": api["appId"], "spaAppId": spa["appId"],
               "ownerObjectId": plan["ownerObjectId"], "fullMemberObjectIds": plan["fullMemberObjectIds"],
-              "retainedApiRoles": [{key: role[key] for key in ROLE_FIELDS} for role in api["appRoles"]]}
+              "retainedApiRoles": [{key: role[key] for key in ROLE_FIELDS}
+                                  for role in plan["baselineApplications"][APPLICATIONS[0]]["appRoles"]]}
     parameters = directory / "parameters.json"
     write(parameters, {"parameters": {key: {"value": value} for key, value in values.items()}})
     name = "target-application-role-groups-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
@@ -168,6 +188,7 @@ def main():
     parser.add_argument("--receipt-directory", type=Path, required=True)
     parser.add_argument("--azure-cli", type=Path, required=True)
     parser.add_argument("--full-member-object-id", action="append", default=[])
+    parser.add_argument("--reconcile-plan", type=Path)
     parser.add_argument("--confirmation")
     args = parser.parse_args()
     try:
@@ -175,7 +196,8 @@ def main():
         directory = args.receipt_directory.resolve()
         directory.mkdir(parents=True, exist_ok=True)
         if args.phase == "prepare":
-            result = prepare(azure, directory, args.full_member_object_id)
+            reconcile = json.loads(args.reconcile_plan.read_text()) if args.reconcile_plan else None
+            result = prepare(azure, directory, args.full_member_object_id, reconcile)
             print(json.dumps({key: result[key] for key in ("sourceSha", "groups", "fullMemberObjectIds")}))
         else:
             plan = json.loads((directory / "plan.json").read_text())

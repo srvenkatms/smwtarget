@@ -3,7 +3,6 @@ extension microsoftGraphV1
 
 param apiAppId string
 param spaAppId string
-param ownerObjectId string
 param fullMemberObjectIds array
 param retainedApiRoles array
 
@@ -27,7 +26,6 @@ resource fullGroup 'Microsoft.Graph/groups@v1.0' = {
   mailNickname: 'smwtarget-approvers-publishers'
   securityEnabled: true
   isAssignableToRole: false
-  owners: { relationships: [ownerObjectId] }
   members: { relationships: fullMemberObjectIds }
 }
 resource approvalGroup 'Microsoft.Graph/groups@v1.0' = {
@@ -38,7 +36,6 @@ resource approvalGroup 'Microsoft.Graph/groups@v1.0' = {
   mailNickname: 'smwtarget-approvers'
   securityEnabled: true
   isAssignableToRole: false
-  owners: { relationships: [ownerObjectId] }
 }
 resource apiPrincipal 'Microsoft.Graph/servicePrincipals@v1.0' existing = { appId: apiAppId }
 resource spaPrincipal 'Microsoft.Graph/servicePrincipals@v1.0' existing = { appId: spaAppId }

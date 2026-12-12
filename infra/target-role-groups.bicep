@@ -16,10 +16,16 @@ module groups 'entra/target-role-groups.bicep' = {
   params: {
     apiAppId: approved ? apiAppId : fail('Explicit approval and exact Target tenant/subscription are required.')
     spaAppId: spaAppId
-    ownerObjectId: ownerObjectId
     fullMemberObjectIds: fullMemberObjectIds
     retainedApiRoles: retainedApiRoles
   }
+}
+module ownership 'entra/target-role-group-owners.bicep' = {
+  name: 'target-application-role-group-ownership'
+  params: {
+    ownerObjectId: ownerObjectId
+  }
+  dependsOn: [groups]
 }
 output fullGroupId string = groups.outputs.fullGroupId
 output approvalGroupId string = groups.outputs.approvalGroupId

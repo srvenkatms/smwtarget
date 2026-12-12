@@ -102,6 +102,18 @@ def test_readback_requires_exact_members_roles_and_unchanged_application_propert
             {"resourceId": plan["principals"]["app-1"]["id"],
              "appRoleId": "00000000-0000-0000-0000-000000000000"}]}
     assert groups.verify(directory, plan, tmp_path)["status"] == "verified"
+    group_pages = {}
+    for unique, _, _ in groups.GROUPS:
+        path = f"/groups?$filter=uniqueName%20eq%20'{unique}'"
+        group_pages[path] = directory.pages.pop(path)
+    recovery = tmp_path / "recovery"
+    recovery.mkdir()
+    resumed = groups.prepare(directory, recovery, [MEMBER], reconcile=plan)
+    assert len(resumed["applications"][groups.APPLICATIONS[0]]["appRoles"]) == 2
+    assert resumed["baselineApplications"][groups.APPLICATIONS[0]]["appRoles"] == []
+    with pytest.raises(ValueError, match="membership"):
+        groups.prepare(directory, recovery, [OWNER], reconcile=plan)
+    directory.pages.update(group_pages)
     api["requiredResourceAccess"] = [{"resourceAppId": "foreign-resource"}]
     with pytest.raises(ValueError, match="unrelated"):
         groups.verify(directory, plan, tmp_path)
