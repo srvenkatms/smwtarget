@@ -146,9 +146,10 @@ class CosmosConfigurationStore:
                     raise ValueError("Invalid published history")
                 previous_revision = 0
                 for number, item in enumerate(versions, 1):
+                    combined = isinstance(item, dict) and "plantContext" in item.get("configuration", {})
                     if (not isinstance(item, dict) or set(item) != {
                             "version", "configuration", "author", "approver", "published_by",
-                            "recorded_at", "approved_at", "digest", "revision"}
+                            "recorded_at", "approved_at", "digest", "revision"} | ({"contextReviewed"} if combined else set())
                             or type(item["version"]) is not int or item["version"] != number):
                         raise ValueError("Invalid published version")
                     integer(item["revision"], previous_revision + 1, content["revision"])
@@ -156,6 +157,7 @@ class CosmosConfigurationStore:
                     validate_configuration(item["configuration"], utility)
                     if (item["digest"] != digest(item["configuration"])
                             or item["configuration"]["monitoring"]["enabled"] and not self.monitoring_supported
+                            or combined and item["contextReviewed"] is not True
                             or item["author"] == item["approver"]):
                         raise ValueError("Published content or independent approval differs")
                     for actor in ("author", "approver", "published_by"):
@@ -165,12 +167,14 @@ class CosmosConfigurationStore:
                             raise ValueError("Explicit publication time zone required")
                 approval = content["approval"]
                 if approval is not None:
+                    combined = "plantContext" in content["draft"]
                     if (not isinstance(approval, dict) or set(approval) != {
-                            "actor", "revision", "recorded_at", "digest"}
+                            "actor", "revision", "recorded_at", "digest"} | ({"contextReviewed"} if combined else set())
                             or type(approval["revision"]) is not int
                             or approval["revision"] != content["revision"]
                             or approval["actor"] == content["draftAuthor"]
-                            or approval["digest"] != digest(content["draft"])):
+                            or approval["digest"] != digest(content["draft"])
+                            or combined and approval["contextReviewed"] is not True):
                         raise ValueError("Approval differs from the current draft")
                     checked_actor(approval["actor"])
                     if datetime.fromisoformat(approval["recorded_at"]).utcoffset() is None:
@@ -229,10 +233,12 @@ class CosmosConfigurationStore:
                     "configuration": deepcopy(item["configuration"]), "contentSha256": item["digest"],
                     "author": item["author"], "approver": item["approver"],
                     "publishedBy": item["published_by"], "publishedAt": item["recorded_at"],
+                    **({"contextReviewed": item["contextReviewed"]}
+                       if "plantContext" in item["configuration"] else {}),
                 }
         raise KeyError("Published configuration version does not exist")
 
-    def change(self, utility, actor, action, expected_revision, value=None):
+    def change(self, utility, actor, action, expected_revision, value=None, *, context_reviewed=False):
         self._admit(utility)
         actor = str(uuid.UUID(actor))
         integer(expected_revision, 0, 2_147_483_647)
@@ -266,8 +272,11 @@ class CosmosConfigurationStore:
                 raise ConfigurationDenied("A different assigned reviewer must approve changes you saved")
             if content["approval"] is not None:
                 raise ConfigurationConflict("The current draft has already been approved")
+            if "plantContext" in value and context_reviewed is not True:
+                raise ConfigurationDenied("Explicit review of both saved plant context and settings is required")
             approval = {"actor": actor, "revision": expected_revision + 1,
-                        "recorded_at": now, "digest": digest(value)}
+                        "recorded_at": now, "digest": digest(value),
+                        **({"contextReviewed": True} if "plantContext" in value else {})}
         elif action == "publish":
             approved = content["approval"]
             if approved is None:
@@ -279,6 +288,7 @@ class CosmosConfigurationStore:
                 "author": author, "approver": approved["actor"], "published_by": actor,
                 "recorded_at": now, "approved_at": approved["recorded_at"],
                 "digest": digest(value), "revision": expected_revision + 1,
+                **({"contextReviewed": approved["contextReviewed"]} if "plantContext" in value else {}),
             })
         document = {
             "id": "configuration", "schemaVersion": "1", "recordType": "inactive-utility-draft",

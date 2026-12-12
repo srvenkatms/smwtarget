@@ -38,8 +38,9 @@ const UtilityAdministration = (() => {
   }
   function validateDraft(value, utility) {
     const keys = object => object && Object.keys(object).sort().join(",");
+    const {plantContext, ...settings} = value || {};
     if (!value || value.schemaVersion !== "1" || value.utilityId !== utility || value.simulation !== true
-        || keys(value) !== "assets,contextVersion,displayName,monitoring,notifications,playbooks,relationships,schemaVersion,simulation,utilityId"
+        || keys(settings) !== "assets,contextVersion,displayName,monitoring,notifications,playbooks,relationships,schemaVersion,simulation,utilityId"
         || typeof value.displayName !== "string" || typeof value.contextVersion !== "string"
         || !Array.isArray(value.assets) || !Array.isArray(value.relationships) || !Array.isArray(value.playbooks)
         || keys(value.monitoring) !== "enabled,freshnessSeconds,intervalSeconds,maintenanceNote,trendMinutes"
@@ -70,6 +71,21 @@ const UtilityAdministration = (() => {
         || value.playbooks.some(item => keys(item) !== "documentId,version" || typeof item.documentId !== "string"
           || typeof item.version !== "string"))
       throw new Error("The settings file contains an invalid equipment connection or procedure reference.");
+    if (Object.hasOwn(value, "plantContext")) {
+      if (keys(plantContext) !== "provenance,validFrom" || typeof plantContext.validFrom !== "string"
+          || plantContext.validFrom.length > 80 || !/(Z|\+00:00)$/.test(plantContext.validFrom)
+          || !Number.isFinite(Date.parse(plantContext.validFrom))
+          || typeof plantContext.provenance !== "string" || !plantContext.provenance.trim()
+          || plantContext.provenance.length > 1000 || /[\u0000-\u001f]/.test(plantContext.provenance)
+          || value.assets.length === 0)
+        throw new Error("Included plant context needs equipment, an actual UTC effective date and a source verification reference.");
+      const types = {TankLevelPct: "Tank", ClResidual: "Tank", PumpState: "Pump"}, tags = new Set();
+      for (const asset of value.assets) for (const limit of asset.limits) {
+        if (types[limit.tag] !== asset.type || tags.has(limit.tag))
+          throw new Error("Combined context supports one mapping per simulator tank-level, chlorine-residual or pump-status measurement on matching equipment.");
+        tags.add(limit.tag);
+      }
+    }
     return value;
   }
   const measurements = {
@@ -266,6 +282,7 @@ if (typeof document !== "undefined") (() => {
   function buttons() {
     const allowed = permissions(), editing = token && loaded && allowed.includes("edit") && !busy;
     el("editor").disabled = !editing;
+    el("context-valid-from").required = el("context-provenance").required = el("include-plant-context").checked;
     el("reload").disabled = !token || !selection.utility || busy;
     el("approve").disabled = !current || dirty || busy || !config?.actions?.includes("approve") || !allowed.includes("approve") || current.approved;
     const cloudPublication = config?.publicationScope === "cloud-configuration";
@@ -282,7 +299,9 @@ if (typeof document !== "undefined") (() => {
         dirty ? "Unsaved edits must be saved before review."
         : current.approved ? "Saved draft approved and ready to publish."
         : current.draftMatchesPublished ? "The saved draft matches the published version."
-        : "Saved draft is awaiting approval."} Monitoring remains off.`;
+        : "Saved draft is awaiting approval."} ${
+        current.draft.plantContext ? "Plant context is included; approval and publication cover both."
+        : "Plant context is not included; legacy context review/pins are still required."} Monitoring remains off.`;
     el("review-help").textContent = !current ? ""
       : current.approved ? "Review recorded. An authorized publisher can publish these saved settings."
       : current.draftMatchesPublished ? "The published copy is unchanged. Edit and save settings to prepare another version."
@@ -293,6 +312,8 @@ if (typeof document !== "undefined") (() => {
   function clearFields() {
     current = null; dirty = false; loaded = false;
     el("configuration").reset();
+    el("include-plant-context").checked = false;
+    el("context-valid-from").value = el("context-provenance").value = "";
     editors.clear();
     el("version").textContent = "Choose a utility to get started.";
     el("save-state").textContent = "No settings loaded";
@@ -313,6 +334,9 @@ if (typeof document !== "undefined") (() => {
     UtilityAdministration.validateDraft(value, selection.utility);
     el("display-name").value = value.displayName;
     el("context-version").value = value.contextVersion;
+    el("include-plant-context").checked = Object.hasOwn(value, "plantContext");
+    el("context-valid-from").value = value.plantContext?.validFrom || "";
+    el("context-provenance").value = value.plantContext?.provenance || "";
     el("enabled").checked = value.monitoring.enabled;
     el("interval").value = value.monitoring.intervalSeconds;
     el("trend").value = value.monitoring.trendMinutes;
@@ -331,7 +355,7 @@ if (typeof document !== "undefined") (() => {
     el("acknowledgement").value = value.notifications.acknowledgementMinutes;
   }
   function formValue() {
-    return {schemaVersion: "1", utilityId: selection.utility, displayName: el("display-name").value,
+    const value = {schemaVersion: "1", utilityId: selection.utility, displayName: el("display-name").value,
       simulation: true, contextVersion: el("context-version").value,
       ...editors.read(),
       monitoring: {enabled: el("enabled").checked, intervalSeconds: Number(el("interval").value),
@@ -339,6 +363,12 @@ if (typeof document !== "undefined") (() => {
         maintenanceNote: el("maintenance").value},
       notifications: {channel: "email", recipients: el("recipients").value.split(/\r?\n/).map(x => x.trim()).filter(Boolean),
         acknowledgementMinutes: Number(el("acknowledgement").value)}};
+    if (el("include-plant-context").checked) {
+      if (config?.combinedContextPublication !== true)
+        throw new Error("Combined plant-context publication is unavailable in this environment.");
+      value.plantContext = {validFrom: el("context-valid-from").value, provenance: el("context-provenance").value};
+    }
+    return UtilityAdministration.validateDraft(value, selection.utility);
   }
   function render(value) {
     current = UtilityAdministration.validateResult(value, selection.utility, config.publicationScope); dirty = false;
@@ -387,6 +417,10 @@ if (typeof document !== "undefined") (() => {
     line(`Handover note: ${value.monitoring.maintenanceNote || "None"}`);
     line(`Intended email recipients: ${value.notifications.recipients.join(", ") || "None"}; acknowledgement within ${value.notifications.acknowledgementMinutes} minutes. No emails are sent.`);
     line(`Context edition: ${value.contextVersion}`);
+    if (value.plantContext) {
+      line(`Plant context included in this immutable version; mappings valid from ${value.plantContext.validFrom}.`);
+      line(`Mapping source checked: ${value.plantContext.provenance}`);
+    } else line("Plant context not included; separate legacy review pins are required.");
     for (const procedure of value.playbooks) line(`Procedure: ${procedure.documentId}, edition ${procedure.version}`);
     target.append(heading, list);
   }
@@ -434,6 +468,11 @@ if (typeof document !== "undefined") (() => {
   }
   async function mutate(action, configuration) {
     if (busy) return;
+    if (action === "approve" && current?.draft.plantContext
+        && (dirty || !el("review-confirmed").checked)) {
+      note("Review both the saved plant context and settings, then confirm the review before approving.");
+      return;
+    }
     const ticket = selection.ticket();
     busy = true; buttons(); el("utility").disabled = true;
     el("save-state").textContent = action === "approve" ? "Approving saved settings..."
@@ -441,6 +480,7 @@ if (typeof document !== "undefined") (() => {
     try {
       const body = {expectedRevision: current?.revision || 0};
       if (configuration) body.configuration = configuration;
+      if (action === "approve" && current?.draft.plantContext) body.contextReviewed = true;
       const value = await api(`${path(ticket.utility)}/${action}`, body);
       if (!selection.accepts(ticket)) return;
       render(value); note(action === "save" || action === "create"

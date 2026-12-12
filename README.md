@@ -1,5 +1,12 @@
 # Small Water Utility Target
 
+**POC configuration update (source):** settings and plant context can now be
+saved, independently approved and published together in Utility configuration.
+The demo profile gives both Target admin and srvenkat editor/publisher and
+reviewer capabilities; they must still approve each other's changes, not their
+own. These changes require an app rollout and do not activate monitoring or email.
+See [the combined publication flow](docs/evidence-portal.md#poc-combined-settings-and-plant-context-publication).
+
 **Perception foundation staged (December 9):** Microsoft's Attack Investigation
 Agent is deployed, with read-only permissions and no explicit View/Run
 assignments or sessions. The service reports Active, not paused. Target-only

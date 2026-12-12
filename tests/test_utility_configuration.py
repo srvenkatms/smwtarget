@@ -203,11 +203,14 @@ def test_signed_admin_lifecycle_and_foreign_utility_denial(administration):
     assert "frame-ancestors 'none'" in published.headers["Content-Security-Policy"]
 
 
-def test_target_demo_assignments_allow_independent_review_before_publication(store):
+@pytest.mark.parametrize("reverse", [False, True])
+def test_target_demo_assignments_allow_both_users_to_edit_review_and_publish_but_not_self_approve(store, reverse):
     assignments = json.loads(
         (Path(__file__).resolve().parents[1] / "config" / "demo-configuration-editors.json").read_text())
     author = "cf90ed60-a38b-4dab-a33b-d4456b20800a"
     reviewer = "9b9790d6-f4e2-4726-90d7-68b2eecce546"
+    if reverse:
+        author, reviewer = reviewer, author
     reader = SimpleNamespace(identity=lambda token, **_: token)
     client = create_admin_app(settings(), store, assignments, reader=reader).test_client()
     utility = "utility-demo-001"
@@ -217,12 +220,30 @@ def test_target_demo_assignments_allow_independent_review_before_publication(sto
     assert request(client, reviewer, utility).status_code == 200
     assert request(client, author, utility, "publish", {"expectedRevision": 1}).status_code == 409
     assert request(client, author, utility, "approve", {"expectedRevision": 1}).status_code == 403
-    assert request(client, reviewer, utility, "publish", {"expectedRevision": 1}).status_code == 403
+    assert request(client, reviewer, utility, "publish", {"expectedRevision": 1}).status_code == 409
     assert request(client, reviewer, utility, "approve", {"expectedRevision": 1}).status_code == 200
     published = request(client, author, utility, "publish", {"expectedRevision": 2})
     assert published.status_code == 200 and published.json["publishedVersion"] == 1
     assert published.json["runtimeActivation"] == "not-connected"
-    assert request(client, reviewer, "utility-02").status_code == 403
+    assert request(client, "9b9790d6-f4e2-4726-90d7-68b2eecce546", "utility-02").status_code == 403
+
+
+@pytest.mark.parametrize("damage", ["approval-claim", "foreign-tag-type", "duplicate-tag", "non-utc"])
+def test_combined_context_rejects_claimed_authority_or_invalid_simulator_bindings(damage):
+    value = configuration()
+    value["plantContext"] = {"validFrom": "2026-12-01T00:00:00Z", "provenance": "Fixture reviewed mapping source"}
+    if damage == "approval-claim":
+        value["plantContext"]["approvedBy"] = APPROVER
+    elif damage == "foreign-tag-type":
+        value["assets"][0]["type"] = "Pump"
+    elif damage == "duplicate-tag":
+        duplicate = deepcopy(value["assets"][0])
+        duplicate["id"] = "tank-02"
+        value["assets"].append(duplicate)
+    else:
+        value["plantContext"]["validFrom"] = "2026-12-01T00:00:00"
+    with pytest.raises(ValueError):
+        validate_configuration(value, "utility-01")
 
 
 @pytest.mark.parametrize("changes", [

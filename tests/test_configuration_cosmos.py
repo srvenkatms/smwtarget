@@ -56,6 +56,50 @@ def test_monitoring_policy_support_still_requires_independent_review_publication
         CosmosConfigurationStore(container, ["utility-01"], monitoring_supported=True)
 
 
+def test_combined_context_requires_explicit_independent_attestation_and_is_atomic_with_settings():
+    container = Container()
+    store = CosmosConfigurationStore(container, ["utility-01"], publication_enabled=True)
+    policy = configuration()
+    policy["plantContext"] = {"validFrom": "2026-12-01T00:00:00Z", "provenance": "Fixture source checked"}
+    store.change("utility-01", ACTOR, "create", 0, policy)
+    with pytest.raises(ConfigurationDenied, match="different"):
+        store.change("utility-01", ACTOR, "approve", 1, context_reviewed=True)
+    with pytest.raises(ConfigurationDenied, match="Explicit review"):
+        store.change("utility-01", APPROVER, "approve", 1)
+    store.change("utility-01", APPROVER, "approve", 1, context_reviewed=True)
+    store.change("utility-01", ACTOR, "publish", 2)
+    original = store.read_published("utility-01", 1)
+    assert original["contextReviewed"] is True and original["configuration"] == policy
+    changed = deepcopy(policy)
+    changed["plantContext"]["provenance"] = "Changed fixture source - new review required"
+    store.change("utility-01", ACTOR, "save", 3, changed)
+    assert store.read_published("utility-01", 1) == original
+    with pytest.raises(ConfigurationConflict):
+        store.change("utility-01", ACTOR, "publish", 4)
+    container.documents["utility-01"]["versions"][0]["contextReviewed"] = False
+    with pytest.raises(ConfigurationUnavailable):
+        store.read_published("utility-01", 1)
+
+
+def test_combined_context_cloud_api_requires_the_extra_review_confirmation():
+    store = CosmosConfigurationStore(Container(), ["utility-01"], publication_enabled=True)
+    reader = SimpleNamespace(identity=lambda token, **_: token)
+    grants = {actor: {"utility-01": ["view", "edit", "approve", "publish"]} for actor in (ACTOR, APPROVER)}
+    client = create_admin_app(settings(), store, grants, reader=reader,
+                              cloud_drafts=True, cloud_publication=True).test_client()
+    def post(actor, action, body):
+        return client.post(f"/api/configuration/utilities/utility-01/{action}", base_url=settings().origin,
+                           headers={"Authorization": f"Bearer {actor}", "Origin": settings().origin}, json=body)
+    policy = configuration()
+    policy["plantContext"] = {"validFrom": "2026-12-01T00:00:00Z", "provenance": "Fixture source checked"}
+    assert post(ACTOR, "create", {"expectedRevision": 0, "configuration": policy}).status_code == 200
+    assert post(APPROVER, "approve", {"expectedRevision": 1}).status_code == 403
+    assert post(APPROVER, "approve", {"expectedRevision": 1, "contextReviewed": False}).status_code == 400
+    assert post(APPROVER, "approve", {"expectedRevision": 1, "contextReviewed": True}).status_code == 200
+    assert post(ACTOR, "publish", {"expectedRevision": 2}).status_code == 200
+    assert client.get("/admin-config", base_url=settings().origin).json["combinedContextPublication"] is True
+
+
 @pytest.fixture
 def cloud():
     container = Container()

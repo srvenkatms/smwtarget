@@ -14,7 +14,7 @@ from .evidence_query import SourceUnavailable
 from .iq import ContextUnavailable
 from .monitoring_contract import evidence_gaps, validate_input
 from .monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
-from .utility_config import configuration_digest, encoded, fields, identifier, integer, text, validate_configuration, version
+from .utility_config import configuration_context, configuration_digest, encoded, fields, identifier, integer, text, validate_configuration, version
 from .utility_impact import checked_context
 
 LOG = logging.getLogger(__name__)
@@ -82,14 +82,24 @@ class MonitoringContext:
         start = now - timedelta(minutes=policy["monitoring"]["trendMinutes"])
         errors, context, context_hash, reviewed = [], None, None, False
         try:
-            context, context_hash = self.contexts.read(policy["contextVersion"], now)
+            if "plantContext" in policy:
+                if published.get("contextReviewed") is not True:
+                    raise ContextUnavailable("Combined context lacks explicit independent review")
+                context = configuration_context(
+                    policy, approver=published["approver"],
+                    approval_reference=f"configuration:{utility}:{selected_version}:{published['contentSha256']}")
+                context_hash = configuration_digest(context)
+                pin = {"contentSha256": context_hash, "reviewer": published["approver"],
+                       "approvalReference": context["approvalReference"]}
+            else:
+                context, context_hash = self.contexts.read(policy["contextVersion"], now)
+                pin = self.reviews.get(policy["contextVersion"])
             if (context["utilityId"] != utility or context["version"] != policy["contextVersion"]
                     or context_hash != configuration_digest(context)):
                 raise ContextUnavailable("Context scope/version/hash differs from the selected policy")
             valid_from, _ = checked_context(context, utility=utility)
             if valid_from > now:
                 raise ContextUnavailable("Context is not yet effective")
-            pin = self.reviews.get(policy["contextVersion"])
             reviewed = bool(pin and pin["contentSha256"] == context_hash
                             and context["status"] == "approved"
                             and context["approvedBy"] == pin["reviewer"]

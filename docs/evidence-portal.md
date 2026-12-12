@@ -589,6 +589,53 @@ context version is published or activated. Image admission now also compares
 `seed/context.json` with the successful immutable build source; changing the
 candidate requires a newly tested/admitted image, not receipt rebinding.
 
+## POC combined settings and plant-context publication
+
+The source now supports both in **Utility configuration** (`/administration/`).
+An exact-source image/app rollout is required before this option is available
+live; the older deployment notes below do not prove this feature is deployed.
+
+1. Either assigned editor prepares the equipment, limits and connections,
+   selects **Include plant context**, supplies the mappings' actual UTC
+   effective date and a real source-verification reference, then saves.
+2. The other person reloads that saved version, checks its settings, inventory,
+   relationships and simulator mappings, explicitly confirms the review and
+   chooses **Approve saved version**.
+3. An assigned publisher chooses **Publish approved version**. This publishes
+   settings and included context together, not two separately timed writes.
+
+The explicit `config/demo-configuration-editors.json` profile gives both
+Target admin and srvenkat view/edit/approve/publish on `utility-demo-001` only.
+Existing permissions for other utilities and separate cyber-report assignments
+are unchanged. Having both roles never allows approval of one's own saved
+draft. Editing or restoring after approval requires another independent review.
+Backup/import retains context metadata but never imports approval authority.
+
+The context derives its inventory/relationships from the reviewed policy and
+uses the existing simulator contract: TankLevelPct and ClResidual on Tank,
+PumpState on Pump; each tag occurs at most once. Other metrics remain valid
+for legacy settings but must not be included in this combined POC context.
+The UI shows the canonical registers/scales/units, not user-editable mappings.
+No seed is automatically selected or approved. Effective dates must reflect
+actual evidence, not be backdated to make an incident eligible.
+
+Both are retained in the existing configuration Cosmos document's ETag
+transaction and immutable publication history. Combined approval records require
+an explicit `contextReviewed: true` attestation; caller-supplied approval fields
+inside plant-context metadata are rejected. Monitoring/security-review bindings
+reconstruct context only from that exact independently approved policy snapshot,
+with its publisher-store-validated author/reviewer, policy version and hash.
+Future-effective, changed or invalid sources do not fall back to legacy context.
+Settings without an included context keep the existing separately published
+Cosmos context and static IaC review-pin path.
+
+This adds no write permission to the legacy context container/Blob and makes
+no tenant-role or incident-read grant. It does not import/review the genuine
+native report, activate either worker/model, run Perception, change equipment,
+send email or establish recipient receipt. Those remain separate gates.
+The declined incident-read permission specifically blocks initial incident-mail
+admission; it is not an implicit prerequisite of final approved-impact dispatch.
+
 ## UC-01 native-export review gate
 
 `cyber_review.py` and `cyber_review_api.py` implement the first durable CYB-03

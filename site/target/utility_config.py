@@ -67,7 +67,8 @@ def number(value):
 
 def validate_configuration(value, utility):
     identifier(utility)
-    fields(value, "schemaVersion utilityId displayName simulation contextVersion assets relationships playbooks monitoring notifications")
+    expected = "schemaVersion utilityId displayName simulation contextVersion assets relationships playbooks monitoring notifications"
+    fields(value, expected + (" plantContext" if isinstance(value, dict) and "plantContext" in value else ""))
     if value["schemaVersion"] != "1" or value["utilityId"] != utility or value["simulation"] is not True:
         raise ValueError("Configuration must match the selected utility and simulated lab scope")
     text(value["displayName"])
@@ -130,9 +131,42 @@ def validate_configuration(value, utility):
     integer(notifications["acknowledgementMinutes"], 1, 1440)
     if policy["enabled"] and (not assets or not recipients):
         raise ValueError("Enabled policy requires assets and explicit notification recipients")
+    if "plantContext" in value:
+        configuration_context(value)
     if len(encoded(value).encode("utf-8")) > 60000:
         raise ValueError("Configuration exceeds the 60,000-byte compact JSON limit")
     return deepcopy(value)
+
+
+def configuration_context(configuration, *, approver=None, approval_reference=None):
+    """Derive the simulator context from the same immutable settings being reviewed."""
+    from .registers import MAP, SCALE
+    from .utility_impact import checked_context
+
+    metadata = configuration["plantContext"]
+    fields(metadata, "validFrom provenance")
+    text(metadata["validFrom"], 80)
+    text(metadata["provenance"], 1000)
+    if not configuration["assets"]:
+        raise ValueError("Combined plant context requires configured equipment")
+    tags = []
+    for asset in configuration["assets"]:
+        for limit in asset["limits"]:
+            if limit["tag"] not in MAP:
+                raise ValueError("Plant measurement has no simulator register mapping")
+            tags.append({"name": limit["tag"], "entity": asset["id"],
+                         "register": MAP[limit["tag"]], "scale": SCALE, "unit": limit["unit"]})
+    context = {
+        "utilityId": configuration["utilityId"], "version": configuration["contextVersion"],
+        "status": "approved" if approver is not None else "review-required",
+        "approvedBy": approver, "approvalReference": approval_reference,
+        "validFrom": metadata["validFrom"], "provenance": metadata["provenance"], "simulation": True,
+        "entities": [{key: asset[key] for key in ("id", "type", "label")}
+                     for asset in configuration["assets"]],
+        "relationships": deepcopy(configuration["relationships"]), "tags": tags,
+    }
+    checked_context(context, utility=configuration["utilityId"])
+    return context
 
 
 def empty_configuration(utility, name):

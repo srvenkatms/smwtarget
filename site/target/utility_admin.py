@@ -107,10 +107,15 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
 
     @app.get("/")
     def index():
+        from .evidence import METRICS
+        from .registers import MAP, SCALE
+        from .utility_impact import TAG_TYPES
         return render_template("utility_admin.html", admin_base=base_path, cloud_drafts=cloud_drafts,
                                cloud_publication=cloud_publication,
                                monitoring_supported=getattr(store, "monitoring_supported", False),
-                               cyber_review_enabled=cyber_review_enabled)
+                               cyber_review_enabled=cyber_review_enabled,
+                               context_tags=[(tag, kind, MAP[tag], METRICS[tag][0], SCALE)
+                                             for tag, kind in TAG_TYPES.items()])
 
     @app.get("/admin-config")
     def config():
@@ -118,6 +123,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                        scope=f"api://{settings.audience}/Configuration.Manage",
                        publicationScope=publication_scope, runtimeActivation="not-connected",
                        cyberReviewEnabled=cyber_review_enabled,
+                       combinedContextPublication=cloud_publication,
                        basePath=base_path, redirectUri=settings.origin + base_path + "/",
                        actions=["create", "save"] if drafts_only else ["create", "save", "restore", "approve", "publish"])
 
@@ -167,9 +173,15 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
             body = json.loads(request.get_data().decode("utf-8"),
                               object_pairs_hook=unique_fields, parse_constant=invalid_constant)
             expected = {"expectedRevision", "configuration"} if action in ("create", "save", "restore") else {"expectedRevision"}
+            combined_review = action == "approve" and isinstance(body, dict) and "contextReviewed" in body
+            if combined_review:
+                expected.add("contextReviewed")
+                if not cloud_publication or body["contextReviewed"] is not True:
+                    raise ValueError("Explicit cloud plant-context review is required")
             if not isinstance(body, dict) or set(body) != expected:
                 raise ValueError("Explicit expected revision and exact action fields required")
-            result = store.change(utility, g.actor, action, body["expectedRevision"], body.get("configuration"))
+            result = store.change(utility, g.actor, action, body["expectedRevision"], body.get("configuration"),
+                                  **({"context_reviewed": True} if combined_review else {}))
         except ConfigurationConflict as error:
             LOG.warning("Configuration revision/approval conflict")
             abort(409, str(error))

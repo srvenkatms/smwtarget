@@ -91,6 +91,7 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
     scope: "api://11111111-2222-4333-8444-555555555555/Configuration.Manage",
     publicationScope, runtimeActivation: "not-connected",
     cyberReviewEnabled: options.cyber || false,
+    combinedContextPublication: options.publishing || false,
     basePath, redirectUri: origin + basePath + "/",
     actions: cloud && !options.publishing ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
   const context = vm.createContext({
@@ -140,6 +141,41 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   await settle(); await settle();
   return {element, state, location: context.window.location};
 }
+
+test("combined plant context survives save and needs explicit independent review without leaking on utility switch", async () => {
+  const draft = initial("utility-01");
+  draft.assets = [{id: "tank-01", label: "Tank", type: "Tank",
+    limits: [{tag: "TankLevelPct", unit: "percent", minimum: 10, maximum: 95}]}];
+  draft.plantContext = {validFrom: "2026-12-01T00:00:00Z", provenance: "Fixture source verified"};
+  const b = await browser(true, draft, {publishing: true});
+  assert.equal(b.element("include-plant-context").checked, true);
+  assert.equal(b.element("context-provenance").value, draft.plantContext.provenance);
+  const before = b.state.calls.length;
+  await b.element("approve").events.click();
+  assert.equal(b.state.calls.length, before);
+  b.element("review-confirmed").checked = true;
+  await b.element("approve").events.click();
+  assert.deepEqual(JSON.parse(b.state.calls.at(-1).options.body), {expectedRevision: 1, contextReviewed: true});
+  b.element("configuration").events.submit({preventDefault() {}});
+  await settle();
+  assert.deepEqual(JSON.parse(b.state.calls.at(-1).options.body).configuration.plantContext, draft.plantContext);
+  b.element("utility").value = "utility-02";
+  await b.element("utility").events.change();
+  assert.equal(b.element("include-plant-context").checked, false);
+  assert.equal(b.element("context-valid-from").value, "");
+  assert.equal(b.element("context-provenance").value, "");
+});
+
+test("context imports cannot assert approval or hide foreign mapping types", () => {
+  const value = initial("utility-01");
+  value.assets = [{id: "tank-01", label: "Tank", type: "Tank",
+    limits: [{tag: "TankLevelPct", unit: "percent", minimum: 10, maximum: 95}]}];
+  value.plantContext = {validFrom: "2026-12-01T00:00:00Z", provenance: "Fixture source"};
+  assert.equal(validateDraft(value, "utility-01"), value);
+  assert.throws(() => validateDraft({...value, plantContext: {...value.plantContext, approvedBy: "caller"}}, "utility-01"));
+  value.assets[0].type = "Pump";
+  assert.throws(() => validateDraft(value, "utility-01"));
+});
 
 test("security review shares the existing in-memory delegated session and expiry clears both screens", async () => {
   const b = await browser(true, initial("utility-01"), {cyber: true, returnTo: "#security-review"});

@@ -46,6 +46,7 @@
             <a href="#about">1. Utility details</a>
             <a href="#equipment">2. Equipment &amp; limits</a>
             <a href="#connections">3. Equipment connections</a>
+            {% if cloud_publication %}<a href="#plant-context">Plant context</a>{% endif %}
             <a href="#monitoring">4. Monitoring preferences</a>
             <a href="#notifications">5. Notification preferences</a>
             {% if cloud_publication %}<a href="#publication">6. Review &amp; publish</a>{% endif %}
@@ -57,7 +58,7 @@
               <p class="help">Use a name your team will recognize.</p>
               <label>Utility name <input id="display-name" maxlength="200" placeholder="For example, North district water supply" required></label>
               <p id="version" class="help">Choose a utility to get started.</p>
-              <input id="context-version" type="hidden" value="1.0.0">
+              <label>Plant-context edition <input id="context-version" value="1.0.0" required></label>
             </section>
             <section id="equipment">
               <p class="step">STEP 2</p>
@@ -75,6 +76,27 @@
               <p id="connections-empty" class="empty">No connections added.</p>
               <div id="relationships"></div>
               <button id="add-connection" type="button" class="secondary" disabled>+ Add connection</button>
+            </section>
+            <section id="plant-context" {% if not cloud_publication %}hidden{% endif %}>
+              <h2>Plant context - review and publish with these settings</h2>
+              <label><input id="include-plant-context" type="checkbox"> Include plant context in the same saved, approved and published version</label>
+              <p class="help">The equipment and connections above become this context's inventory and relationships.
+                No seed data or existing mapping is automatically approved. A different assigned person must review
+                both the settings and context before publication. This does not start monitoring or send email.</p>
+              <label>Mappings valid from (UTC)
+                <input id="context-valid-from" maxlength="80" placeholder="YYYY-MM-DDTHH:MM:SSZ">
+              </label>
+              <p class="help">Enter when these mappings actually became valid, based on evidence. Do not backdate them just to cover an incident.</p>
+              <label>Mapping source / verification reference
+                <input id="context-provenance" maxlength="1000" placeholder="Identify the source checked for equipment, connections and measurements">
+              </label>
+              <p class="help">This POC uses the existing simulator register contract below. Add each measurement at most once,
+                on the matching equipment type. Other measurement mappings are not yet supported in this combined flow.</p>
+              <ul>
+                {% for tag, kind, register, unit, scale in context_tags %}
+                <li>{{ tag }}: {{ kind }}, register {{ register }}, scale {{ scale }}, unit {{ unit }}</li>
+                {% endfor %}
+              </ul>
             </section>
             <section id="monitoring">
               <p class="step">STEP 4</p>
@@ -146,15 +168,16 @@
       <ol id="history"></ol>
     </details>
     <section id="publication" class="card publication-panel" {% if cloud_drafts and not cloud_publication %}hidden{% endif %}>
-      <h2>{% if cloud_publication %}Review and publish settings{% else %}Local development review{% endif %}</h2>
+      <h2>{% if cloud_publication %}Review and publish settings and plant context{% else %}Local development review{% endif %}</h2>
       <p>Save your changes, ask a different authorized reviewer to approve them, then publish the reviewed version. Publishing never starts monitoring or sends notifications.</p>
       <p id="publication-state" class="workflow-state" role="status" aria-live="polite">Choose a utility to review its saved settings.</p>
       <p id="review-help" class="help"></p>
       <label {% if not cloud_publication %}hidden{% endif %}>
-        <input id="review-confirmed" type="checkbox" disabled> I have reviewed the saved equipment, limits, recipients and procedure references shown above.
+        <input id="review-confirmed" type="checkbox" disabled> I have reviewed the saved equipment, limits, recipients and procedure references,
+        and any included plant context: its effective date, source reference, connections and simulator tag mappings.
       </label>
-      <button id="approve" type="button" disabled>Approve saved settings</button>
-      <button id="publish" type="button" disabled>{% if cloud_publication %}Publish approved settings{% else %}Publish approved development version{% endif %}</button>
+      <button id="approve" type="button" disabled>Approve saved version</button>
+      <button id="publish" type="button" disabled>{% if cloud_publication %}Publish approved version{% else %}Publish approved development version{% endif %}</button>
       <details>
         <summary>Published versions and restore</summary>
         <p class="help">Published versions do not change when you edit a draft. Restoring an earlier version creates a draft that needs a new review; it does not change the published version.</p>
