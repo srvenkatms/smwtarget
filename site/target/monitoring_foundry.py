@@ -2,6 +2,7 @@
 from copy import deepcopy
 import http.client
 import json
+import logging
 import re
 import ssl
 from urllib.parse import urlsplit
@@ -13,9 +14,52 @@ from .evidence import UTILITY, invalid_constant, normalize, utc
 from .monitoring_contract import evidence_gaps, validate_input, validate_result
 from .utility_config import configuration_digest, encoded, identifier, validate_configuration
 
+LOG = logging.getLogger(__name__)
+ERROR_CODES = frozenset({
+    "PermissionDenied", "Forbidden", "AccessDenied", "Unauthorized", "AuthorizationFailed",
+    "InvalidAuthenticationToken", "BadRequest", "InvalidRequest", "InvalidRequestError",
+    "NotFound", "DeploymentNotFound", "TooManyRequests", "InternalServerError", "ServiceUnavailable",
+    "permission_denied", "unauthorized", "invalid_api_key", "invalid_request_error",
+    "rate_limit_exceeded", "insufficient_quota", "model_not_found", "server_error", "service_unavailable",
+})
+REQUEST_ID = re.compile(r"(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|req_[a-f0-9]{32})",
+                        re.IGNORECASE)
+
 
 class AssessmentUnavailable(RuntimeError):
-    pass
+    def __init__(self, message, *, http_status=None, error_code=None, request_id=None, diagnostic_status=None):
+        super().__init__(message)
+        self.http_status, self.error_code = http_status, error_code
+        self.request_id, self.diagnostic_status = request_id, diagnostic_status
+
+
+def _http_failure(reply):
+    request_id = None
+    for header in ("x-ms-request-id", "apim-request-id", "x-request-id"):
+        candidate = reply.getheader(header)
+        if isinstance(candidate, str) and REQUEST_ID.fullmatch(candidate):
+            request_id = candidate
+            break
+    code, status = None, "no-recognized-service-code"
+    try:
+        raw = reply.read(4097)
+        if len(raw) > 4096:
+            status = "error-body-over-budget"
+        else:
+            body = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            error = body.get("error") if isinstance(body, dict) else None
+            candidate = error.get("code") if isinstance(error, dict) else None
+            if isinstance(candidate, str) and candidate in ERROR_CODES:
+                code, status = candidate, "captured"
+    except (OSError, http.client.HTTPException):
+        status = "error-body-unreadable"
+    except (ValueError, TypeError):
+        status = "error-body-invalid"
+    LOG.warning("Foundry assessment failed: HTTP %s; code=%s; requestId=%s; diagnostics=%s",
+                reply.status, code, request_id, status)
+    return AssessmentUnavailable(f"Foundry assessment returned HTTP {reply.status}",
+                                 http_status=reply.status, error_code=code,
+                                 request_id=request_id, diagnostic_status=status)
 
 
 class FoundryAssessor:
@@ -160,7 +204,7 @@ class FoundryAssessor:
                                                       "Content-Type": "application/json"})
             reply = connection.getresponse()
             if reply.status != 200:
-                raise AssessmentUnavailable(f"Foundry assessment returned HTTP {reply.status}")
+                raise _http_failure(reply)
             raw = reply.read(64001)
             if len(raw) > 64000:
                 raise AssessmentUnavailable("Foundry response exceeded the output bound")

@@ -1397,6 +1397,19 @@ results, reset unknown notification attempts or roll back to a worker that does
 not understand pending agentic tasks. No worker activation, live model request,
 email, native-report change or site startup was performed for this increment.
 
+##### Safe Foundry failure diagnostics
+
+The shared Monitoring/impact transport now records HTTP status, an allowlisted
+public service error code and a strictly validated correlation ID from
+`x-ms-request-id`, `apim-request-id` or `x-request-id`. These appear in application
+warning logs and structured `AssessmentUnavailable` attributes; existing case
+error fields and UI are unchanged. Only a bounded 4,096-byte error body is parsed.
+Oversized, malformed, unreadable or unrecognized bodies produce explicit
+diagnostic-status labels while preserving the original HTTP failure.
+Raw bodies, service messages, arbitrary codes/headers, prompts and credentials
+are not copied into these diagnostics. No automatic retry or fallback is added.
+This change is source-only and does not make a live request or change access.
+
 `GET /cyber-review/api/utilities/utility-demo-001/failed-signins` requires existing
 utility view authority and never dispatches. `POST` to the same route requires
 existing submit authority and exact JSON `windowStart`/`windowEnd`; it validates

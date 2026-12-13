@@ -1,4 +1,5 @@
 from copy import deepcopy
+import http.client
 import json
 from types import SimpleNamespace
 
@@ -104,6 +105,95 @@ def test_public_foundry_uses_tls_before_identity_and_sdk_v1_responses_path(monke
     assert model._invoke(b"{}")["status"] == "completed"
     assert calls == ["TLS", "https://ai.azure.com/.default",
                      ("POST", "/api/projects/target-monitoring/openai/v1/responses"), "close"]
+
+
+def failed_transport(monkeypatch, *, status=403, body=None, headers=None, failure=None):
+    reads, requests, closed = [], [], []
+    def read(bound):
+        reads.append(bound)
+        if failure:
+            raise failure
+        raw = body if body is not None else json.dumps({
+            "error": {"code": "PermissionDenied", "message": "PRIVATE fixture message and principal",
+                      "details": [{"token": "PRIVATE fixture credential"}]}}).encode()
+        return raw[:bound]
+    reply = SimpleNamespace(status=status, read=read,
+                            getheader=lambda name: (headers or {}).get(name))
+    transport = SimpleNamespace(connect=lambda: None,
+        request=lambda *args, **kwargs: requests.append((args, kwargs)),
+        getresponse=lambda: reply, close=lambda: closed.append(True))
+    monkeypatch.setattr("target.monitoring_foundry.http.client.HTTPSConnection", lambda *a, **k: transport)
+    model = FoundryAssessor(ENDPOINT, SimpleNamespace(
+        get_token=lambda scope: SimpleNamespace(token="PRIVATE fixture bearer")), agent_version="1",
+        workspace=WORKSPACE)
+    return model, reads, requests, closed
+
+
+@pytest.mark.parametrize("header,request_id", [
+    ("x-ms-request-id", "755b18b1-a3b2-45e9-ac99-2ccd810acefe"),
+    ("apim-request-id", "755B18B1-A3B2-45E9-AC99-2CCD810ACEFE"),
+    ("x-request-id", "req_" + "a" * 32),
+])
+def test_foundry_http_failure_retains_only_safe_diagnostics_without_retry(monkeypatch, caplog, header, request_id):
+    model, reads, requests, closed = failed_transport(
+        monkeypatch, headers={"x-ms-request-id": "PRIVATE\r\ninvalid", header: request_id})
+    with pytest.raises(AssessmentUnavailable, match="HTTP 403") as caught:
+        model._invoke(b"PRIVATE fixture historical evidence")
+    error = caught.value
+    assert (error.http_status, error.error_code, error.request_id, error.diagnostic_status) == (
+        403, "PermissionDenied", request_id, "captured")
+    assert reads == [4097] and len(requests) == 1 and closed == [True]
+    assert request_id in caplog.text and "PermissionDenied" in caplog.text
+    assert "PRIVATE" not in str(error) + repr(vars(error)) + caplog.text
+    assert error.__cause__ is None and error.__context__ is None
+
+
+def test_foundry_error_body_at_exact_byte_limit_still_provides_safe_service_code(monkeypatch, caplog):
+    body = b'{"error":{"code":"PermissionDenied","message":"PRIVATE"}}'
+    body += b" " * (4096 - len(body))
+    model, reads, requests, closed = failed_transport(monkeypatch, body=body)
+    with pytest.raises(AssessmentUnavailable) as caught:
+        model._invoke(b"{}")
+    assert caught.value.error_code == "PermissionDenied" and caught.value.diagnostic_status == "captured"
+    assert reads == [4097] and len(requests) == 1 and closed == [True]
+    assert "PRIVATE" not in str(caught.value) + repr(vars(caught.value)) + caplog.text
+
+
+@pytest.mark.parametrize("body,status", [
+    (b"<html>PRIVATE gateway error</html>", "error-body-invalid"),
+    (b"x" * 4097, "error-body-over-budget"),
+    (b'{"error":{"code":"PRIVATE"}}', "no-recognized-service-code"),
+    (b'{"error":{"code":{"PRIVATE":"value"}}}', "no-recognized-service-code"),
+    (b'{"error":"PRIVATE"}', "no-recognized-service-code"),
+    (b'["PRIVATE"]', "no-recognized-service-code"),
+    (b'{"error":{"code":"Forbidden","code":"PRIVATE"}}', "error-body-invalid"),
+    (b'{"error":{"code":"Forbidden","details":NaN}}', "error-body-invalid"),
+    (b"\xffPRIVATE", "error-body-invalid"),
+])
+def test_foundry_error_body_is_bounded_untrusted_and_never_copied_into_diagnostics(monkeypatch, caplog, body, status):
+    model, reads, requests, closed = failed_transport(monkeypatch, status=502, body=body,
+        headers={"x-ms-request-id": "PRIVATE\r\nforged-log-entry", "x-request-id": "PRIVATE"})
+    with pytest.raises(AssessmentUnavailable, match="HTTP 502") as caught:
+        model._invoke(b"{}")
+    error = caught.value
+    assert error.http_status == 502 and error.diagnostic_status == status
+    assert error.error_code is None and error.request_id is None
+    assert reads == [4097] and len(requests) == 1 and closed == [True]
+    assert "PRIVATE" not in str(error) + repr(vars(error)) + caplog.text
+    assert error.__cause__ is None and error.__context__ is None
+
+
+@pytest.mark.parametrize("failure", [OSError("PRIVATE timeout"), http.client.HTTPException("PRIVATE")])
+def test_error_body_read_failure_preserves_primary_http_status_and_request_id(monkeypatch, caplog, failure):
+    request_id = "755b18b1-a3b2-45e9-ac99-2ccd810acefe"
+    model, _, requests, closed = failed_transport(
+        monkeypatch, failure=failure, headers={"x-ms-request-id": request_id})
+    with pytest.raises(AssessmentUnavailable, match="HTTP 403") as caught:
+        model._invoke(b"{}")
+    error = caught.value
+    assert error.request_id == request_id and error.diagnostic_status == "error-body-unreadable"
+    assert "PRIVATE" not in str(error) + repr(vars(error)) + caplog.text
+    assert len(requests) == 1 and closed == [True]
 
 
 @pytest.mark.parametrize("name", ["target-monitoring", "target-cyber-impact"])
