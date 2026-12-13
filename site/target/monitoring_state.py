@@ -202,6 +202,15 @@ class CosmosWorkflowStore:
                 continue
         raise WorkflowConflict("Workflow initialization conflict budget exhausted")
 
+    def read_existing(self, utility):
+        """A missing document is empty history, never an instruction to create it."""
+        self._admit(utility)
+        try:
+            document = self.container.operation("GET", utility)
+        except KeyError:
+            return _initial(utility, self.document_id)
+        return self._checked(document, utility)
+
     def mutate(self, utility, callback):
         self._admit(utility)
         for _ in range(CAS_ATTEMPTS):

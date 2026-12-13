@@ -1,17 +1,54 @@
 <section id="security-review" class="card" aria-labelledby="cyber-title">
   <p class="eyebrow">SECURITY / INVESTIGATION WORKSPACE</p>
-  <h2 id="cyber-title">Security cases and optional investigations</h2>
-  <p>UC-01 below uses existing failed-login audit evidence without Perception.
-    For optional native enrichment, import an actual Perception Markdown report, link its incident and reviewed plant assets,
+  <h2 id="cyber-title">Investigations</h2>
+  <p>Track recorded agent work, previous investigations, findings and pending human review.
+    Select a case to inspect its timeline. Failed sign-ins alone do not prove compromise.</p>
+  <button id="cyber-sign-in" type="button">Sign in for security review</button>
+  <button id="cyber-sign-out" type="button" hidden>Sign out of investigations</button>
+  <p id="cyber-status" role="status" aria-live="polite">Sign in with an assigned investigation role. Evidence-reader access alone does not authorize report changes.</p>
+  <section class="investigation-overview" aria-labelledby="investigation-heading">
+    <h3 id="investigation-heading">Active investigations and history</h3>
+    <p id="investigation-health" class="notice" role="status"></p>
+    <div class="toolbar" aria-label="Investigation views">
+      <button id="investigation-active" type="button" aria-pressed="true">Active investigations</button>
+      <button id="investigation-history" type="button" aria-pressed="false">Investigation history</button>
+      <button id="investigation-refresh" type="button" disabled>Refresh investigations</button>
+    </div>
+    <p>Active means processing, waiting or needing attention, not confirmed compromise.
+      History includes ongoing and previous processing. Analysis completion does not close an incident.</p>
+    <div class="grid">
+      <label>Search case or asset <input id="investigation-search" maxlength="200" type="search"></label>
+      <label>Processing status <select id="investigation-state">
+        <option value="">All statuses</option><option value="processing">Processing</option>
+        <option value="waiting">Waiting for processing</option><option value="awaiting-human">Waiting on a person</option>
+        <option value="needs-attention">Needs attention</option><option value="analysis-completed">Analysis completed</option>
+        <option value="report-rejected">Report rejected</option>
+      </select></label>
+      <label>Source <select id="investigation-source">
+        <option value="">All admitted sources</option><option value="hmi-failed-signins">HMI failed sign-ins</option>
+        <option value="native-report">Imported native reports</option>
+      </select></label>
+      <label>Admitted from (UTC) <input id="investigation-since" type="date"></label>
+      <label>Admitted through (UTC) <input id="investigation-until" type="date"></label>
+    </div>
+    <p id="investigation-counts"></p>
+    <p id="investigation-status" role="status" aria-live="polite"></p>
+    <div class="table-scroll"><table>
+      <caption>Admitted Target investigations; select a case to inspect its timeline.</caption>
+      <thead><tr><th>Investigation</th><th>Status</th><th>Assets in source scope</th><th>Progress / waiting on</th><th>Last recorded update (UTC)</th></tr></thead>
+      <tbody id="investigation-rows"></tbody>
+    </table></div>
+    <p id="investigation-empty"></p>
+    <section id="investigation-detail" aria-label="Selected investigation details" hidden></section>
+  </section>
+  <details><summary>Audit evidence, Coach review and optional native-report workflows</summary>
+  <p>For optional native enrichment, import an actual Perception Markdown report, link its incident and reviewed plant assets,
     {% if role_self_approval %}then review it using your assigned role. Approvers may review their own import;
     this is recorded as self-review, not independent review.{% else %}
     then ask a different authorized person to approve or reject it.{% endif %}</p>
   <p class="notice"><strong>Native-report human gates.</strong> Report approval prepares a handoff; it does not run
     Perception, assess plant impact, send email or change equipment. Manual report provenance
-    is human-attested, not verified by an agent API. Failed sign-ins alone do not prove compromise.</p>
-  <button id="cyber-sign-in" type="button">Sign in for security review</button>
-  <button id="cyber-sign-out" type="button" hidden>Sign out of investigations</button>
-  <p id="cyber-status" role="status" aria-live="polite">Sign in with an assigned investigation role. Evidence-reader access alone does not authorize report changes.</p>
+    is human-attested, not verified by an agent API.</p>
   <h3>UC-01: failed sign-ins, without Perception</h3>
   <p>When explicitly enabled, existing HMI audit evidence admits a separate case and initial notification.
     Historical plant assessment uses configured limits and preserves missing evidence.
@@ -26,7 +63,7 @@
       <label>Sentinel incident GUID <input id="cyber-case-id" maxlength="36" required></label>
       <button id="cyber-load" type="submit">Load saved case</button>
       <p class="help">Use the actual Target Sentinel incident GUID, not its display number.
-        No case list, native report retrieval or automatic incident creation is implied.</p>
+        The history above lists saved imports, not native reports retrieved from the provider or automatically created incidents.</p>
     </fieldset>
   </form>
   <h3>Initial security notification</h3>
@@ -92,4 +129,5 @@
   <button id="cyber-impact-load" type="button" disabled>Refresh this report's impact and email status</button>
   <button id="cyber-impact-dispatch" type="button" disabled>Dispatch approved report for historical assessment</button>
   <pre id="cyber-impact" class="cyber-text"></pre>
+  </details>
 </section>

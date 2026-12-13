@@ -89,6 +89,17 @@ footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--line);font-si
 #security-review .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;align-items:end}
 #security-review .cyber-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;font:12px/1.6 Consolas,monospace}
 #security-review button{margin:5px 5px 5px 0}
+.investigation-overview{margin:24px 0;border-top:1px solid var(--line);padding-top:18px}
+.investigation-overview select{display:block;width:100%;margin-top:5px}
+.investigation-overview caption{text-align:left;color:var(--muted);padding:10px 0}
+.investigation-overview td p{margin:4px 0;overflow-wrap:anywhere}
+.investigation-overview tr[data-state=needs-attention]{border-left:4px solid var(--amber)}
+.investigation-overview button[aria-pressed=true]{background:#eaf1fc;border-color:var(--accent);font-weight:600}
+#investigation-detail{padding:18px;margin-top:18px;border:1px solid var(--line);border-radius:10px}
+.investigation-stage{padding:10px 0;border-bottom:1px solid var(--line)}
+.investigation-timeline{padding-left:22px}
+.investigation-timeline li{padding:6px 0 12px 10px;border-left:2px solid #ccdcf3}
+.investigation-timeline p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes flow{to{stroke-dashoffset:-40}}
 @media(max-width:1200px){header,main{padding:24px}.process-layout{grid-template-columns:minmax(0,1fr)}.metrics{gap:12px}.metrics article{padding:18px}}

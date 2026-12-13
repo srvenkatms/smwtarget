@@ -109,7 +109,7 @@ class CyberImpact:
         selected = next((version for version in case["versions"] if version["version"] == report_version), None)
         if selected is None:
             raise CyberReviewConflict("Report version does not exist in this case")
-        document = self.store.read(UTILITY)
+        document = self.store.read_existing(UTILITY)
         tasks = [deepcopy(item) for item in document["tasks"].values()
                  if item["caseId"] == case_id and item["reportVersion"] == report_version
                  and item["packetSha256"] == selected["packetSha256"]]

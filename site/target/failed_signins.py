@@ -308,7 +308,7 @@ class FailedSignInFlow:
 
     def handoff(self, task):
         owner = self.impact
-        case = owner.store.read(UTILITY)["cases"][task["caseId"]]
+        case = owner.store.read_existing(UTILITY)["cases"][task["caseId"]]
         packet = case["assessmentPacket"]
         offer = owner.review.configuration(case["configurationVersion"])
         current_binding = {key: value for key, value in offer.items() if key not in ("utilityId", "assets")}
@@ -334,7 +334,7 @@ class FailedSignInFlow:
                 "handoff": {"packetSha256": task["packetSha256"]}}
 
     def status(self, *, include_advisory=True):
-        document = self.impact.store.read(UTILITY)
+        document = self.impact.store.read_existing(UTILITY)
         cases = []
         for case in document["cases"].values():
             if case.get("sourceKind") != KIND:

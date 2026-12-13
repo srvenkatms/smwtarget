@@ -137,7 +137,7 @@ class CyberReview:
 
     def read(self, case_id):
         canonical_guid(case_id)
-        cases = self.store.read(UTILITY)["cases"]
+        cases = self.store.read_existing(UTILITY)["cases"]
         if case_id not in cases:
             raise CyberReviewNotFound("The requested case has not been submitted")
         return deepcopy(cases[case_id])

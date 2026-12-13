@@ -143,6 +143,12 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
                            notificationsEnabled=False, cases=[])
         return jsonify(impact.failed_signins.status())
 
+    @app.get("/api/utilities/<utility>/investigations")
+    def investigations(utility):
+        assigned(utility, "view")
+        from .investigations import snapshot
+        return jsonify(snapshot(workflow, impact))
+
     @app.post("/api/utilities/<utility>/failed-signins")
     def admit_failed_signins(utility):
         assigned(utility, "submit")

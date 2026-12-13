@@ -964,6 +964,32 @@ workspace is embedded there, not in utility administration. The former
 `/administration/#security-review` bookmark shows a link to the new location;
 settings, equipment and policy publishing remain in administration.
 
+**Investigation overview (source increment; not included in the deployment
+checkpoint above):** the existing view now opens with **Active investigations**
+and **Investigation history**. It combines admitted HMI failed-sign-in cases
+and saved native-report cases under the existing explicit `view` assignment.
+Search by case or asset, filter source/status and UTC admission dates, then
+select a case for recorded agent progress, current validated findings, pending
+report/Coach review, notification service status and a timestamped timeline.
+History includes ongoing cases; it is not an archive of resolved incidents.
+`Analysis completed` only means the recorded processing and delivery-service
+stages finished, not that a person performed a procedure, a source incident
+was resolved, plant safety was established or an email reached an inbox.
+Unknown, stale and held results require attention rather than appearing as
+completed. Unrecorded timestamps are explicitly labelled, never invented.
+
+The overview reads automatically after investigation sign-in and refreshes
+only on request. Its GET endpoint does not initialize missing workflow
+documents, invoke agents, send notifications, activate workers or close cases.
+Refresh failures clear previous results instead of showing an empty healthy
+fallback; sign-out/expiry invalidates pending reads and clears case details.
+Existing audit/Coach and native import/review actions remain in an expandable
+workspace, accessible from the selected case, with their original permissions
+and human gates. Privileged manual Response Coordinator records remain in
+their separately authorized workspace; the overview shows automatic advisory
+progress, not an assertion of human coordination or action approval.
+Readiness/setup stays in Administration.
+
 The existing root SPA callback and already preauthorized delegated scopes are
 reused; no redirect URI, consent, role or actor grant is added. Normal dashboard
 sign-in requests `Evidence.Read` and `Configuration.Manage` together, but each

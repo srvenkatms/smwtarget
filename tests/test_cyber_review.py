@@ -330,7 +330,7 @@ def test_missing_case_is_distinct_from_a_broken_persistence_contract(monkeypatch
     path = f"/api/utilities/{UTILITY}/cases/{INCIDENT}"
     headers = {"Authorization": "Bearer fixture-token"}
     assert client.get(path, base_url=settings().origin, headers=headers).status_code == 404
-    monkeypatch.setattr(workflow.store, "read", lambda _: {})
+    monkeypatch.setattr(workflow.store, "read_existing", lambda _: {})
     assert client.get(path, base_url=settings().origin, headers=headers).status_code == 503
 
 
@@ -475,8 +475,7 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
         runtime = app.config["CYBER_IMPACT_RUNTIME"]
         runtime.start()
         assert runtime.thread is None and runtime.workflow.assessor is None and runtime.sender is None
-        assert impact_container.documents[UTILITY]["tasks"] == {}
-        assert impact_container.documents[UTILITY]["notifications"] == {}
+        assert impact_container.documents == {}  # Reading status does not initialize durable work.
     monkeypatch.delenv("EVIDENCE_CYBER_IMPACT_RUNTIME", raising=False)
     monkeypatch.delenv("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS")
     disabled = evidence_api.from_environment().test_client()

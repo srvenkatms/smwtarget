@@ -44,6 +44,22 @@ const CyberReviewPanel = (() => {
     let dirty = false, busy = false, reloadRequired = false, knownNew = false, impactEnabled = false, initialEnabled = false;
     let coachButtons = [], coachUncertain = false;
     const coordinator = typeof ResponseCoordination === "undefined" ? null : ResponseCoordination.create(document, api);
+    const investigations = typeof InvestigationsPanel === "undefined" ? null : InvestigationsPanel.create(document, api, {
+      openAudit: () => {
+        document.getElementById("cyber-failed-signins").closest("details").open = true;
+        el("failed-signins-load").click();
+      },
+      openNative: id => {
+        if (dirty && !actions.confirmDiscard("Opening a report discards unsaved report edits. Continue?")) return;
+        document.getElementById("cyber-open-form").closest("details").open = true;
+        generation += 1; busy = false; current = mapping = null;
+        emptyView(); el("case-id").value = id;
+        run(async active => {
+          const value = await api(`${path}/cases/${id}`);
+          if (active()) { render(value); note("Saved report loaded from investigation history. No decision or dispatch occurred."); }
+        });
+      },
+    });
     const note = message => { el("status").textContent = message; };
     const selectedId = () => {
       const id = el("case-id").value.trim();
@@ -92,6 +108,7 @@ const CyberReviewPanel = (() => {
       el("versions").replaceChildren(); el("audit").replaceChildren();
     }
     function clear() {
+      investigations?.clear();
       coordinator?.clear();
       generation += 1;
       access = current = mapping = reportSource = null; boxes = [];
@@ -172,6 +189,7 @@ const CyberReviewPanel = (() => {
           throw new Error("Invalid cyber-review assignment.");
         access = value; buttons();
         coordinator?.connect(value);
+        investigations?.connect();
         note(`Signed in for ${utility}. Actions: ${value.permissions.join(", ")}. Load an actual case GUID first.`);
       } catch (error) { if (ticket === generation) note("Security review unavailable: " + error.message); }
     }
