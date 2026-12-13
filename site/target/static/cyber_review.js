@@ -425,6 +425,9 @@ const CyberReviewPanel = (() => {
               : `Coaching: ${coaching.status}.`));
             const guidance = coaching.visibility ? null : coaching.result;
             if (guidance) {
+              if (guidance.guidanceScope === "local-failed-login-review-only")
+                section.append(node("p", "Guidance follows Monitoring security triage only; " +
+                  "it does not depend on or establish a completed plant-impact assessment."));
               if (!Array.isArray(guidance.checklist) || guidance.checklist.length > 8)
                 throw new Error("Coach checklist exceeds the approved response shape.");
               for (const step of guidance.checklist) {
@@ -475,6 +478,24 @@ const CyberReviewPanel = (() => {
             }
             section.append(node("p", "Review complete approved procedures with an authorized operator. " +
               "Review tracking does not perform equipment actions, resolve the case or establish plant safety."));
+          }
+          for (const [key, label] of [["responseCoordination", "Response Coordinator automatic brief"],
+            ["exposureAssessment", "Exposure Assessor"]]) {
+            const advice = item[key];
+            if (!advice) continue;
+            section.append(node("h4", label));
+            section.append(node("p", advice.visibility ? "Advice unavailable: its source or agent binding changed."
+              : `Advisory processing: ${advice.status}.`));
+            if (!advice.visibility && advice.status === "completed" && advice.result) {
+              section.append(node("p", advice.result.summary));
+              section.append(node("p", `Supporting evidence: ${(advice.result.evidenceIds || []).join(", ")}.`));
+              if (key === "responseCoordination")
+                section.append(node("p", `Suggested human follow-up: ${advice.result.followUpMinutes} minutes. ` +
+                  "Not scheduled. No owner, acknowledgement or action approval has been assigned."));
+              for (const gap of advice.result.gaps || [])
+                section.append(node("p", `Coverage gap: ${gap.family} / ${gap.reason}.`));
+            }
+            section.append(node("p", "Automatic advice only. No account blocking, external reporting or equipment action."));
           }
           for (const entry of item.notifications || [])
             section.append(node("p", `${entry.kind === "cybersecurity-initial" ? "Initial security email" : "Plant-assessment email"}: `

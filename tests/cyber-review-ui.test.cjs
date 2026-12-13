@@ -86,6 +86,28 @@ async function browser(options = {}) {
   }
   return {e, state, panel, fire, load};
 }
+test("automatic Coordinator and Exposure advice remains literal and is not a human action", async () => {
+  const b = await browser();
+  const text = "<script>fixture untrusted advice</script>";
+  const value = {utilityId: utility, sourceKind: "hmi-failed-signins", enabled: true,
+    notificationsEnabled: true, cases: [{id, utilityId: utility, sourceKind: "hmi-failed-signins",
+      sourceEvidenceSha256: "a".repeat(64), sourceFinding: {records: []},
+      responseCoordination: {status: "completed", result: {
+        summary: text, evidenceIds: [id], followUpMinutes: 15}},
+      exposureAssessment: {status: "completed", result: {summary: text, evidenceIds: [id],
+        gaps: [{family: "windows", reason: "no-records-in-window"}]}}}]};
+  b.state.intercept = path => path.endsWith("/failed-signins") ? value : undefined;
+  await b.fire("failed-signins-load");
+  const section = b.e("failed-signins").children[1];
+  assert.equal(section.children.filter(n => n.textContent === text).length, 2);
+  assert.ok(section.children.some(n => /Not scheduled. No owner/.test(n.textContent)));
+  assert.ok(section.children.some(n => /Coverage gap: windows/.test(n.textContent)));
+  assert.equal(b.state.calls.at(-1).body, undefined);
+  value.cases[0].responseCoordination.visibility = "stale-agent-result-suppressed";
+  value.cases[0].exposureAssessment.visibility = "stale-agent-result-suppressed";
+  await b.fire("failed-signins-load");
+  assert.ok(!b.e("failed-signins").children[1].children.some(n => n.textContent === text));
+});
 test("Operator Coach shows complete approved references literally and suppresses stale guidance", async () => {
   const b = await browser();
   const content = "<script>FIXTURE approved text, not live operating instructions.</script>";

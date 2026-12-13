@@ -7,6 +7,19 @@ Coach. Publication does not link a procedure to policy or activate anything;
 those remain separate reviewed steps. No deployment or live permissions changed.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
+**New coding increment - automatic failed-sign-in demo:** an opt-in bounded
+runtime now connects Monitoring triage to immediate security-only Coach guidance,
+historical plant assessment, automatic Coordinator briefs and read-only Exposure
+Assessor coverage review. Initial email does not wait for analysis; the historical
+assessment waits for its actual five-minute after-window. Durable reservations,
+daily budgets, source/version checks and an explicit at-most-one-hour activation
+window prevent duplicate inference or replay of earlier cases and emails.
+Automatic briefs never claim human ownership, acknowledgement or approval.
+The draft lab procedure is [here](docs/procedures/hmi-failed-signins-demo.md).
+This increment is source and unit-tested integration only; deployment and live
+demonstration are the user's separate second part. The older deployment below
+does not contain these new changes.
+
 **Latest agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
 Coordinator, Operator Coach and historical-impact definitions were reconciled

@@ -1,6 +1,7 @@
 """Opt-in cyber-impact worker. HTTP reads never start it or admit a task."""
 from datetime import datetime, timedelta, timezone
 import logging
+import re
 import threading
 
 from .cyber_impact import CyberImpact
@@ -10,6 +11,7 @@ from .monitoring_email import AcsEmailSender, RECIPIENT
 from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
 from .monitoring_workflow import EXPECTED_FAILURES
 from .operator_coach import OperatorCoach, OperatorCoachAssessor
+from .utility_config import fields, integer
 
 LOG = logging.getLogger(__name__)
 
@@ -23,7 +25,7 @@ class CyberImpactRuntime:
                 or not expected <= set(configuration)
                 or set(configuration) - expected - {
                     "failedSignInConfigurationVersion", "failedSignInWindow", "failedSignInAssessmentMode",
-                    "operatorCoachEnabled", "operatorCoachAgentVersion"}
+                    "operatorCoachEnabled", "operatorCoachAgentVersion", "agenticFollowup"}
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["notificationsEnabled"]) is not bool
                 or configuration["recipient"] != RECIPIENT
@@ -50,6 +52,27 @@ class CyberImpactRuntime:
             if (not selected_version or not isinstance(window, dict) or set(window) != {"start", "end"}
                     or not 0 < (utc(window["end"]) - utc(window["start"])).total_seconds() <= 600):
                 raise ValueError("The fixed UC-01 historical window must be explicit and at most ten minutes")
+        automatic = configuration.get("agenticFollowup")
+        if automatic is not None:
+            fields(automatic, "enabled coordinatorAgentVersion exposureAgentVersion dailyLimit activationWindow")
+            integer(automatic["dailyLimit"], 1, 128)
+            if type(automatic["enabled"]) is not bool:
+                raise ValueError("Explicit automatic advisory enablement required")
+            if automatic["enabled"]:
+                if (not configuration["enabled"] or not selected_version or not coach_enabled
+                        or assessment_mode != "pinned-foundry-agent" or self.failed_signin_window is not None):
+                    raise ValueError("Automatic advice requires rolling agentic UC-01 and explicitly enabled Coach")
+                for name in ("coordinatorAgentVersion", "exposureAgentVersion"):
+                    if (not isinstance(automatic[name], str)
+                            or not re.fullmatch(r"[1-9][0-9]{0,8}", automatic[name])):
+                        raise ValueError("Separate immutable automatic advisory agent pins required")
+                window = automatic["activationWindow"]
+                fields(window, "start end")
+                if not 0 < (utc(window["end"]) - utc(window["start"])).total_seconds() <= 3600:
+                    raise ValueError("Automatic demo activation must be explicitly bounded to at most one hour")
+            elif (automatic["coordinatorAgentVersion"] != "" or automatic["exposureAgentVersion"] != ""
+                  or automatic["activationWindow"] is not None):
+                raise ValueError("Disabled automatic advice cannot carry active pins or an activation window")
         self.enabled = configuration["enabled"]
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.stopping, self.thread, self.error = threading.Event(), None, None
@@ -71,11 +94,23 @@ class CyberImpactRuntime:
         if self.enabled and coach_enabled:
             self.workflow.operator_coach = OperatorCoach(self.workflow, OperatorCoachAssessor(
                 configuration["agentEndpoint"], credential, agent_version=coach_version,
-                workspace=review.workspace), enabled=True)
+                workspace=review.workspace), enabled=True, signal_only=bool(automatic and automatic["enabled"]))
         if selected_version:
             from .failed_signins import FailedSignInFlow
             self.workflow.failed_signins = FailedSignInFlow(self.workflow, selected_version,
                                                            window=self.failed_signin_window)
+        if automatic and automatic["enabled"]:
+            from .case_advisory_agents import CaseAdvisoryAgents
+            from .exposure_assessor import ExposureAssessor
+            from .response_coordinator_foundry import ResponseCoordinatorAssessor
+            self.workflow.activation_window = automatic["activationWindow"].copy()
+            self.workflow.agentic_agents = CaseAdvisoryAgents(
+                self.workflow,
+                ResponseCoordinatorAssessor(configuration["agentEndpoint"], credential,
+                    agent_version=automatic["coordinatorAgentVersion"], workspace=review.workspace),
+                ExposureAssessor(configuration["agentEndpoint"], credential,
+                    agent_version=automatic["exposureAgentVersion"], workspace=review.workspace),
+                daily_limit=automatic["dailyLimit"])
         if self.enabled and configuration["notificationsEnabled"] and assessor is not None:
             from .cyber_incident import CyberIncidentRouter, SentinelIncidentSource
             self.workflow.initial_router = CyberIncidentRouter(
@@ -100,10 +135,17 @@ class CyberImpactRuntime:
     def tick_once(self):
         if not self.enabled:
             return {"status": "disabled"}
+        activation = self.workflow.activation_window
+        now = self.clock()
+        if activation and not utc(activation["start"]) < now < utc(activation["end"]):
+            return {"status": "outside-activation-window"}
+        coaching = None
         if self.workflow.failed_signins is not None:
             now = self.clock()
             window = self.failed_signin_window or {
                 "start": (now - timedelta(minutes=10)).isoformat(), "end": now.isoformat()}
+            if activation:
+                window["start"] = max(utc(window["start"]), utc(activation["start"])).isoformat()
             try:
                 self.workflow.failed_signins.admit(window["start"], window["end"])
             except EXPECTED_FAILURES as error:
@@ -116,12 +158,16 @@ class CyberImpactRuntime:
             if self.workflow.monitoring_assessor is not None:
                 self.workflow.failed_signins.monitor()
             self.workflow.failed_signins.enqueue_assessments()
+            if self.workflow.agentic_agents is not None and self.workflow.operator_coach is not None:
+                coaching = self.workflow.operator_coach.tick()
         result = self.workflow.tick()
         if self.sender is not None:
             self.workflow.deliver(self.sender)
             self.workflow.poll(self.sender)
         if self.workflow.operator_coach is not None:
-            result = {**result, "operatorCoach": self.workflow.operator_coach.tick()}
+            result = {**result, "operatorCoach": coaching if coaching is not None else self.workflow.operator_coach.tick()}
+        if self.workflow.agentic_agents is not None:
+            result = {**result, "agenticFollowup": self.workflow.agentic_agents.tick()}
         return result
 
     def _run(self):

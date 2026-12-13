@@ -36,10 +36,32 @@ class CyberImpact:
         self.failed_signins = None
         self.monitoring_assessor = None
         self.operator_coach = None
+        self.agentic_agents = None
+        self.activation_window = None
         self.failed_signin_assessment_mode = failed_signin_assessment_mode
         self.utility = UTILITY
         selected_clock = clock or (lambda: datetime.now(timezone.utc))
         self.clock = lambda: _now(selected_clock())
+
+    def case_allowed(self, document, case_id):
+        if self.activation_window is None:
+            return True
+        case = document["cases"].get(case_id)
+        if not case or case.get("sourceKind") != "hmi-failed-signins":
+            return False
+        finding = case["sourceFinding"]
+        return (utc(self.activation_window["start"]) <= utc(finding["activityStart"])
+                <= utc(finding["activityEnd"]) <= utc(self.activation_window["end"]))
+
+    def notification_allowed(self, document, entry):
+        return self.case_allowed(document, entry["caseId"])
+
+    def work_active(self):
+        if not self.enabled:
+            return False
+        if self.activation_window is None:
+            return True
+        return utc(self.activation_window["start"]) <= self.clock() < utc(self.activation_window["end"])
 
     def _current(self, task):
         if task.get("kind") == "hmi-failed-signins":
@@ -143,9 +165,14 @@ class CyberImpact:
     def tick(self):
         if not self.enabled:
             return {"status": "disabled"}
+        if self.activation_window and not (
+                utc(self.activation_window["start"]) <= self.clock() < utc(self.activation_window["end"])):
+            return {"status": "outside-activation-window"}
         now, token = self.clock(), str(uuid.uuid4())
         def claim(document):
             for task in document["tasks"].values():
+                if not self.case_allowed(document, task["caseId"]):
+                    continue
                 if (task["status"] == "pending"
                         and (task.get("kind") != "hmi-failed-signins"
                              or task.get("assessmentMode") == "pinned-foundry-agent")
@@ -157,7 +184,12 @@ class CyberImpact:
                 if task["status"] == "pending" and task["attempts"] >= 3:
                     task.update(status="failed", error="pre-call-attempt-limit")
             for task in document["tasks"].values():
-                if task["status"] == "pending":
+                if task["status"] == "pending" and self.case_allowed(document, task["caseId"]):
+                    if self.activation_window and task.get("kind") == "hmi-failed-signins":
+                        case = document["cases"][task["caseId"]]
+                        ready = utc(case["sourceFinding"]["activityEnd"]) + timedelta(minutes=5)
+                        if now < ready:
+                            continue
                     task.update(status="running", attempts=task["attempts"] + 1,
                                 lease={"token": token, "until": (now + timedelta(seconds=LEASE_SECONDS)).isoformat()})
                     break
@@ -200,6 +232,8 @@ class CyberImpact:
                 if not self._owns(saved["tasks"][task_id], token, self.clock()):
                     return {"status": saved["tasks"][task_id]["status"], "taskId": task_id}
                 self._current(task)
+                if not self.work_active():
+                    raise CyberReviewDenied("Activation expired before historical inference")
                 result = validate_result(self.assessor.evaluate(request), request)
             result = validate_result(result, request)
             guidance = (joined["operatorGuidance"] if agentic_followup else
@@ -255,6 +289,9 @@ class CyberImpact:
     def deliver(self, sender):
         if not self.enabled or not self.notifications_enabled:
             return {"status": "disabled"}
+        if self.activation_window and not (
+                utc(self.activation_window["start"]) <= self.clock() < utc(self.activation_window["end"])):
+            return {"status": "outside-activation-window"}
         if sender is None:
             return MonitoringWorkflow.deliver(self, None)
         owner = self
@@ -262,6 +299,8 @@ class CyberImpact:
         document = self.store.read(UTILITY)
         suppressed = []
         for entry in document["notifications"].values():
+            if not self.notification_allowed(document, entry):
+                continue
             if entry["kind"] == "utility-impact-final" and entry["status"] in ("pending", "failed", "not-configured"):
                 try:
                     self._current(document["tasks"][entry["taskId"]])
@@ -275,6 +314,8 @@ class CyberImpact:
         self.store.mutate(UTILITY, hold)
         class Adapter:
             def send(self, entry):
+                if not owner.work_active():
+                    raise CyberReviewDenied("Activation expired before email submission")
                 if entry["kind"] == "utility-impact-final":
                     owner._current(owner.store.read(UTILITY)["tasks"][entry["taskId"]])
                 return sender.send_cyber(entry)

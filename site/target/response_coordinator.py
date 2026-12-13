@@ -65,7 +65,7 @@ class CoordinatorSources:
                 self.impact.store.container.operation("GET", UTILITY)
             except KeyError as error:
                 raise CyberReviewNotFound("The requested audit source case does not exist") from error
-            cases = self.impact.failed_signins.status()["cases"]
+            cases = self.impact.failed_signins.status(include_advisory=False)["cases"]
             selected = [entry for entry in cases if entry["id"] == case_id]
             if len(selected) != 1:
                 raise CyberReviewNotFound("The requested source case does not exist")

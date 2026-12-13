@@ -8,17 +8,27 @@ from .utility_config import configuration_digest, encoded, fields, integer, text
 
 
 def validate_packet(packet):
-    fields(packet, "schemaVersion utilityId caseId sourceSha256 source coordination")
+    if not isinstance(packet, dict):
+        raise ValueError("An exact Coordinator packet object is required")
+    automatic = packet.get("admission") == "automatic-triage"
+    fields(packet, "schemaVersion utilityId caseId sourceSha256 source coordination"
+           + (" admission" if automatic else ""))
     canonical_guid(packet["caseId"])
     source, coordination = packet["source"], packet["coordination"]
     fields(coordination, "owner stage acknowledged followUp draftSha256")
-    canonical_guid(coordination["owner"])
+    if automatic:
+        if coordination != {"owner": None, "stage": "triage", "acknowledged": False,
+                            "followUp": None, "draftSha256": None}:
+            raise ValueError("Automatic briefs cannot claim human ownership, acknowledgement or action")
+    else:
+        canonical_guid(coordination["owner"])
     if (packet["schemaVersion"] != "1" or packet["utilityId"] != UTILITY
             or source["utilityId"] != UTILITY or source["caseId"] != packet["caseId"]
             or configuration_digest(source) != packet["sourceSha256"]
             or source["sourceKind"] not in ("native-report", "hmi-failed-signins")
             or source["reviewStatus"] not in ("approve", "audit-derived-not-native")
-            or coordination["stage"] != "investigating" or coordination["acknowledged"] is not True):
+            or not automatic and (coordination["stage"] != "investigating"
+                                  or coordination["acknowledged"] is not True)):
         raise ValueError("Owned acknowledged investigation and current reviewed/native or audit source required")
     ids = source["evidenceIds"]
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 64

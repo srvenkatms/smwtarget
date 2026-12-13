@@ -69,6 +69,14 @@ def _bounded(document):
         if (not isinstance(day, str) or datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day
                 or type(attempts) is not int or not 0 <= attempts <= DAILY_ASSESSMENT_LIMIT):
             raise ValueError("Invalid daily assessment reservation counter")
+    if "agenticFollowupDays" in document["scheduler"]:
+        ledger = document["scheduler"]["agenticFollowupDays"]
+        if not isinstance(ledger, dict) or len(ledger) > MAX_ASSESSMENT_DAYS:
+            raise WorkflowCapacity("Automatic advisory ledger full or invalid; nothing evicted")
+        for day, attempts in ledger.items():
+            if (not isinstance(day, str) or datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day
+                    or type(attempts) is not int or not 1 <= attempts <= DAILY_ASSESSMENT_LIMIT):
+                raise ValueError("Invalid automatic advisory reservation counter")
 
 
 class PrivateWorkflowContainer:

@@ -6,6 +6,17 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
+**New coding increment - automatic UC-01 integration (not deployed):**
+the explicit bounded runtime connects Monitoring triage to immediate
+security-only Coach guidance; historical plant analysis waits for the actual
+five-minute after-window, then separate Coordinator and Exposure advisory
+models run. Original work is excluded by the activation window; model
+reservations, budgets, stale suppression and unknown-call holds are durable.
+Automatic advice does not perform human acknowledgement, approval or actions.
+See [integration and activation contract](docs/evidence-portal.md#automatic-failed-sign-in-demo-integration).
+The user's current first part is coding/unit testing; deployment/live acceptance
+is a separate second part. Earlier dated checkpoints below remain historical.
+
 **Approved procedure management (source only):** an opt-in administration panel
 accepts complete UTF-8 text/Markdown, requires a different human reviewer, and
 publishes an exact immutable Blob version. Upload, review and publication have

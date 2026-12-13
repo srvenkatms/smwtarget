@@ -333,6 +333,9 @@ class MonitoringWorkflow:
             } for item in document["notifications"].values()],
         }
 
+    def notification_allowed(self, document, entry):
+        return True
+
     def deliver(self, sender=None):
         """Send returns a dict with status and optional canonical UUID operationId.
 
@@ -343,16 +346,18 @@ class MonitoringWorkflow:
         if sender is None:
             def unconfigured(document):
                 for entry in document["notifications"].values():
-                    if entry["status"] in ("pending", "not-configured"):
+                    if self.notification_allowed(document, entry) and entry["status"] in ("pending", "not-configured"):
                         entry["status"] = "not-configured"
             self.store.mutate(self.utility, unconfigured)
             return {"status": "not-configured", "messageId": None}
         def claim(document):
             for entry in document["notifications"].values():
-                if entry["status"] == "sending" and utc(entry["lease"]["until"]) <= now:
+                if (self.notification_allowed(document, entry) and entry["status"] == "sending"
+                        and utc(entry["lease"]["until"]) <= now):
                     entry.update(status="unknown", lease=None)
             for entry in document["notifications"].values():
-                if (entry["status"] not in ("pending", "not-configured", "failed")
+                if (not self.notification_allowed(document, entry)
+                        or entry["status"] not in ("pending", "not-configured", "failed")
                         or entry["attempts"] >= MAX_ATTEMPTS or entry.get("held", False)):
                     continue
                 entry.update(status="sending", attempts=entry["attempts"] + 1,
@@ -403,14 +408,15 @@ class MonitoringWorkflow:
                     and (entry.get("pollAttempts", 0) < MAX_STATUS_CHECKS or entry.get("pollLease")))
         document = self.store.read(self.utility)
         selected = next((entry for entry in document["notifications"].values()
-                         if eligible(entry) and (not entry.get("pollLease")
+                         if self.notification_allowed(document, entry) and eligible(entry) and (not entry.get("pollLease")
                                                 or utc(entry["pollLease"]["until"]) <= now)), None)
         if selected is None:
             return {"status": "idle", "messageId": None}
         message_id, operation_id = selected["messageId"], selected["operationId"]
         def claim(document):
             entry = document["notifications"][message_id]
-            if not eligible(entry) or entry.get("operationId") != operation_id:
+            if (not self.notification_allowed(document, entry) or not eligible(entry)
+                    or entry.get("operationId") != operation_id):
                 return
             lease = entry.get("pollLease")
             if lease:

@@ -75,7 +75,7 @@ class FoundryAssessor:
         self.host, self.path, self.credential = parsed.hostname, parsed.path, credential
         self.agent_version, self.workspace = agent_version, workspace
 
-    def evaluate_signal(self, finding, joined):
+    def prepare_signal(self, finding, joined):
         """Interpret admitted login evidence, never substitute for plant assessment."""
         from .failed_signins import RECORD_FIELDS, finding_records
 
@@ -121,7 +121,10 @@ class FoundryAssessor:
         payload = encoded(body).encode()
         if len(payload) > 32000:
             raise AssessmentUnavailable("Signal exceeds the model input budget; no truncation fallback")
-        response = self._invoke(payload)
+        return payload
+
+    def evaluate_signal(self, finding, joined):
+        response = self._invoke(self.prepare_signal(finding, joined))
         try:
             if response["status"] != "completed" or len(response["output"]) != 1:
                 raise ValueError("Incomplete Monitoring Agent signal response")

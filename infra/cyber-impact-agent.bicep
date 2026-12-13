@@ -3,14 +3,14 @@ param allowedTenantId TargetTenant
 param allowedSubscriptionId TargetSubscription
 @description('Definition reconciliation only. Does not invoke the agent, enable the worker, grant roles, or approve evidence.')
 param definitionApproved bool = false
-@allowed(['target-cyber-impact', 'target-operator-coach', 'target-response-coordinator'])
+@allowed(['target-cyber-impact', 'target-operator-coach', 'target-response-coordinator', 'target-exposure-assessor'])
 param agentName string = 'target-cyber-impact'
 
 var target = loadJsonContent('../config/environment.json')
 var approved = definitionApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId && resourceGroup().name == target.resourceGroups[2]
 var suffix = uniqueString(resourceGroup().id)
-var manifest = agentName == 'target-response-coordinator' ? loadJsonContent('../config/response-coordinator-agent.json') : agentName == 'target-operator-coach' ? loadJsonContent('../config/operator-coach-agent.json') : loadJsonContent('../config/cyber-impact-agent.json')
-var reconcilerPrefix = agentName == 'target-response-coordinator' ? 'aci-swutgt-coordinate-' : agentName == 'target-operator-coach' ? 'aci-swutgt-coach-' : 'aci-swutgt-cyber-'
+var manifest = agentName == 'target-exposure-assessor' ? loadJsonContent('../config/exposure-assessor-agent.json') : agentName == 'target-response-coordinator' ? loadJsonContent('../config/response-coordinator-agent.json') : agentName == 'target-operator-coach' ? loadJsonContent('../config/operator-coach-agent.json') : loadJsonContent('../config/cyber-impact-agent.json')
+var reconcilerPrefix = agentName == 'target-exposure-assessor' ? 'aci-swutgt-exposure-' : agentName == 'target-response-coordinator' ? 'aci-swutgt-coordinate-' : agentName == 'target-operator-coach' ? 'aci-swutgt-coach-' : 'aci-swutgt-cyber-'
 var reconcilerImage = 'mcr.microsoft.com/azure-cli@sha256:8550807cc15963832b087e566033e82f4b0f9cedd99f2ad2b7d31dd7217be5b3'
 var reconcilerCommand = 'printf \'%s\' "$RECONCILER" | base64 -d > /tmp/target-agent-reconcile.py && python3 /tmp/target-agent-reconcile.py'
 
@@ -27,7 +27,7 @@ resource deployer 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' 
 resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = {
   name: approved ? '${reconcilerPrefix}${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'), reconcilerImage, reconcilerCommand)}' : fail('Explicit definition approval and the exact existing Target platform scope required.')
   location: 'westus3'
-  tags: { managedBy: 'smwtarget', environment: 'swutgt-phase1', component: agentName == 'target-response-coordinator' ? 'response-coordinator' : agentName == 'target-operator-coach' ? 'operator-coach' : 'cyber-impact' }
+  tags: { managedBy: 'smwtarget', environment: 'swutgt-phase1', component: agentName == 'target-exposure-assessor' ? 'exposure-assessor' : agentName == 'target-response-coordinator' ? 'response-coordinator' : agentName == 'target-operator-coach' ? 'operator-coach' : 'cyber-impact' }
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${deployer.id}': {} } }
   properties: {
     osType: 'Linux'

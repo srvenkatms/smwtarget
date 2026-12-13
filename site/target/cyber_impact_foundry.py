@@ -10,7 +10,7 @@ from .utility_config import configuration_digest, encoded
 
 
 class CyberImpactAssessor(FoundryAssessor):
-    def evaluate(self, request):
+    def prepare(self, request):
         if (request["utilityId"] != UTILITY or request["binding"]["workspaceId"] != self.workspace
                 or request["gaps"]):
             raise ValueError("Incomplete historical evidence must not invoke a paid agent")
@@ -47,7 +47,10 @@ class CyberImpactAssessor(FoundryAssessor):
         payload = encoded(body).encode()
         if len(payload) > 180_000:
             raise AssessmentUnavailable("Historical packet exceeds the input budget; no truncation fallback")
-        response = self._invoke(payload)
+        return payload
+
+    def evaluate(self, request):
+        response = self._invoke(self.prepare(request))
         try:
             if response["status"] != "completed" or len(response["output"]) != 1:
                 raise ValueError("Incomplete impact response")

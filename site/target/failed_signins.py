@@ -159,6 +159,7 @@ class FailedSignInFlow:
             raise CyberReviewDenied("Monitoring Agent signal intake is not enabled/configured")
         for case in owner.store.read(UTILITY)["cases"].values():
             if (case.get("sourceKind") != KIND or case["taskId"] is not None
+                    or not owner.case_allowed({"cases": {case["id"]: case}}, case["id"])
                     or case.get("monitoringAssessment", {}).get("status") in MONITORING_HELD):
                 continue
             try:
@@ -210,6 +211,8 @@ class FailedSignInFlow:
                 continue
             result, status, error_name = None, "completed", None
             try:
+                if not owner.work_active():
+                    raise CyberReviewDenied("Activation expired before Monitoring inference")
                 result = owner.monitoring_assessor.evaluate_signal(deepcopy(case["sourceFinding"]), joined)
                 current = owner.store.read(UTILITY)["cases"][case["id"]]
                 if (configuration_digest(current["sourceFinding"]) != case["sourceEvidenceSha256"]
@@ -234,7 +237,8 @@ class FailedSignInFlow:
         if not owner.enabled:
             raise CyberReviewDenied("Audit-derived UC-01 runtime is disabled")
         for case in owner.store.read(UTILITY)["cases"].values():
-            if case.get("sourceKind") != KIND or case["taskId"] is not None:
+            if (case.get("sourceKind") != KIND or case["taskId"] is not None
+                    or not owner.case_allowed({"cases": {case["id"]: case}}, case["id"])):
                 continue
             if (owner.monitoring_assessor is not None
                     and case.get("monitoringAssessment", {}).get("status") != "completed"):
@@ -329,7 +333,7 @@ class FailedSignInFlow:
         return {"caseId": case["id"], "reportVersion": None, "packet": deepcopy(packet),
                 "handoff": {"packetSha256": task["packetSha256"]}}
 
-    def status(self):
+    def status(self, *, include_advisory=True):
         document = self.impact.store.read(UTILITY)
         cases = []
         for case in document["cases"].values():
@@ -351,6 +355,13 @@ class FailedSignInFlow:
                         monitoring.update(result=None, visibility="stale-context-result-suppressed")
             task = deepcopy(document["tasks"].get(case["taskId"]))
             if task:
+                for key in ("responseCoordination", "exposureAssessment"):
+                    if include_advisory and task.get(key):
+                        agents = self.impact.agentic_agents
+                        item[key] = agents.public_status(task, key) if agents is not None else {
+                            "status": "disabled", "result": None,
+                            "visibility": "agent-not-configured-result-suppressed"}
+                    task.pop(key, None)
                 if task.get("operatorCoaching"):
                     if self.impact.operator_coach is not None:
                         item["operatorCoaching"] = self.impact.operator_coach.public_status(task)

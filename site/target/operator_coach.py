@@ -44,6 +44,10 @@ def guidance_gaps(packet):
 class OperatorCoachAssessor(FoundryAssessor):
     def prepare(self, packet):
         iq, binding = packet["utilityIQ"], packet["assessment"]["binding"]
+        if "guidanceScope" in packet and (
+                packet["guidanceScope"] != "local-failed-login-review-only"
+                or packet["assessment"]["assessmentMethod"] != "monitoring-security-triage-only"):
+            raise ValueError("Only explicit Monitoring-based local failed-login review is supported")
         if (packet["utilityId"] != UTILITY or binding["workspaceId"] != self.workspace
                 or iq["utilityId"] != UTILITY or iq["workspaceId"] != self.workspace
                 or iq["approvalVerified"] is not True
@@ -117,42 +121,74 @@ class OperatorCoachAssessor(FoundryAssessor):
                 checklist.append({"step": len(checklist) + 1,
                     "instruction": "Review this complete approved procedure with an authorized operator.",
                     **entry, "document": deepcopy(document)})
-            return {"outcome": selected["outcome"], "checklist": checklist,
-                    "gaps": [], "limitations": LIMITATIONS}
+            result = {"outcome": selected["outcome"], "checklist": checklist,
+                      "gaps": [], "limitations": LIMITATIONS}
+            if "guidanceScope" in packet:
+                result["guidanceScope"] = packet["guidanceScope"]
+            return result
         except (ValueError, KeyError, TypeError) as error:
             raise AssessmentUnavailable("Invalid Coach response; no substitute procedure or automatic retry") from error
 
 
 class OperatorCoach:
-    def __init__(self, impact, assessor, *, enabled=False):
-        if type(enabled) is not bool or enabled and assessor is None:
+    def __init__(self, impact, assessor, *, enabled=False, signal_only=False):
+        if type(enabled) is not bool or type(signal_only) is not bool or enabled and assessor is None:
             raise ValueError("An explicit Coach gate and pinned assessor are required")
         self.impact, self.assessor, self.enabled = impact, assessor, enabled
+        self.signal_only = signal_only
+
+    def _assessment_digest(self, task):
+        if self.signal_only:
+            case = self.impact.store.read(UTILITY)["cases"][task["caseId"]]
+            return configuration_digest(case["monitoringAssessment"])
+        return configuration_digest(task["result"])
 
     def _packet(self, task):
         handoff = self.impact._current(task)
-        result = task["result"]
         joined = self.impact.review.context.read_followup_context(
             UTILITY, task["binding"]["configurationVersion"])
-        if result["binding"] != task["binding"] or result["operatorGuidance"] != joined["operatorGuidance"]:
-            raise CyberReviewDenied("Assessment evidence or approved procedures changed before coaching")
-        return {"utilityId": UTILITY, "caseId": task["caseId"], "assessmentTaskId": task["id"],
+        if self.signal_only:
+            case = self.impact.store.read(UTILITY)["cases"][task["caseId"]]
+            monitoring = case.get("monitoringAssessment", {})
+            if (monitoring.get("status") != "completed"
+                    or monitoring["bindingSha256"] != configuration_digest({
+                        key: value for key, value in joined.items() if key != "operatorGuidance"})):
+                raise CyberReviewDenied("Current Monitoring triage required for security-only coaching")
+            signal = monitoring["result"]
+            first, last = utc(handoff["packet"]["activityStart"]), utc(handoff["packet"]["activityEnd"])
+            result = {
+                "outcome": signal["outcome"], "severity": signal["severity"], "summary": signal["summary"],
+                "evidenceIds": deepcopy(signal["evidenceIds"]), "binding": task["binding"],
+                "gaps": ["monitoring-evidence-insufficient"] if signal["outcome"] == "insufficient-evidence" else [],
+                "windows": {"before": [(first - timedelta(minutes=5)).isoformat(), first.isoformat()],
+                            "during": [first.isoformat(), last.isoformat()],
+                            "after": [last.isoformat(), (last + timedelta(minutes=5)).isoformat()]},
+                "retrievedAt": monitoring["finishedAt"], "assessmentMethod": "monitoring-security-triage-only"}
+        else:
+            result = task["result"]
+            if result["binding"] != task["binding"] or result["operatorGuidance"] != joined["operatorGuidance"]:
+                raise CyberReviewDenied("Assessment evidence or approved procedures changed before coaching")
+        packet = {"utilityId": UTILITY, "caseId": task["caseId"], "assessmentTaskId": task["id"],
                 "assetIds": deepcopy(handoff["packet"]["assetIds"]),
                 "assessment": {key: deepcopy(result[key]) for key in (
                     "outcome", "severity", "summary", "evidenceIds", "gaps", "binding",
                     "windows", "retrievedAt", "assessmentMethod")},
                 "utilityIQ": joined["utilityIQ"]}
+        if self.signal_only:
+            packet["guidanceScope"] = "local-failed-login-review-only"
+        return packet
 
     def _current(self, task_id, record, *, reserved=False):
         if not self.enabled or self.assessor is None or self.assessor.agent_version != record["agentVersion"]:
             raise CyberReviewDenied("Coach gate or immutable agent pin changed")
         task = self.impact.store.read(UTILITY)["tasks"][task_id]
-        if (task["status"] != "completed" or configuration_digest(task["result"]) != record["resultSha256"]
+        if (task["status"] not in (("pending", "running", "completed") if self.signal_only else ("completed",))
+                or self._assessment_digest(task) != record["resultSha256"]
                 or configuration_digest(self._packet(task)) != record["inputSha256"]):
             raise CyberReviewDenied("Coach case, evidence, context or approved procedure binding changed")
         if reserved:
             current = task.get("operatorCoaching")
-            if (not self.impact.enabled or not current or current["status"] != "running"
+            if (not self.impact.work_active() or not current or current["status"] != "running"
                     or current["reservation"] != record["reservation"]
                     or not current["lease"] or utc(current["lease"]["until"]) <= self.impact.clock()):
                 raise AssessmentUnavailable("Coach reservation expired or is no longer owned; no automatic retry")
@@ -237,22 +273,28 @@ class OperatorCoach:
         owner = self.impact
         if not self.enabled or not owner.enabled:
             return {"status": "disabled"}
+        if not owner.work_active():
+            return {"status": "outside-activation-window"}
         now = owner.clock()
         def expire(document):
             for task in document["tasks"].values():
+                if not owner.case_allowed(document, task.get("caseId")):
+                    continue
                 record = task.get("operatorCoaching")
                 if record and record["status"] == "running" and utc(record["lease"]["until"]) <= now:
                     record.update(status="unknown", lease=None, error="interrupted-coach-call-no-automatic-retry")
         document = owner.store.mutate(UTILITY, expire)
         task = next((item for item in document["tasks"].values()
-                     if item.get("kind") == "hmi-failed-signins" and item["status"] == "completed"
+                     if item.get("kind") == "hmi-failed-signins"
+                     and item["status"] in (("pending", "running", "completed") if self.signal_only else ("completed",))
+                     and owner.case_allowed(document, item["caseId"])
                      and not item.get("operatorCoaching")), None)
         if task is None:
             return {"status": "idle"}
         record = {"status": "unavailable", "agentName": "target-operator-coach",
                   "agentVersion": self.assessor.agent_version,
                   "admittedAt": now.isoformat(),
-                  "resultSha256": configuration_digest(task["result"]), "inputSha256": None,
+                  "resultSha256": self._assessment_digest(task), "inputSha256": None,
                   "reservation": None, "lease": None, "result": None, "error": None}
         packet = None
         try:
@@ -271,8 +313,11 @@ class OperatorCoach:
         token, day = str(uuid.uuid4()), now.date().isoformat()
         def reserve(document):
             current = document["tasks"][task["id"]]
-            if (current.get("operatorCoaching") or current["status"] != "completed"
-                    or configuration_digest(current["result"]) != record["resultSha256"]):
+            digest = configuration_digest(document["cases"][task["caseId"]]["monitoringAssessment"]
+                                           if self.signal_only else current["result"])
+            if (current.get("operatorCoaching")
+                    or current["status"] not in (("pending", "running", "completed") if self.signal_only else ("completed",))
+                    or digest != record["resultSha256"]):
                 return
             current["operatorCoaching"] = deepcopy(record)
             saved = current["operatorCoaching"]

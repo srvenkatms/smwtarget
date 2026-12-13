@@ -1485,6 +1485,71 @@ also deployed. Background workers and notifications remain disabled. Managed
 identity, ingress and registry boundaries were read back unchanged. This is
 deployment readiness, not live-case/Coach or overall POC acceptance.
 
+##### Automatic failed-sign-in demo integration
+
+The new source-only integration uses the existing private cyber-impact worker;
+it does not create four independently deployed worker applications or implement
+the full future queue architecture. `agenticFollowup` is an optional nested
+object in `EVIDENCE_CYBER_IMPACT_RUNTIME`; existing disabled/manual settings keep
+their behavior. See `config/agentic-demo-runtime.example.json` for a default-off
+shape. It is not an activation-ready profile.
+
+Activation requires `enabled` cyber processing, a positive independently
+published `failedSignInConfigurationVersion`, `pinned-foundry-agent` assessment
+mode, explicitly enabled/pinned Coach, and `agenticFollowup` with exact fields:
+`enabled`, `coordinatorAgentVersion`, `exposureAgentVersion`, `dailyLimit` (1–128)
+and `activationWindow` (`start`, `end`, strictly increasing and at most one hour).
+Use the actual reconciled immutable definition versions; the changed Coach and
+Coordinator prompts must not be assumed to be deployed version 1. A fixed
+`failedSignInWindow` cannot coexist with automatic advice. Select the existing
+approved sender/recipient and explicit `notificationsEnabled` separately.
+The existing Bicep keeps an enabled worker at one replica; it must be disabled
+again after the bounded demonstration to return to scale-to-zero.
+
+Only audit events at or after the explicit start are admitted. Earlier cases,
+tasks, Coach work and notification attempts are not resumed by this mode.
+Outside the activation interval no new intake, inference or send is started.
+Existing submitted receipts may still receive their bounded read-only checks;
+no service success is relabelled as an inbox receipt.
+
+Flow: distinct failed local HMI sign-ins → initial email → pinned Monitoring
+security triage → approved-procedure Coach selection. Security-only Coach does
+not wait for a plant-impact verdict and is explicitly labelled
+`local-failed-login-review-only`; its exact completed triage, context and
+procedure bindings remain mandatory. Plant assessment waits until five minutes
+after the last failed login so the requested after-window can actually exist.
+Missing observations still produce insufficient evidence, never interpolation
+or a safe-plant verdict.
+
+After the bounded historical task completes, separate tool-free Coordinator
+and Exposure models run automatically. Their state lives under
+`responseCoordination` and `exposureAssessment` on the existing task, separately
+from human coordination and the plant verdict. Coordinator receives
+`admission: automatic-triage` with a null owner and false acknowledgement; it
+suggests a brief/interval without assigning, acknowledging, scheduling or
+approving anything. Human-requested Coordinator proposals retain their
+separate existing permission/admission path.
+
+Exposure reads reviewed Utility IQ inventory/relationships and actual
+per-family historical coverage. It explains server-validated gaps with actual
+citations; missing, truncated, unavailable and late evidence cannot become a
+no-gap result. It does not observe live access-path configurations, scan hosts,
+validate vulnerabilities or replace native cyber investigation. Periodic
+utility-wide assessment remains outside this case-based slice.
+
+Automatic advice reserves one attempt per model/case before inference. Its
+separate shared daily ledger and the existing global assessment ledger both
+apply; unknown/interrupted calls are held without replay. An exhausted budget
+is explicit, not a fallback. Source/context/pin changes suppress stale results.
+The case screen shows advice and gaps literally, separate from human ownership,
+acknowledgement, approvals and independently verified manual follow-up.
+No model output blocks accounts, changes equipment or sends external reports.
+
+The draft lab procedure must undergo actual independent review, publication
+and version-pinned configuration linking before a live demo. Unit fixtures
+exercise distinct actors and simulated service/model responses, not real
+approval or delivery. No cloud activation is performed by these source changes.
+
 ##### Case-based Operator Coach
 
 ###### Approved procedure management
@@ -2267,3 +2332,19 @@ registry tier, DNS replacement or destructive daily rebuild is equivalent to
 the approved architecture. At that earlier gate, the decision was **source
 preparation only**; the current narrowly approved rollout defers that review as
 recorded above without claiming the estimate fits the budget.
+
+### Explicit synthetic deployment checks
+
+`python -m target.agentic_smoke --synthetic --run-id <new-guid> --payload <encoded-fixture>`
+can check all five pinned prompt definitions (four roles, including Monitoring's
+separate historical-impact definition) inside the existing managed app. Use the
+labelled fixture from `tests/test_agentic_smoke.py::synthetic_fixture`, compressed
+with zlib and base64-encoded, with the actual reconciled immutable versions.
+It uses the configured project and the app's managed identity; it never reads
+utility stores, creates cases, submits email or records human approval.
+
+Every request is labelled synthetic. A temporary per-run receipt records actual
+response IDs, validated outcomes and uncertain failures. Inspect a started or
+failed receipt without replaying that run; an interrupted console is not evidence
+that inference never happened. These checks are not live-incident, inbox-delivery,
+approved-procedure or production-readiness acceptance.
