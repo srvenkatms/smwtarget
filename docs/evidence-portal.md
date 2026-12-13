@@ -1477,7 +1477,13 @@ No original case/assessment/notification is modified. The current POC reuses the
 existing private app/identity; dedicated per-agent workers/identities, queue
 automation, contact/legal policy and external submission are not implemented.
 Live procedures must be independently published; no synthetic document or
-automatic approval is substituted. Current coding is not live acceptance.
+automatic approval is substituted. Deployed on 2026-12-13 in private application
+revision `ca-swutgt-evidence--0000026` from source `df26b17`: Coordinator version
+`1` is enabled for explicit requests with a daily limit of one. Coach and
+historical-impact version `1` definitions and procedure management/access are
+also deployed. Background workers and notifications remain disabled. Managed
+identity, ingress and registry boundaries were read back unchanged. This is
+deployment readiness, not live-case/Coach or overall POC acceptance.
 
 ##### Case-based Operator Coach
 

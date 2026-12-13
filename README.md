@@ -7,6 +7,16 @@ Coach. Publication does not link a procedure to policy or activate anything;
 those remain separate reviewed steps. No deployment or live permissions changed.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
+**Latest agent deployment (2026-12-13):** private application revision
+`ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
+Coordinator, Operator Coach and historical-impact definitions were reconciled
+as version `1`. Coordinator is enabled for explicit owner-authorized requests
+with one reservation per UTC day; automatic Monitoring/Coach workers and
+notifications remain disabled. Procedure management and its container-scoped
+read/write permission are deployed, without publishing or approving documents.
+Identity, VPN-only ingress and private registry boundaries were preserved.
+Live case/Coach acceptance and Exposure Assessor remain unfinished.
+
 **Response Coordinator, first slice:** a separate, tool-free pinned prompt agent
 can propose cited case briefs and human follow-up intervals. Explicit
 `coordinate-agent` authority, a separate model gate, daily reservation limit and
@@ -17,7 +27,7 @@ source/revision binding are implemented in the existing private investigations
 workspace. See [Coordinator configuration](docs/evidence-portal.md#response-coordinator).
 Deployment and live acceptance are separate from source implementation.
 
-**Operator Coach, first source-only slice:** an independently pinned Coach can
+**Operator Coach, first slice:** an independently pinned Coach can
 select and prioritize approved procedure references for an existing UC-01
 assessment. The case displays a cited review checklist with complete approved
 text, never AI-written equipment commands. Missing evidence/procedures, stale
