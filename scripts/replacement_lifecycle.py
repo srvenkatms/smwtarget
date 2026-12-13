@@ -829,6 +829,7 @@ def compatible_demo_sources(previous):
         "infra/evidence-rollout.bicep", "infra/monitoring-foundation.bicep",
         "infra/monitoring-knowledge-read.bicep", "infra/monitoring-knowledge-role.bicep",
         "infra/monitoring-services.bicep", "infra/monitoring-store.bicep",
+        "infra/monitoring-model-deployment.bicep", "infra/monitoring-model-update.bicep",
         "infra/security-configuration.bicep", "infra/security-detections.bicep",
         "infra/utility-configuration-store.bicep", "infra/utility-configuration.bicep",
         "infra/workspace-query-access.bicep", "infra/workspace.bicep",

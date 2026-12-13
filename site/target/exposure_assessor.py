@@ -124,6 +124,12 @@ def coverage_gaps(packet):
     return gaps
 
 
+def coverage_outcome(packet, gaps):
+    return ("needs-evidence" if not packet["evidenceIds"] or
+            any(item["reason"] == "missing-coverage" for item in gaps) else
+            "reviewed-gaps" if gaps else "no-gap-observed")
+
+
 def validate_result(result, packet):
     fields(result, "outcome summary evidenceIds gaps")
     outcome = result["outcome"]
@@ -139,9 +145,7 @@ def validate_result(result, packet):
     # family-specific attribution of unrelated trigger evidence.
     if result["gaps"] != expected:
         raise ValueError("Exposure gaps must preserve exact historical coverage and bracket citations")
-    expected_outcome = ("needs-evidence" if not packet["evidenceIds"] or
-                        any(item["reason"] == "missing-coverage" for item in expected) else
-                        "reviewed-gaps" if expected else "no-gap-observed")
+    expected_outcome = coverage_outcome(packet, expected)
     if outcome != expected_outcome or outcome != "needs-evidence" and not cited:
         raise ValueError("Exposure conclusion exceeds supplied coverage/evidence")
     return deepcopy(result)
@@ -150,9 +154,12 @@ def validate_result(result, packet):
 class ExposureAssessor(FoundryAssessor):
     def prepare(self, packet):
         packet = validate_packet(packet, workspace=self.workspace)
+        gaps = coverage_gaps(packet)
+        model_packet = {**packet, "expectedGaps": gaps,
+                        "expectedOutcome": coverage_outcome(packet, gaps)}
         body = {"agent_reference": {"type": "agent_reference", "name": "target-exposure-assessor",
                                     "version": self.agent_version},
-                "input": [{"role": "user", "content": encoded(packet)}],
+                "input": [{"role": "user", "content": encoded(model_packet)}],
                 "store": False, "max_output_tokens": 2000}
         payload = encoded(body).encode("utf-8")
         if len(payload) > 64_000:
@@ -163,6 +170,7 @@ class ExposureAssessor(FoundryAssessor):
         payload = self.prepare(packet)
         # Validate against the exact immutable snapshot sent to Foundry.
         snapshot = json.loads(json.loads(payload)["input"][0]["content"])
+        del snapshot["expectedGaps"], snapshot["expectedOutcome"]
         response = self._invoke(payload)
         try:
             output = response["output"]

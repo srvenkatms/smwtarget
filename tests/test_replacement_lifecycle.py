@@ -778,6 +778,7 @@ def test_demo_adoption_records_only_known_cloud_only_changes(monkeypatch):
     from types import SimpleNamespace
     changes = ["config/demo-cyber-reviewers.json", "infra/cyber-impact-agent.bicep",
                "infra/monitoring-services.bicep",
+               "infra/monitoring-model-deployment.bicep", "infra/monitoring-model-update.bicep",
                "infra/security-detections.bicep", "infra/workspace.bicep"]
     monkeypatch.setattr(recovery.subprocess, "run",
                         lambda *args, **kwargs: SimpleNamespace(stdout="\n".join(changes)))

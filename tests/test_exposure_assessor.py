@@ -60,11 +60,43 @@ def test_exact_followup_packet_pinned_tool_free_and_nonmutating():
     assert body["agent_reference"] == {
         "type": "agent_reference", "name": "target-exposure-assessor", "version": "2"}
     assert body["store"] is False and "tools" not in body
-    assert json.loads(body["input"][0]["content"]) == value
+    sent = json.loads(body["input"][0]["content"])
+    assert sent == {**value, "expectedGaps": result["gaps"], "expectedOutcome": result["outcome"]}
     definition = json.loads((Path(__file__).resolve().parents[1] /
                              "config" / "exposure-assessor-agent.json").read_text())
     assert definition["definition"]["tools"] == []
     assert definition["definition"]["text"]["format"]["strict"] is True
+
+
+def test_server_supplies_exact_mixed_gaps_and_missing_evidence_conclusion():
+    value = packet()
+    value["coverage"][0]["during"] = {
+        "method": "cadence-bounded-bracketing", "complete": False,
+        "nominalCadenceSeconds": 10, "maximumGapSeconds": 30,
+        "inPhaseSampleCount": 1, "bracketingEventIds": [FOREIGN, EVENT],
+        "interpolated": False}
+    value["coverage"] = [record for record in value["coverage"] if record["family"] != "windows"]
+    value["coverage"][-1]["lateIngestedRecords"] = 1
+    result = candidate(value)
+    assessor, calls = model(result)
+    assert assessor.evaluate(value) == result
+    sent = json.loads(calls[0]["input"][0]["content"])
+    assert sent["coverage"] == value["coverage"]
+    assert sent["expectedOutcome"] == "needs-evidence"
+    assert sent["expectedGaps"] == [
+        {"family": "process", "reason": "continuity-unverified", "evidenceIds": [EVENT]},
+        {"family": "windows", "reason": "missing-coverage", "evidenceIds": []},
+        {"family": "vpn", "reason": "late-ingestion", "evidenceIds": []}]
+
+
+@pytest.mark.parametrize("key", ["expectedGaps", "expectedOutcome"])
+def test_callers_cannot_supply_the_servers_expected_result(key):
+    value = packet()
+    value[key] = [] if key == "expectedGaps" else "no-gap-observed"
+    assessor, calls = model(candidate(value))
+    with pytest.raises(ValueError):
+        assessor.evaluate(value)
+    assert calls == []
 
 
 @pytest.mark.parametrize("reason", ["unavailable", "unauthorized", "truncated",

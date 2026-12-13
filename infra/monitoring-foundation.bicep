@@ -8,7 +8,7 @@ param cosmosAccountName string
 param deployModel bool = false
 param deployAgent bool = false
 @minValue(1)
-@maxValue(10)
+@maxValue(50)
 param modelCapacity int = 1
 var target = loadJsonContent('../config/environment.json')
 var approved = monitoringApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId

@@ -28,14 +28,11 @@ resource project 'Microsoft.CognitiveServices/accounts/projects@2025-06-01' = {
   identity: { type: 'SystemAssigned' }
   properties: { displayName: 'Target Monitoring', description: 'Read-only, source-grounded simulated water utility monitoring.' }
 }
-resource model 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = if (deployModel) {
-  parent: account
-  name: 'target-monitoring-mini'
-  sku: { name: 'GlobalStandard', capacity: modelCapacity }
-  properties: {
-    model: { format: 'OpenAI', name: 'gpt-4.1-mini', version: '2025-04-14' }
-    versionUpgradeOption: 'NoAutoUpgrade'
-    raiPolicyName: 'Microsoft.DefaultV2'
+module model 'monitoring-model-deployment.bicep' = if (deployModel) {
+  name: 'target-monitoring-model'
+  params: {
+    accountName: account.name
+    modelCapacity: modelCapacity
   }
   dependsOn: [project]
 }

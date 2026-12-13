@@ -6,7 +6,7 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
-**New coding increment - automatic UC-01 integration (not deployed):**
+**December 13 automatic UC-01 integration - deployed, not activated:**
 the explicit bounded runtime connects Monitoring triage to immediate
 security-only Coach guidance; historical plant analysis waits for the actual
 five-minute after-window, then separate Coordinator and Exposure advisory
@@ -14,16 +14,39 @@ models run. Original work is excluded by the activation window; model
 reservations, budgets, stale suppression and unknown-call holds are durable.
 Automatic advice does not perform human acknowledgement, approval or actions.
 See [integration and activation contract](docs/evidence-portal.md#automatic-failed-sign-in-demo-integration).
-The user's current first part is coding/unit testing; deployment/live acceptance
-is a separate second part. Earlier dated checkpoints below remain historical.
+Source `557f64f54580646dd1ab07189657b20067472a44` passed the full offline suites
+and [exact-source CI](https://github.com/srvenkatms/smwtarget/actions/runs/49158653259),
+including OpenPLC, and is deployed as ready revision
+`ca-swutgt-evidence--0000027`. Coach/Coordinator/Exposure definitions were
+reconciled as versions 2/2/1. Background workers and notifications remain off.
+Four real-provider synthetic contracts passed; Exposure rejected a response
+whose gaps differed from exact historical coverage. This is not live case,
+approved-procedure or recipient-delivery acceptance. Earlier dated checkpoints
+below remain historical.
 
-**Approved procedure management (source only):** an opt-in administration panel
+**Model capacity and Exposure correction:** the five sequential definitions
+share one GPT-4.1-mini deployment. Direct testing exposed its 10,000-TPM
+limit. The guarded [model-only update](infra/monitoring-model-update.bicep)
+changed only its GlobalStandard capacity to 50 (50,000 TPM, 50 RPM), within
+the verified West US 3 quota; model/version, content policy, app settings,
+identities and network were unchanged. The full foundation and narrow update
+reuse the same pinned [model declaration](infra/monitoring-model-deployment.bicep).
+Capacity is a pay-per-token rate allocation, not provisioned-throughput
+purchase or a spend cap; daily call limits remain separate. Preflight actual
+shared quota and measured packet/token requirements before choosing capacity
+for another environment. Do not blindly replay rejected or unknown cases.
+Exposure now receives server-computed expected gaps/outcome and must preserve
+them exactly; all original citation and consistency checks remain. This
+correction requires the matching new application image and immutable
+definition pin; the preceding synthetic rejection remains recorded.
+
+**Approved procedure management (deployed; real publication not accepted):** an opt-in administration panel
 accepts complete UTF-8 text/Markdown, requires a different human reviewer, and
 publishes an exact immutable Blob version. Upload, review and publication have
 separate explicit permissions. Unknown publication outcomes are held for
 read-only reconciliation, never automatically retried. Only confirmed versions
 explicitly linked through published utility settings can reach Coach. No live
-procedure, deployment, grant or activation was performed.
+procedure approval or publication acceptance is claimed.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
 **Operator Coach first slice (source only):** independently pinned procedure
