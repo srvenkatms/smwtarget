@@ -54,6 +54,9 @@ def historical_packet(handoff, joined, evidence, now):
                "nativeReport": packet.get("reportMarkdown"), "limitations": LIMITATIONS}
     if "sourceFinding" in packet:
         request["sourceFinding"] = deepcopy(packet["sourceFinding"])
+        if "utilityIQ" in joined:
+            request["utilityIQ"] = deepcopy(joined["utilityIQ"])
+            request["operatorGuidance"] = deepcopy(joined["operatorGuidance"])
     gaps = request["gaps"]
     if not now - timedelta(days=30) <= start < first < last < end <= now:
         gaps.append("historical-window-not-yet-available-or-outside-lookback")

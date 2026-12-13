@@ -1337,7 +1337,8 @@ a model. Otherwise the explicitly labeled `deterministic-configured-limits`
 method checks monitored limits, cites before/during/after readings and audit
 plus available security evidence. It is not AI/agent reasoning, a complete
 security investigation, proof of no impact, or cyber-causal attribution.
-No paid model reservation/call or Perception report/review is substituted.
+This default historical path makes no paid model reservation/call and does not
+substitute a Perception report/review. The optional agentic path is described below.
 
 Only exact-version procedure references in that published configuration are
 retrieved through existing approved knowledge pins. The case retains actual
@@ -1359,6 +1360,42 @@ An optional `failedSignInWindow: {"start": "<UTC>", "end": "<UTC>"}` restricts
 admission to that exact historical window (maximum ten minutes, within thirty
 days) and at most one finding. Without it, an enabled worker polls the previous
 ten minutes and deduplicates overlapping five-minute findings.
+
+##### Grounded agentic historical follow-up
+
+The optional `failedSignInAssessmentMode` defaults to
+`deterministic-configured-limits`. Selecting `pinned-foundry-agent` requires a
+positive `failedSignInConfigurationVersion`, an exact immutable
+`target-cyber-impact` `agentVersion` and the existing pinned Monitoring assessor.
+The existing `enabled` and independent `notificationsEnabled` gates still apply.
+No new agent platform, query service, UI or recipient override is introduced.
+
+Admission binds the follow-up mode, agent version and complete reviewed static
+Utility IQ/procedure snapshot. The existing worker supplies the original finding,
+unchanged before/during/after process, HMI, collection-health and selected
+host/network evidence. It does not read current telemetry as historical context.
+The server validates cited outcomes against actual observations and configured
+limits. Missing/sparse/truncated/unauthorized historical evidence remains a
+deterministic insufficient-evidence result **without invoking the follow-up
+agent**. The original subsecond incident's missing process observation remains
+an evidence gap.
+
+Only approved exact-version procedure text can enter the model packet or retained
+guidance; missing/unapproved/over-budget guidance has explicit gaps, not substitute
+steps. Procedure references are not an authorized response plan or equipment
+actions. The result retains evidence, Utility IQ provenance, procedure references
+and snapshot hash. Changed agent/context/procedure bindings suppress results and
+final delivery, including changes during a call or before sending. The existing
+shared daily budget, durable reservation, lease and unknown-call holds apply;
+there is no automatic paid retry or deterministic fallback after an uncertain call.
+Existing deterministic tasks are not retroactively upgraded or charged.
+
+This is **source-only**. An approved rollout must reconcile the updated
+`config/cyber-impact-agent.json`, pin the returned immutable version and deploy
+the application before separately enabling bounded execution. Do not relabel old
+results, reset unknown notification attempts or roll back to a worker that does
+not understand pending agentic tasks. No worker activation, live model request,
+email, native-report change or site startup was performed for this increment.
 
 `GET /cyber-review/api/utilities/utility-demo-001/failed-signins` requires existing
 utility view authority and never dispatches. `POST` to the same route requires

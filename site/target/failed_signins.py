@@ -243,10 +243,23 @@ class FailedSignInFlow:
                 continue
             try:
                 offer = owner.review.configuration(case["configurationVersion"])
+                joined = None
+                mode = owner.failed_signin_assessment_mode
+                if mode == "pinned-foundry-agent":
+                    joined = owner.review.context.read_followup_context(UTILITY, case["configurationVersion"])
+                elif owner.monitoring_assessor is not None:
+                    joined = owner.review.context.read_signal_context(UTILITY, case["configurationVersion"])
                 if (owner.monitoring_assessor is not None
-                        and configuration_digest(owner.review.context.read_signal_context(
-                            UTILITY, case["configurationVersion"])) != case["monitoringAssessment"]["bindingSha256"]):
+                        and configuration_digest({key: value for key, value in joined.items()
+                                                  if key != "operatorGuidance"})
+                        != case["monitoringAssessment"]["bindingSha256"]):
                     raise CyberReviewDenied("Monitoring Agent context binding changed before plant assessment")
+                followup = {"assessmentMode": mode}
+                if mode == "pinned-foundry-agent":
+                    if owner.assessor is None or owner.monitoring_assessor is None:
+                        raise CyberReviewDenied("Pinned signal and follow-up agents are both required")
+                    followup.update(agentVersion=owner.assessor.agent_version,
+                                    followupContextSha256=configuration_digest(joined))
                 binding = {key: value for key, value in offer.items() if key not in ("utilityId", "assets")}
                 packet = {"activityStart": case["sourceFinding"]["activityStart"],
                           "activityEnd": case["sourceFinding"]["activityEnd"],
@@ -279,7 +292,7 @@ class FailedSignInFlow:
                     "id": task_id, "kind": KIND, "caseId": case["id"], "reportVersion": None,
                     "packetSha256": digest, "sourceBindingSha256": configuration_digest(binding), "binding": binding,
                     "dispatchedAt": owner.clock().isoformat(), "status": "pending", "attempts": 0,
-                    "lease": None, "reservation": None, "result": None, "error": None,
+                    "lease": None, "reservation": None, "result": None, "error": None, **followup,
                 }
             try:
                 owner.store.mutate(UTILITY, enqueue)
@@ -303,6 +316,16 @@ class FailedSignInFlow:
                 or configuration_digest(current_binding) != task["sourceBindingSha256"]
                 or configuration_digest(packet) != task["packetSha256"]):
             raise CyberReviewDenied("Audit-derived finding or published context binding changed")
+        if task.get("assessmentMode") == "pinned-foundry-agent":
+            try:
+                context_hash = configuration_digest(owner.review.context.read_followup_context(
+                    UTILITY, case["configurationVersion"]))
+            except EXPECTED_FAILURES as error:
+                raise CyberReviewDenied("Follow-up context/procedures cannot be revalidated") from error
+            if (owner.failed_signin_assessment_mode != "pinned-foundry-agent"
+                    or owner.assessor is None or owner.assessor.agent_version != task["agentVersion"]
+                    or context_hash != task["followupContextSha256"]):
+                raise CyberReviewDenied("Pinned follow-up agent or reviewed context/procedures changed")
         return {"caseId": case["id"], "reportVersion": None, "packet": deepcopy(packet),
                 "handoff": {"packetSha256": task["packetSha256"]}}
 

@@ -62,17 +62,28 @@ class MonitoringContext:
         """Join reviewed static Utility IQ context without substituting current telemetry."""
         return self._read(utility, selected_version, include_evidence=False, include_signal_context=True)
 
+    def read_followup_context(self, utility, selected_version):
+        joined = self.read_signal_context(utility, selected_version)
+        iq = joined["utilityIQ"]
+        joined["operatorGuidance"] = self.guidance_snapshot(
+            iq["knowledge"], iq["knowledgeStatus"], iq["sourceErrors"])
+        return joined
+
     def operator_guidance(self, utility, selected_version):
         joined = self.read_binding(utility, selected_version)
         if joined["context"]["approvalVerified"] is not True:
             raise ContextUnavailable("Reviewed context is required for operator procedure references")
         errors = []
         documents, status = self._knowledge(joined["configuration"]["configuration"], errors)
+        return self.guidance_snapshot(documents, status, errors)
+
+    @staticmethod
+    def guidance_snapshot(documents, status, errors):
         if len(encoded(documents).encode()) > 32_000:
             return {"status": "over-budget", "documents": [], "gaps": ["guidance-budget-exceeded-no-truncation"]}
         if status == "not-required":
             status, errors = "not-configured", ["no-published-operator-procedure-references"]
-        return {"status": status, "documents": documents, "gaps": errors,
+        return {"status": status, "documents": deepcopy(documents), "gaps": list(errors),
                 "limitations": ["Version-pinned utility procedures are references, not an incident-specific authorized action plan.",
                                 "Unavailable/unapproved procedures have no substitute steps. Equipment actions remain human-operated."]}
 

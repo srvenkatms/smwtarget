@@ -20,16 +20,22 @@ def approval_digest(handoff):
 
 class CyberImpact:
     def __init__(self, store, review, evidence, assessor, *, enabled=False,
-                 notifications_enabled=False, clock=None):
+                 notifications_enabled=False, clock=None,
+                 failed_signin_assessment_mode="deterministic-configured-limits"):
         if store.document_id != "cyber-impact" or type(enabled) is not bool or type(notifications_enabled) is not bool:
             raise ValueError("An isolated, explicitly enabled cyber-impact runtime is required")
         if notifications_enabled and not enabled:
             raise ValueError("Notifications cannot activate a disabled cyber-impact runtime")
+        if failed_signin_assessment_mode not in ("deterministic-configured-limits", "pinned-foundry-agent"):
+            raise ValueError("Unsupported failed-login assessment mode")
+        if enabled and failed_signin_assessment_mode == "pinned-foundry-agent" and assessor is None:
+            raise ValueError("Agentic follow-up requires a pinned impact assessor; no deterministic fallback")
         self.store, self.review, self.evidence, self.assessor = store, review, evidence, assessor
         self.enabled, self.notifications_enabled = enabled, notifications_enabled
         self.initial_router = None
         self.failed_signins = None
         self.monitoring_assessor = None
+        self.failed_signin_assessment_mode = failed_signin_assessment_mode
         self.utility = UTILITY
         selected_clock = clock or (lambda: datetime.now(timezone.utc))
         self.clock = lambda: _now(selected_clock())
@@ -139,7 +145,9 @@ class CyberImpact:
         now, token = self.clock(), str(uuid.uuid4())
         def claim(document):
             for task in document["tasks"].values():
-                if (task["status"] == "pending" and task.get("kind") != "hmi-failed-signins"
+                if (task["status"] == "pending"
+                        and (task.get("kind") != "hmi-failed-signins"
+                             or task.get("assessmentMode") == "pinned-foundry-agent")
                         and self.assessor is None):
                     task.update(status="held", error="report-assessor-not-configured")
                 if task["status"] == "running" and utc(task["lease"]["until"]) <= now:
@@ -158,15 +166,21 @@ class CyberImpact:
             return {"status": "idle"}
         task_id = task["id"]
         try:
+            failed_signins = task.get("kind") == "hmi-failed-signins"
+            agentic_followup = failed_signins and task.get("assessmentMode") == "pinned-foundry-agent"
             handoff = self._current(task)
-            joined = self.review.context.read_binding(UTILITY, handoff["packet"]["configurationVersion"])
+            read_context = (self.review.context.read_followup_context if agentic_followup
+                            else self.review.context.read_binding)
+            joined = read_context(UTILITY, handoff["packet"]["configurationVersion"])
+            if agentic_followup and configuration_digest(joined) != task["followupContextSha256"]:
+                raise CyberReviewDenied("Follow-up snapshot differs from its admitted context binding")
             request = historical_packet(handoff, joined, self.evidence, self.clock())
             self._current(task)
             if request["gaps"]:
                 result = {"outcome": "insufficient-evidence", "severity": "low", "evidenceIds": [],
                           "summary": "Historical assessment is insufficient: " + "; ".join(request["gaps"])}
                 result["summary"] = result["summary"][:2000]
-            elif task.get("kind") == "hmi-failed-signins":
+            elif failed_signins and not agentic_followup:
                 from .failed_signins import deterministic_assessment
                 result = deterministic_assessment(request)
             else:
@@ -187,23 +201,23 @@ class CyberImpact:
                 self._current(task)
                 result = validate_result(self.assessor.evaluate(request), request)
             result = validate_result(result, request)
-            guidance = (self.review.context.operator_guidance(UTILITY, task["binding"]["configurationVersion"])
-                        if task.get("kind") == "hmi-failed-signins" else None)
+            guidance = (joined["operatorGuidance"] if agentic_followup else
+                        self.review.context.operator_guidance(UTILITY, task["binding"]["configurationVersion"])
+                        if failed_signins else None)
             self._current(task)
             finished = self.clock()
+            used_agent = not request["gaps"] and (not failed_signins or agentic_followup)
+            method = ("historical-evidence-gate-no-model" if request["gaps"] else
+                      "pinned-foundry-agent" if used_agent else "deterministic-configured-limits")
             def commit(document):
                 current = document["tasks"][task_id]
                 if not self._owns(current, token, finished):
                     return
                 current.update(status="completed", lease=None, completedAt=finished.isoformat(),
                                result={**result, "retrievedAt": request["retrievedAt"],
-                                       "assessmentMethod": "historical-evidence-gate-no-model" if request["gaps"]
-                                       else "deterministic-configured-limits" if task.get("kind") == "hmi-failed-signins"
-                                       else "pinned-foundry-agent",
-                                       "agentName": None if request["gaps"] or task.get("kind") == "hmi-failed-signins"
-                                       else "target-cyber-impact",
-                                       "agentVersion": None if request["gaps"] or task.get("kind") == "hmi-failed-signins"
-                                       else getattr(self.assessor, "agent_version", None),
+                                       "assessmentMethod": method,
+                                       "agentName": "target-cyber-impact" if used_agent else None,
+                                       "agentVersion": getattr(self.assessor, "agent_version", None) if used_agent else None,
                                        "windows": request["windows"], "coverage": request["coverage"],
                                        "gaps": request["gaps"], "limitations": LIMITATIONS,
                                        "binding": request["binding"],
@@ -212,6 +226,9 @@ class CyberImpact:
                                        "evidence": {key: request.get(key, []) for key in EVIDENCE_FAMILIES}})
                 if guidance is not None:
                     current["result"].update(sourceFinding=request["sourceFinding"], operatorGuidance=guidance)
+                if agentic_followup:
+                    current["result"].update(utilityIQ=request["utilityIQ"],
+                                             followupContextSha256=task["followupContextSha256"])
                 if self.notifications_enabled:
                     message_id = "impact-" + uuid.uuid5(uuid.NAMESPACE_URL, task_id).hex
                     document["notifications"][message_id] = {

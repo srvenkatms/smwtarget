@@ -20,13 +20,19 @@ class CyberImpactRuntime:
                     "emailEndpoint", "senderAddress", "recipient"}
         if (not isinstance(configuration, dict)
                 or not expected <= set(configuration)
-                or set(configuration) - expected - {"failedSignInConfigurationVersion", "failedSignInWindow"}
+                or set(configuration) - expected - {
+                    "failedSignInConfigurationVersion", "failedSignInWindow", "failedSignInAssessmentMode"}
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["notificationsEnabled"]) is not bool
                 or configuration["recipient"] != RECIPIENT
                 or configuration["notificationsEnabled"] and not configuration["enabled"]):
             raise ValueError("Exact explicit cyber-impact runtime and separate notification enablement required")
         selected_version = configuration.get("failedSignInConfigurationVersion", 0)
+        assessment_mode = configuration.get("failedSignInAssessmentMode", "deterministic-configured-limits")
+        if assessment_mode not in ("deterministic-configured-limits", "pinned-foundry-agent"):
+            raise ValueError("An explicit supported failed-login assessment mode is required")
+        if assessment_mode == "pinned-foundry-agent" and (not selected_version or not configuration["agentVersion"]):
+            raise ValueError("Agentic failed-login follow-up requires a published policy and pinned impact agent")
         if type(selected_version) is not int or not 0 <= selected_version <= 2_147_483_647:
             raise ValueError("An explicit published version or zero-disabled UC-01 admission is required")
         if configuration["enabled"] and selected_version and monitoring_assessor is None:
@@ -52,7 +58,8 @@ class CyberImpactRuntime:
                                          sender_address=configuration["senderAddress"], recipient=RECIPIENT)
         self.sender = sender
         self.workflow = CyberImpact(store, review, evidence, assessor, enabled=self.enabled,
-                                   notifications_enabled=configuration["notificationsEnabled"], clock=self.clock)
+                                   notifications_enabled=configuration["notificationsEnabled"], clock=self.clock,
+                                   failed_signin_assessment_mode=assessment_mode)
         self.workflow.monitoring_assessor = monitoring_assessor
         if selected_version:
             from .failed_signins import FailedSignInFlow

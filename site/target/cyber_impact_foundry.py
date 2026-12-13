@@ -3,9 +3,10 @@ import json
 
 from .case_handoff import unique_fields
 from .cyber_impact_contract import validate_result
-from .evidence import UTILITY, invalid_constant
+from .evidence import UTILITY, invalid_constant, utc
+from .monitoring_context import MonitoringContext
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
-from .utility_config import encoded
+from .utility_config import configuration_digest, encoded
 
 
 class CyberImpactAssessor(FoundryAssessor):
@@ -13,6 +14,32 @@ class CyberImpactAssessor(FoundryAssessor):
         if (request["utilityId"] != UTILITY or request["binding"]["workspaceId"] != self.workspace
                 or request["gaps"]):
             raise ValueError("Incomplete historical evidence must not invoke a paid agent")
+        if "sourceFinding" in request:
+            iq, binding, finding = request["utilityIQ"], request["binding"], request["sourceFinding"]
+            if (request["nativeReport"] is not None or finding["kind"] != "hmi-failed-signins"
+                    or finding["utilityId"] != UTILITY or finding["workspaceId"] != self.workspace
+                    or any(finding[key] != request[key] for key in ("activityStart", "activityEnd"))
+                    or iq["utilityId"] != UTILITY or iq["workspaceId"] != self.workspace
+                    or iq["approvalVerified"] is not True
+                    or iq["configurationVersion"] != binding["configurationVersion"]
+                    or iq["configurationSha256"] != binding["configurationSha256"]
+                    or iq["context"]["utilityId"] != UTILITY or iq["context"]["status"] != "approved"
+                    or iq["context"]["version"] != binding["contextVersion"]
+                    or iq["contentSha256"] != binding["contextSha256"]
+                    or configuration_digest(iq["context"]) != binding["contextSha256"]
+                    or utc(iq["context"]["validFrom"]) > utc(request["windows"]["before"][0])
+                    or request["operatorGuidance"] != MonitoringContext.guidance_snapshot(
+                        iq["knowledge"], iq["knowledgeStatus"], iq["sourceErrors"])):
+                raise ValueError("Owned historical finding and reviewed Utility IQ/procedure binding required")
+            for entry in iq["knowledge"]:
+                document = entry["document"]
+                if entry["status"] == "available":
+                    if (document is None or document["utilityId"] != UTILITY
+                            or document["approvalVerified"] is not True
+                            or any(document[key] != entry[key] for key in ("documentId", "version"))):
+                        raise ValueError("Only approved exact-version utility procedures may reach the agent")
+                elif document is not None:
+                    raise ValueError("Unavailable or unapproved procedure content must not reach the agent")
         body = {"agent_reference": {"type": "agent_reference", "name": "target-cyber-impact",
                                      "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(request)}],

@@ -26,6 +26,17 @@ The pinned definition and original case/report documents remain unchanged.
 No emails were sent or workers/site VMs started. Full notification-flow
 acceptance remains separate from this successful live interpretation test.
 
+**Grounded historical follow-up, source only:** UC-01 can now explicitly opt
+into the existing pinned `target-cyber-impact` agent after signal interpretation.
+It receives unchanged historical evidence, reviewed Utility IQ and approved
+versioned procedure references, or explicit guidance gaps. Missing historical
+evidence still produces insufficient evidence without a model call. Agent,
+context or procedure changes suppress stale results; unknown calls are not
+retried or replaced with a deterministic verdict. Existing tasks/defaults stay
+deterministic. This change does not deploy the updated agent/application,
+activate workers or send emails.
+See [opt-in configuration](docs/evidence-portal.md#grounded-agentic-historical-follow-up).
+
 **Utility IQ enrichment deployed:** Monitoring signal intake now joins the
 full reviewed asset graph/tag mappings, context provenance and effective time,
 and only the utility's published, exact-version procedure references. The

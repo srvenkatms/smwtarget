@@ -6,6 +6,14 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
+**Current coding increment - grounded follow-up (source only):** UC-01 now has
+an explicit opt-in pinned historical agent using the existing durable worker,
+unchanged evidence windows, reviewed Utility IQ and approved procedure references.
+Missing historical readings still gate out model calls; changed bindings and
+unknown calls cannot produce a fallback verdict. Existing deterministic tasks
+stay unchanged. Deployment, activation and live acceptance remain separate.
+See [configuration and safeguards](docs/evidence-portal.md#grounded-agentic-historical-follow-up).
+
 **December 12 application integration deployed:** ready revision
 `ca-swutgt-evidence--0000020`, source
 `07c6e637d68e905edd1051e8a73cbdd10680d1e6`, now
@@ -41,7 +49,7 @@ This report-independent continuation is source-only, not yet accepted live.
 | 2. Controlled trigger | Five failed sign-ins to the demo HMI from one reported address within five minutes; no password guessing or control changes | Five distinct failed-login audit records in Log Analytics |
 | 3. Security detection | Validate the existing failed-login pattern from the approved HMI reader; existing Sentinel detection remains separate | Original event IDs, explicitly audit-derived case and initial email receipt; no claim of a new native Sentinel incident read |
 | 4. Bound context | Use published utility settings and reviewed HMI-to-monitored-asset relationships | Pinned configuration/context versions and hashes; initial notification does not wait for this read |
-| 5. Plant-context assessment | Read the same historical process/audit/health and selected host/network sources; evaluate configured limits without a model | Cited limit-anomaly/no-observed-limit-anomaly result, or explicit insufficient evidence; no causal claim |
+| 5. Plant-context assessment | Read the same historical process/audit/health and selected host/network sources; explicit opt-in pinned agent or existing deterministic limits | Server-validated historical citations and outcomes, or explicit insufficient evidence without a model call; no causal claim |
 | 6. Operator references | Retrieve only the published exact-version procedures allowed by existing knowledge pins | Actual approved procedure text/provenance, or explicit unavailable/not-configured status; no invented response plan |
 | 7. Final communication | Show the linked security and operational findings and notify the operator | Case view and received impact-summary email |
 
