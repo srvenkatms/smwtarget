@@ -10,8 +10,10 @@ This document does not deploy rules, enable agents or change plant thresholds.
 selection now produces a cited review checklist on existing UC-01 cases. The
 server attaches complete approved documents, not generated operating commands.
 Missing evidence/procedures avoid a model call; durable reservations, binding
-checks and read-only case rendering keep failures/staleness explicit. Separate
-coaching state does not acknowledge, resolve or operate anything.
+checks and case GET rendering keep failures/staleness explicit. A separate
+explicit `coach` grant permits human acknowledgement and reversible procedure
+review tracking with actor/time audit and fresh guidance/progress bindings.
+This does not verify execution, resolve incidents or operate equipment.
 See [Coach scope and configuration](docs/evidence-portal.md#case-based-operator-coach).
 
 **Current coding increment - grounded follow-up (source only):** UC-01 now has

@@ -3,15 +3,16 @@ from copy import deepcopy
 from datetime import timedelta
 import json
 import logging
+import re
 import uuid
 
-from .case_handoff import unique_fields
-from .cyber_review import CyberReviewDenied
+from .case_handoff import canonical_guid, unique_fields
+from .cyber_review import CyberReviewConflict, CyberReviewDenied, CyberReviewNotFound
 from .evidence import UTILITY, invalid_constant, utc
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
-from .monitoring_state import DAILY_ASSESSMENT_LIMIT, MAX_BACKLOG
+from .monitoring_state import DAILY_ASSESSMENT_LIMIT, MAX_BACKLOG, WorkflowCapacity
 from .monitoring_workflow import EXPECTED_FAILURES
-from .utility_config import configuration_digest, encoded
+from .utility_config import configuration_digest, encoded, integer
 
 LOG = logging.getLogger(__name__)
 LIMITATIONS = [
@@ -19,6 +20,15 @@ LIMITATIONS = [
     "Read each complete approved procedure, including warnings and prerequisites, with an authorized operator.",
     "Historical findings do not establish current plant safety, cyber causation or equipment actions.",
 ]
+
+
+def coaching_digest(record):
+    return configuration_digest({key: record[key] for key in (
+        "agentName", "agentVersion", "inputSha256", "resultSha256", "result")})
+
+
+def empty_progress():
+    return {"revision": 0, "acknowledgement": None, "steps": {}, "audit": []}
 
 
 def guidance_gaps(packet):
@@ -156,7 +166,72 @@ class OperatorCoach:
                 self._current(task["id"], record)
             except EXPECTED_FAILURES:
                 record.update(result=None, visibility="stale-coaching-result-suppressed")
+        if record.get("result") and record["status"] == "completed":
+            record["coachingSha256"] = coaching_digest(record)
+            record.setdefault("progress", empty_progress())
+        if record.get("visibility"):
+            record.pop("progress", None)
         return record
+
+    def record_action(self, case_id, actor, expected_revision, coaching_sha256, *, step=None, reviewed=None):
+        canonical_guid(case_id)
+        canonical_guid(actor)
+        integer(expected_revision, 0, 2_147_483_647)
+        if not isinstance(coaching_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", coaching_sha256):
+            raise ValueError("An exact Coach guidance hash is required")
+        if step is None:
+            if reviewed is not None:
+                raise ValueError("Acknowledgement does not set checklist progress")
+        else:
+            integer(step, 1, 8)
+            if type(reviewed) is not bool:
+                raise ValueError("An explicit procedure-review state is required")
+
+        def save(document):
+            case = document["cases"].get(case_id)
+            if not case or case.get("sourceKind") != "hmi-failed-signins":
+                raise CyberReviewNotFound("The audit-derived Coach case does not exist")
+            task = document["tasks"].get(case["taskId"])
+            record = task.get("operatorCoaching") if task else None
+            if (not task or task["caseId"] != case_id or task["kind"] != "hmi-failed-signins"
+                    or not record or record["status"] != "completed"
+                    or not isinstance(record.get("result"), dict)
+                    or record["result"].get("outcome") != "guidance"):
+                raise CyberReviewDenied("Current completed Coach guidance is required")
+            if coaching_digest(record) != coaching_sha256:
+                raise CyberReviewConflict("Coach guidance changed; reload before recording an action")
+            self._current(task["id"], record)
+            progress = record.setdefault("progress", empty_progress())
+            if progress["revision"] != expected_revision:
+                raise CyberReviewConflict("Coach progress changed; reload before recording an action")
+            if len(progress["audit"]) >= 32:
+                raise WorkflowCapacity("Coach action history is full; nothing was evicted")
+            now = self.impact.clock().isoformat()
+            receipt = {"actor": actor, "at": now}
+            if step is None:
+                if progress["acknowledgement"] is not None:
+                    raise CyberReviewConflict("This guidance has already been acknowledged")
+                progress["acknowledgement"] = receipt
+                action = {"action": "acknowledge"}
+            else:
+                checklist = record["result"]["checklist"]
+                if step > len(checklist) or checklist[step - 1]["step"] != step:
+                    raise ValueError("Select an exact step from this Coach checklist")
+                if progress["acknowledgement"] is None:
+                    raise CyberReviewDenied("Acknowledge this guidance before recording procedure review")
+                if progress["steps"].get(str(step), {}).get("reviewed", False) == reviewed:
+                    raise CyberReviewConflict("The selected step already has this review state")
+                progress["steps"][str(step)] = {**receipt, "reviewed": reviewed}
+                action = {"action": "review-step" if reviewed else "reopen-step", "step": step}
+            progress["revision"] += 1
+            progress["audit"].append({**action, **receipt, "coachingSha256": coaching_sha256})
+
+        saved = self.impact.store.mutate(UTILITY, save)
+        case = saved["cases"][case_id]
+        status = self.public_status(saved["tasks"][case["taskId"]])
+        if status.get("visibility"):
+            raise CyberReviewConflict("Coach context changed; reload to inspect the recorded action")
+        return {"utilityId": UTILITY, "caseId": case_id, "operatorCoaching": status}
 
     def tick(self):
         owner = self.impact

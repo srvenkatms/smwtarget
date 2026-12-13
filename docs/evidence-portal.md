@@ -1438,7 +1438,8 @@ Optional cyber-impact runtime settings are `operatorCoachEnabled` (default
 Activation also requires the existing enabled UC-01 runtime and selected
 published policy. Coach work runs after existing assessment delivery processing,
 so initial and historical notifications do not wait for coaching. It sends no
-additional email and cannot acknowledge/resolve cases or control equipment.
+additional email and cannot automatically acknowledge/resolve cases or control
+equipment.
 
 The existing utility-scoped assessment task retains separate `operatorCoaching`
 state, input/result hashes, pinned version and single-call reservation. The
@@ -1446,8 +1447,44 @@ shared daily budget and bounded concurrent-work limit apply. Unknown/interrupted
 calls are held without automatic retry or fallback; admission failures are
 explicitly unavailable, not fabricated guidance. Changed assessment, agent,
 context or procedure bindings suppress stale results, including changes during
-calls and subsequent readback. The existing read-only case API/dashboard shows
+calls and subsequent readback. The existing case GET API/dashboard shows
 the status and literal approved content; GET never starts or queues coaching.
+
+###### Operator acknowledgement and procedure-review tracking
+
+The source-only case dashboard also supports deliberate human acknowledgement
+and reversible procedure-review checkboxes. Existing `view`, `submit`, `review`
+and `review-own` permissions do **not** grant this authority. An explicit
+utility-scoped `coach` permission in `cyberReviewAssignments` is required; no
+live assignment or Azure role is added by this implementation.
+
+Both POST routes live under
+`/cyber-review/api/utilities/utility-demo-001/cases/<caseId>/operator-coaching/`:
+
+| Route | Exact JSON fields |
+|---|---|
+| `acknowledgement` | `expectedRevision`, `coachingSha256` |
+| `checklist` | `expectedRevision`, `coachingSha256`, `step`, `reviewed` |
+
+Use the guidance hash and progress revision returned by the existing UC-01 GET.
+Checklist steps are one-based; `reviewed` is a boolean, and acknowledgement must
+precede review tracking. Only current completed guidance with an actual
+checklist is actionable. Foreign cases, stale evidence/context/procedures/agent
+pins, held or unavailable guidance, and conflicting revisions are refused.
+The authenticated actor and server time are retained; callers cannot supply
+either identity or timestamp. The original acknowledgement is never replaced.
+Every review/reopen action is retained in a bounded 32-entry audit trail; a full
+history refuses another change rather than evicting provenance.
+
+State is stored separately as `operatorCoaching.progress` on the existing task,
+bound to the full guidance, historical result and immutable agent/context
+snapshot. The dashboard renders recorded actor/time and reviewed counts
+literally. After an uncertain mutation, it requires an explicit UC-01 reload
+without retrying or assuming failure. Stale guidance hides its progress.
+Marking every procedure reviewed is **not** verified procedure execution,
+incident resolution, an authorized response plan or a plant-safety verdict.
+These routes do not call a model, dispatch notifications, activate workers,
+change the source case/report or send equipment commands.
 
 Reconcile `config/operator-coach-agent.json` through the registered
 `infra/cyber-impact-agent.bicep` entry point with

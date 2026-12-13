@@ -4,8 +4,11 @@
 select and prioritize approved procedure references for an existing UC-01
 assessment. The case displays a cited review checklist with complete approved
 text, never AI-written equipment commands. Missing evidence/procedures, stale
-bindings and unknown calls remain explicit. It is opt-in and does not send
-emails, acknowledge/resolve cases or operate equipment.
+bindings and unknown calls remain explicit. Explicitly authorized operators can
+acknowledge the exact guidance and mark complete procedures reviewed or reopen
+them, with revision checks and actor/time audit history. These are human review
+records, not verified execution, case resolution or equipment control. The
+Coach is opt-in and sends no additional emails.
 See [Operator Coach configuration](docs/evidence-portal.md#case-based-operator-coach).
 
 **Current deployment checkpoint (December 12):** routing and Utility IQ

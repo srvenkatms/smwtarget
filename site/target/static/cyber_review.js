@@ -42,6 +42,7 @@ const CyberReviewPanel = (() => {
     const path = "/cyber-review/api/utilities/" + utility;
     let generation = 0, access = null, current = null, mapping = null, boxes = [], reportSource = null;
     let dirty = false, busy = false, reloadRequired = false, knownNew = false, impactEnabled = false, initialEnabled = false;
+    let coachButtons = [], coachUncertain = false;
     const note = message => { el("status").textContent = message; };
     const selectedId = () => {
       const id = el("case-id").value.trim();
@@ -51,6 +52,8 @@ const CyberReviewPanel = (() => {
     function buttons() {
       const permissions = access?.permissions || [];
       const latest = current?.versions.at(-1);
+      for (const {control, locked} of coachButtons)
+        control.disabled = busy || coachUncertain || locked || !access?.permissions.includes("coach");
       el("sign-in").hidden = !!access; el("sign-out").hidden = !access;
       el("open").disabled = !access || busy;
       el("failed-signins-load").disabled = !access || busy;
@@ -83,6 +86,7 @@ const CyberReviewPanel = (() => {
       for (const id of ["summary", "binding", "report", "handoff", "impact", "initial"]) el(id).textContent = "";
       el("failed-signins").textContent = "";
       el("failed-signins").replaceChildren();
+      coachButtons = []; coachUncertain = false;
       impactEnabled = initialEnabled = false;
       el("versions").replaceChildren(); el("audit").replaceChildren();
     }
@@ -161,7 +165,7 @@ const CyberReviewPanel = (() => {
         if (ticket !== generation) return;
         if (value.utilityId !== utility || !guid.test(value.actorId) || !Array.isArray(value.permissions)
             || !value.permissions.includes("view") || new Set(value.permissions).size !== value.permissions.length
-            || value.permissions.some(item => !["view", "submit", "review", "review-own"].includes(item)))
+            || value.permissions.some(item => !["view", "submit", "review", "review-own", "coach"].includes(item)))
           throw new Error("Invalid cyber-review assignment.");
         access = value; buttons();
         note(`Signed in for ${utility}. Actions: ${value.permissions.join(", ")}. Load an actual case GUID first.`);
@@ -332,15 +336,53 @@ const CyberReviewPanel = (() => {
       el("initial").textContent = JSON.stringify(value, null, 2);
       note("Initial security email status loaded. No report, historical assessment or recipient delivery is implied.");
     }
-    el("failed-signins-load").addEventListener("click", () => run(async active => {
-      const value = await api(`${path}/failed-signins`);
+    function coachProgress(coaching) {
+      const progress = coaching.progress;
+      if (progress === undefined) return null;
+      const receipt = value => value && guid.test(value.actor) && Number.isFinite(Date.parse(value.at));
+      if (!hash.test(coaching.coachingSha256) || !progress
+          || !Number.isSafeInteger(progress.revision) || progress.revision < 0 || progress.revision > 32
+          || !Array.isArray(progress.audit) || progress.audit.length !== progress.revision
+          || progress.audit.some(entry => !receipt(entry) || entry.coachingSha256 !== coaching.coachingSha256)
+          || progress.acknowledgement !== null && !receipt(progress.acknowledgement)
+          || !progress.steps || Array.isArray(progress.steps) || typeof progress.steps !== "object"
+          || Object.entries(progress.steps).some(([step, entry]) => !/^[1-8]$/.test(step)
+            || Number(step) > coaching.result.checklist.length || !receipt(entry) || typeof entry.reviewed !== "boolean")
+          || !progress.acknowledgement && (progress.revision !== 0 || Object.keys(progress.steps).length))
+        throw new Error("Coach review progress differs from its bound guidance.");
+      return progress;
+    }
+    function coachChange(item, coaching, suffix, extra = {}) {
+      return run(async active => {
+        if (!access?.permissions.includes("coach") || coachUncertain)
+          throw new Error("Reload UC-01 cases and verify your Coach action grant first.");
+        try {
+          const value = await api(`${path}/cases/${item.id}/operator-coaching/${suffix}`, {
+            expectedRevision: coaching.progress.revision, coachingSha256: coaching.coachingSha256, ...extra,
+          });
+          if (value.utilityId !== utility || value.caseId !== item.id
+              || value.operatorCoaching?.coachingSha256 !== coaching.coachingSha256
+              || value.operatorCoaching?.progress?.revision !== coaching.progress.revision + 1)
+            throw new Error("Saved Coach action differs from the selected guidance.");
+          if (active()) {
+            const refreshed = await api(`${path}/failed-signins`);
+            if (active()) renderFailedSignins(refreshed);
+          }
+        } catch (error) {
+          if (active()) coachUncertain = true;
+          throw new Error(error.message + " Outcome is not assumed. Reload UC-01 cases before another Coach action.");
+        }
+      });
+    }
+    function renderFailedSignins(value) {
       if (value.utilityId !== utility || value.sourceKind !== "hmi-failed-signins"
           || typeof value.enabled !== "boolean" || typeof value.notificationsEnabled !== "boolean"
           || !Array.isArray(value.cases) || value.cases.length > 128
           || value.cases.some(item => item.utilityId !== utility || item.sourceKind !== "hmi-failed-signins"
             || !guid.test(item.id) || !hash.test(item.sourceEvidenceSha256)))
         throw new Error("UC-01 response differs from the owned audit-derived scope.");
-      if (active()) {
+      {
+        coachButtons = [];
         const view = el("failed-signins");
         view.replaceChildren(node("p", `Automatic UC-01 processing: ${value.enabled ? "enabled" : "paused"}. `
           + `Notifications: ${value.notificationsEnabled ? "enabled" : "paused"}.`));
@@ -394,9 +436,41 @@ const CyberReviewPanel = (() => {
               for (const gap of guidance.gaps || []) section.append(node("p", `Coaching gap: ${gap}`));
               if (guidance.outcome === "not-applicable")
                 section.append(node("p", "No applicable procedure selected. This is not a safety or no-action verdict."));
+              const progress = coachProgress(coaching);
+              if (progress && guidance.outcome === "guidance") {
+                if (guidance.checklist.some((step, index) => step.step !== index + 1))
+                  throw new Error("Coach review steps differ from the bound checklist.");
+                section.append(node("p", progress.acknowledgement
+                  ? `Guidance acknowledged by ${progress.acknowledgement.actor} at ${progress.acknowledgement.at}.`
+                  : "Guidance has not been acknowledged."));
+                if (access?.permissions.includes("coach")) {
+                  if (!progress.acknowledgement) {
+                    const control = node("button", "Acknowledge guidance");
+                    control.type = "button";
+                    control.addEventListener("click", () => coachChange(item, coaching, "acknowledgement"));
+                    coachButtons.push({control, locked: false}); section.append(control);
+                  }
+                  for (const step of guidance.checklist) {
+                    const label = node("label", ""), control = node("input", "");
+                    control.type = "checkbox"; control.checked = progress.steps[String(step.step)]?.reviewed === true;
+                    control.addEventListener("change", () => coachChange(item, coaching, "checklist", {
+                      step: step.step, reviewed: control.checked,
+                    }));
+                    coachButtons.push({control, locked: !progress.acknowledgement});
+                    label.append(control, node("span", ` Reviewed complete procedure ${step.documentId} / ${step.version}`));
+                    section.append(label);
+                  }
+                }
+                for (const [step, receipt] of Object.entries(progress.steps))
+                  section.append(node("p", `Procedure ${step}: ${receipt.reviewed ? "reviewed" : "reopened"} by ` +
+                    `${receipt.actor} at ${receipt.at}.`));
+                const count = Object.values(progress.steps).filter(entry => entry.reviewed).length;
+                section.append(node("p", `${count} of ${guidance.checklist.length} procedures marked reviewed. ` +
+                  "Operator-reported review only; not verified execution of procedure actions."));
+              }
             }
             section.append(node("p", "Review complete approved procedures with an authorized operator. " +
-              "No equipment action, acknowledgement or case resolution has been performed."));
+              "Review tracking does not perform equipment actions, resolve the case or establish plant safety."));
           }
           for (const entry of item.notifications || [])
             section.append(node("p", `${entry.kind === "cybersecurity-initial" ? "Initial security email" : "Plant-assessment email"}: `
@@ -409,7 +483,12 @@ const CyberReviewPanel = (() => {
         note(value.enabled
           ? "UC-01 audit-derived cases loaded. Perception is optional; missing evidence and delivery uncertainty remain explicit."
           : "UC-01 automatic admission is disabled. Reading this view did not activate it.");
+        coachUncertain = false;
       }
+    }
+    el("failed-signins-load").addEventListener("click", () => run(async active => {
+      const value = await api(`${path}/failed-signins`);
+      if (active()) renderFailedSignins(value);
     }));
     el("initial-load").addEventListener("click", () => run(async active => {
       const id = selectedId();

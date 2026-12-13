@@ -101,7 +101,7 @@ test("Operator Coach shows complete approved references literally and suppresses
   await b.fire("failed-signins-load");
   let section = b.e("failed-signins").children[1];
   assert.ok(section.children.some(n => n.tag === "pre" && n.textContent === content));
-  assert.ok(section.children.some(n => /No equipment action, acknowledgement or case resolution/.test(n.textContent)));
+  assert.ok(section.children.some(n => /Review tracking does not perform equipment actions/.test(n.textContent)));
   assert.equal(b.state.calls.at(-1).body, undefined);
   coaching.visibility = "stale-coaching-result-suppressed";
   coaching.result = null;
@@ -109,6 +109,110 @@ test("Operator Coach shows complete approved references literally and suppresses
   section = b.e("failed-signins").children[1];
   assert.ok(section.children.some(n => /source binding changed/.test(n.textContent)));
   assert.ok(!section.children.some(n => n.tag === "pre" && n.textContent === content));
+});
+async function coachBrowser(permissions = ["view", "coach"]) {
+  const b = await browser({permissions});
+  const document = {utilityId: utility, approvalVerified: true, documentId: "fixture-procedure",
+    version: "1.0.0", contentSha256: "a".repeat(64), content: "FIXTURE complete approved text, not live."};
+  const coaching = {status: "completed", coachingSha256: "e".repeat(64),
+    progress: {revision: 0, acknowledgement: null, steps: {}, audit: []},
+    result: {outcome: "guidance", gaps: [], checklist: [{step: 1, document, evidenceIds: [id],
+      documentId: document.documentId, version: document.version, contentSha256: document.contentSha256}]}};
+  const value = {utilityId: utility, sourceKind: "hmi-failed-signins", enabled: true,
+    notificationsEnabled: false, cases: [{id, utilityId: utility, sourceKind: "hmi-failed-signins",
+      sourceEvidenceSha256: "a".repeat(64), operatorCoaching: coaching}]};
+  b.state.intercept = (path, body) => {
+    if (path.endsWith("/failed-signins")) return structuredClone(value);
+    if (path.includes("/operator-coaching/")) {
+      const progress = coaching.progress, receipt = {actor: reviewer, at: "2026-12-13T16:00:00Z"};
+      assert.equal(body.coachingSha256, coaching.coachingSha256);
+      assert.equal(body.expectedRevision, progress.revision);
+      if (path.endsWith("/acknowledgement")) progress.acknowledgement = receipt;
+      else progress.steps[String(body.step)] = {...receipt, reviewed: body.reviewed};
+      progress.revision += 1;
+      progress.audit.push({...receipt, action: body.step ? "review-step" : "acknowledge",
+        coachingSha256: coaching.coachingSha256});
+      if (b.state.actionFailure) throw new Error("Fixture transport failure after recording.");
+      return structuredClone({utilityId: utility, caseId: id, operatorCoaching: coaching});
+    }
+  };
+  await b.fire("failed-signins-load");
+  function nodes(root = b.e("failed-signins")) {
+    return [root, ...root.children.flatMap(child => nodes(child))];
+  }
+  return {...b, nodes, coaching};
+}
+test("Coach acknowledgement and reversible review use exact guidance revisions and authenticated API", async () => {
+  const b = await coachBrowser(), before = structuredClone(b.state.value);
+  let checkbox = b.nodes().find(n => n.type === "checkbox");
+  assert.equal(checkbox.disabled, true);
+  const acknowledge = b.nodes().find(n => n.tag === "button" && n.textContent === "Acknowledge guidance");
+  await acknowledge.events.click();
+  assert.equal(b.coaching.progress.acknowledgement.actor, reviewer);
+  assert.ok(b.nodes().some(n => n.textContent.includes("Guidance acknowledged by " + reviewer)));
+  checkbox = b.nodes().find(n => n.type === "checkbox");
+  assert.equal(checkbox.disabled, false);
+  checkbox.checked = true; await checkbox.events.change();
+  assert.ok(b.nodes().some(n => n.textContent.includes("1 of 1 procedures marked reviewed")));
+  checkbox = b.nodes().find(n => n.type === "checkbox");
+  assert.equal(checkbox.checked, true);
+  checkbox.checked = false; await checkbox.events.change();
+  assert.ok(b.nodes().some(n => n.textContent.includes("0 of 1 procedures marked reviewed")));
+  const posts = b.state.calls.filter(call => call.body);
+  assert.equal(posts.length, 3);
+  assert.deepEqual(posts[0], {path: `/cyber-review/api/utilities/${utility}/cases/${id}/operator-coaching/acknowledgement`,
+    body: {expectedRevision: 0, coachingSha256: "e".repeat(64)}});
+  assert.deepEqual(posts[1].body, {expectedRevision: 1, coachingSha256: "e".repeat(64), step: 1, reviewed: true});
+  assert.deepEqual(posts[2].body, {expectedRevision: 2, coachingSha256: "e".repeat(64), step: 1, reviewed: false});
+  assert.deepEqual(b.state.value, before);
+  assert.ok(b.nodes().some(n => /not verified execution/.test(n.textContent)));
+});
+test("Review and submit grants alone do not expose Coach action controls", async () => {
+  const b = await coachBrowser(["view", "review", "submit"]);
+  assert.ok(!b.nodes().some(n => n.tag === "button" || n.type === "checkbox"));
+  assert.equal(b.state.calls.filter(call => call.body).length, 0);
+});
+test("Unknown Coach action requires explicit reload without retrying or assuming the action failed", async () => {
+  const b = await coachBrowser();
+  b.state.actionFailure = true;
+  const acknowledge = b.nodes().find(n => n.tag === "button");
+  await acknowledge.events.click();
+  assert.match(b.e("status").textContent, /Outcome is not assumed.*Reload UC-01/);
+  assert.equal(acknowledge.disabled, true);
+  assert.equal(b.state.calls.filter(call => call.body).length, 1);
+  await acknowledge.events.click();
+  assert.equal(b.state.calls.filter(call => call.body).length, 1);
+  b.state.actionFailure = false;
+  await b.fire("failed-signins-load");
+  assert.ok(!b.nodes().some(n => n.tag === "button"));
+  const checkbox = b.nodes().find(n => n.type === "checkbox");
+  assert.equal(checkbox.disabled, false);
+  assert.ok(b.nodes().some(n => n.textContent.includes("Guidance acknowledged by")));
+});
+test("Stale Coach visibility and malformed progress cannot expose action controls", async () => {
+  const b = await coachBrowser();
+  b.coaching.visibility = "stale-coaching-result-suppressed";
+  await b.fire("failed-signins-load");
+  assert.ok(!b.nodes().some(n => n.tag === "button" || n.type === "checkbox"));
+  delete b.coaching.visibility;
+  b.coaching.progress.revision = -1;
+  await b.fire("failed-signins-load");
+  assert.match(b.e("status").textContent, /review progress differs/);
+  assert.ok(!b.nodes().some(n => n.tag === "button" || n.type === "checkbox"));
+});
+test("Signing out invalidates an in-flight Coach action without replay or redisplaying guidance", async () => {
+  const b = await coachBrowser(), original = b.state.intercept;
+  let finish;
+  b.state.intercept = (path, body) => path.endsWith("/acknowledgement")
+    ? new Promise(resolve => { finish = () => resolve(original(path, body)); }) : original(path, body);
+  const button = b.nodes().find(n => n.tag === "button");
+  const pending = button.events.click();
+  assert.equal(button.disabled, true);
+  b.panel.clear();
+  finish(); await pending;
+  assert.deepEqual(b.e("failed-signins").children, []);
+  assert.equal(b.state.calls.filter(call => call.body).length, 1);
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/failed-signins")).length, 1);
 });
 test("Operator Coach rejects a foreign utility procedure instead of presenting it as approved", async () => {
   const b = await browser();

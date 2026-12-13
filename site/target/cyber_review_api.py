@@ -130,6 +130,23 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
         impact.failed_signins.admit(value["windowStart"], value["windowEnd"], actor=g.actor)
         return jsonify(impact.failed_signins.status()), 202
 
+    def coach_action(utility, case_id, *, checklist=False):
+        assigned(utility, "coach")
+        value = body("expectedRevision coachingSha256" + (" step reviewed" if checklist else ""))
+        if impact is None or impact.operator_coach is None:
+            raise CyberReviewDenied("Operator Coach is not configured")
+        return jsonify(impact.operator_coach.record_action(
+            case_id, g.actor, value["expectedRevision"], value["coachingSha256"],
+            **({"step": value["step"], "reviewed": value["reviewed"]} if checklist else {})))
+
+    @app.post("/api/utilities/<utility>/cases/<case_id>/operator-coaching/acknowledgement")
+    def coach_acknowledge(utility, case_id):
+        return coach_action(utility, case_id)
+
+    @app.post("/api/utilities/<utility>/cases/<case_id>/operator-coaching/checklist")
+    def coach_checklist(utility, case_id):
+        return coach_action(utility, case_id, checklist=True)
+
     @app.get("/api/utilities/<utility>/configuration/<int:version>")
     def configuration(utility, version):
         assigned(utility, "view")
