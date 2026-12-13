@@ -9,6 +9,7 @@ from .evidence import UTILITY, utc
 from .monitoring_email import AcsEmailSender, RECIPIENT
 from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
 from .monitoring_workflow import EXPECTED_FAILURES
+from .operator_coach import OperatorCoach, OperatorCoachAssessor
 
 LOG = logging.getLogger(__name__)
 
@@ -21,7 +22,8 @@ class CyberImpactRuntime:
         if (not isinstance(configuration, dict)
                 or not expected <= set(configuration)
                 or set(configuration) - expected - {
-                    "failedSignInConfigurationVersion", "failedSignInWindow", "failedSignInAssessmentMode"}
+                    "failedSignInConfigurationVersion", "failedSignInWindow", "failedSignInAssessmentMode",
+                    "operatorCoachEnabled", "operatorCoachAgentVersion"}
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["notificationsEnabled"]) is not bool
                 or configuration["recipient"] != RECIPIENT
@@ -35,6 +37,11 @@ class CyberImpactRuntime:
             raise ValueError("Agentic failed-login follow-up requires a published policy and pinned impact agent")
         if type(selected_version) is not int or not 0 <= selected_version <= 2_147_483_647:
             raise ValueError("An explicit published version or zero-disabled UC-01 admission is required")
+        coach_enabled = configuration.get("operatorCoachEnabled", False)
+        coach_version = configuration.get("operatorCoachAgentVersion", "")
+        if (type(coach_enabled) is not bool or not isinstance(coach_version, str)
+                or coach_enabled and (not selected_version or not coach_version)):
+            raise ValueError("Operator Coach requires its own explicit gate, immutable version and UC-01 policy")
         if configuration["enabled"] and selected_version and monitoring_assessor is None:
             raise ValueError("Failed-login runtime requires a pinned Monitoring Agent; deterministic bypass is not allowed")
         self.failed_signin_window = configuration.get("failedSignInWindow")
@@ -61,6 +68,10 @@ class CyberImpactRuntime:
                                    notifications_enabled=configuration["notificationsEnabled"], clock=self.clock,
                                    failed_signin_assessment_mode=assessment_mode)
         self.workflow.monitoring_assessor = monitoring_assessor
+        if self.enabled and coach_enabled:
+            self.workflow.operator_coach = OperatorCoach(self.workflow, OperatorCoachAssessor(
+                configuration["agentEndpoint"], credential, agent_version=coach_version,
+                workspace=review.workspace), enabled=True)
         if selected_version:
             from .failed_signins import FailedSignInFlow
             self.workflow.failed_signins = FailedSignInFlow(self.workflow, selected_version,
@@ -109,6 +120,8 @@ class CyberImpactRuntime:
         if self.sender is not None:
             self.workflow.deliver(self.sender)
             self.workflow.poll(self.sender)
+        if self.workflow.operator_coach is not None:
+            result = {**result, "operatorCoach": self.workflow.operator_coach.tick()}
         return result
 
     def _run(self):

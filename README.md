@@ -1,5 +1,13 @@
 # Small Water Utility Target
 
+**Operator Coach, first source-only slice:** an independently pinned Coach can
+select and prioritize approved procedure references for an existing UC-01
+assessment. The case displays a cited review checklist with complete approved
+text, never AI-written equipment commands. Missing evidence/procedures, stale
+bindings and unknown calls remain explicit. It is opt-in and does not send
+emails, acknowledge/resolve cases or operate equipment.
+See [Operator Coach configuration](docs/evidence-portal.md#case-based-operator-coach).
+
 **Current deployment checkpoint (December 12):** routing and Utility IQ
 enrichment are deployed at ready revision `ca-swutgt-evidence--0000025`,
 application source `a3685353482fc1f0063d951740176ae2c80e10bf`, with immutable

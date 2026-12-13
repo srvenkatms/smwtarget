@@ -86,6 +86,43 @@ async function browser(options = {}) {
   }
   return {e, state, panel, fire, load};
 }
+test("Operator Coach shows complete approved references literally and suppresses stale guidance", async () => {
+  const b = await browser();
+  const content = "<script>FIXTURE approved text, not live operating instructions.</script>";
+  const document = {utilityId: utility, approvalVerified: true, documentId: "fixture-procedure",
+    version: "1.0.0", contentSha256: "a".repeat(64), content};
+  const coaching = {status: "completed", result: {outcome: "guidance", gaps: [], checklist: [{
+    documentId: document.documentId, version: document.version, contentSha256: document.contentSha256,
+    document, evidenceIds: [id]}]}};
+  const value = {utilityId: utility, sourceKind: "hmi-failed-signins", enabled: true,
+    notificationsEnabled: false, cases: [{id, utilityId: utility, sourceKind: "hmi-failed-signins",
+      sourceEvidenceSha256: "a".repeat(64), sourceFinding: {records: []}, operatorCoaching: coaching}]};
+  b.state.intercept = path => path.endsWith("/failed-signins") ? value : undefined;
+  await b.fire("failed-signins-load");
+  let section = b.e("failed-signins").children[1];
+  assert.ok(section.children.some(n => n.tag === "pre" && n.textContent === content));
+  assert.ok(section.children.some(n => /No equipment action, acknowledgement or case resolution/.test(n.textContent)));
+  assert.equal(b.state.calls.at(-1).body, undefined);
+  coaching.visibility = "stale-coaching-result-suppressed";
+  coaching.result = null;
+  await b.fire("failed-signins-load");
+  section = b.e("failed-signins").children[1];
+  assert.ok(section.children.some(n => /source binding changed/.test(n.textContent)));
+  assert.ok(!section.children.some(n => n.tag === "pre" && n.textContent === content));
+});
+test("Operator Coach rejects a foreign utility procedure instead of presenting it as approved", async () => {
+  const b = await browser();
+  const value = {utilityId: utility, sourceKind: "hmi-failed-signins", enabled: true,
+    notificationsEnabled: false, cases: [{id, utilityId: utility, sourceKind: "hmi-failed-signins",
+      sourceEvidenceSha256: "a".repeat(64), operatorCoaching: {status: "completed", result: {
+        outcome: "guidance", checklist: [{documentId: "foreign", version: "1.0.0",
+          contentSha256: "a".repeat(64), document: {utilityId: "utility-foreign",
+            approvalVerified: true, documentId: "foreign", version: "1.0.0",
+            contentSha256: "a".repeat(64), content: "FOREIGN fixture content."}}]}}}]};
+  b.state.intercept = path => path.endsWith("/failed-signins") ? value : undefined;
+  await b.fire("failed-signins-load");
+  assert.match(b.e("status").textContent, /differs from an approved utility procedure/);
+});
 test("the actual controller shows literal malicious Markdown and rejects foreign or dispatched responses", async () => {
   const b = await browser(); await b.load();
   assert.equal(b.e("report").textContent, fixture().versions[0].packet.reportMarkdown);

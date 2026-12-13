@@ -35,6 +35,7 @@ class CyberImpact:
         self.initial_router = None
         self.failed_signins = None
         self.monitoring_assessor = None
+        self.operator_coach = None
         self.failed_signin_assessment_mode = failed_signin_assessment_mode
         self.utility = UTILITY
         selected_clock = clock or (lambda: datetime.now(timezone.utc))

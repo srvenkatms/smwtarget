@@ -1410,6 +1410,58 @@ Raw bodies, service messages, arbitrary codes/headers, prompts and credentials
 are not copied into these diagnostics. No automatic retry or fallback is added.
 This change is source-only and does not make a live request or change access.
 
+##### Case-based Operator Coach
+
+The first Coach slice is an independent, tool-free `target-operator-coach`
+definition, not another historical-impact verdict or a general chatbot. It
+selects/prioritizes applicable approved procedure references for **completed
+audit-derived UC-01 assessments**. Native-report and other process-case coaching
+are not added in this increment.
+
+The Coach receives the bound assessment, evidence IDs, affected assets and
+reviewed static Utility IQ. It may return only approved document IDs, exact
+versions/content hashes and supporting assessment citations, or `not-applicable`.
+The server validates every selection and builds a **review checklist**, attaching
+each complete approved procedure with its provenance. It never accepts generated
+operating steps or excerpts stripped of warnings/prerequisites. Applicability
+remains an agent suggestion, not incident-specific response approval; declining
+applicability is not a safety or no-action verdict.
+
+Missing assessment evidence or approved procedures produces
+`guidance-unavailable` with explicit gaps **without a Coach model call**. Nothing
+is interpolated, substituted or labeled safe. Procedure publication and
+authorized knowledge pins remain human prerequisites; the last live snapshot
+had no published procedures, and no placeholder live runbook is created here.
+
+Optional cyber-impact runtime settings are `operatorCoachEnabled` (default
+`false`) and `operatorCoachAgentVersion` (its own immutable positive version).
+Activation also requires the existing enabled UC-01 runtime and selected
+published policy. Coach work runs after existing assessment delivery processing,
+so initial and historical notifications do not wait for coaching. It sends no
+additional email and cannot acknowledge/resolve cases or control equipment.
+
+The existing utility-scoped assessment task retains separate `operatorCoaching`
+state, input/result hashes, pinned version and single-call reservation. The
+shared daily budget and bounded concurrent-work limit apply. Unknown/interrupted
+calls are held without automatic retry or fallback; admission failures are
+explicitly unavailable, not fabricated guidance. Changed assessment, agent,
+context or procedure bindings suppress stale results, including changes during
+calls and subsequent readback. The existing read-only case API/dashboard shows
+the status and literal approved content; GET never starts or queues coaching.
+
+Reconcile `config/operator-coach-agent.json` through the registered
+`infra/cyber-impact-agent.bicep` entry point with
+`agentName=target-operator-coach`, explicit definition approval and the existing
+tenant/subscription/group guards. This uses the existing definition-deployment
+identity, creates no role grants and performs **no model smoke invocation**.
+Pin the returned version only in a separately approved application rollout.
+
+This source-only POC reuses the existing private application worker, identity
+and case store with a separate logical Coach definition/gate. The future
+architecture's dedicated per-agent Container Apps/identities is unchanged, not
+claimed implemented here. No Azure resource deployment, permission change,
+worker activation, live request, email or site startup was performed.
+
 `GET /cyber-review/api/utilities/utility-demo-001/failed-signins` requires existing
 utility view authority and never dispatches. `POST` to the same route requires
 existing submit authority and exact JSON `windowStart`/`windowEnd`; it validates

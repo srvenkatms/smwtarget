@@ -351,6 +351,13 @@ class FailedSignInFlow:
                         monitoring.update(result=None, visibility="stale-context-result-suppressed")
             task = deepcopy(document["tasks"].get(case["taskId"]))
             if task:
+                if task.get("operatorCoaching"):
+                    if self.impact.operator_coach is not None:
+                        item["operatorCoaching"] = self.impact.operator_coach.public_status(task)
+                    else:
+                        item["operatorCoaching"] = {"status": "disabled", "result": None,
+                                                   "visibility": "coach-not-configured-result-suppressed"}
+                    task.pop("operatorCoaching")
                 task.pop("lease", None)
                 try:
                     self.handoff(task)

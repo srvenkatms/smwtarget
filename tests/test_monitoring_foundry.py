@@ -196,11 +196,12 @@ def test_error_body_read_failure_preserves_primary_http_status_and_request_id(mo
     assert len(requests) == 1 and closed == [True]
 
 
-@pytest.mark.parametrize("name", ["target-monitoring", "target-cyber-impact"])
-def test_declarative_reconcile_reuses_exact_immutable_version_and_refuses_unmanaged_agent(name):
+@pytest.mark.parametrize("name,filename", [
+    ("target-monitoring", "monitoring-agent.json"), ("target-cyber-impact", "cyber-impact-agent.json"),
+    ("target-operator-coach", "operator-coach-agent.json")])
+def test_declarative_reconcile_reuses_exact_immutable_version_and_refuses_unmanaged_agent(name, filename):
     from foundry_reconcile import reconcile
     from pathlib import Path
-    filename = "monitoring-agent.json" if name == "target-monitoring" else "cyber-impact-agent.json"
     manifest = json.loads((Path(__file__).parents[1] / "config" / filename).read_text())
     calls, versions = [], []
     def request(method, path, body=None):

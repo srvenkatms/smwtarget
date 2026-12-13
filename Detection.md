@@ -6,6 +6,14 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
+**Operator Coach first slice (source only):** independently pinned procedure
+selection now produces a cited review checklist on existing UC-01 cases. The
+server attaches complete approved documents, not generated operating commands.
+Missing evidence/procedures avoid a model call; durable reservations, binding
+checks and read-only case rendering keep failures/staleness explicit. Separate
+coaching state does not acknowledge, resolve or operate anything.
+See [Coach scope and configuration](docs/evidence-portal.md#case-based-operator-coach).
+
 **Current coding increment - grounded follow-up (source only):** UC-01 now has
 an explicit opt-in pinned historical agent using the existing durable worker,
 unchanged evidence windows, reviewed Utility IQ and approved procedure references.

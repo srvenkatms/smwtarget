@@ -371,6 +371,33 @@ const CyberReviewPanel = (() => {
                 section.append(node("pre", entry.document.content));
             }
           }
+          const coaching = item.operatorCoaching;
+          if (coaching) {
+            section.append(node("h4", "Operator Coach"));
+            section.append(node("p", coaching.visibility
+              ? "Guidance unavailable: the Coach configuration or source binding changed."
+              : `Coaching: ${coaching.status}.`));
+            const guidance = coaching.visibility ? null : coaching.result;
+            if (guidance) {
+              if (!Array.isArray(guidance.checklist) || guidance.checklist.length > 8)
+                throw new Error("Coach checklist exceeds the approved response shape.");
+              for (const step of guidance.checklist) {
+                if (step.document?.utilityId !== utility || step.document?.approvalVerified !== true
+                    || step.documentId !== step.document.documentId || step.version !== step.document.version
+                    || step.contentSha256 !== step.document.contentSha256 || !hash.test(step.contentSha256)
+                    || typeof step.document.content !== "string")
+                  throw new Error("Coach reference differs from an approved utility procedure.");
+                section.append(node("p", `Review ${step.documentId} / ${step.version}. ` +
+                  `Supporting historical evidence: ${(step.evidenceIds || []).join(", ")}.`));
+                section.append(node("pre", step.document.content));
+              }
+              for (const gap of guidance.gaps || []) section.append(node("p", `Coaching gap: ${gap}`));
+              if (guidance.outcome === "not-applicable")
+                section.append(node("p", "No applicable procedure selected. This is not a safety or no-action verdict."));
+            }
+            section.append(node("p", "Review complete approved procedures with an authorized operator. " +
+              "No equipment action, acknowledgement or case resolution has been performed."));
+          }
           for (const entry of item.notifications || [])
             section.append(node("p", `${entry.kind === "cybersecurity-initial" ? "Initial security email" : "Plant-assessment email"}: `
               + `${entry.status}${entry.serviceStatus ? ` / service ${entry.serviceStatus}` : ""}.`));
