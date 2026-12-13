@@ -1,0 +1,72 @@
+"""A separate pinned Coordinator prompt agent; proposed briefs, never actions."""
+import json
+
+from .case_handoff import canonical_guid, unique_fields
+from .evidence import UTILITY, invalid_constant
+from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
+from .utility_config import configuration_digest, encoded, fields, integer, text
+
+
+def validate_packet(packet):
+    fields(packet, "schemaVersion utilityId caseId sourceSha256 source coordination")
+    canonical_guid(packet["caseId"])
+    source, coordination = packet["source"], packet["coordination"]
+    fields(coordination, "owner stage acknowledged followUp draftSha256")
+    canonical_guid(coordination["owner"])
+    if (packet["schemaVersion"] != "1" or packet["utilityId"] != UTILITY
+            or source["utilityId"] != UTILITY or source["caseId"] != packet["caseId"]
+            or configuration_digest(source) != packet["sourceSha256"]
+            or source["sourceKind"] not in ("native-report", "hmi-failed-signins")
+            or source["reviewStatus"] not in ("approve", "audit-derived-not-native")
+            or coordination["stage"] != "investigating" or coordination["acknowledged"] is not True):
+        raise ValueError("Owned acknowledged investigation and current reviewed/native or audit source required")
+    ids = source["evidenceIds"]
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 64
+            or any(not isinstance(item, str) for item in ids) or len(ids) != len(set(ids))):
+        raise ValueError("Coordinator requires bounded actual source citations; no invented evidence")
+    for item in ids:
+        canonical_guid(item)
+    if len(encoded(packet).encode()) > 32_000:
+        raise ValueError("Coordinator input exceeds its budget; no truncation")
+
+
+def validate_result(candidate, packet):
+    fields(candidate, "outcome summary evidenceIds followUpMinutes")
+    if candidate["outcome"] not in ("coordination-brief", "needs-evidence"):
+        raise ValueError("Coordinator may propose a brief or disclose missing evidence, not actions")
+    text(candidate["summary"], 1500)
+    integer(candidate["followUpMinutes"], 5, 1440)
+    ids = candidate["evidenceIds"]
+    if (not isinstance(ids, list) or len(ids) > 16
+            or any(not isinstance(item, str) or item not in packet["source"]["evidenceIds"] for item in ids)
+            or len(ids) != len(set(ids))
+            or candidate["outcome"] == "coordination-brief" and not ids):
+        raise ValueError("Coordinator citations must be actual unique input evidence")
+    return candidate
+
+
+class ResponseCoordinatorAssessor(FoundryAssessor):
+    def prepare(self, packet):
+        validate_packet(packet)
+        body = {"agent_reference": {"type": "agent_reference", "name": "target-response-coordinator",
+                                    "version": self.agent_version},
+                "input": [{"role": "user", "content": encoded(packet)}],
+                "store": False, "max_output_tokens": 900}
+        payload = encoded(body).encode()
+        if len(payload) > 36_000:
+            raise AssessmentUnavailable("Coordinator request exceeds its byte budget")
+        return payload
+
+    def evaluate(self, packet):
+        response = self._invoke(self.prepare(packet))
+        try:
+            output = response["output"]
+            if (response["status"] != "completed" or len(output) != 1
+                    or output[0]["type"] != "message" or output[0]["role"] != "assistant"
+                    or len(output[0]["content"]) != 1 or output[0]["content"][0]["type"] != "output_text"):
+                raise ValueError("Only one literal Coordinator response without tools is admitted")
+            candidate = json.loads(output[0]["content"][0]["text"], parse_constant=invalid_constant,
+                                   object_pairs_hook=unique_fields)
+            return validate_result(candidate, packet)
+        except (ValueError, KeyError, TypeError) as error:
+            raise AssessmentUnavailable("Coordinator output violates its citation/advisory contract") from error

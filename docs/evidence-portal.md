@@ -1410,6 +1410,75 @@ Raw bodies, service messages, arbitrary codes/headers, prompts and credentials
 are not copied into these diagnostics. No automatic retry or fallback is added.
 This change is source-only and does not make a live request or change access.
 
+##### Response Coordinator
+
+The separately pinned, tool-free `target-response-coordinator` agent proposes
+cited case briefs and follow-up intervals using current minimized native/audit
+source metadata, Monitoring results/gaps and current Coach procedure references.
+It does not reinvestigate cyber evidence, generate operating procedures, set
+deadlines, approve drafts, send messages or control equipment. Human coordination
+spans Monitoring -> Coach -> operator follow-up; it is not a prerequisite for
+Coach guidance. Exposure Assessor remains a separate planned role.
+
+The private investigations panel supports claiming/reassigning to the caller,
+acknowledgement, follow-up/cancellation, versioned drafts, independent review with
+complete-content attestation and <=24-hour expiry, manual action records,
+independent verification, closure and reopening. Closure affects only this
+coordination record, not the source incident or plant-safety state. Changed
+sources suppress active drafts and require explicit rebind; histories are kept.
+Human work references are attestations, not independently observed execution.
+Deadlines are computed on reads; no reminder scheduler is provided.
+
+Optional `responseCoordinator` in `infra/evidence-rollout.bicep` becomes
+`EVIDENCE_RESPONSE_COORDINATOR`; it requires reviewed monitoring context and
+explicit investigation assignments. `{"enabled":true}` enables human workflow
+only. The AI-enabled shape is exactly:
+
+```json
+{
+  "enabled": true,
+  "agentEnabled": true,
+  "projectEndpoint": "<existing owned Target project endpoint>",
+  "agentVersion": "<reconciled immutable positive version>",
+  "dailyLimit": 1
+}
+```
+
+For the full shape with AI disabled, use `agentEnabled:false` and empty endpoint
+and version. Reconcile `config/response-coordinator-agent.json` through the
+existing `infra/cyber-impact-agent.bicep` with
+`agentName=target-response-coordinator` and explicit definition approval. This
+does not enable inference or create a new model/project. Existing private
+Foundry routing and project inference permissions remain prerequisites.
+
+All grants require existing `view`; `coordinate-view` permits GET,
+`coordinate` permits ownership/lifecycle/draft changes, `coordinate-review`
+permits independent review/verification, and separate `coordinate-agent`
+permits a billed proposal request. Each write grant requires `coordinate-view`;
+ordinary Coach/configuration/review authority implies none of these.
+Routes are `/cyber-review/api/utilities/utility-demo-001/cases/<id>/coordination`
+and POST `/<action>`. Every POST has exact `expectedRevision`, `sourceSha256`,
+`note` and only the fields for that action. Actors and timestamps are server-set.
+
+AI generation uses explicit POST `/generate-proposal`, owned acknowledged
+investigating state and actual source citations. One durable reservation per
+case consumes the independent configured UTC daily limit (1..128), including
+unknown/stale attempts. No automatic retry/reset/replacement is provided.
+Read-only status never creates coordination or dispatches inference. Lost
+responses, interrupted attempts and unconfirmed write receipts require reload,
+not replay. Completed proposals are suppressed when source/coordination changes;
+copying a current proposal only fills an editable local draft.
+Model output is not human approval. Source gaps remain visible separately.
+
+The isolated `response-coordinator` Cosmos document has bounded CAS revisions:
+128 cases, eight drafts and acknowledgements per case, 32 audit events per case,
+366 daily-ledger entries and 1.3 MB total; capacity is rejected, never evicted.
+No original case/assessment/notification is modified. The current POC reuses the
+existing private app/identity; dedicated per-agent workers/identities, queue
+automation, contact/legal policy and external submission are not implemented.
+Live procedures must be independently published; no synthetic document or
+automatic approval is substituted. Current coding is not live acceptance.
+
 ##### Case-based Operator Coach
 
 ###### Approved procedure management

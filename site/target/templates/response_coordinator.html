@@ -1,0 +1,46 @@
+<section id="coordinator-panel" class="card" hidden>
+  <h3>Response Coordinator - advisory agent and human coordination</h3>
+  <p>Record ownership, acknowledgement, deadlines and independently reviewed coordination drafts.
+    The separately enabled, version-pinned agent proposes cited briefs and follow-up intervals.
+    Humans adopt drafts and set deadlines; neither agent nor workflow contacts anyone or operates equipment.
+    Closing this record does not close the source security incident or prove plant safety.</p>
+  <label>Existing native or UC-01 case GUID <input id="coordinator-case-id" maxlength="36"></label>
+  <button id="coordinator-load" type="button" disabled>Load / reload coordination</button>
+  <p id="coordinator-status" role="status" aria-live="polite"></p>
+  <p id="coordinator-summary"></p>
+  <details><summary>Current source snapshot</summary><pre id="coordinator-source" class="cyber-text"></pre></details>
+  <details><summary>Ownership, immutable drafts and audit history</summary><pre id="coordinator-record" class="cyber-text"></pre></details>
+  <label>Deliberate human action <select id="coordinator-action" disabled>
+    <option value="claim">Claim / reassign to me</option><option value="acknowledge">Acknowledge ownership</option>
+    <option value="transition">Advance / withdraw coordination stage</option><option value="follow-up">Set / cancel follow-up deadline</option>
+    <option value="generate-proposal">Request one advisory Coordinator AI proposal (separate permission and budget)</option>
+    <option value="draft">Save a new coordination draft</option><option value="review">Independently review exact saved draft</option>
+    <option value="record-action">Record manual follow-up (not performed by this app)</option>
+    <option value="verify">Independently verify manual follow-up</option><option value="close">Close coordination record only</option>
+    <option value="reopen">Reopen coordination record</option><option value="rebind">Rebind changed source and return to investigation</option>
+  </select></label>
+  <label>Human note <textarea id="coordinator-note" maxlength="1000"></textarea></label>
+  <div id="coordinator-transition-fields" hidden><label>Next stage <select id="coordinator-stage">
+    <option value="triage">Triage</option><option value="investigating">Investigating / withdraw draft</option>
+    <option value="awaiting-approval">Awaiting independent approval</option>
+  </select></label></div>
+  <div id="coordinator-follow-up-fields" hidden><label>Actual UTC deadline (blank cancels; within 30 days)
+    <input id="coordinator-due" placeholder="YYYY-MM-DDTHH:MM:SSZ"></label></div>
+  <div id="coordinator-draft-fields" hidden><label>Complete human coordination draft (no credentials or unnecessary personal data)
+    <textarea id="coordinator-content" maxlength="4000" rows="8"></textarea></label></div>
+  <div id="coordinator-review-fields" hidden>
+    <label>Decision <select id="coordinator-decision"><option value="reject">Reject</option><option value="approve">Approve coordination draft only</option></select></label>
+    <label><input id="coordinator-confirmed" type="checkbox"> I checked the complete saved draft and its current source snapshot.</label>
+    <label>Approval expiry, UTC (within 24 hours) <input id="coordinator-expiry" placeholder="YYYY-MM-DDTHH:MM:SSZ"></label>
+  </div>
+  <div id="coordinator-proof-fields" hidden><label>Human evidence / work-record reference (not fetched or verified by this app)
+    <input id="coordinator-proof" maxlength="256"></label></div>
+  <button id="coordinator-submit" type="button" disabled>Record this exact action</button>
+  <p>AI text is untrusted advice, not an approved draft. Unknown/interrupted attempts are held without replay.
+    Follow-up intervals are suggestions, not scheduled reminders.</p>
+  <pre id="coordinator-proposal" class="cyber-text"></pre>
+  <button id="coordinator-copy-proposal" type="button" disabled>Copy current proposal into editable human draft</button>
+  <p>Current reviewed draft below is still <strong>not external-sharing or remediation authorization</strong>.
+    Verified contacts, sharing/legal approval and an approved channel remain separate prerequisites.</p>
+  <pre id="coordinator-approved" class="cyber-text"></pre>
+</section>

@@ -16,7 +16,7 @@ from .utility_config import fields
 LOG = logging.getLogger(__name__)
 
 
-def create_cyber_review_app(settings, workflow, assignments, reader=None, impact=None):
+def create_cyber_review_app(settings, workflow, assignments, reader=None, impact=None, coordinator=None):
     grants = checked_assignments(assignments)
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
@@ -111,7 +111,29 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
 
     @app.get("/api/access")
     def access():
-        return jsonify(actorId=g.actor, utilityId=UTILITY, permissions=list(g.grants[UTILITY]))
+        return jsonify(actorId=g.actor, utilityId=UTILITY, permissions=list(g.grants[UTILITY]),
+                       **({"coordinatorEnabled": True} if coordinator is not None else {}))
+
+    @app.get("/api/utilities/<utility>/cases/<case_id>/coordination")
+    def coordination(utility, case_id):
+        assigned(utility, "coordinate-view")
+        if coordinator is None:
+            raise CyberReviewDenied("Response Coordinator is not enabled")
+        return jsonify(coordinator.read(case_id))
+
+    @app.post("/api/utilities/<utility>/cases/<case_id>/coordination/<action>")
+    def coordinate(utility, case_id, action):
+        assigned(utility, "coordinate-agent" if action == "generate-proposal" else
+                 "coordinate-review" if action in ("review", "verify") else "coordinate")
+        assigned(utility, "coordinate-view")
+        if coordinator is None:
+            raise CyberReviewDenied("Response Coordinator is not enabled")
+        from .response_coordinator import ACTION_FIELDS
+        if action not in ACTION_FIELDS:
+            abort(400, "Unsupported Coordinator action")
+        value = body("expectedRevision sourceSha256 note " + ACTION_FIELDS[action])
+        return jsonify(coordinator.generate(case_id, g.actor, value) if action == "generate-proposal"
+                       else coordinator.change(case_id, g.actor, action, value))
 
     @app.get("/api/utilities/<utility>/failed-signins")
     def failed_signins(utility):

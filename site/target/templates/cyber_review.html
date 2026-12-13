@@ -19,6 +19,7 @@
     This view does not import, approve or modify a native report.</p>
   <button id="cyber-failed-signins-load" type="button" disabled>Refresh UC-01 cases and delivery status</button>
   <div id="cyber-failed-signins" aria-live="polite"></div>
+  {% if config.RESPONSE_COORDINATOR_ENABLED %}{% include "response_coordinator.html" %}{% endif %}
   <form id="cyber-open-form">
     <fieldset id="cyber-open" disabled>
       <legend>Open a saved case</legend>

@@ -22,7 +22,7 @@ def reconcile(endpoint, manifest, token, *, request=None):
     expected = manifest["definition"]
     digest = hashlib.sha256(json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     name = manifest["name"]
-    if name not in ("target-monitoring", "target-cyber-impact", "target-operator-coach") or expected["kind"] != "prompt" or expected["tools"] != []:
+    if name not in ("target-monitoring", "target-cyber-impact", "target-operator-coach", "target-response-coordinator") or expected["kind"] != "prompt" or expected["tools"] != []:
         raise ValueError("Only the tool-free Target prompt agent is managed by this deployment")
     try:
         existing = invoke("GET", f"/agents/{name}/versions?api-version=v1&limit=100")

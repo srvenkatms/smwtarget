@@ -73,7 +73,7 @@ def _bounded(document):
 
 class PrivateWorkflowContainer:
     def __init__(self, endpoint, credential, *, document_id="workflow"):
-        if document_id not in ("workflow", "cyber-review", "cyber-impact", "procedure-library"):
+        if document_id not in ("workflow", "cyber-review", "cyber-impact", "procedure-library", "response-coordinator"):
             raise ValueError("An admitted workflow document identity is required")
         self.document_id = document_id
         parsed = urlsplit(endpoint)

@@ -7,6 +7,16 @@ Coach. Publication does not link a procedure to policy or activate anything;
 those remain separate reviewed steps. No deployment or live permissions changed.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
+**Response Coordinator, first slice:** a separate, tool-free pinned prompt agent
+can propose cited case briefs and human follow-up intervals. Explicit
+`coordinate-agent` authority, a separate model gate, daily reservation limit and
+one durable attempt per case are required. Proposals never set deadlines, create
+approved drafts, send messages or operate equipment. Human ownership,
+acknowledgement, immutable drafts, independent review/verification and exact
+source/revision binding are implemented in the existing private investigations
+workspace. See [Coordinator configuration](docs/evidence-portal.md#response-coordinator).
+Deployment and live acceptance are separate from source implementation.
+
 **Operator Coach, first source-only slice:** an independently pinned Coach can
 select and prioritize approved procedure references for an existing UC-01
 assessment. The case displays a cited review checklist with complete approved

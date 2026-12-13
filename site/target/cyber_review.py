@@ -34,11 +34,14 @@ def checked_assignments(value):
             raise ValueError("Cyber review is restricted to the initial Target utility")
         permissions = bindings[UTILITY]
         if (not isinstance(permissions, list) or not permissions or "view" not in permissions
-                or any(not isinstance(item, str) or item not in ("view", "submit", "review", "review-own", "coach")
+                or any(not isinstance(item, str) or item not in ("view", "submit", "review", "review-own", "coach",
+                       "coordinate-view", "coordinate", "coordinate-review", "coordinate-agent")
                        for item in permissions) or len(set(permissions)) != len(permissions)):
             raise ValueError("Explicit supported cyber-review permissions required")
         if "review-own" in permissions and "review" not in permissions:
             raise ValueError("Self-review requires explicit review authority")
+        if any(item in permissions for item in ("coordinate", "coordinate-review", "coordinate-agent")) and "coordinate-view" not in permissions:
+            raise ValueError("Coordination writes require explicit coordinate-view authority")
         result[actor] = {UTILITY: tuple(permissions)}
     return result
 

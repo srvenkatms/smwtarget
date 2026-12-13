@@ -43,6 +43,7 @@ const CyberReviewPanel = (() => {
     let generation = 0, access = null, current = null, mapping = null, boxes = [], reportSource = null;
     let dirty = false, busy = false, reloadRequired = false, knownNew = false, impactEnabled = false, initialEnabled = false;
     let coachButtons = [], coachUncertain = false;
+    const coordinator = typeof ResponseCoordination === "undefined" ? null : ResponseCoordination.create(document, api);
     const note = message => { el("status").textContent = message; };
     const selectedId = () => {
       const id = el("case-id").value.trim();
@@ -91,6 +92,7 @@ const CyberReviewPanel = (() => {
       el("versions").replaceChildren(); el("audit").replaceChildren();
     }
     function clear() {
+      coordinator?.clear();
       generation += 1;
       access = current = mapping = reportSource = null; boxes = [];
       dirty = busy = reloadRequired = knownNew = false;
@@ -165,9 +167,11 @@ const CyberReviewPanel = (() => {
         if (ticket !== generation) return;
         if (value.utilityId !== utility || !guid.test(value.actorId) || !Array.isArray(value.permissions)
             || !value.permissions.includes("view") || new Set(value.permissions).size !== value.permissions.length
-            || value.permissions.some(item => !["view", "submit", "review", "review-own", "coach"].includes(item)))
+            || value.permissions.some(item => !["view", "submit", "review", "review-own", "coach",
+              "coordinate-view", "coordinate", "coordinate-review", "coordinate-agent"].includes(item)))
           throw new Error("Invalid cyber-review assignment.");
         access = value; buttons();
+        coordinator?.connect(value);
         note(`Signed in for ${utility}. Actions: ${value.permissions.join(", ")}. Load an actual case GUID first.`);
       } catch (error) { if (ticket === generation) note("Security review unavailable: " + error.message); }
     }

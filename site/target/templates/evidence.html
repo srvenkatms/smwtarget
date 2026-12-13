@@ -6,6 +6,7 @@
   <title>Target dashboard</title>
   <link rel="stylesheet" href="/static/evidence.css">
   <script src="/static/delegated_auth.js" defer></script>
+  {% if config.RESPONSE_COORDINATOR_ENABLED %}<script src="/static/response_coordinator.js" defer></script>{% endif %}
   {% if config.CYBER_REVIEW_ENABLED %}<script src="/static/cyber_review.js" defer></script>{% endif %}
   <script src="/static/evidence.js" defer></script>
 </head>

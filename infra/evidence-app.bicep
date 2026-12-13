@@ -31,6 +31,8 @@ param monitoringContextReviews object = {}
 param monitoringKnowledge object = {}
 @description('Opt-in private Blob procedure library endpoint. Requires separate scoped publication access and explicit procedure permissions; never activates workers.')
 param procedureLibrary object = {}
+@description('Opt-in human coordination and separately gated pinned advisory agent. Requires explicit investigation/model authority and private workflow access; no email or equipment action.')
+param responseCoordinator object = {}
 @description('Explicit pinned agent/email runtime configuration. enabled=true requires reviewed source prerequisites and an always-on replica.')
 param monitoringRuntime object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
@@ -100,6 +102,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_CONTEXT_REVIEWS', value: enableMonitoringContext ? string(monitoringContextReviews) : fail('Context review pins require the read-only context endpoint.') }
         ], empty(monitoringKnowledge) ? [] : [
           { name: 'EVIDENCE_MONITORING_KNOWLEDGE', value: enableMonitoringContext ? string(monitoringKnowledge) : fail('Knowledge reads require the read-only context endpoint.') }
+        ], empty(responseCoordinator) ? [] : [
+          { name: 'EVIDENCE_RESPONSE_COORDINATOR', value: enableMonitoringContext && !empty(cyberReviewAssignments) ? string(responseCoordinator) : fail('Coordinator requires reviewed context and explicit investigation authority.') }
         ], empty(procedureLibrary) ? [] : [
           { name: 'EVIDENCE_PROCEDURE_LIBRARY', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(procedureLibrary) : fail('Procedure management requires reviewed cloud configuration and explicit authority.') }
         ], empty(monitoringRuntime) ? [] : [

@@ -20,6 +20,7 @@ param enableMonitoringContext bool = false
 param monitoringContextReviews object = {}
 param monitoringKnowledge object = {}
 param procedureLibrary object = {}
+param responseCoordinator object = {}
 param monitoringRuntime object = {}
 param cyberReviewAssignments object = {}
 param cyberImpactRuntime object = {}
@@ -52,6 +53,7 @@ module app 'evidence-app.bicep' = {
     monitoringContextReviews: monitoringContextReviews
     monitoringKnowledge: monitoringKnowledge
     procedureLibrary: procedureLibrary
+    responseCoordinator: responseCoordinator
     monitoringRuntime: monitoringRuntime
     cyberReviewAssignments: cyberReviewAssignments
     cyberImpactRuntime: cyberImpactRuntime

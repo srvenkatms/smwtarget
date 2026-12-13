@@ -438,6 +438,9 @@ def from_environment():
         app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
             runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"])
     cyber_assignments = os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")
+    coordinator_settings = os.environ.get("EVIDENCE_RESPONSE_COORDINATOR", "")
+    if coordinator_settings and not cyber_assignments:
+        raise ValueError("Response Coordinator requires explicit investigation assignments")
     impact_settings = os.environ.get("EVIDENCE_CYBER_IMPACT_RUNTIME", "")
     if impact_settings and not cyber_assignments:
         raise ValueError("Cyber-impact runtime requires explicit cyber-review assignments")
@@ -462,7 +465,37 @@ def from_environment():
                 monitoring_assessor=getattr(app.config["MONITORING_RUNTIME"], "assessor", None))
             app.config["CYBER_IMPACT_RUNTIME"] = runtime
             impact = runtime.workflow
-        cyber = create_cyber_review_app(settings, review, grants, impact=impact)
+        coordinator = None
+        if coordinator_settings:
+            from .response_coordinator import CoordinatorSources, ResponseCoordinator
+            configured = json.loads(coordinator_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            if not isinstance(configured, dict) or type(configured.get("enabled")) is not bool:
+                raise ValueError("Exact explicit Response Coordinator gate required")
+            assessor, daily_limit = None, 1
+            if set(configured) != {"enabled"}:
+                from .response_coordinator_foundry import ResponseCoordinatorAssessor
+                from .monitoring_state import DAILY_ASSESSMENT_LIMIT
+                from .utility_config import fields, integer
+                fields(configured, "enabled agentEnabled projectEndpoint agentVersion dailyLimit")
+                integer(configured["dailyLimit"], 1, DAILY_ASSESSMENT_LIMIT)
+                daily_limit = configured["dailyLimit"]
+                if type(configured["agentEnabled"]) is not bool:
+                    raise ValueError("Explicit separate Coordinator model gate required")
+                if configured["agentEnabled"]:
+                    if not configured["enabled"]:
+                        raise ValueError("Coordinator AI requires the human workflow")
+                    assessor = ResponseCoordinatorAssessor(
+                        configured["projectEndpoint"], credential, agent_version=configured["agentVersion"],
+                        workspace=settings.workspace)
+                elif configured["projectEndpoint"] != "" or configured["agentVersion"] != "":
+                    raise ValueError("Disabled Coordinator AI must not carry an active agent binding")
+            if configured["enabled"]:
+                coordinator = ResponseCoordinator(
+                    PrivateWorkflowContainer(endpoint, credential, document_id="response-coordinator"),
+                    CoordinatorSources(review, impact), assessor=assessor, daily_limit=daily_limit)
+        app.config["RESPONSE_COORDINATOR_ENABLED"] = coordinator is not None
+        app.config["RESPONSE_COORDINATOR"] = coordinator
+        cyber = create_cyber_review_app(settings, review, grants, impact=impact, coordinator=coordinator)
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/cyber-review": cyber.wsgi_app})
         app.config["CYBER_REVIEW_ENABLED"] = True
         app.config["CYBER_REVIEW_SELF_APPROVAL"] = any(
