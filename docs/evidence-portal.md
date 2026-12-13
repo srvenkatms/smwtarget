@@ -1084,7 +1084,83 @@ is implemented, but reading a ready packet still performs none of those actions.
 
 #### UC-01 without Perception (source-only continuation)
 
-**Latest deployed checkpoint, December 12:** ready revision
+**Latest live-agent checkpoint:** the post-fix, owner-approved bounded test
+completed successfully through deployed `target-monitoring` version **3**.
+Response `resp_048fb06479ba40d2016b1e383f6f7887d1b006e81ca8a95b99`
+has status `completed`, HTTP 200, 3,062 input tokens and 174 output tokens.
+Its validated result is `potential-concern`, severity `low`, citing all five
+original HMI failed-login records: possible unauthorized attempts, without
+confirmed compromise or plant impact. Reviewed Utility IQ enrichment was
+included. There is no remaining network or invocation-permission blocker for
+this bounded interpretation.
+
+The original request returned 403. A separately approved diagnostic captured
+the exact missing action: `Microsoft.CognitiveServices/accounts/AIServices/agents/write`.
+After being told that this also permits modifying agent definitions and being
+offered a tighter consumer-endpoint route, the owner authorized proceeding with
+the project-only POC option and one retest. Scoped
+[`monitoring-invocation-access.bicep`](../infra/monitoring-invocation-access.bicep)
+created exactly one assignment
+`4014f4fc-3642-567e-ae59-abf8cf5aba45` on the `target-monitoring` project to the
+existing app identity. It reuses the existing three-action definition role;
+the only net new runtime permission is `agents/write`. No role definition,
+account-wide or tenant-wide assignment was changed. Full recreation includes
+the same assignment. This is explicitly **not** a consumer-only runtime role.
+Both affected templates compiled; 219 final artifact/lifecycle/recreation
+regression tests passed.
+A future tighter endpoint design must preserve equivalent invocation behavior
+before removing this POC permission.
+
+The two rejected requests and successful retest each had their own approval;
+none was silently retried. Transport/setup failures before any HTTP request
+were recorded separately. Post-test readback confirms version 3's definition
+hash is still
+`12896d0067477626dfb433aabd4a844746773977761786c09f72e215bafd9bd8`,
+both original workflow-document hashes match, ready25 app settings are
+unchanged, both workers/notifications remain off, minReplicas is zero and all
+six site VMs are deallocated. No emails or durable case changes occurred.
+This proves live interpretation, **not** the complete initial-email, agent,
+historical-assessment and follow-up-email workflow. That rehearsal still needs
+a distinct explicitly identified case/notification scope; never reset the
+original unknown email attempts or manufacture missing plant observations.
+Retained result and post-test receipts:
+`.local/foundry-permission-retest-20261212`,
+`.local/foundry-invocation-access-20261212` and
+`.local/foundry-egress-20261212`.
+
+**Approved network correction:** the owner approved the broader
+`CognitiveServicesManagement` service-tag outbound TCP 443 allowance after
+reviewing the private/FQDN alternative. Source `271f241` adds
+[`evidence-foundry-egress.bicep`](../infra/evidence-foundry-egress.bicep), a
+tenant/subscription/resource-group-guarded single-rule entry point, and the same
+rule in full recreation. Deployment `target-foundry-egress-20261212` succeeded;
+what-if and independent readback verified only the new
+`nsg-evidence/required-platform-6` rule, priority 206. All existing rules/tags and
+ready25 app settings/identities/disabled workers were preserved. Both affected
+templates compiled and 124 infrastructure/lifecycle tests passed.
+
+After the owner confirmed reconnecting the existing VPN, the app reached Foundry:
+the authenticated agent-version GET returned 200 and the immutable version 3
+definition hash matched. Private pages returned 200, anonymous evidence API
+access returned 401, and enriched input validation still passed. Exactly one
+subsequently attempted Responses POST returned **HTTP 403**. At that checkpoint
+it produced no completed agent response; the separately approved diagnostic
+and successful post-fix retest above supersede that blocker. No workflow or
+email was invoked.
+The original impact/native-review hashes remain unchanged, both workers and
+notifications remain off, minReplicas remains zero, and all six site VMs are
+deallocated.
+
+The initial read-only RBAC inventory found the app's project-scoped custom role had
+`AIServices/agents/read` and `AIServices/responses/write`; the project's managed
+identity had no effective account-scope assignments. Those observations alone
+did not establish the denying action; the separately approved diagnostic and
+minimal project grant described above resolved it. Foundry User and
+account-scope inference permissions were not granted. Receipts:
+`.local/foundry-egress-20261212` and
+`.local/utility-iq-enrichment-20261212`.
+
+**Utility IQ deployment checkpoint, December 12:** ready revision
 `ca-swutgt-evidence--0000025` runs Utility IQ enrichment source
 `a3685353482fc1f0063d951740176ae2c80e10bf`, image
 `sha256:6bbb0222b76f7e472dfd0235500713b0a2e261a334d0a5dcb9e89fadbca5426f`.
@@ -1103,10 +1179,9 @@ Exact-source export run `49012537024` passed all four jobs: 1,871 unit/IaC
 tests (one skipped), nine actual OpenPLC tests, 89 browser tests, Bicep builds
 and limited-resource listener checks. Separately, 402 focused local tests passed.
 Public pages remain private-network-served and anonymous evidence API access
-returns 401. The Foundry outbound network blocker below is unchanged; this
+returns 401. At this checkpoint the Foundry outbound connection was blocked;
+the later network/test checkpoint above supersedes that blocker. This input
 verification does **not** establish live-model or full case/email acceptance.
-The next step requires an explicitly reviewed Foundry connectivity decision
-before the single bounded model call and later full case rehearsal.
 
 **Deployed routing checkpoint, December 12:** ready revision
 `ca-swutgt-evidence--0000024` runs exact application source

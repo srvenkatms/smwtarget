@@ -93,6 +93,16 @@ resource invokeRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', responseRole.name)
   }
 }
+// Version-pinned Responses calls required agents/write; owner-approved POC grant, not consumer-only.
+resource approvedInvokeDefinitionRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(project.id, principalId, 'monitoring-agent-definition-invocation-approved')
+  scope: project
+  properties: {
+    principalId: principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', definitionRole.name)
+  }
+}
 resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = if (deployAgent) {
   name: 'aci-swutgt-monitor-${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'), reconcilerImage, reconcilerCommand)}'
   location: 'westus3'

@@ -7,11 +7,24 @@ application source `a3685353482fc1f0063d951740176ae2c80e10bf`, with immutable
 assessor dependency wiring and original five-record input validation were
 verified; original case/report documents are unchanged. Both workers and
 notifications remain disabled, and all six site VMs are deallocated.
-**The live model test is blocked:** outbound TCP to the Foundry endpoint
-`20.125.157.138` times out before authentication. Actual service-tag metadata
-places that address in `CognitiveServicesManagement`, which the app NSG does
-not currently allow. No model request or extra email was sent. No broad
-network allowance, role grant or site startup was substituted.
+**Live Monitoring Agent test passed:** after
+explicit owner approval, scoped IaC source `271f241` added only the
+`CognitiveServicesManagement` outbound TCP 443 rule. Existing NSG rules and
+app settings were preserved; recreation includes the same reviewed allowance.
+This service tag covers other endpoints too, not just this Foundry account.
+After the owner reconnected the existing VPN, private serving and authenticated
+agent-definition readback passed, including the exact version 3 definition hash.
+The initial request and separately approved diagnostic returned HTTP 403,
+identifying missing `AIServices/agents/write`. The owner approved the disclosed
+project-only permission expansion and a bounded retest. One assignment to the
+existing app identity adds that action in `target-monitoring` only, without
+changing role definitions or granting account/tenant-wide access. This POC
+permission also allows changing agent definitions; it is not consumer-only.
+The retest completed: **potential concern, low severity**, citing all five real
+failed-login records, with no confirmed compromise or plant-impact claim.
+The pinned definition and original case/report documents remain unchanged.
+No emails were sent or workers/site VMs started. Full notification-flow
+acceptance remains separate from this successful live interpretation test.
 
 **Utility IQ enrichment deployed:** Monitoring signal intake now joins the
 full reviewed asset graph/tag mappings, context provenance and effective time,
@@ -26,7 +39,7 @@ Exact-source CI passed 1,871 unit/IaC tests, nine actual OpenPLC tests and 89
 browser tests; all Bicep entry points compiled. This is not live-model or
 complete notification-flow acceptance.
 
-**Earlier source checkpoint (December 12):** failed-login intake now
+**Earlier source-only checkpoint (subsequently deployed above):** failed-login intake now
 uses the existing pinned `target-monitoring` agent before admitting historical
 plant assessment. The initial notification remains the default first step and
 does not wait for the model or plant evidence. The application reuses the
