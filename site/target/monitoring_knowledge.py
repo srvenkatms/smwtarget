@@ -24,17 +24,21 @@ class KnowledgeNotApproved(ValueError):
     pass
 
 
+def knowledge_host(endpoint):
+    parsed = urlsplit(endpoint)
+    if (parsed.scheme != "https" or not parsed.hostname
+            or not re.fullmatch(r"sttgt[a-z0-9]{3,19}\.blob\.core\.windows\.net", parsed.hostname)
+            or parsed.port not in (None, 443) or parsed.username or parsed.password
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+        raise ValueError("An owned private Target Blob endpoint is required")
+    return parsed.hostname
+
+
 class PrivateMonitoringKnowledge:
     """Server-managed hash/reviewer/blob-version pins, not caller-supplied grants."""
 
     def __init__(self, endpoint, credential, grants):
-        parsed = urlsplit(endpoint)
-        if (parsed.scheme != "https" or not parsed.hostname
-                or not re.fullmatch(r"sttgt[a-z0-9]{3,19}\.blob\.core\.windows\.net", parsed.hostname)
-                or parsed.port not in (None, 443) or parsed.username or parsed.password
-                or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
-            raise ValueError("An owned private Target Blob endpoint is required")
-        self.host, self.credential = parsed.hostname, credential
+        self.host, self.credential = knowledge_host(endpoint), credential
         if not isinstance(grants, dict) or not grants:
             raise ValueError("Explicit utility-scoped approved document pins required")
         self.grants = {}

@@ -76,6 +76,7 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   const publicationScope = options.publishing ? "cloud-configuration" : cloud ? "cloud-draft" : "local-development";
   const grantedPermissions = options.permissions || ["view", "edit", "approve", "publish"];
   const cyberDenied = options.cyberDenied;
+  const procedureEnabled = options.procedures === true;
   const state = {pending: false, failure: false, resolve: null, calls: [], discard: true,
     record: options.record || {}, nextResponse: {}};
   const packet = utility => ({
@@ -91,11 +92,13 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
     scope: "api://11111111-2222-4333-8444-555555555555/Configuration.Manage",
     publicationScope, runtimeActivation: "not-connected",
     cyberReviewEnabled: options.cyber || false,
+    procedureLibraryEnabled: options.procedures || false,
     combinedContextPublication: options.publishing || false,
     basePath, redirectUri: origin + basePath + "/",
     actions: cloud && !options.publishing ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
   const context = vm.createContext({
     CyberReviewPanel: require("../site/target/static/cyber_review.js"),
+    ProcedureManagement: options.procedures ? require("../site/target/static/procedure_library.js") : undefined,
     document: {...document, body: {dataset: {adminBase: basePath}}},
     window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin},
       addEventListener() {}, confirm: () => state.discard},
@@ -109,9 +112,13 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
       if (path.startsWith("https://login.microsoftonline.com/"))
         return response({access_token: "fixture-not-a-token", token_type: "Bearer", expires_in: 3600});
       if (path === "/api/configuration/utilities")
-        return response({utilities: ["utility-01", "utility-02"].map(utilityId => ({
+        return response({utilities: [procedureEnabled ? draft.utilityId : "utility-01", "utility-02"].map(utilityId => ({
           utilityId, permissions: grantedPermissions,
         }))});
+      if (procedureEnabled && path.endsWith("/procedures"))
+        return response({actorId: "11111111-2222-4333-8444-555555555555", permissions: grantedPermissions,
+          library: {id: "procedure-library", schemaVersion: "1", utilityId: "utility-demo-001",
+            revision: 0, documents: {}}});
       if (path === "/cyber-review/api/access")
         return cyberDenied ? {ok: false, status: 403, json: async () => ({error: "No explicit cyber-review assignment"})}
           : response({utilityId: "utility-demo-001", actorId: "b0000000-0000-4000-8000-000000000002",
@@ -141,6 +148,22 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   await settle(); await settle();
   return {element, state, location: context.window.location};
 }
+
+test("enabled procedure management reuses mounted admin authentication and clears on logout or utility switch", async () => {
+  const b = await browser(true, initial("utility-demo-001"), {publishing: true, procedures: true,
+    permissions: ["view", "procedure-view", "procedure-upload"]});
+  const calls = b.state.calls.filter(call => call.path.endsWith("/procedures"));
+  assert.equal(calls.length, 1, b.element("status").textContent);
+  assert.equal(calls[0].path, "/administration/api/configuration/utilities/utility-demo-001/procedures");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer fixture-not-a-token");
+  assert.equal(b.element("procedure-library").hidden, false);
+  assert.equal(b.element("procedure-upload").disabled, false);
+  b.element("utility").value = "utility-02"; await b.element("utility").events.change();
+  assert.equal(b.element("procedure-library").hidden, true);
+  assert.equal(b.state.calls.filter(call => call.path.endsWith("/procedures")).length, 1);
+  b.element("sign-out").events.click();
+  assert.equal(b.element("procedure-upload").disabled, true);
+});
 
 test("combined plant context survives save and needs explicit independent review without leaking on utility switch", async () => {
   const draft = initial("utility-01");

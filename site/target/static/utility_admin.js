@@ -269,6 +269,7 @@ if (typeof document !== "undefined") (() => {
   const selection = new UtilityAdministration.Selection();
   let config, token = "", expiry = 0, assignments = [], current = null, dirty = false, busy = false, loaded = false;
   let selectedController;
+  const procedurePanel = typeof ProcedureManagement === "undefined" ? null : ProcedureManagement.create(document, api, basePath);
   const note = message => { el("status").textContent = message; };
   const saveError = error => {
     const message = error.status === 409 && /changed[.;]?\s+reload/i.test(error.message)
@@ -320,6 +321,7 @@ if (typeof document !== "undefined") (() => {
       : "Review the saved settings above, then confirm the review before approving.";
   }
   function clearFields() {
+    procedurePanel?.clear();
     current = null; dirty = false; loaded = false;
     el("configuration").reset();
     el("include-plant-context").checked = false;
@@ -480,6 +482,8 @@ if (typeof document !== "undefined") (() => {
         el("editor").disabled = true;
       }
     }
+    if (loaded && selection.accepts(ticket) && config?.procedureLibraryEnabled)
+      await procedurePanel?.connect(ticket.utility, permissions());
   }
   async function mutate(action, configuration) {
     if (busy) return;

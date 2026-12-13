@@ -6,6 +6,15 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
+**Approved procedure management (source only):** an opt-in administration panel
+accepts complete UTF-8 text/Markdown, requires a different human reviewer, and
+publishes an exact immutable Blob version. Upload, review and publication have
+separate explicit permissions. Unknown publication outcomes are held for
+read-only reconciliation, never automatically retried. Only confirmed versions
+explicitly linked through published utility settings can reach Coach. No live
+procedure, deployment, grant or activation was performed.
+See [procedure management](docs/evidence-portal.md#approved-procedure-management).
+
 **Operator Coach first slice (source only):** independently pinned procedure
 selection now produces a cited review checklist on existing UC-01 cases. The
 server attaches complete approved documents, not generated operating commands.

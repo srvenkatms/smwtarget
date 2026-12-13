@@ -81,6 +81,7 @@ jobs:
           bicep build infra/utility-configuration.bicep --outfile "$RUNNER_TEMP/target-bicep-build/utility-configuration.json"
           bicep build infra/target-role-groups.bicep --outfile "$RUNNER_TEMP/target-bicep-build/target-role-groups.json"
           bicep build infra/monitoring-knowledge-read.bicep --outfile "$RUNNER_TEMP/target-bicep-build/monitoring-knowledge-read.json"
+          bicep build infra/procedure-library-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/procedure-library-access.json"
           bicep build infra/monitoring-foundation.bicep --outfile "$RUNNER_TEMP/target-bicep-build/monitoring-foundation.json"
           bicep build infra/monitoring-agent-update.bicep --outfile "$RUNNER_TEMP/target-bicep-build/monitoring-agent-update.json"
           bicep build infra/monitoring-invocation-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/monitoring-invocation-access.json"

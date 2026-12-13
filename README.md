@@ -1,5 +1,12 @@
 # Small Water Utility Target
 
+**Procedure management, source only:** the utility administration page now has
+an opt-in UTF-8 `.txt`/`.md` upload, independent human review and immutable
+versioned publication workflow. Unapproved or unconfirmed uploads cannot reach
+Coach. Publication does not link a procedure to policy or activate anything;
+those remain separate reviewed steps. No deployment or live permissions changed.
+See [procedure management](docs/evidence-portal.md#approved-procedure-management).
+
 **Operator Coach, first source-only slice:** an independently pinned Coach can
 select and prioritize approved procedure references for an existing UC-01
 assessment. The case displays a cited review checklist with complete approved

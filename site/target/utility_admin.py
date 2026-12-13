@@ -2,6 +2,7 @@
 import json
 import logging
 import sqlite3
+import base64
 
 from flask import Flask, abort, g, jsonify, render_template, request
 import jwt
@@ -9,12 +10,15 @@ import jwt
 from .case_handoff import unique_fields
 from .evidence import invalid_constant, TENANT
 from .evidence_api import EntraReader
-from .utility_config import ConfigurationConflict, ConfigurationDenied, identifier
+from .utility_config import ConfigurationConflict, ConfigurationDenied, fields, identifier
 from .configuration_cosmos import ConfigurationUnavailable
 from .authorization import assignment_principal
+from .monitoring_state import WorkflowCapacity, WorkflowConflict, WorkflowUnavailable
+from .monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
 
 LOG = logging.getLogger(__name__)
-PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc", "approve-own"}
+PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc", "approve-own",
+               "procedure-view", "procedure-upload", "procedure-review", "procedure-publish"}
 
 
 def checked_assignments(assignments):
@@ -36,15 +40,19 @@ def checked_assignments(assignments):
                 raise ValueError("POC self-approval requires explicit editing, approval and publication grants")
             if "approve-own" in permissions and "approve" not in permissions:
                 raise ValueError("Self-approval requires explicit approval authority")
+            if any(item.startswith("procedure-") for item in permissions) and "procedure-view" not in permissions:
+                raise ValueError("Procedure changes require explicit procedure-view authority")
             result[actor][utility] = tuple(permissions)
     return result
 
 
 def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=False,
-                     cloud_publication=False, base_path="", cyber_review_enabled=False):
+                     cloud_publication=False, base_path="", cyber_review_enabled=False, procedures=None):
     """Opt-in administration; publication is explicit and never activates runtime."""
     if cloud_publication and (not cloud_drafts or not getattr(store, "publication_enabled", False)):
         raise ValueError("Cloud publication requires an explicitly enabled cloud store")
+    if procedures is not None and not cloud_publication:
+        raise ValueError("Procedure management requires explicit cloud publication support")
     grants = checked_assignments(assignments)
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
@@ -104,10 +112,28 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         app.register_error_handler(code, denied)
 
     @app.errorhandler(ConfigurationUnavailable)
+    @app.errorhandler(WorkflowUnavailable)
+    @app.errorhandler(WorkflowConflict)
+    @app.errorhandler(WorkflowCapacity)
+    @app.errorhandler(KnowledgeUnavailable)
     @app.errorhandler(sqlite3.Error)
     def unavailable(error):
         LOG.exception("Configuration storage failure")
         return jsonify(error="Configuration storage unavailable; reload before retrying"), 503
+
+    @app.errorhandler(ConfigurationConflict)
+    def procedure_conflict(error):
+        LOG.warning("Procedure revision/publication conflict; reload required")
+        return jsonify(error=str(error)), 409
+
+    @app.errorhandler(ConfigurationDenied)
+    def procedure_denied(error):
+        LOG.warning("Procedure review/publication authority denied")
+        return jsonify(error=str(error)), 403
+
+    @app.errorhandler(KnowledgeNotApproved)
+    def procedure_missing(error):
+        return jsonify(error=str(error)), 404
 
     def assigned(utility, permission):
         if permission not in g.grants.get(utility, ()):
@@ -122,6 +148,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                                cloud_publication=cloud_publication,
                                monitoring_supported=getattr(store, "monitoring_supported", False),
                                cyber_review_enabled=cyber_review_enabled,
+                               procedures_enabled=procedures is not None,
                                poc_self_approval=cloud_publication and any(
                                    "approve-own-poc" in permissions
                                    for utilities in grants.values() for permissions in utilities.values()),
@@ -137,6 +164,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                        scope=f"api://{settings.audience}/Configuration.Manage",
                        publicationScope=publication_scope, runtimeActivation="not-connected",
                        cyberReviewEnabled=cyber_review_enabled,
+                       procedureLibraryEnabled=procedures is not None,
                        combinedContextPublication=cloud_publication,
                        basePath=base_path, redirectUri=settings.origin + base_path + "/",
                        actions=["create", "save"] if drafts_only else ["create", "save", "restore", "approve", "publish"])
@@ -147,6 +175,64 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
             {"utilityId": utility, "permissions": list(permissions)}
             for utility, permissions in sorted(g.grants.items())
         ], runtimeActivation="not-connected")
+
+    @app.route("/api/configuration/utilities/<utility>/procedures", methods=["GET", "POST"])
+    def procedure_library(utility):
+        assigned(utility, "procedure-view")
+        if procedures is None or utility != "utility-demo-001":
+            abort(403, "Procedure library is not enabled for this utility")
+        if request.args:
+            abort(400, "Procedure operations do not accept query parameters")
+        if request.method == "POST":
+            assigned(utility, "procedure-upload")
+            value = procedure_body("expectedRevision documentId version sourceFormat sourceBase64")
+            try:
+                if not isinstance(value["sourceBase64"], str) or len(value["sourceBase64"]) > 43_692:
+                    raise ValueError("Source exceeds the bounded upload size")
+                source = base64.b64decode(value["sourceBase64"], validate=True)
+                procedures.upload(g.actor, value["expectedRevision"], value["documentId"],
+                                  value["version"], source, value["sourceFormat"])
+            except (ValueError, TypeError, UnicodeError):
+                LOG.warning("Rejected procedure upload; content not logged")
+                abort(400, "One valid UTF-8 text/Markdown procedure within the upload bounds is required")
+        return procedure_response(utility)
+
+    def procedure_body(expected):
+        if request.mimetype != "application/json":
+            abort(415, "JSON procedure input required")
+        try:
+            value = json.loads(request.get_data().decode("utf-8"),
+                               object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+            fields(value, expected)
+            return value
+        except (ValueError, TypeError, UnicodeError):
+            LOG.warning("Rejected procedure action fields; content not logged")
+            abort(400, "Exact procedure action fields are required")
+
+    def procedure_response(utility):
+        return jsonify(actorId=g.actor, permissions=list(g.grants[utility]), library=procedures.snapshot())
+
+    @app.post("/api/configuration/utilities/<utility>/procedures/<document_id>/<edition>/<action>")
+    def procedure_change(utility, document_id, edition, action):
+        assigned(utility, "procedure-view")
+        if procedures is None or utility != "utility-demo-001":
+            abort(403, "Procedure library is not enabled for this utility")
+        if request.args or action not in ("review", "publish", "reconcile"):
+            abort(400, "Explicit supported procedure action without query parameters required")
+        assigned(utility, "procedure-review" if action == "review" else "procedure-publish")
+        value = procedure_body("expectedRevision contentSha256" + (
+            " decision note contentReviewed" if action == "review" else ""))
+        try:
+            if action == "review":
+                procedures.review(g.actor, value["expectedRevision"], document_id, edition,
+                    value["contentSha256"], value["decision"], value["note"], value["contentReviewed"])
+            else:
+                procedures.publish(g.actor, value["expectedRevision"], document_id, edition,
+                    value["contentSha256"], reconcile=action == "reconcile")
+        except (ValueError, TypeError, UnicodeError):
+            LOG.warning("Rejected procedure review/publication input; content not logged")
+            abort(400, "Invalid procedure identity, revision, review or content hash")
+        return procedure_response(utility)
 
     @app.get("/api/configuration/utilities/<utility>")
     def detail(utility):

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Target - utility settings</title>
   <link rel="stylesheet" href="{{ admin_base }}/static/utility_admin.css">
+  {% if procedures_enabled %}<script src="{{ admin_base }}/static/procedure_library.js" defer></script>{% endif %}
   <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
 <body data-admin-base="{{ admin_base }}">
@@ -150,7 +151,7 @@
             </section>
             <details class="card">
               <summary>Optional: link operating procedures</summary>
-              <p class="help">Use the procedure reference and edition supplied by your administrator. This page does not upload documents or verify their approval.</p>
+              <p class="help">{% if procedures_enabled %}Upload, independently review and publish procedures in the separate library below, then link the confirmed exact reference here.{% else %}Use the procedure reference and edition supplied by your administrator. This page does not upload documents or verify their approval.{% endif %}</p>
               <p id="procedures-empty" class="empty">No procedures linked. You can leave this empty.</p>
               <div id="playbooks"></div>
               <button id="add-procedure" type="button" class="secondary">+ Link procedure</button>
@@ -197,6 +198,34 @@
         <div id="published-preview"></div>
       </details>
     </section>
+    {% if procedures_enabled %}
+    <section id="procedure-library" class="card publication-panel" hidden>
+      <h2>Operating procedures: upload, review and publish</h2>
+      <p>UTF-8 .txt/.md only, up to 32 KiB and 8000 complete characters. No PDF, DOCX,
+        extraction, truncation or generated operating instructions. New uploads remain unapproved.
+        A different authorized person must review the full text, warnings and prerequisites.</p>
+      <p id="procedure-status" role="status" aria-live="polite"></p>
+      <button id="procedure-reload" type="button" class="secondary" disabled>Reload procedure history</button>
+      <label>Procedure ID <input id="procedure-document-id" maxlength="64" disabled></label>
+      <label>New version <input id="procedure-version" maxlength="32" placeholder="1.0.0" disabled></label>
+      <label>Complete procedure file <input id="procedure-file" type="file" accept=".txt,.md,text/plain,text/markdown" disabled></label>
+      <button id="procedure-upload" type="button" disabled>Upload for review</button>
+      <label>Saved procedure edition <select id="procedure-select" disabled></select></label>
+      <pre id="procedure-content" class="cyber-text"></pre>
+      <label><input id="procedure-confirmed" type="checkbox" disabled> I checked the complete saved procedure,
+        including warnings, prerequisites and applicability. Document text is not proof of approval.</label>
+      <label>Human review note <textarea id="procedure-note" maxlength="1000" disabled></textarea></label>
+      <button id="procedure-review" type="button" disabled>Approve exact saved text</button>
+      <button id="procedure-reject" type="button" class="secondary" disabled>Reject saved text</button>
+      <button id="procedure-publish" type="button" disabled>Publish approved version</button>
+      <button id="procedure-reconcile" type="button" class="secondary" disabled>Reconcile unconfirmed publication (read only)</button>
+      <details><summary>Identity, hashes, human review and publication receipt</summary>
+        <pre id="procedure-provenance" class="cyber-text"></pre></details>
+      <p>After confirmed publication, explicitly link this exact reference in utility settings,
+        then review and publish those settings. No existing case, worker or equipment is changed here.</p>
+      <pre id="procedure-reference" class="cyber-text"></pre>
+    </section>
+    {% endif %}
     {% if cyber_review_enabled %}
     <section id="security-review" class="notice">
       Security investigations has moved to the main dashboard.

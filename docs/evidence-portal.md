@@ -1412,6 +1412,104 @@ This change is source-only and does not make a live request or change access.
 
 ##### Case-based Operator Coach
 
+###### Approved procedure management
+
+The source-only administration panel adds **upload -> independent review ->
+versioned publication** for `utility-demo-001`. It reuses the existing
+`/administration/` sign-in, delegated `Configuration.Manage` boundary and
+same-origin authenticated API; no additional OAuth flow or redirect URI is
+created. Configuration editing/approval/publication and the case-level `coach`
+permission do **not** imply procedure authority.
+
+Opt in with `procedureLibrary: {"endpoint":
+"https://<owned-Target-account>.blob.core.windows.net"}` in the existing evidence
+rollout. This sets `EVIDENCE_PROCEDURE_LIBRARY` and requires explicit cloud
+configuration publication, monitoring-context reads and administrator assignments.
+An empty object keeps the feature off; enabling it never enables a worker.
+Per-utility `configurationEditors` grants require existing `view` plus
+`procedure-view`; separately grant only the needed `procedure-upload`,
+`procedure-review` and `procedure-publish` permissions. These are server-side
+application permissions, not automatically assigned Entra/Azure roles.
+
+Only UTF-8 `.txt`/`.md` sources up to 32 KiB and **8000 complete text characters**
+are accepted, with an explicit document ID and semantic version (at most 32
+characters). No PDF/DOCX extraction, OCR, truncation or Markdown/HTML execution is
+performed. Canonical document JSON must also fit the existing 64,000-byte
+knowledge limit. Include all warnings, prerequisites and applicability in the text;
+external images/links are not fetched. The exact source-byte SHA-256, full saved
+text, canonical document hash, authenticated author and server time are retained.
+The original file bytes are not separately archived. UTF-8 BOM decoding is
+explicit; CRLF and the remaining content are preserved.
+
+Candidates and human decisions live in the isolated `procedure-library`
+document in existing private Cosmos `target/monitoring-workflow`. Editions are
+immutable, including rejected editions: corrections require another version.
+The reviewer must differ from the uploader, even when configuration POC
+self-approval is allowed. Approval requires a full-content attestation, a human
+note and the exact saved content hash/revision. Rejection needs a note but not
+an approval attestation. The UI displays the full literal saved text, identities,
+hashes, decision and publication receipt.
+
+The authenticated routes under `/administration/api/configuration/utilities/`
+are:
+
+| Route | Exact JSON fields |
+|---|---|
+| `utility-demo-001/procedures` GET | No body; assigned procedure-view only |
+| `utility-demo-001/procedures` POST | `expectedRevision`, `documentId`, `version`, `sourceFormat`, `sourceBase64` |
+| `utility-demo-001/procedures/<documentId>/<version>/review` POST | `expectedRevision`, `contentSha256`, `decision`, `note`, `contentReviewed` |
+| `utility-demo-001/procedures/<documentId>/<version>/publish` POST | `expectedRevision`, `contentSha256` |
+| `utility-demo-001/procedures/<documentId>/<version>/reconcile` POST | `expectedRevision`, `contentSha256` |
+
+`sourceFormat` is `text` or `markdown`; base64 preserves upload bytes over the
+existing bounded JSON transport. The server supplies all identities, timestamps
+and approval pins. Storage is bounded to 32 documents, 8 editions per document
+and 1.3 MB of whole history; exhaustion rejects a write rather than evicting data.
+There is no editing, deletion or revocation UI in this increment.
+
+Publication reserves one operation durably **before** its single conditional
+Blob PUT (`If-None-Match: *`) to
+`approved-knowledge/utility-demo-001/<documentId>/<version>.json`. Versioning
+must be enabled (already declared in `infra/data.bicep`). An exact version ID,
+operation/hash metadata and complete version-specific readback must agree
+before a retrieval pin is saved. Missing versioning, conflicts, changed bytes,
+lost responses or interrupted finalization never become approved success.
+Unconfirmed attempts cannot be republished. Explicit reconciliation requires
+publication authority and performs **HEAD + exact-version GET only**, verifies
+the original attempt's ownership and retains its original publisher/error.
+A foreign existing blob is never adopted. Browser uncertainty or failed refresh
+blocks further mutations until an explicit successful reload.
+
+Deployment prerequisites remain explicit: existing private DNS/TLS connectivity,
+scoped Cosmos point-read/create/replace access, Blob versioning and approved Blob
+publication access. New `infra/procedure-library-access.bicep` is an independently
+gated entry point (`publicationAccessApproved=true`, exact tenant/subscription).
+It resolves the existing evidence app identity and grants a custom read/write
+role **only at the existing approved-knowledge container**, with no delete,
+account-key or account-administration actions. Its role definition is assignable
+only in the managed data resource group. The shared knowledge-reader role is
+unchanged. No role is granted merely by enabling the UI, and no live grant was
+performed here. Artifact CI compiles/packages this entry point for recreation.
+Azure RBAC grants read/write, not create-only or human-review enforcement; the
+private application enforces those conditions. As with the existing custom-role
+bootstraps, the subscription role definition is retained after resource-group
+teardown, without a surviving container-scoped grant, and reused on recreation.
+Candidates, reviews and blobs are managed data: destruction loses them unless
+separately exported/backed up and restored under an approved policy. Redeploying
+source/IaC does not reconstruct human procedure approvals or uploaded content.
+
+After confirmed publication, explicitly add the shown `{documentId,version}`
+reference to utility settings, then review and publish those settings. This
+does not happen automatically. Draft/rejected/approved-but-unpublished/unknown
+editions are unavailable to Monitoring/Coach. Existing externally pinned
+knowledge remains exact-version readable and cannot be shadowed by an upload;
+storage failures never trigger fallback. Newly available procedure bindings can
+invalidate older assessment/Coach snapshots; no old case is backfilled, retried
+or reinterpreted automatically. No model call, email, equipment command or
+incident resolution is part of procedure management.
+
+###### Coach selection and runtime
+
 The first Coach slice is an independent, tool-free `target-operator-coach`
 definition, not another historical-impact verdict or a general chatbot. It
 selects/prioritizes applicable approved procedure references for **completed

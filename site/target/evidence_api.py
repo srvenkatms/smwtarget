@@ -372,9 +372,10 @@ def from_environment():
     monitoring = os.environ.get("EVIDENCE_MONITORING_CONTEXT_ENABLED", "false")
     review_pins = os.environ.get("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "")
     knowledge_settings = os.environ.get("EVIDENCE_MONITORING_KNOWLEDGE", "")
+    procedure_settings = os.environ.get("EVIDENCE_PROCEDURE_LIBRARY", "")
     runtime_settings = os.environ.get("EVIDENCE_MONITORING_RUNTIME", "")
     if (monitoring not in ("true", "false") or monitoring == "true" and not publishing
-            or monitoring != "true" and (review_pins or knowledge_settings or runtime_settings)):
+            or monitoring != "true" and (review_pins or knowledge_settings or runtime_settings or procedure_settings)):
         raise ValueError("Monitoring context reads require explicit enablement and published configurations")
     runtime_settings = json.loads(runtime_settings, parse_constant=invalid_constant,
                                   object_pairs_hook=unique_fields) if runtime_settings else None
@@ -398,11 +399,7 @@ def from_environment():
             PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
             utilities, publication_enabled=publishing,
             **({"monitoring_supported": True} if runtime_settings and runtime_settings.get("agentVersion") else {}))
-        admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
-                                 cloud_publication=publishing, base_path="/administration",
-                                 cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))
-        app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
-        app.config["UTILITY_ADMIN_ENABLED"] = True
+        knowledge_source, procedures = None, None
         if monitoring == "true":
             from .monitoring_context import MonitoringContext
             from .monitoring_knowledge import PrivateMonitoringKnowledge
@@ -417,9 +414,25 @@ def from_environment():
                 if not isinstance(configured["grants"], dict) or set(configured["grants"]) - {UTILITY}:
                     raise ValueError("Knowledge reads cannot expand initial evidence utility scope")
                 knowledge_source = PrivateMonitoringKnowledge(configured["endpoint"], credential, configured["grants"])
+            if procedure_settings:
+                from .procedure_library import PrivateProcedureBlobs, ProcedureLibrary
+                from .monitoring_state import PrivateWorkflowContainer
+                configured = json.loads(procedure_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+                if not isinstance(configured, dict) or set(configured) != {"endpoint"}:
+                    raise ValueError("Explicit private procedure Blob endpoint required")
+                procedures = ProcedureLibrary(
+                    PrivateWorkflowContainer(endpoint, credential, document_id="procedure-library"),
+                    PrivateProcedureBlobs(configured["endpoint"], credential), legacy=knowledge_source)
+                knowledge_source = procedures
+                app.config["PROCEDURE_LIBRARY"] = procedures
             app.config["MONITORING_CONTEXT_PROVIDER"] = MonitoringContext(
                 UTILITY, settings.workspace, store, iq_provider.context_source, provider,
                 reviews=reviews, knowledge=knowledge_source)
+        admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
+                                 cloud_publication=publishing, base_path="/administration", procedures=procedures,
+                                 cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))
+        app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
+        app.config["UTILITY_ADMIN_ENABLED"] = True
     if runtime_settings is not None:
         from .monitoring_runtime import MonitoringRuntime
         app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
