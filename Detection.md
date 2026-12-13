@@ -14,15 +14,17 @@ models run. Original work is excluded by the activation window; model
 reservations, budgets, stale suppression and unknown-call holds are durable.
 Automatic advice does not perform human acknowledgement, approval or actions.
 See [integration and activation contract](docs/evidence-portal.md#automatic-failed-sign-in-demo-integration).
-Source `557f64f54580646dd1ab07189657b20067472a44` passed the full offline suites
-and [exact-source CI](https://github.com/srvenkatms/smwtarget/actions/runs/49158653259),
-including OpenPLC, and is deployed as ready revision
-`ca-swutgt-evidence--0000027`. Coach/Coordinator/Exposure definitions were
-reconciled as versions 2/2/1. Background workers and notifications remain off.
-Four real-provider synthetic contracts passed; Exposure rejected a response
-whose gaps differed from exact historical coverage. This is not live case,
-approved-procedure or recipient-delivery acceptance. Earlier dated checkpoints
-below remain historical.
+Corrected source `37147f2a82bf34598153c768553e7b302dbc36ed` passed
+[exact-source CI](https://github.com/srvenkatms/smwtarget/actions/runs/49165531633):
+2,128 Python cases, 114 browser cases and nine actual OpenPLC cases; Bicep
+compilation also passed. Its verified private image is deployed as ready
+revision `ca-swutgt-evidence--0000028`. All five real-provider synthetic
+contracts across four roles completed with actual response IDs and validated
+outcomes: Monitoring 3, historical impact 1, Coach 2, Coordinator 2, Exposure 2.
+The earlier quota rejection, invalid Exposure response and mispinned diagnostic
+fixture remain recorded; none was converted into successful case evidence.
+This is not live case, approved-procedure or recipient-delivery acceptance.
+Earlier dated checkpoints below remain historical.
 
 **Model capacity and Exposure correction:** the five sequential definitions
 share one GPT-4.1-mini deployment. Direct testing exposed its 10,000-TPM
@@ -36,9 +38,19 @@ purchase or a spend cap; daily call limits remain separate. Preflight actual
 shared quota and measured packet/token requirements before choosing capacity
 for another environment. Do not blindly replay rejected or unknown cases.
 Exposure now receives server-computed expected gaps/outcome and must preserve
-them exactly; all original citation and consistency checks remain. This
-correction requires the matching new application image and immutable
-definition pin; the preceding synthetic rejection remains recorded.
+them exactly; all original citation and consistency checks remain. The
+matching corrected application image and Exposure version 2 are deployed;
+the preceding synthetic rejection remains recorded.
+
+**Actual live readiness:** the private context reader accepts published utility
+configuration version 1 and reports its context approval verified. The current
+draft's separate approval flag is false; this does not invalidate that published
+snapshot. The procedure library has revision 0 and no documents. Monitoring,
+historical/Coach background processing and notifications remain off; the site
+network remains parked. Real independently reviewed/published/linked procedures,
+an admitted fresh activation window, resumed verified collection and actual
+case/inbox acceptance are still required. No reviewer, approval, live trigger,
+recipient receipt or retained-evidence replay was manufactured.
 
 **Approved procedure management (deployed; real publication not accepted):** an opt-in administration panel
 accepts complete UTF-8 text/Markdown, requires a different human reviewer, and
@@ -49,7 +61,7 @@ explicitly linked through published utility settings can reach Coach. No live
 procedure approval or publication acceptance is claimed.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
-**Operator Coach first slice (source only):** independently pinned procedure
+**Operator Coach first slice (deployed; live acceptance separate):** independently pinned procedure
 selection now produces a cited review checklist on existing UC-01 cases. The
 server attaches complete approved documents, not generated operating commands.
 Missing evidence/procedures avoid a model call; durable reservations, binding
@@ -59,12 +71,12 @@ review tracking with actor/time audit and fresh guidance/progress bindings.
 This does not verify execution, resolve incidents or operate equipment.
 See [Coach scope and configuration](docs/evidence-portal.md#case-based-operator-coach).
 
-**Current coding increment - grounded follow-up (source only):** UC-01 now has
+**Grounded follow-up (deployed; live acceptance separate):** UC-01 now has
 an explicit opt-in pinned historical agent using the existing durable worker,
 unchanged evidence windows, reviewed Utility IQ and approved procedure references.
 Missing historical readings still gate out model calls; changed bindings and
 unknown calls cannot produce a fallback verdict. Existing deterministic tasks
-stay unchanged. Deployment, activation and live acceptance remain separate.
+stay unchanged. Activation and live acceptance remain separate.
 See [configuration and safeguards](docs/evidence-portal.md#grounded-agentic-historical-follow-up).
 
 **December 12 application integration deployed:** ready revision
