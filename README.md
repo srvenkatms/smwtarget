@@ -1,10 +1,13 @@
 # Small Water Utility Target
 
-**Procedure management, source only:** the utility administration page now has
-an opt-in UTF-8 `.txt`/`.md` upload, independent human review and immutable
-versioned publication workflow. Unapproved or unconfirmed uploads cannot reach
-Coach. Publication does not link a procedure to policy or activate anything;
-those remain separate reviewed steps. No deployment or live permissions changed.
+**Procedure library - first live draft stored, December 14, 2026:** the expanded
+[HMI failed-sign-in playbook](docs/procedures/hmi-failed-signins-demo.md),
+`hmi-failed-signins-demo / 1.0.0`, is saved as an unreviewed candidate in private
+Cosmos DB through the deployed administration workflow. Exact full-content
+readback is verified; review and publication remain unset. A different
+authorized human must review it before versioned Blob publication and separate
+linking through reviewed, published utility settings. Drafts cannot reach Coach.
+No worker, email or equipment action was activated.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
 **New coding increment - automatic failed-sign-in demo:** an opt-in bounded

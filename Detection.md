@@ -45,7 +45,10 @@ the preceding synthetic rejection remains recorded.
 **Actual live readiness:** the private context reader accepts published utility
 configuration version 1 and reports its context approval verified. The current
 draft's separate approval flag is false; this does not invalidate that published
-snapshot. The procedure library has revision 0 and no documents. Monitoring,
+snapshot. On December 14 the procedure library advanced to revision 1 with the
+unreviewed `hmi-failed-signins-demo / 1.0.0` candidate. Its complete source was
+read back from private Cosmos DB; no review, Blob publication or configuration
+link was created. Monitoring,
 historical/Coach background processing and notifications remain off; the site
 network remains parked. Real independently reviewed/published/linked procedures,
 an admitted fresh activation window, resumed verified collection and actual

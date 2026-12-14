@@ -1007,10 +1007,12 @@ the firewall parked. The old HMI case still correctly reports insufficient
 historical plant evidence and unknown email outcomes; the native report still
 awaits a human decision. No old uncertain notification was replayed.
 
-The full rejected-sign-in -> collection -> new case -> agents -> email test
-remains blocked until genuine procedures are independently reviewed, published
-and linked, followed by protected bounded activation and fresh telemetry.
-Actual recipient confirmation is still required for inbox acceptance. No new
+Complete all-role acceptance, including procedure-grounded Coach, still requires
+genuine procedures to be independently reviewed, published and linked. The basic
+audit-derived detection/assessment/email path may instead preserve an explicit
+procedure-not-configured outcome; it does not require an invented playbook.
+Either fresh live test needs protected bounded activation and fresh telemetry.
+Actual recipient confirmation is required for inbox acceptance. No new
 trigger, inference, notification, approval or equipment action occurred during
 these checks. Ignored operational receipts are under
 `.local/e2e-acceptance-20261214/`; they are not guaranteed in a fresh clone.
@@ -1630,7 +1632,7 @@ approval or delivery. No cloud activation is performed by these source changes.
 
 ###### Approved procedure management
 
-The source-only administration panel adds **upload -> independent review ->
+The deployed administration panel provides **upload -> independent review ->
 versioned publication** for `utility-demo-001`. It reuses the existing
 `/administration/` sign-in, delegated `Configuration.Manage` boundary and
 same-origin authenticated API; no additional OAuth flow or redirect URI is
@@ -1656,6 +1658,27 @@ external images/links are not fetched. The exact source-byte SHA-256, full saved
 text, canonical document hash, authenticated author and server time are retained.
 The original file bytes are not separately archived. UTF-8 BOM decoding is
 explicit; CRLF and the remaining content are preserved.
+
+**Live draft checkpoint, December 14, 2026, 02:22 UTC:** the expanded
+[HMI failed-sign-in response playbook](procedures/hmi-failed-signins-demo.md)
+was uploaded once through the assigned administration UI as
+`hmi-failed-signins-demo / 1.0.0` for `utility-demo-001`. The candidate is in
+private Cosmos `target/monitoring-workflow`, document `procedure-library`,
+at library revision 1. The complete 7,862-byte CRLF source and stored text have
+SHA-256 `f7666ab3debadd813f1a5db2badd050462b9a0788f55fb4afb19beebae03c2de`;
+the canonical document hash is
+`52f84bd1050543cdbd13349ad882ba27e53a6ac9669d2aecee599ea727db67d7`.
+An independent managed-identity point read verified the exact saved content.
+The source-byte hash refers to that exact upload, not a Git blob with normalized
+line endings.
+
+Both `review` and `publication` remain null. The normal UI prevents the uploader
+from approving the candidate and disables publication. This is an AI-assisted,
+lab-only draft, not an approved operational procedure or Coach retrieval pin.
+There is no approved Blob version yet. Published utility configuration/context
+remain at version 1; workers and notifications remain paused. Operational
+readback receipts are under `.local/hmi-playbook-20261214/` (ignored, not
+guaranteed in a fresh clone). The earlier empty-library checkpoints are historical.
 
 Candidates and human decisions live in the isolated `procedure-library`
 document in existing private Cosmos `target/monitoring-workflow`. Editions are
