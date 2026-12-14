@@ -1,4 +1,184 @@
-# Small Water Utility Target
+# Small Water Systems Cybersecurity Solution Accelerator
+
+Connect operational evidence, reviewed utility knowledge, and AI-assisted
+assessment to help small water systems identify suspicious access, understand
+potential operational implications, and retrieve approved response procedures.
+The accelerator provides an Azure-based reference implementation with private
+access, infrastructure as code, traceable case processing, and human review.
+**Process control stays local; cloud agents do not operate equipment.**
+
+[Solution overview](#solution-overview) |
+[Business scenario](#business-scenario) |
+[Architecture](#solution-architecture) |
+[Get started](#get-started) |
+[Readiness](#implementation-and-readiness) |
+[Documentation](#supporting-documentation)
+
+> **Reference implementation, not production certification.** This independently
+> maintained project is not a Microsoft-published or Microsoft-supported
+> accelerator. The current lab uses actual OpenPLC with an emulated water
+> process. Real ingestion, deployed agent definitions, individual live checks,
+> and complete UI-to-agent acceptance are different milestones; the fresh
+> all-stage UI test is still pending.
+
+## Solution overview
+
+Small utilities may have limited security staffing and disconnected sources of
+information: HMI access logs, process readings, host events, asset inventories,
+and operating procedures. An access alert alone does not explain what equipment
+is involved, whether observations show operational consequences, or which
+approved procedure applies.
+
+This accelerator connects those sources through **Utility IQ**: reviewed asset
+identities, relationships, tag mappings, evidence provenance, and exact-version
+procedures. Scoped agents use that context to produce cited assessments and
+advisory case updates, while operators retain authority over plant actions.
+Utility IQ is this project's domain-context layer, **not an implementation of
+Microsoft Foundry IQ**.
+
+### Key capabilities
+
+| Capability | Purpose |
+|---|---|
+| Read-only evidence collection | Collect PLC observations, HMI audit, selected host activity, and supported network/security evidence with source and freshness information |
+| Governed utility knowledge | Review and version equipment context, mappings, and procedures before they can ground an assessment |
+| Evidence-grounded assessment | Separate suspicious access, bounded historical plant observations, missing evidence, and confirmed facts |
+| Specialized advisory agents | Monitoring triage, historical plant assessment, Operator Coach, Response Coordinator, and bounded Exposure Assessor |
+| Human-centered investigations | Review a case timeline, citations, complete approved procedure text, and explicit processing gaps |
+| Reproducible operation | Bicep/Python lifecycle, pinned software, scoped identities, guarded startup/parking, and explicit destruction/data-loss boundaries |
+
+These are scoped implementation capabilities, not a claim that every connector,
+agent path, or production operating condition has passed live acceptance.
+
+## Business scenario
+
+**Repeated failed access to the plant HMI.** An operator creates five failed
+local HMI sign-ins in a controlled, authorized test. Actual audit records are
+ingested and correlated into a new case. Monitoring interprets the access
+concern; historical assessment checks available plant observations; Coach selects
+an applicable approved procedure; Coordinator and Exposure add bounded advisory
+context. A human reviews the findings and decides what to do.
+
+A failed password is not proof of compromise. Missing plant evidence is not
+proof that the plant was unaffected. Completing analysis is not incident
+resolution or verified procedure execution.
+
+Follow the [real UI end-to-end lab guide](docs/real-ui-e2e-lab-guide.md).
+The user performs the HMI actions; fixtures and simulated agent responses do
+not count. Startup remains separately authorized, with no automatic test
+scheduled by this README.
+
+## Solution architecture
+
+The diagram shows responsibilities and the intended case flow, not proof that
+the entire sequence has been accepted in one fresh run.
+
+```mermaid
+flowchart LR
+  subgraph Site["Utility site / Azure-emulated lab"]
+    Operator["Local operator"] --> HMI["HMI"]
+    HMI -->|"Human-controlled local requests"| PLC["OpenPLC / water process"]
+    PLC -->|"Read-only observations"| Edge["DMZ collector and relay"]
+    HMI -->|"Action audit"| Edge
+  end
+  Edge --> Logs["Log Analytics / selected security evidence"]
+  Documents["Inventory, mappings and procedures"] --> Review["Human review and versioned publication"]
+  Review --> Knowledge["Cosmos context / approved Blob documents"]
+  Logs --> IQ["Utility IQ / scoped context and evidence joins"]
+  Knowledge --> IQ
+  IQ --> Monitoring["Monitoring triage"]
+  Monitoring --> Impact["Historical plant assessment"]
+  Monitoring --> Coach["Operator Coach"]
+  Impact --> Coordinator["Response Coordinator"]
+  Impact --> Exposure["Exposure Assessor"]
+  Coach --> Portal["Private investigations UI"]
+  Coordinator --> Portal
+  Exposure --> Portal
+  Portal --> Reviewer["Authorized human review"]
+```
+
+The cloud has no equipment-write path. The current site has four functional utility
+roles; two retained original VM generations also exist in the deployed lab.
+Do not treat retained instances as extra functional roles or start them as part
+of a normal test.
+
+## Implementation and readiness
+
+Status below summarizes documented checkpoints, not a fresh Azure inspection.
+
+| Area | Documented status |
+|---|---|
+| Private site, evidence collection, and portal | Deployed; selected live HMI, ingestion, identity, and recovery checks recorded |
+| Reviewed settings and procedures | Configuration version 2 links human-reviewed/published procedure 1.0.2; exact Blob retrieval verified |
+| Five advisory agent definitions | Deployed and version-pinned; definition readback and separate checks do not prove a complete fresh case |
+| Real HMI-to-five-agent UI scenario | Guide prepared; fresh owner-authorized run and all-stage acceptance pending |
+| Broader document intelligence | Bounded text/Markdown/DOCX candidate extraction exists; multimodal Content Understanding integration is not implemented |
+| Search, Foundry IQ, and conversational exploration | Search foundations are not a populated approved corpus; Foundry IQ and general conversational exploration are not implemented |
+| Production use / additional utilities | Requires utility-specific onboarding, access/licensing review, evidence acceptance, recovery validation, and operational hardening |
+
+The lab's startup was postponed. Workers/email were paused at the last verified
+checkpoint; creating or reading documentation does not activate them.
+
+## Get started
+
+1. **Understand scope and boundaries.** Read the
+   [accelerator overview](docs/solution-accelerator-overview.md) and
+   [Phase 1 implementation/lifecycle](docs/phase-1.md). The
+   [full Target architecture](docs/target-architecture.md) includes future
+   capabilities and is not the current deployment inventory.
+2. **Prepare the approved environment.** Review tenant/subscription binding,
+   regional availability and quota, permissions/licensing, private connectivity,
+   external secrets, retention, and costs. Use the existing guarded Bicep/Python
+   and GitHub Actions lifecycle; do not copy deployment commands from the legacy
+   Route A/B documents.
+3. **Configure reviewed utility knowledge.** Establish authorized asset context,
+   mappings, policy, and exact-version procedures using the
+   [private administration workflow](docs/evidence-portal.md).
+4. **Validate the real scenario.** Follow the
+   [step-by-step UI guide](docs/real-ui-e2e-lab-guide.md), including a human
+   acknowledgment after each step and independent shutdown verification.
+
+This repository does not currently offer the references' `azd up` or one-click
+deployment experience. Deployment is gated rather than implied by an
+accelerator label. Budgets are alerts, not hard caps; parking compute does not
+remove all retained-service costs, and destruction does not preserve evidence
+without a separately verified export/restore plan.
+
+## Supporting documentation
+
+| Document | Use |
+|---|---|
+| [Accelerator overview](docs/solution-accelerator-overview.md) | Positioning, users, capability layers, reference-pattern mapping, and roadmap |
+| [Real UI lab guide](docs/real-ui-e2e-lab-guide.md) | Actual HMI-to-agent scenario, acknowledgments, stop conditions, and shutdown |
+| [Phase 1 lifecycle](docs/phase-1.md) | Deployment prerequisites, scoped operations, costs, and acceptance history |
+| [Evidence portal](docs/evidence-portal.md) | Authorization, configuration, procedure publication, and agent/case boundaries |
+| [Document knowledge](docs/document-knowledge.md) | Unreviewed extraction candidates versus approved retrieval knowledge |
+| [Detection and agent inventory](Detection.md) | Detection scope, processing stages, and known gaps |
+| [Full Target architecture](docs/target-architecture.md) | Future design, including separately gated native security integrations |
+| [NOTICE](NOTICE) | Selected runtime reuse and upstream OpenPLC provenance |
+
+## Design references
+
+The framing draws on the solution-overview, business-scenario, architecture,
+deployment, and documentation patterns of:
+
+- [Microsoft Content Processing Solution Accelerator](https://github.com/microsoft/content-processing-solution-accelerator)
+- [Microsoft Conversation Knowledge Mining Solution Accelerator](https://github.com/microsoft/Conversation-Knowledge-Mining-Solution-Accelerator)
+
+Their document-processing and grounded-knowledge patterns inform the design;
+this is not a claim that their code, services, deployment model, or features
+have been integrated. See the [reference mapping](docs/solution-accelerator-overview.md#reference-patterns-and-deliberate-differences).
+
+## Implementation checkpoint history
+
+<details>
+<summary>Expand dated implementation, deployment, and acceptance notes</summary>
+
+The following preserves the original implementation log. Labels such as
+"current", "latest", and "source only" describe their individual checkpoint;
+older entries can be superseded by later dated records. They are not a single
+current deployment specification. Use the readiness summary and linked
+capability-specific records above when assessing what is accepted.
 
 **Real UI test guide:** follow the
 [step-by-step HMI-to-agent lab guide](docs/real-ui-e2e-lab-guide.md).
@@ -491,3 +671,5 @@ describe **legacy Route A/B reference labs**, not Target deployment manifests or
 current acceptance. Original source documents and the scope screenshot are
 preserved. The original Level 1 build-requirements DOCX is **unavailable and was
 not copied**. Runtime reuse/provenance is documented in [NOTICE](NOTICE).
+
+</details>
