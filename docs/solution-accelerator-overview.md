@@ -1,213 +1,201 @@
 # Small Water Systems Cybersecurity Solution Accelerator
 
-## Positioning
+### Connect utility evidence to informed cybersecurity decisions
 
-**An evidence-to-guidance reference accelerator for small water systems: connect
-utility telemetry and reviewed knowledge to cited cybersecurity assessments,
-approved procedure retrieval, and human-reviewed response coordination.**
+Bring operational telemetry, security evidence, asset knowledge, and approved
+procedures into a unified investigation experience. Help water-system operators
+and security teams understand a concern, assess its operational relevance, and
+coordinate an evidence-grounded response while keeping equipment control local.
 
-The solution is intended to help a small utility answer:
+[Solution overview](#solution-overview) |
+[Architecture](#solution-architecture) |
+[Key features](#key-features) |
+[Business scenario](#business-scenario) |
+[Getting started](#getting-started) |
+[Documentation](#supporting-documentation)
 
-- What access or security concern was actually observed?
-- Which known assets and operational relationships are relevant?
-- What do the available historical plant observations show, and what is missing?
-- Which approved procedure applies, and who must review the next decision?
+## Solution overview
 
-It is a starting point for engineering and validation, not a managed security
-service, a compliance certification, or an autonomous industrial control system.
-It is independently maintained, not a Microsoft-published/supported accelerator.
+Small water systems need practical cybersecurity support that reflects how
+their plants operate. Access events, endpoint findings, process readings,
+equipment inventories, and operating procedures often sit in separate systems.
+Connecting them gives operators a more useful question than "Was there an
+alert?": **"What does this concern mean for our utility, and what approved
+guidance should we review?"**
 
-### Short repository description
+The accelerator organizes that journey around four activities:
 
-> Azure-based cybersecurity reference accelerator for small water systems,
-> combining utility evidence, reviewed asset context, and version-pinned AI
-> agents for cited assessments, approved procedure guidance, and human review.
-> Infrastructure as code; no cloud control of equipment.
+| Connect | Understand | Assess | Coordinate |
+|---|---|---|---|
+| Collect and retain source-attributed operational and security evidence | Relate observations to reviewed equipment, mappings, and procedures | Develop cited security and historical operational assessments | Present guidance, ownership, and follow-up for human review |
 
-## Business problem and intended users
+It serves plant operators, utility managers, security analysts, authorized
+administrators, and deployment partners through a shared, utility-specific
+evidence and knowledge model.
 
-Small water systems may rely on a small operations team and external technical
-support rather than a dedicated security operations center. Relevant evidence
-can be scattered across local HMI logs, process observations, endpoint and
-network records, equipment inventories, and operating procedures.
+## Solution architecture
 
-The objective is to connect that evidence without turning every access failure
-into an attack claim or every security concern into an assertion of plant impact.
+![Small Water Systems Cybersecurity Solution Accelerator architecture: utility-site collection feeds evidence services; reviewed documents and asset context ground Utility IQ and advisory agents; a private workspace supports human review and response coordination.](images/solution-accelerator-architecture.png)
 
-| User | Intended outcome |
+[Open full-size diagram](images/solution-accelerator-architecture.png) |
+[Editable vector diagram](images/solution-accelerator-architecture.svg)
+
+This reference architecture describes component responsibilities and data flows
+independently of a particular deployment.
+
+| Layer | Responsibility |
 |---|---|
-| Plant operator | Review the concern, relevant observations, and complete approved procedure without surrendering local control |
-| Utility manager / incident owner | Understand status, missing information, human decisions, and follow-up responsibility |
-| Security analyst or service provider | Review source-cited access/security evidence and bounded historical operational assessment |
-| Authorized utility administrator | Publish reviewed context/procedures and configure scoped access, retention, and runtime gates |
-| Deployment engineer / partner | Adapt the reference implementation through reviewed IaC and utility-specific onboarding |
+| Utility operations | Local HMI, PLCs, sensors, pumps, and other assets provide operational observations and authenticated operator activity |
+| Collection and connectivity | A segmented edge collector/relay buffers and forwards read-only observations and audit records through approved private paths |
+| Evidence services | Log Analytics retains selected telemetry and history; supported Sentinel and Defender interfaces provide their source-authoritative security evidence |
+| Governed knowledge | Blob holds approved source documents and procedures; Cosmos DB holds reviewed utility context and case/workflow records |
+| Utility IQ | Joins authorized evidence with asset relationships, tag mappings, effective versions, and approved procedure references |
+| Advisory agents | Specialized Foundry agents support monitoring triage, historical plant assessment, operator guidance, coordination, and exposure-context review |
+| Utility workspace | A private application presents observations, investigations, citations, procedure guidance, review decisions, and follow-up |
+| Security and operations | Entra ID, MFA, private networking, scoped identities, audit, and infrastructure as code support the solution across layers |
 
-The current deployment validates one lab utility, not a production multi-tenant
-service or automatic onboarding of arbitrary utilities.
+Utility IQ is the accelerator's utility-specific context and evidence-joining
+layer. Source systems retain authority over their records, and local operators
+retain authority over equipment commands.
 
-## Solution experience
+## Key features
 
-The product framing is **configure -> observe -> assess -> review**, not
-"a collection of VMs" and not a general-purpose chatbot.
+### Operational and security evidence in context
 
-| Surface | User experience | Current boundary |
-|---|---|---|
-| Utility administration | Review inventory, mappings, limits, recipients, and procedures; save, approve, and publish versions | A saved draft is not active policy; permissions and exact versions are enforced |
-| Evidence and process view | Read authorized cloud observations, source coverage, and freshness | Not the local HMI; stale data must not appear live |
-| Security investigations | Open the case, inspect processing stages and timeline, review citations and procedure guidance | Viewing does not start inference, acknowledge findings, or resolve an incident |
-| Local operator HMI | Authenticate locally, observe actual PLC reads, and separately authorize local actions | No cloud agent credentials, write tool, or automatic equipment action |
+Connect process readings, HMI access and action audit, selected host activity,
+and supported security findings. Preserve original observation time, source
+identity, ingestion provenance, and freshness so that analysts can distinguish
+recorded activity from delayed or incomplete evidence.
 
-General conversational exploration across a corpus is a possible future
-experience, not an implemented screen or a prerequisite for the current case flow.
+### Reviewed utility knowledge
 
-## Capability layers
+Organize equipment inventories, relationships, tag mappings, operating limits,
+and procedures around a common utility model. Document extraction creates
+traceable candidates with source references. Authorized review and versioned
+publication establish the knowledge that can ground an assessment.
 
-### 1. Connect and retain evidence
+### Specialized AI-assisted assessment
 
-Collect read-only PLC observations and authenticated HMI audit through the
-segmented edge collector/relay. Join supported selected host/network/security
-sources through scoped readers. Keep observations, ingestion time, source
-identity, missing coverage, and replay/freshness limitations explicit.
+| Agent | Contribution |
+|---|---|
+| Monitoring | Interpret evidence-supported concerns using reviewed utility context |
+| Historical plant assessment | Examine observations around an event and explain operational findings and evidence gaps |
+| Operator Coach | Select and prioritize applicable approved procedures, preserving complete guidance and exact references |
+| Response Coordinator | Prepare cited case briefs and human follow-up suggestions |
+| Exposure Assessor | Assess supplied historical coverage and asset context, highlighting visibility gaps |
 
-Log Analytics holds selected telemetry/history. Native Defender evidence remains
-in Microsoft-managed services unless a supported export is configured; it is not
-an ordinary evidence database provisioned by this accelerator.
+Version-pinned agent definitions, durable workflow records, and explicit
+evidence references connect each assessment to its inputs and processing stage.
 
-### 2. Establish reviewed utility knowledge
+### A shared investigation workspace
 
-Inventory, relationships, tag mappings, limits, and operating procedures must
-become reviewable, versioned artifacts, not implicit model instructions.
+Give operators and analysts a case timeline, source citations, processing
+status, complete procedure guidance, and recorded review decisions. Keep
+observations, interpretations, proposed actions, acknowledgments, and verified
+outcomes distinct throughout the investigation.
 
-There are two distinct existing paths:
+### Governed response coordination
 
-- **Document candidates:** bounded text/Markdown/DOCX extraction identifies known
-  references and retains source/chunk hashes and offsets. These candidates are
-  unapproved and are not an indexed corpus or runtime guidance.
-- **Approved procedures and context:** explicitly authorized human review and
-  publication produce exact-version approved Blob documents and reviewed
-  Cosmos-backed configuration/context. Only published permitted references may
-  enter the case's grounded guidance.
+Configure authoring, review, approval, and publication permissions for each
+utility. Bind decisions to exact document and configuration versions, retain
+reviewer identity, and record the applied review policy. Notification and
+follow-up settings are managed through the utility's authorized configuration.
 
-The explicit POC self-review grant records real author/reviewer identity and
-labels self-review truthfully; it does not claim independent review.
-See [document candidates](document-knowledge.md) and
-[approved procedure management](evidence-portal.md#approved-procedure-management).
+### Reproducible deployment and operation
 
-### 3. Ground assessments through Utility IQ
+Define Azure resources and supported configuration through Bicep and Python
+lifecycle tooling. Use external secret references, private connectivity,
+scoped identities, software version pins, and explicit retention and recovery
+policies to support repeatable deployment and controlled environment changes.
 
-Utility IQ is the project's scoped semantic join over reviewed utility context,
-relationships, tag mappings, bounded historical evidence, and approved procedure
-references. Its purpose is to establish what evidence means for this utility,
-while preserving scope, effective time, source hashes, and missing information.
+## Business scenario
 
-It is **not Microsoft Foundry IQ**, a newly deployed knowledge platform, a
-generic semantic-search service, or a reason to copy all telemetry into Cosmos.
-The existing Search index foundation is not proof of a populated approved corpus.
+### Investigate repeated failed access to the plant HMI
 
-### 4. Run specialized, bounded advisory stages
+A utility receives repeated failed sign-in events from its local operator
+interface. The operations team needs to understand the activity, identify
+relevant equipment, review available plant observations, and select the
+appropriate response procedure.
 
-| Role | Responsibility | Must not claim or do |
-|---|---|---|
-| Monitoring triage | Interpret an evidence-supported access/process concern with reviewed utility context | Generic autonomous cyber investigation or proof of compromise |
-| Historical plant assessment | Assess bounded observations before/during/after a case and report evidence limitations | Current safety, cyber causation, or missing-data-as-normal |
-| Operator Coach | Select and prioritize complete approved procedures with exact references | Invent operating steps or operate equipment |
-| Response Coordinator | Prepare cited advisory case briefs and human follow-up suggestions | Fabricate ownership/approval, send unapproved messages, or resolve cases |
-| Exposure Assessor | Review supplied historical coverage/context and preserve deterministic visibility gaps | Active scanning, exploit validation, or a complete vulnerability assessment |
+| Step | Solution experience |
+|---|---|
+| Observe | Collect HMI access records and preserve their source, event time, and outcome |
+| Establish context | Associate the activity with the reviewed HMI, related assets, and applicable utility knowledge |
+| Triage | Assess the access concern and cite the records supporting the interpretation |
+| Assess operations | Review historical plant observations around the event and identify findings or missing evidence |
+| Provide guidance | Present applicable approved procedures and cited coordination or coverage insights |
+| Review and follow up | Record human review, assign authorized follow-up, and retain the case history |
 
-The current runtime uses pinned, tool-free Foundry prompt agents and custom
-durable case/reservation controls. It does not use Microsoft Agent Framework
-merely because a reference accelerator does. A configured definition or a
-synthetic contract check is not proof of a fresh all-stage live execution.
+The outcome is an evidence-grounded investigation and a human-reviewed response
+path. Suspicious access, confirmed compromise, observed process changes, and
+unknown operational impact remain separate conclusions.
 
-Native Sentinel/Defender/Perception findings and investigation capabilities
-remain separate, source-authoritative integrations with their own permissions,
-licensing, supported interfaces, data-scope, and acceptance gates. They must not
-be replaced by a custom agent pretending to be the native cyber investigator.
+## Knowledge and evidence workflow
 
-### 5. Review and operate safely
+**Collect -> validate -> review -> publish -> ground -> assess -> review.**
 
-Humans review the case, evidence, complete procedure, and advisory outputs.
-Versioned audit records distinguish a proposed brief, a human acknowledgment,
-approved response, notification transport status, and actual equipment action.
-None is automatically proof of another.
+Evidence and document processing have complementary responsibilities:
 
-Cloud access is read-only with respect to the plant. Existing private networking,
-scoped identity, deployment guards, activation windows, cost review, independent
-parking checks, and exact-scope destruction remain part of the accelerator.
-Not every licensing or tenant approval can be automated through IaC.
+- **Evidence processing** retains original observations, validates their source
+  and scope, and supplies authorized historical records to an investigation.
+- **Knowledge processing** extracts review candidates, validates known asset
+  references, and publishes approved documents and context as versioned artifacts.
+- **Grounded assessment** joins the permitted versions and observations, records
+  the supporting citations, and surfaces uncertainty for human review.
 
-## Golden-path business scenario
+Raw document text does not authorize actions or approve its own publication.
+Equipment commands remain on the authenticated local operator path.
 
-**Scenario: repeated failed sign-ins on the local HMI.**
+## Getting started
 
-1. The owner authorizes a bounded real test and the administrator verifies actual
-   collection, published knowledge, pinned agent readiness, and shutdown safeguards.
-2. The user manually creates five local HMI 401s within five minutes.
-3. The actual ingested events are cited by a fresh audit-derived case.
-4. Monitoring triages the concern. Coach can supply security-only procedure
-   guidance without waiting for historical plant analysis.
-5. After the required actual observation window, historical assessment uses
-   available evidence; Coordinator and Exposure add bounded advisory results.
-6. A human reviews the real results and missing evidence, records acceptance,
-   and the administrator verifies shutdown.
+1. **Define the utility profile.** Identify assets, relationships, evidence
+   sources, operators, reviewers, procedures, retention needs, and expected
+   investigation outcomes.
+2. **Prepare the Azure environment.** Review subscription scope, regional service
+   availability, quota, identity permissions, licensing, private connectivity,
+   and costs using the [deployment and lifecycle guide](phase-1.md).
+3. **Configure deployment inputs.** Supply environment-specific settings through
+   reviewed configuration and external secret references rather than embedding
+   tenant identifiers, endpoints, credentials, or resource names in the design.
+4. **Publish utility knowledge.** Establish authorized asset context and approved
+   procedures through the [administration workflow](evidence-portal.md).
+5. **Validate the operator journey.** Exercise evidence collection, investigation,
+   agent outputs, review, and recovery using the
+   [end-to-end walkthrough](real-ui-e2e-lab-guide.md).
 
-This path does not require inventing a Perception report. It also does not
-accept native Sentinel incident routing or a Defender investigation by proxy.
-The [UI lab guide](real-ui-e2e-lab-guide.md) supplies the detailed actions,
-acknowledgments, source checks, and stop conditions.
+### Configuration areas
 
-**Readiness:** deployed foundations, approved procedure publication/retrieval,
-agent-definition readback, and individual checks are recorded. The fresh
-owner-triggered, all-five-stage UI acceptance remains pending. Documentation
-work does not resume the parked site or enable model calls/email.
+| Area | Utility-specific inputs |
+|---|---|
+| Azure environment | Authorized tenant/subscription, region, resource naming, and deployment identities |
+| Networking | Address spaces, private access, DNS, approved routes, and source connectivity |
+| Evidence | Connectors, source mappings, collection policy, retention, and quality checks |
+| Knowledge | Inventory, relationships, units, limits, document references, and approved versions |
+| Identity and review | Reader, author, reviewer, approver, publisher, and operator permissions |
+| Assessment | Agent versions, processing policy, runtime controls, and evaluation criteria |
+| Operations | Notification recipients, budgets, recovery procedures, and export/restore policy |
 
-## Reference patterns and deliberate differences
+Deployment evidence and operational run records belong in the linked lifecycle
+and validation documents rather than in this solution overview.
 
-The two user-supplied repositories were reviewed for framing and design patterns.
-This project uses original domain-specific documentation; their code, images,
-deployment machinery, and service dependencies are not imported by this change.
+## Supporting documentation
 
-| Reference pattern | Application to small water systems | Status / difference |
-|---|---|---|
-| [Content Processing Solution Accelerator](https://github.com/microsoft/content-processing-solution-accelerator): extract, map, evaluate, save; cross-document summaries and gap analysis | Turn inventories, topology documents, and SOPs into traceable review candidates, validate references/schema, then authorize versioned publication | Bounded extraction and governed context/procedure paths exist; multimodal OCR, Azure AI Content Understanding, automatic cross-document analysis, and extraction confidence scoring are not implemented |
-| Content Processing: visible workflow stages and human validation | Show evidence intake, triage, assessment, guidance, gaps, and review status per case | Existing case/status surfaces and durable reservations; no claim of the upstream Agent Framework workflow engine |
-| [Conversation Knowledge Mining Solution Accelerator](https://github.com/microsoft/Conversation-Knowledge-Mining-Solution-Accelerator): grounded exploration and insights across unstructured/structured sources | Ground explanations in reviewed utility relationships, historical observations, and approved documents | Utility IQ and case-specific retrieval exist; no general chat, SQL analytics layer, Foundry IQ integration, or LLM-planned dashboard is implied |
-| Both: clear overview, business scenario, architecture, deployment path, and supporting documentation | Present a reusable solution with a concrete operator journey and explicit readiness | Adopted in this README/overview; no one-click deployment or `azd up` support has been added |
+| Guide | Purpose |
+|---|---|
+| [Architecture design](target-architecture.md) | Detailed components, data flows, identity, network design, and agent responsibilities |
+| [Deployment and lifecycle](phase-1.md) | Environment preparation, configuration, deployment, recovery, and scoped teardown |
+| [Application and administration](evidence-portal.md) | Evidence views, access policy, knowledge publication, investigations, and review |
+| [Document knowledge](document-knowledge.md) | Extraction, source provenance, review candidates, and publication considerations |
+| [Detection and assessment](../Detection.md) | Detection definitions, agent processing, and engineering records |
+| [End-to-end walkthrough](real-ui-e2e-lab-guide.md) | Operator-led validation and evidence review |
+| [Source notices](../NOTICE) | Runtime reuse and upstream attribution |
 
-The Conversation Knowledge Mining repository's current overview describes Search
-and SQL-backed exploration; its mention of Foundry IQ does not establish that
-this repository implements the same product or architecture.
+## Presentation references
 
-## Deployment and customization
+The following repositories inform the **document layout and presentation**:
 
-Use the [Phase 1 lifecycle](phase-1.md), not either reference repository's
-deployment commands. Current tooling is Bicep/Python and guarded GitHub Actions.
-Preserve the exact authorized tenant/subscription and environment scope.
+- [Microsoft Content Processing Solution Accelerator](https://github.com/microsoft/content-processing-solution-accelerator)
+- [Microsoft Conversation Knowledge Mining Solution Accelerator](https://github.com/microsoft/Conversation-Knowledge-Mining-Solution-Accelerator)
 
-Adaptation to another utility requires reviewed identities, inventory and
-relationships, source connectors, mapping/units/limits, procedures, access
-assignments, retention/backup policy, recipient authorization, and acceptance
-evidence. Do not copy the existing lab's identities, approvals, or incident data
-as if they were valid for a new utility.
-
-Production OT onboarding additionally needs site engineering and operational
-approval; the Azure-emulated OpenPLC environment is a reference test source,
-not a drop-in connector to arbitrary field PLCs.
-
-## Remaining accelerator-productization work
-
-This is a roadmap, not a commitment that these features exist or permission to
-provision them:
-
-1. Complete the fresh real UI-to-agent acceptance and preserve its actual evidence.
-2. Finish outstanding lifecycle/recovery and access acceptance, with tested
-   export/restore and clear retained-data costs.
-3. Generalize and validate utility-specific onboarding without weakening
-   environment isolation or copying approvals across utilities.
-4. Evaluate optional richer content extraction, approved-corpus indexing, and
-   conversational exploration against provenance, review, safety, and cost gates.
-5. Complete production operating guidance, sustained-load/resilience evaluation,
-   security/licensing prerequisites, support ownership, and release criteria.
-
-There is no claim of production readiness, compliance, comprehensive attack
-detection, or quantified efficiency gains without supporting acceptance evidence.
+Their inclusion does not change this solution's architecture or imply Microsoft
+authorship, support, or endorsement.

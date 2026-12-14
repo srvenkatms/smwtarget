@@ -70,32 +70,10 @@ scheduled by this README.
 
 ## Solution architecture
 
-The diagram shows responsibilities and the intended case flow, not proof that
-the entire sequence has been accepted in one fresh run.
+![Small Water Systems Cybersecurity Solution Accelerator reference architecture](docs/images/solution-accelerator-architecture.png)
 
-```mermaid
-flowchart LR
-  subgraph Site["Utility site / Azure-emulated lab"]
-    Operator["Local operator"] --> HMI["HMI"]
-    HMI -->|"Human-controlled local requests"| PLC["OpenPLC / water process"]
-    PLC -->|"Read-only observations"| Edge["DMZ collector and relay"]
-    HMI -->|"Action audit"| Edge
-  end
-  Edge --> Logs["Log Analytics / selected security evidence"]
-  Documents["Inventory, mappings and procedures"] --> Review["Human review and versioned publication"]
-  Review --> Knowledge["Cosmos context / approved Blob documents"]
-  Logs --> IQ["Utility IQ / scoped context and evidence joins"]
-  Knowledge --> IQ
-  IQ --> Monitoring["Monitoring triage"]
-  Monitoring --> Impact["Historical plant assessment"]
-  Monitoring --> Coach["Operator Coach"]
-  Impact --> Coordinator["Response Coordinator"]
-  Impact --> Exposure["Exposure Assessor"]
-  Coach --> Portal["Private investigations UI"]
-  Coordinator --> Portal
-  Exposure --> Portal
-  Portal --> Reviewer["Authorized human review"]
-```
+[Open full-size diagram](docs/images/solution-accelerator-architecture.png) |
+[Editable vector diagram](docs/images/solution-accelerator-architecture.svg)
 
 The cloud has no equipment-write path. The current site has four functional utility
 roles; two retained original VM generations also exist in the deployed lab.
@@ -148,7 +126,7 @@ without a separately verified export/restore plan.
 
 | Document | Use |
 |---|---|
-| [Accelerator overview](docs/solution-accelerator-overview.md) | Positioning, users, capability layers, reference-pattern mapping, and roadmap |
+| [Accelerator overview](docs/solution-accelerator-overview.md) | Business value, architecture, key features, user journey, and configuration |
 | [Real UI lab guide](docs/real-ui-e2e-lab-guide.md) | Actual HMI-to-agent scenario, acknowledgments, stop conditions, and shutdown |
 | [Phase 1 lifecycle](docs/phase-1.md) | Deployment prerequisites, scoped operations, costs, and acceptance history |
 | [Evidence portal](docs/evidence-portal.md) | Authorization, configuration, procedure publication, and agent/case boundaries |
@@ -159,15 +137,13 @@ without a separately verified export/restore plan.
 
 ## Design references
 
-The framing draws on the solution-overview, business-scenario, architecture,
-deployment, and documentation patterns of:
+The document layout and presentation draw on:
 
 - [Microsoft Content Processing Solution Accelerator](https://github.com/microsoft/content-processing-solution-accelerator)
 - [Microsoft Conversation Knowledge Mining Solution Accelerator](https://github.com/microsoft/Conversation-Knowledge-Mining-Solution-Accelerator)
 
-Their document-processing and grounded-knowledge patterns inform the design;
-this is not a claim that their code, services, deployment model, or features
-have been integrated. See the [reference mapping](docs/solution-accelerator-overview.md#reference-patterns-and-deliberate-differences).
+These are presentation references only, not changes to the technical solution
+or a claim that their code, services, or features have been integrated.
 
 ## Implementation checkpoint history
 

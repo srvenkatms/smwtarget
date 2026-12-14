@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" role="img" aria-labelledby="title description">
+  <title id="title">Small Water Systems Cybersecurity Solution Accelerator</title>
+  <desc id="description">Reference architecture showing local utility operations and read-only edge collection, evidence services and reviewed knowledge, Utility IQ and specialized advisory agents, and a private workspace for human review. Identity, private access, audit, and infrastructure as code apply across all layers. Equipment control remains local.</desc>
+  <rect x="0" y="0" width="1600" height="1080" fill="#ffffff"/>
+  <rect x="0" y="0" width="1600" height="136" fill="#102b46"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="44" y="52" font-size="33" font-weight="700" fill="#ffffff">Small Water Systems Cybersecurity Solution Accelerator</text>
+    <text x="44" y="96" font-size="23" fill="#c6deef">Connect utility evidence. Ground assessments. Coordinate human decisions.</text>
+    <rect x="44" y="160" width="1512" height="52" rx="12" fill="#f1f5f9"/>
+    <text x="800" y="194" text-anchor="middle" font-size="21" fill="#334155">Plant operators  /  Utility managers  /  Security analysts  /  Authorized administrators</text>
+
+    <rect x="44" y="244" width="340" height="674" rx="16" fill="#eefaf7" stroke="#abd8cc" stroke-width="2"/>
+    <rect x="434" y="244" width="340" height="674" rx="16" fill="#f0f7fe" stroke="#b7d5f1" stroke-width="2"/>
+    <rect x="824" y="244" width="340" height="674" rx="16" fill="#f5f2fc" stroke="#cfbff0" stroke-width="2"/>
+    <rect x="1214" y="244" width="342" height="674" rx="16" fill="#fff8ed" stroke="#efd6ab" stroke-width="2"/>
+    <text x="66" y="282" font-size="20" font-weight="700" fill="#11614c">UTILITY SITE</text>
+    <text x="456" y="282" font-size="20" font-weight="700" fill="#155c91">EVIDENCE &amp; KNOWLEDGE</text>
+    <text x="846" y="282" font-size="20" font-weight="700" fill="#60408f">ASSESSMENT &amp; GUIDANCE</text>
+    <text x="1236" y="282" font-size="20" font-weight="700" fill="#82530e">UTILITY WORKSPACE</text>
+
+    <g fill="none" stroke="#61758a" stroke-width="3">
+      <polyline points="214,418 214,466"/>
+      <polyline points="214,594 214,668"/>
+      <polyline points="364,730 408,730 408,412 454,412"/>
+      <polyline points="754,390 844,390"/>
+      <polyline points="754,734 800,734 800,410 844,410"/>
+      <polyline points="994,426 994,490"/>
+      <polyline points="1144,664 1188,664 1188,394 1234,394"/>
+      <polyline points="1385,466 1385,546"/>
+      <polyline points="1385,694 1385,758"/>
+    </g>
+    <g fill="#61758a">
+      <polygon points="208,454 220,454 214,466"/>
+      <polygon points="208,656 220,656 214,668"/>
+      <polygon points="442,406 442,418 454,412"/>
+      <polygon points="832,384 832,396 844,390"/>
+      <polygon points="832,404 832,416 844,410"/>
+      <polygon points="988,478 1000,478 994,490"/>
+      <polygon points="1222,388 1222,400 1234,394"/>
+      <polygon points="1379,534 1391,534 1385,546"/>
+      <polygon points="1379,746 1391,746 1385,758"/>
+    </g>
+    <text x="230" y="448" font-size="17" fill="#426456">Local control</text>
+    <text x="232" y="628" font-size="17" fill="#426456">Read-only data</text>
+    <text x="778" y="374" font-size="15" fill="#52667c">Evidence</text>
+    <text x="810" y="445" font-size="16" fill="#52667c">Approved context</text>
+    <text x="1400" y="512" font-size="16" fill="#7a633e">Review</text>
+    <text x="1400" y="734" font-size="16" fill="#7a633e">Record</text>
+
+    <rect x="64" y="314" width="300" height="104" rx="12" fill="#ffffff" stroke="#abd8cc" stroke-width="2"/>
+    <text x="84" y="351" font-size="23" font-weight="700" fill="#163e35">Operator and HMI</text>
+    <text x="84" y="388" font-size="19" fill="#47625a">Authenticated local actions</text>
+
+    <rect x="64" y="466" width="300" height="128" rx="12" fill="#ffffff" stroke="#abd8cc" stroke-width="2"/>
+    <text x="84" y="504" font-size="23" font-weight="700" fill="#163e35">PLCs and water assets</text>
+    <text x="84" y="542" font-size="19" fill="#47625a">Sensors, pumps and process</text>
+    <text x="84" y="572" font-size="19" fill="#47625a">Local operating logic</text>
+
+    <rect x="64" y="668" width="300" height="128" rx="12" fill="#ffffff" stroke="#abd8cc" stroke-width="2"/>
+    <text x="84" y="706" font-size="23" font-weight="700" fill="#163e35">Edge collector / relay</text>
+    <text x="84" y="744" font-size="19" fill="#47625a">Observations and HMI audit</text>
+    <text x="84" y="774" font-size="19" fill="#47625a">Buffer and private forwarding</text>
+    <text x="84" y="858" font-size="18" font-weight="700" fill="#11614c">Equipment control stays local</text>
+
+    <rect x="454" y="314" width="300" height="212" rx="12" fill="#ffffff" stroke="#b7d5f1" stroke-width="2"/>
+    <text x="474" y="351" font-size="23" font-weight="700" fill="#193f60">Evidence services</text>
+    <text x="474" y="391" font-size="20" font-weight="700" fill="#155c91">Log Analytics</text>
+    <text x="474" y="421" font-size="18" fill="#4a6378">Telemetry, audit and history</text>
+    <text x="474" y="467" font-size="20" font-weight="700" fill="#155c91">Sentinel / Defender</text>
+    <text x="474" y="497" font-size="18" fill="#4a6378">Supported security evidence</text>
+
+    <rect x="454" y="580" width="300" height="254" rx="12" fill="#ffffff" stroke="#b7d5f1" stroke-width="2"/>
+    <text x="474" y="617" font-size="23" font-weight="700" fill="#193f60">Governed knowledge</text>
+    <text x="474" y="657" font-size="18" fill="#4a6378">Documents and asset inventory</text>
+    <text x="474" y="689" font-size="18" fill="#4a6378">Review, approve and publish</text>
+    <text x="474" y="739" font-size="20" font-weight="700" fill="#155c91">Blob Storage</text>
+    <text x="474" y="769" font-size="18" fill="#4a6378">Approved sources / procedures</text>
+    <text x="474" y="808" font-size="20" font-weight="700" fill="#155c91">Cosmos DB: context / cases</text>
+    <text x="474" y="878" font-size="18" fill="#155c91">Provenance and versioned records</text>
+
+    <rect x="844" y="314" width="300" height="112" rx="12" fill="#ece3fb" stroke="#b8a0df" stroke-width="2"/>
+    <text x="864" y="354" font-size="27" font-weight="700" fill="#4b2c78">Utility IQ</text>
+    <text x="864" y="390" font-size="19" fill="#5f4b7c">Asset context + evidence joins</text>
+
+    <rect x="844" y="490" width="300" height="346" rx="12" fill="#ffffff" stroke="#cfbff0" stroke-width="2"/>
+    <text x="864" y="529" font-size="23" font-weight="700" fill="#4b2c78">Foundry advisory agents</text>
+    <rect x="862" y="552" width="264" height="42" rx="8" fill="#f3eefb"/>
+    <text x="878" y="579" font-size="20" fill="#594275">Monitoring</text>
+    <rect x="862" y="604" width="264" height="42" rx="8" fill="#f3eefb"/>
+    <text x="878" y="631" font-size="18" fill="#594275">Historical plant assessment</text>
+    <rect x="862" y="656" width="264" height="42" rx="8" fill="#f3eefb"/>
+    <text x="878" y="683" font-size="20" fill="#594275">Operator Coach</text>
+    <rect x="862" y="708" width="264" height="42" rx="8" fill="#f3eefb"/>
+    <text x="878" y="735" font-size="20" fill="#594275">Response Coordinator</text>
+    <rect x="862" y="760" width="264" height="42" rx="8" fill="#f3eefb"/>
+    <text x="878" y="787" font-size="20" fill="#594275">Exposure Assessor</text>
+    <text x="864" y="878" font-size="18" fill="#60408f">Cited assessments and guidance</text>
+
+    <rect x="1234" y="314" width="302" height="152" rx="12" fill="#ffffff" stroke="#efd6ab" stroke-width="2"/>
+    <text x="1254" y="351" font-size="23" font-weight="700" fill="#72490e">Private investigations UI</text>
+    <text x="1254" y="391" font-size="19" fill="#7a633e">Case timeline and citations</text>
+    <text x="1254" y="423" font-size="19" fill="#7a633e">Observations and guidance</text>
+
+    <rect x="1234" y="546" width="302" height="148" rx="12" fill="#ffffff" stroke="#efd6ab" stroke-width="2"/>
+    <text x="1254" y="585" font-size="23" font-weight="700" fill="#72490e">Human review</text>
+    <text x="1254" y="625" font-size="19" fill="#7a633e">Approved procedure review</text>
+    <text x="1254" y="657" font-size="19" fill="#7a633e">Decisions and responsibility</text>
+
+    <rect x="1234" y="758" width="302" height="114" rx="12" fill="#ffffff" stroke="#efd6ab" stroke-width="2"/>
+    <text x="1254" y="797" font-size="23" font-weight="700" fill="#72490e">Coordinated follow-up</text>
+    <text x="1254" y="836" font-size="19" fill="#7a633e">Review records and case audit</text>
+
+    <rect x="44" y="948" width="1512" height="90" rx="14" fill="#eaf0f6" stroke="#cad6e2" stroke-width="2"/>
+    <text x="68" y="982" font-size="20" font-weight="700" fill="#294965">SECURITY AND OPERATIONS ACROSS ALL LAYERS</text>
+    <text x="68" y="1014" font-size="20" fill="#405d76">Entra ID + MFA  /  Private connectivity + DNS  /  Scoped identities  /  Review + audit  /  Bicep + Python lifecycle</text>
+    <text x="1556" y="1065" text-anchor="end" font-size="16" fill="#64748b">REFERENCE ARCHITECTURE</text>
+  </g>
+</svg>
