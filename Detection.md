@@ -72,7 +72,9 @@ See [procedure management](docs/evidence-portal.md#approved-procedure-management
 under the deployed role policy, but its Blob publication remains unconfirmed
 after reconciliation. Do not repeat that publication PUT or claim the playbook
 is retrievable. Linking, bounded runtime activation and the user's HMI trigger
-are still pending. The source metadata-name correction is not live acceptance.
+are still pending. The metadata-name correction is deployed in revision 31 but
+is not live publication acceptance. Basic Monitoring can report
+procedure-not-configured; this hold concerns the full procedure-grounded Coach path.
 
 **Operator Coach first slice (deployed; live acceptance separate):** independently pinned procedure
 selection now produces a cited review checklist on existing UC-01 cases. The

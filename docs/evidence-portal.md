@@ -1639,9 +1639,12 @@ the exact content hash, approval time and self-review mode. The subsequent
 publication attempt `08ee02cc-eb0a-490f-80c3-7dd68b372911` is held as `unknown`,
 including after read-only reconciliation. No confirmed Blob pin or settings link
 exists, and the guided HMI-to-agent test has not started.
-Azure metadata keys cannot contain hyphens; the source fix uses `operation_id`
-and `content_sha256`. This does not retry the held attempt or establish live
-publication acceptance.
+Azure metadata keys cannot contain hyphens; the correction uses `operation_id`
+and `content_sha256` and is deployed in revision 31/source `cb3c661`. An independent
+managed-identity read confirmed all procedure and investigation fingerprints
+unchanged across that image-only deployment. The existing Blob path returned
+HTTP 404 to a read-only HEAD probe; no replacement PUT was attempted.
+This does not establish live publication acceptance or start the lab.
 
 The deployed administration panel provides **upload -> human review ->
 versioned publication** for `utility-demo-001`. It reuses the existing

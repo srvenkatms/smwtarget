@@ -5,8 +5,15 @@ in portal revision 30 from source `83daaa3`. You confirmed the complete 1.0.1
 playbook review and approved it through the UI; the saved decision truthfully
 records role-authorized self-review. Its publication attempt is **unconfirmed**,
 including after read-only reconciliation. Do not retry its upload/PUT or treat it
-as approved retrieval knowledge. Linking and the HMI-to-agent test remain blocked.
-The source correction uses Azure-valid metadata keys; live acceptance is pending.
+as approved retrieval knowledge. Linking and the full procedure-grounded
+HMI-to-agent test remain blocked. The Azure-valid metadata correction is deployed
+in revision 31/source `cb3c661`; live publication acceptance is still pending.
+The image-only rollout preserved all workflow records and kept workers/email off.
+
+Python tests belong under `tests\`, never the application package. Temporary
+diagnostic/deployment helpers stay under ignored `.local\`. Docker excludes both
+from its build context, and the actual image check rejects application test files
+inside `/app`.
 
 **Historical first draft stored, December 14, 2026:** the expanded
 [HMI failed-sign-in playbook](docs/procedures/hmi-failed-signins-demo.md),
