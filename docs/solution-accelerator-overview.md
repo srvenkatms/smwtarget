@@ -58,6 +58,23 @@ Utility IQ is the accelerator's utility-specific context and evidence-joining
 layer. Source systems retain authority over their records, and local operators
 retain authority over equipment commands.
 
+## Governed Knowledge
+
+Cosmos DB stores reviewed utility context alongside the workflow and case records
+created by the accelerator. Together, they connect the utility's approved
+configuration to investigation processing, findings, and human decisions.
+
+| Record type | What it contains | Created and maintained by | Stored in |
+|---|---|---|---|
+| **Reviewed utility context** | Equipment, relationships, tag meanings, units, operating limits, and approved procedure references | **Setup-screen configuration:** authorized staff configure, review, approve, and publish; the accelerator validates and stores versions | Cosmos DB |
+| **Workflow records** | Tasks, processing stages, reservations, attempt outcomes, errors, notification status, and checkpoints | **Accelerator-managed:** created and updated automatically as processing progresses | Cosmos DB |
+| **Case records** | The concern, evidence references, findings, guidance, ownership, reviews, and outcomes | **Workflow-created and updated:** agents contribute assessments; authorized people contribute review and follow-up decisions | Cosmos DB |
+
+The workflow creates and progressively updates the case, not only when processing
+finishes.
+
+In short: **context describes the utility; a case describes an investigation; workflow records track its processing.** Raw telemetry remains in the evidence store, and approved procedure documents remain in Blob.
+
 ## Key features
 
 ### Operational and security evidence in context
