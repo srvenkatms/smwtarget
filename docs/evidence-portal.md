@@ -991,6 +991,30 @@ Operational receipts are under `.local/dashboard-rollout-20261214/` (ignored;
 not guaranteed in a fresh clone). Earlier deployment checkpoints above remain
 historical.
 
+**Authenticated live browser check, December 14, 2026:** normal Entra sign-in
+and a subsequent sign-out/sign-in cycle succeeded against revision 29. The real
+browser displayed both saved cases, selected their timelines, filtered by
+asset/source/status/admission date, rejected a reversed date range, and opened
+the actual saved report and audit/Coach workspace read-only. Sign-out removed
+case rows and selected details; an anonymous investigation API request returned
+401. Before/after production workflow fingerprints remained unchanged.
+
+This is **dashboard acceptance, not full fresh-incident E2E acceptance**. A fresh
+production read found published configuration 1 with approved context, but the
+procedure library remained revision 0 with no documents or linked knowledge.
+Workers and notifications were paused, all six site instances deallocated and
+the firewall parked. The old HMI case still correctly reports insufficient
+historical plant evidence and unknown email outcomes; the native report still
+awaits a human decision. No old uncertain notification was replayed.
+
+The full rejected-sign-in -> collection -> new case -> agents -> email test
+remains blocked until genuine procedures are independently reviewed, published
+and linked, followed by protected bounded activation and fresh telemetry.
+Actual recipient confirmation is still required for inbox acceptance. No new
+trigger, inference, notification, approval or equipment action occurred during
+these checks. Ignored operational receipts are under
+`.local/e2e-acceptance-20261214/`; they are not guaranteed in a fresh clone.
+
 The existing view now opens with **Active investigations**
 and **Investigation history**. It combines admitted HMI failed-sign-in cases
 and saved native-report cases under the existing explicit `view` assignment.
