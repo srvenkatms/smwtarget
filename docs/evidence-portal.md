@@ -964,8 +964,34 @@ workspace is embedded there, not in utility administration. The former
 `/administration/#security-review` bookmark shows a link to the new location;
 settings, equipment and policy publishing remain in administration.
 
-**Investigation overview (source increment; not included in the deployment
-checkpoint above):** the existing view now opens with **Active investigations**
+**Investigation overview deployed December 13, 2026 (01:45 UTC December 14):**
+ready revision `ca-swutgt-evidence--0000029` runs application source
+`d85f0f7d87daca76c717023fccfb7634b257638d`, image
+`acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:20c0b2e7f627679477425fc335a420aff3017df7bb1c5c5ff1eb2b4bc998b943`.
+[Exact-source Actions run 49192683700](https://github.com/srvenkatms/smwtarget/actions/runs/49192683700)
+passed all four jobs: 2,138 Python cases, 121 UI cases, nine actual OpenPLC
+cases and Bicep compilation. The exported archive/config relationship and
+disconnected resource-limited listener were independently verified before
+private publication. A separately inspected Bicep preview and one deployment
+submission changed only the existing app image; all environment settings,
+agent version pins, identities, ingress, registry bindings and scale limits
+were preserved. Workers/notifications remain off and all six site VM instances
+remain deallocated.
+
+The private portal serves the exact committed scripts/CSS and new markup;
+anonymous access to the investigation projection remains denied. Both the
+candidate and installed projection successfully read the two existing saved
+cases using the app's managed identity, with unchanged before/after workflow
+document fingerprints and a matching browser data contract. These were
+read-only server-side checks, not new investigations or authenticated
+human-browser acceptance. A refreshed real browser displayed the signed-out
+overview; normal investigation sign-in is still required. No model invocation,
+case replay, notification, procedure approval or equipment action occurred.
+Operational receipts are under `.local/dashboard-rollout-20261214/` (ignored;
+not guaranteed in a fresh clone). Earlier deployment checkpoints above remain
+historical.
+
+The existing view now opens with **Active investigations**
 and **Investigation history**. It combines admitted HMI failed-sign-in cases
 and saved native-report cases under the existing explicit `view` assignment.
 Search by case or asset, filter source/status and UTC admission dates, then
