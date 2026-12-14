@@ -47,16 +47,80 @@ independently of a particular deployment.
 |---|---|
 | Utility operations | Local HMI, PLCs, sensors, pumps, and other assets provide operational observations and authenticated operator activity |
 | Collection and connectivity | A segmented edge collector/relay buffers and forwards read-only observations and audit records through approved private paths |
-| Evidence services | Log Analytics retains selected telemetry and history; supported Sentinel and Defender interfaces provide their source-authoritative security evidence |
+| Evidence services | Log Analytics retains plant telemetry, audit and history; Sentinel supplies security alerts/incidents, and supported Defender interfaces provide native security evidence |
 | Governed knowledge | Blob holds approved source documents and procedures; Cosmos DB holds reviewed utility context and case/workflow records |
-| Utility IQ | Joins authorized evidence with asset relationships, tag mappings, effective versions, and approved procedure references |
-| Advisory agents | Specialized Foundry agents support monitoring triage, historical plant assessment, operator guidance, coordination, and exposure-context review |
+| Utility IQ - context and orchestration | Schedules monitoring cycles, joins reviewed utility knowledge with authorized plant and security evidence, invokes agents, and validates and checkpoints workflow/case updates |
+| Advisory agents | Specialized Foundry agents assess supplied evidence for monitoring triage, historical plant assessment, operator guidance, coordination, and exposure-context review |
 | Utility workspace | A private application presents observations, investigations, citations, procedure guidance, review decisions, and follow-up |
 | Security and operations | Entra ID, MFA, private networking, scoped identities, audit, and infrastructure as code support the solution across layers |
 
 Utility IQ is the accelerator's utility-specific context and evidence-joining
 layer. Source systems retain authority over their records, and local operators
 retain authority over equipment commands.
+
+## Utility IQ layer
+
+Utility IQ is the accelerator's **context and orchestration layer**, not only a
+static knowledge store. In this reference design, it groups the scheduled worker,
+reviewed utility semantic model, authorized source readers, context builder and
+agent invocation/result handling behind one utility-specific interface.
+
+Its reviewed knowledge describes assets, relationships, tag meanings, operating
+limits and approved procedure references. Its source readers retrieve dynamic
+plant evidence from Log Analytics and security alerts/incidents from Sentinel.
+IQ associates these inputs by utility, verified asset mappings and event-time
+window, preserving source identities, configuration versions and coverage gaps.
+The source systems remain authoritative; IQ does not need another copy of all logs.
+
+```mermaid
+flowchart LR
+    C["Reviewed utility configuration<br/>Assets, relationships, mappings, limits"]
+    L["Plant Log Analytics<br/>Telemetry and audit evidence"]
+    S["Sentinel<br/>Security alerts and incidents"]
+    D["Approved procedures<br/>Blob Storage"]
+    P["Perception<br/>Separate native investigation"]
+
+    subgraph IQ["Utility IQ - Context and Orchestration Layer"]
+        direction TB
+        W["Scheduler / worker<br/>Configured run interval"]
+        K["Load reviewed utility context"]
+        R["Authorized source readers<br/>Utility, assets and evidence window"]
+        B["Build combined evidence package<br/>Context + plant + security<br/>Citations, timestamps and coverage gaps"]
+        O["Invoke agent<br/>Execution limits and run reservations"]
+        V["Validate result<br/>Case updates, deduplication and checkpoints"]
+
+        W --> K --> R --> B --> O
+        K --> B
+    end
+
+    C --> K
+    L -->|"Query results"| R
+    S -->|"Query results"| R
+    D -->|"Approved content"| R
+    P -.->|"Reviewed findings when available"| B
+    O -->|"Combined evidence package"| M["Monitoring Agent<br/>Assess plant and security together"]
+    M -->|"Cited assessment"| V
+    V --> CS["Cosmos DB<br/>Workflow and case records"]
+    CS --> UI["Investigation UI<br/>Human review and follow-up"]
+```
+
+The worker starts a monitoring cycle at the configured **run interval**. It
+assembles and validates the IQ evidence package before invoking Monitoring;
+the model does not independently query Log Analytics or Sentinel. The
+**evidence window** is a separate setting and can overlap successive runs to
+account for delayed records, with checkpoints and deduplication preventing
+duplicate processing. A missing source remains an explicit coverage gap, not
+evidence that nothing happened.
+
+Monitoring assesses both directions: whether a plant deviation has related
+security evidence, and whether security activity has associated operational
+changes before, during or after it. An unfinished follow-up window remains
+pending. Related assets and timing support correlation, not proof of causation.
+Sentinel runs its own detection rules independently; Perception remains a
+separately authorized native investigation whose reviewed findings can enrich
+the evidence package, not an investigation automatically started on every tick.
+The diagram groups logical responsibilities, not separate required deployments
+or a statement of which integrations are currently enabled.
 
 ## Governed Knowledge
 
