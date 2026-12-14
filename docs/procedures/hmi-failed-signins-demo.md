@@ -1,7 +1,7 @@
 # HMI failed-login response
 
 Document ID: hmi-failed-signins-demo
-Version: 1.0.1
+Version: 1.0.2
 Utility: utility-demo-001
 Initial status: DRAFT. Current approval/publication is recorded in the procedure library.
 Origin: AI-assisted draft prepared for the Target water-utility lab.
