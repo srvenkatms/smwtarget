@@ -45,15 +45,15 @@ independently of a particular deployment.
 
 | Layer | Responsibility |
 |---|---|
-| Utility operations | Local HMI, PLCs, sensors, pumps, and other assets provide operational observations and authenticated operator activity |
-| Collection and connectivity | A segmented edge collector/relay buffers and forwards read-only observations and audit records through approved private paths |
-| Evidence services | Log Analytics retains plant telemetry, audit and history; Sentinel supplies security alerts/incidents, and supported Defender interfaces provide native security evidence |
-| Governed knowledge within IQ | Blob holds approved source documents and procedures, Search supports the approved-source index, and Cosmos DB holds reviewed utility context; authorized setup users validate, review, approve and publish versioned knowledge |
-| Utility IQ - context and orchestration | Groups evidence access and governed knowledge, schedules monitoring cycles, joins reviewed utility context with authorized plant and security evidence, validates input coverage, and invokes agents |
-| Advisory agents | Specialized Foundry agents assess supplied evidence for monitoring triage, historical plant assessment, operator guidance, coordination, and exposure-context review |
-| Application workflow and case management | Outside IQ: validates agent outputs and citations, correlates and deduplicates cases, manages execution safeguards and workflow checkpoints, persists case/workflow records in Cosmos DB, and coordinates notifications and audit |
-| Utility workspace | A private application provides setup and publication UI feeding governed knowledge, alongside investigations, citations, procedure guidance, review decisions, and follow-up |
-| Security and operations | Entra ID, MFA, private networking, scoped identities, audit, and infrastructure as code support the solution across layers |
+| Utility operations | This is the plant itself: operator screens (HMI), controllers (PLCs), sensors and pumps. Equipment stays under local control, while readings and signed-in operator actions provide a record of what happened. |
+| Collection and connectivity | The edge collector/relay gathers plant readings and activity records, buffers them when needed, and sends them through approved private connections. It reads plant data; it does not send equipment commands from the cloud. |
+| Evidence services | These services keep the records used in an investigation. Log Analytics holds plant readings and activity history, Sentinel provides security alerts and incidents, and supported Defender connections provide security findings. |
+| Governed knowledge within IQ | This is what the utility has checked and approved about its plant. Authorized staff use Setup to enter details, review them and publish a version for use. Cosmos DB holds the approved utility details, Blob holds documents and procedures, and Search helps find approved source content. |
+| Utility IQ - context and orchestration | IQ brings the plant's approved knowledge and current evidence together. At each configured interval, its worker gathers relevant plant and security records, checks what is available or missing, and gives the agents an evidence package to assess. |
+| Advisory agents | These AI agents run in Microsoft Foundry, outside IQ. They assess the supplied evidence, look at plant history, suggest approved guidance, help coordinate follow-up, and highlight gaps in visibility. Their assessments point back to the evidence used; they do not control equipment. |
+| Application workflow and case management | This sits outside IQ and manages what happens after an agent responds. It checks the response and its evidence references, groups related findings without creating duplicate cases, tracks progress and retries, stores case records in Cosmos DB, and handles notifications and the investigation history. |
+| Utility workspace | This is where people use the solution. Setup lets authorized staff maintain and publish approved utility knowledge back into IQ. The investigation screens let operators and analysts inspect evidence, review guidance, record decisions and track follow-up. |
+| Security and operations | These protections apply across the solution: Entra ID and MFA check who can sign in, private connections protect access, and each user or service gets only the permissions it needs. Audit records track activity, while infrastructure as code makes the environment repeatable to deploy and manage. |
 
 Utility IQ is the accelerator's utility-specific context and evidence-joining
 layer. Source systems retain authority over their records, and local operators
