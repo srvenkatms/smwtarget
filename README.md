@@ -1,5 +1,11 @@
 # Small Water Utility Target
 
+**Real UI test guide:** follow the
+[step-by-step HMI-to-agent lab guide](docs/real-ui-e2e-lab-guide.md).
+It includes a human acknowledgment after every step, actual evidence/agent
+acceptance criteria, and verified shutdown. The owner postponed startup until
+their next session; no live test is scheduled or authorized by this document.
+
 **Current procedure status, December 14, 2026:** the user reviewed, self-approved
 and published immutable recovery edition `hmi-failed-signins-demo / 1.0.2`
 through the deployed UI. An independent managed-identity GET verified its exact
