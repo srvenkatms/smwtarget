@@ -68,7 +68,7 @@ class PrivateProcedureBlobs:
             if response.status != (201 if method == "PUT" else 200):
                 raise KnowledgeUnavailable(f"Private procedure {method} returned HTTP {response.status}; inspect before retrying")
             values = {name: response.getheader(name) for name in (
-                "x-ms-version-id", "x-ms-meta-operation-id", "x-ms-meta-content-sha256")}
+                "x-ms-version-id", "x-ms-meta-operation_id", "x-ms-meta-content_sha256")}
             raw = response.read(64_001)
             if len(raw) > 64_000:
                 raise KnowledgeUnavailable("Procedure response exceeds the knowledge byte budget")
@@ -88,8 +88,8 @@ class PrivateProcedureBlobs:
             raise KnowledgeUnavailable("Version-enabled Blob storage and an exact version receipt are required")
         headers, raw = self._request("GET", self._path(entry) + "?versionid=" + quote(edition, safe=""))
         if (headers["x-ms-version-id"] != edition
-                or headers["x-ms-meta-operation-id"] != entry["publication"]["operationId"]
-                or headers["x-ms-meta-content-sha256"] != entry["contentSha256"]
+                or headers["x-ms-meta-operation_id"] != entry["publication"]["operationId"]
+                or headers["x-ms-meta-content_sha256"] != entry["contentSha256"]
                 or raw != content_bytes(entry["document"])):
             raise KnowledgeUnavailable("Published procedure, operation metadata or immutable version differs")
         pin = {"documentId": entry["document"]["documentId"], "version": entry["document"]["version"],
@@ -100,14 +100,14 @@ class PrivateProcedureBlobs:
 
     def publish(self, entry):
         headers, _ = self._request("PUT", self._path(entry), payload=content_bytes(entry["document"]),
-            metadata={"x-ms-meta-operation-id": entry["publication"]["operationId"],
-                      "x-ms-meta-content-sha256": entry["contentSha256"]})
+            metadata={"x-ms-meta-operation_id": entry["publication"]["operationId"],
+                      "x-ms-meta-content_sha256": entry["contentSha256"]})
         return self._confirm(entry, headers["x-ms-version-id"])
 
     def reconcile(self, entry):
         headers, _ = self._request("HEAD", self._path(entry))
-        if (headers["x-ms-meta-operation-id"] != entry["publication"]["operationId"]
-                or headers["x-ms-meta-content-sha256"] != entry["contentSha256"]):
+        if (headers["x-ms-meta-operation_id"] != entry["publication"]["operationId"]
+                or headers["x-ms-meta-content_sha256"] != entry["contentSha256"]):
             raise KnowledgeUnavailable("Existing Blob does not belong to this publication attempt; no adoption")
         return self._confirm(entry, headers["x-ms-version-id"])
 

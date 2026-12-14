@@ -68,6 +68,12 @@ explicitly linked through published utility settings can reach Coach. No live
 procedure approval or publication acceptance is claimed.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
+**Current guided-test hold:** procedure 1.0.1 has actual human self-review approval
+under the deployed role policy, but its Blob publication remains unconfirmed
+after reconciliation. Do not repeat that publication PUT or claim the playbook
+is retrievable. Linking, bounded runtime activation and the user's HMI trigger
+are still pending. The source metadata-name correction is not live acceptance.
+
 **Operator Coach first slice (deployed; live acceptance separate):** independently pinned procedure
 selection now produces a cited review checklist on existing UC-01 cases. The
 server attaches complete approved documents, not generated operating commands.

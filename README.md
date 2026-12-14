@@ -1,6 +1,14 @@
 # Small Water Utility Target
 
-**Procedure library - first live draft stored, December 14, 2026:** the expanded
+**Current procedure status, December 14, 2026:** the self-review policy is deployed
+in portal revision 30 from source `83daaa3`. You confirmed the complete 1.0.1
+playbook review and approved it through the UI; the saved decision truthfully
+records role-authorized self-review. Its publication attempt is **unconfirmed**,
+including after read-only reconciliation. Do not retry its upload/PUT or treat it
+as approved retrieval knowledge. Linking and the HMI-to-agent test remain blocked.
+The source correction uses Azure-valid metadata keys; live acceptance is pending.
+
+**Historical first draft stored, December 14, 2026:** the expanded
 [HMI failed-sign-in playbook](docs/procedures/hmi-failed-signins-demo.md),
 `hmi-failed-signins-demo / 1.0.0`, is saved as an unreviewed candidate in private
 Cosmos DB through the deployed administration workflow. Exact full-content
@@ -10,12 +18,12 @@ linking through reviewed, published utility settings. Drafts cannot reach Coach.
 No worker, email or equipment action was activated.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
-**POC procedure self-review update:** the source reuses the same explicit
+**POC procedure self-review update:** the deployed policy reuses the same explicit
 per-utility `approve-own` authority as configuration approval. Assigned
 procedure reviewers may review their own uploads; publisher permission remains
 separate. Real identities and an explicit self-review audit marker are retained.
-The proposed playbook edition is now 1.0.1; saved edition 1.0.0 is immutable.
-Source readiness alone does not deploy this update or approve either edition.
+The current playbook edition is 1.0.1; saved edition 1.0.0 is immutable.
+Self-approval does not confirm Blob publication or link an edition to Coach.
 
 **New coding increment - automatic failed-sign-in demo:** an opt-in bounded
 runtime now connects Monitoring triage to immediate security-only Coach guidance,

@@ -2,6 +2,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from types import SimpleNamespace
+import re
 
 import pytest
 
@@ -38,12 +39,14 @@ def library(monkeypatch):
             status, body, headers = 200, b"", {}
             if method == "PUT":
                 assert pending["headers"]["If-None-Match"] == "*"
+                assert all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name.removeprefix("x-ms-meta-"))
+                           for name in pending["headers"] if name.startswith("x-ms-meta-"))
                 if blob:
                     status = 412
                 else:
                     headers = {"x-ms-version-id": VERSION,
-                        "x-ms-meta-operation-id": pending["headers"]["x-ms-meta-operation-id"],
-                        "x-ms-meta-content-sha256": pending["headers"]["x-ms-meta-content-sha256"]}
+                        "x-ms-meta-operation_id": pending["headers"]["x-ms-meta-operation_id"],
+                        "x-ms-meta-content_sha256": pending["headers"]["x-ms-meta-content_sha256"]}
                     blob = control["blob"] = {"headers": headers, "body": pending["body"]}
                     status = 201
                     if control["failure"] == "lost-put":
@@ -222,7 +225,7 @@ def test_reconciliation_never_adopts_another_attempts_existing_blob(library):
     with pytest.raises(KnowledgeUnavailable):
         service.publish(ACTOR, 2, "tank-procedure", "1.0.0", sha)
     control["failure"] = None
-    control["blob"]["headers"]["x-ms-meta-operation-id"] = VIEWER
+    control["blob"]["headers"]["x-ms-meta-operation_id"] = VIEWER
     with pytest.raises(KnowledgeUnavailable):
         service.publish(ACTOR, 4, "tank-procedure", "1.0.0", sha, reconcile=True)
     assert service.snapshot()["documents"]["tank-procedure"]["1.0.0"]["publication"]["status"] == "unknown"

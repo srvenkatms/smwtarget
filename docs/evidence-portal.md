@@ -1632,6 +1632,17 @@ approval or delivery. No cloud activation is performed by these source changes.
 
 ###### Approved procedure management
 
+**December 14 update:** portal revision 30/source `83daaa3` has the explicit
+role-authorized self-review policy. The user read and approved immutable draft
+`hmi-failed-signins-demo / 1.0.1`; Cosmos records actual author/reviewer identity,
+the exact content hash, approval time and self-review mode. The subsequent
+publication attempt `08ee02cc-eb0a-490f-80c3-7dd68b372911` is held as `unknown`,
+including after read-only reconciliation. No confirmed Blob pin or settings link
+exists, and the guided HMI-to-agent test has not started.
+Azure metadata keys cannot contain hyphens; the source fix uses `operation_id`
+and `content_sha256`. This does not retry the held attempt or establish live
+publication acceptance.
+
 The deployed administration panel provides **upload -> human review ->
 versioned publication** for `utility-demo-001`. It reuses the existing
 `/administration/` sign-in, delegated `Configuration.Manage` boundary and

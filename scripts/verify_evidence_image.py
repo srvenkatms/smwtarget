@@ -52,10 +52,17 @@ def archive_config_id(path, expected_sha, build_image_id):
 CHECK = r'''
 import http.client
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
+
+test_files = [str(path) for path in Path("/app").rglob("*.py")
+              if path.match("test_*.py") or path.match("*_test.py")
+              or path.name == "conftest.py" or "tests" in path.parts]
+if test_files:
+    raise RuntimeError("Application test files must not ship in the runtime image: " + ", ".join(test_files))
 
 host = os.environ["EVIDENCE_PORTAL_ORIGIN"].removeprefix("https://")
 started = time.monotonic()
@@ -92,7 +99,7 @@ with tempfile.TemporaryFile(mode="w+") as logs:
             reply.read()
             connection.close()
             assert reply.status == expected, (path, reply.status, expected)
-        print("Disconnected 0.25-vCPU/512-MiB cloud listener: origin and missing-reader denials passed")
+        print("Disconnected 0.25-vCPU/512-MiB cloud listener: test separation, origin and missing-reader denials passed")
     except BaseException:
         logs.seek(0)
         print(logs.read(), file=sys.stderr)
