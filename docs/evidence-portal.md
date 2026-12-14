@@ -1623,7 +1623,7 @@ The case screen shows advice and gaps literally, separate from human ownership,
 acknowledgement, approvals and independently verified manual follow-up.
 No model output blocks accounts, changes equipment or sends external reports.
 
-The draft lab procedure must undergo actual independent review, publication
+The draft lab procedure must undergo actual authorized human review, publication
 and version-pinned configuration linking before a live demo. Unit fixtures
 exercise distinct actors and simulated service/model responses, not real
 approval or delivery. No cloud activation is performed by these source changes.
@@ -1632,7 +1632,7 @@ approval or delivery. No cloud activation is performed by these source changes.
 
 ###### Approved procedure management
 
-The deployed administration panel provides **upload -> independent review ->
+The deployed administration panel provides **upload -> human review ->
 versioned publication** for `utility-demo-001`. It reuses the existing
 `/administration/` sign-in, delegated `Configuration.Manage` boundary and
 same-origin authenticated API; no additional OAuth flow or redirect URI is
@@ -1683,11 +1683,18 @@ guaranteed in a fresh clone). The earlier empty-library checkpoints are historic
 Candidates and human decisions live in the isolated `procedure-library`
 document in existing private Cosmos `target/monitoring-workflow`. Editions are
 immutable, including rejected editions: corrections require another version.
-The reviewer must differ from the uploader, even when configuration POC
-self-approval is allowed. Approval requires a full-content attestation, a human
+The reviewer must differ from the uploader unless explicitly granted
+`approve-own` plus `procedure-review` on this utility. This reuses configuration
+self-approval authority, not a new bypass or an implicit procedure grant.
+Publication still needs separate `procedure-publish` permission.
+Approval requires a full-content attestation, a human
 note and the exact saved content hash/revision. Rejection needs a note but not
 an approval attestation. The UI displays the full literal saved text, identities,
 hashes, decision and publication receipt.
+Self-review additionally records `role-authorized-self-approval` alongside the
+real author/reviewer IDs and is not independent review. Client-supplied
+self-approval flags are rejected. Existing independent reviews remain valid;
+a stored self-review without its exact audit marker is invalid.
 
 The authenticated routes under `/administration/api/configuration/utilities/`
 are:

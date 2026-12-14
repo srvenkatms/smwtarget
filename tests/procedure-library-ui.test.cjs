@@ -83,6 +83,34 @@ test("approval requires a different human, explicit attestation and bounded revi
   assert.equal(el("reject").disabled, true);
 });
 
+test("assigned self-approvers attest explicitly and saved self-review remains visible to other viewers", async () => {
+  const permissions = [...roles.filter(role => role !== "procedure-publish"), "approve", "approve-own"];
+  let state = snapshot({actor: author, permissions}), body;
+  const {controller, el} = setup(async (_, value) => {
+    if (value) {
+      body = value; state = snapshot({actor: author, permissions, revision: 2});
+      item(state).review = {reviewer: author, at: now, decision: "approve",
+        note: value.note, approvalMode: "role-authorized-self-approval"};
+    }
+    return state;
+  });
+  await controller.connect(utility, permissions);
+  assert.equal(el("confirmed").disabled, false);
+  assert.equal(el("review").disabled, true);
+  assert.match(el("review-mode").textContent, /not independent/);
+  el("confirmed").checked = true; el("confirmed").events.change();
+  el("note").value = "Checked complete saved text.";
+  await el("review").click();
+  assert.equal(body.contentReviewed, true);
+  assert.equal("allow_self_approval" in body, false);
+  assert.equal(el("publish").disabled, true);
+  assert.match(el("review-mode").textContent, /not independent/);
+  state.actorId = reviewer; state.permissions = ["view", "procedure-view"];
+  await controller.connect(utility, state.permissions);
+  assert.equal(el("content").textContent, item(state).document.content);
+  assert.match(el("review-mode").textContent, /role-authorized self-review/);
+});
+
 test("upload preserves original BOM and CRLF bytes and never submits unsupported formats", async () => {
   let body;
   const {controller, el} = setup(async (path, value) => {
@@ -197,6 +225,8 @@ test("malformed, cross-utility, self-approved and misbound publication state can
     value => { value.library.utilityId = "utility-02"; },
     value => { item(value).document.version = "2.0.0"; },
     value => { item(value).review = {reviewer: author, decision: "approve", at: now}; },
+    value => { item(value).review = {reviewer: author, decision: "approve", at: now, approvalMode: "independent"}; },
+    value => { review(value); item(value).review.approvalMode = "role-authorized-self-approval"; },
     value => { publish(value); item(value).publication.pin.contentSha256 = "b".repeat(64); },
     value => { value.permissions = ["view", "approve", "publish"]; },
   ]) {

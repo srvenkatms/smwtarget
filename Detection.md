@@ -50,15 +50,19 @@ unreviewed `hmi-failed-signins-demo / 1.0.0` candidate. Its complete source was
 read back from private Cosmos DB; no review, Blob publication or configuration
 link was created. Monitoring,
 historical/Coach background processing and notifications remain off; the site
-network remains parked. Real independently reviewed/published/linked procedures,
+network remains parked. Real authorized, reviewed/published/linked procedures,
 an admitted fresh activation window, resumed verified collection and actual
 case/inbox acceptance are still required. No reviewer, approval, live trigger,
 recipient receipt or retained-evidence replay was manufactured.
 
 **Approved procedure management (deployed; real publication not accepted):** an opt-in administration panel
-accepts complete UTF-8 text/Markdown, requires a different human reviewer, and
+accepts complete UTF-8 text/Markdown, requires an assigned human reviewer, and
 publishes an exact immutable Blob version. Upload, review and publication have
-separate explicit permissions. Unknown publication outcomes are held for
+separate explicit permissions. The source update additionally permits self-review
+only with the existing explicit per-utility `approve-own` grant plus
+`procedure-review`; this is audited as self-review, not independent review.
+Publication still requires separate `procedure-publish` authority.
+Unknown publication outcomes are held for
 read-only reconciliation, never automatically retried. Only confirmed versions
 explicitly linked through published utility settings can reach Coach. No live
 procedure approval or publication acceptance is claimed.

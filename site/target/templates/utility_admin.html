@@ -203,7 +203,9 @@
       <h2>Operating procedures: upload, review and publish</h2>
       <p>UTF-8 .txt/.md only, up to 32 KiB and 8000 complete characters. No PDF, DOCX,
         extraction, truncation or generated operating instructions. New uploads remain unapproved.
-        A different authorized person must review the full text, warnings and prerequisites.</p>
+        Only assigned reviewers may approve the full text, warnings and prerequisites.
+        Explicitly assigned self-approvers may review their own upload; this is not independent review.
+        Publication still requires separate publisher permission.</p>
       <p id="procedure-status" role="status" aria-live="polite"></p>
       <button id="procedure-reload" type="button" class="secondary" disabled>Reload procedure history</button>
       <label>Procedure ID <input id="procedure-document-id" maxlength="64" disabled></label>
@@ -212,6 +214,7 @@
       <button id="procedure-upload" type="button" disabled>Upload for review</button>
       <label>Saved procedure edition <select id="procedure-select" disabled></select></label>
       <pre id="procedure-content" class="cyber-text"></pre>
+      <p id="procedure-review-mode" class="help"></p>
       <label><input id="procedure-confirmed" type="checkbox" disabled> I checked the complete saved procedure,
         including warnings, prerequisites and applicability. Document text is not proof of approval.</label>
       <label>Human review note <textarea id="procedure-note" maxlength="1000" disabled></textarea></label>

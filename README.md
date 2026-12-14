@@ -4,11 +4,18 @@
 [HMI failed-sign-in playbook](docs/procedures/hmi-failed-signins-demo.md),
 `hmi-failed-signins-demo / 1.0.0`, is saved as an unreviewed candidate in private
 Cosmos DB through the deployed administration workflow. Exact full-content
-readback is verified; review and publication remain unset. A different
+readback is verified; review and publication remain unset. An assigned
 authorized human must review it before versioned Blob publication and separate
 linking through reviewed, published utility settings. Drafts cannot reach Coach.
 No worker, email or equipment action was activated.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
+
+**POC procedure self-review update:** the source reuses the same explicit
+per-utility `approve-own` authority as configuration approval. Assigned
+procedure reviewers may review their own uploads; publisher permission remains
+separate. Real identities and an explicit self-review audit marker are retained.
+The proposed playbook edition is now 1.0.1; saved edition 1.0.0 is immutable.
+Source readiness alone does not deploy this update or approve either edition.
 
 **New coding increment - automatic failed-sign-in demo:** an opt-in bounded
 runtime now connects Monitoring triage to immediate security-only Coach guidance,

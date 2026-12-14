@@ -1,6 +1,7 @@
 "use strict";
 const ProcedureManagement = (() => {
   const utility = "utility-demo-001", guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  const selfApproval = "role-authorized-self-approval";
   const hash = /^[a-f0-9]{64}$/, id = /^[a-z][a-z0-9-]{1,63}$/, edition = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
   function validate(value) {
     const library = value?.library;
@@ -23,7 +24,8 @@ const ProcedureManagement = (() => {
             || Array.from(document.content).length > 8000 || !hash.test(entry.contentSha256)
             || !hash.test(entry.sourceSha256) || !guid.test(entry.author)
             || !Number.isFinite(Date.parse(entry.uploadedAt))
-            || review && (!guid.test(review.reviewer) || review.reviewer === entry.author
+            || review && (!guid.test(review.reviewer)
+              || (review.reviewer === entry.author ? review.approvalMode !== selfApproval : "approvalMode" in review)
               || !["approve", "reject"].includes(review.decision) || !Number.isFinite(Date.parse(review.at)))
             || publication && (!guid.test(publication.operationId) || !guid.test(publication.publisher)
               || review?.decision !== "approve" || !["publishing", "unknown", "published"].includes(publication.status))
@@ -41,6 +43,7 @@ const ProcedureManagement = (() => {
     let generation = 0, access = null, selected = null, busy = false, uncertain = false, connected = false;
     const note = message => { el("status").textContent = message; };
     const allowed = action => access?.permissions.includes("procedure-" + action);
+    const selfReviewBlocked = () => selected?.author === access?.actorId && !access?.permissions.includes("approve-own");
     function buttons() {
       const blocked = busy || uncertain || !access, review = selected?.review, publication = selected?.publication;
       el("reload").disabled = busy || !connected;
@@ -48,9 +51,9 @@ const ProcedureManagement = (() => {
       for (const name of ["document-id", "version", "file"]) el(name).disabled = blocked || !allowed("upload");
       el("select").disabled = busy || !access;
       el("review").disabled = blocked || !allowed("review") || !selected || !!review
-        || selected.author === access?.actorId || !el("confirmed").checked;
-      el("reject").disabled = blocked || !allowed("review") || !selected || !!review || selected.author === access?.actorId;
-      el("confirmed").disabled = blocked || !allowed("review") || !selected || !!review || selected.author === access?.actorId;
+        || selfReviewBlocked() || !el("confirmed").checked;
+      el("reject").disabled = blocked || !allowed("review") || !selected || !!review || selfReviewBlocked();
+      el("confirmed").disabled = blocked || !allowed("review") || !selected || !!review || selfReviewBlocked();
       el("note").disabled = blocked || !allowed("review") || !selected || !!review;
       el("publish").disabled = blocked || !allowed("publish") || review?.decision !== "approve" || !!publication;
       el("reconcile").disabled = blocked || !allowed("publish")
@@ -65,6 +68,13 @@ const ProcedureManagement = (() => {
         documentId: selected.document.documentId, version: selected.document.version}}, null, 2) : "";
       el("reference").textContent = selected?.publication?.status === "published"
         ? JSON.stringify({documentId: selected.document.documentId, version: selected.document.version}) : "";
+      el("review-mode").textContent = !selected ? "" : selected.review
+        ? selected.review.approvalMode === selfApproval
+          ? "Recorded role-authorized self-review; this is not independent review."
+          : "Recorded decision by a different authorized reviewer."
+        : access.permissions.includes("approve-own")
+          ? "Your assignment permits reviewing your own upload. Verify the complete saved text; self-review is recorded, not independent review."
+          : "A different authorized person must review this upload.";
       el("confirmed").checked = false; el("note").value = "";
       buttons();
     }
@@ -88,6 +98,7 @@ const ProcedureManagement = (() => {
       el("library").hidden = true; el("select").replaceChildren(); el("select").value = "";
       for (const name of ["document-id", "version", "file", "note"]) el(name).value = "";
       el("content").textContent = el("provenance").textContent = el("reference").textContent = "";
+      el("review-mode").textContent = "";
       el("confirmed").checked = false; buttons();
     }
     async function run(operation, mutation = false) {
@@ -142,9 +153,9 @@ const ProcedureManagement = (() => {
         const review = action === "review" || action === "reject";
         if (uncertain || !selected || !allowed(review ? "review" : "publish"))
           throw new Error("Fresh saved history and explicit procedure authority are required.");
-        if (review && (selected.author === access.actorId || selected.review
+        if (review && (selfReviewBlocked() || selected.review
             || action === "review" && !el("confirmed").checked))
-          throw new Error("A different human must review the complete saved procedure before approving.");
+          throw new Error("Assigned review authority and complete saved-content attestation are required.");
         if (!review && (selected.review?.decision !== "approve"
             || (action === "publish" ? !!selected.publication : !["publishing", "unknown"].includes(selected.publication?.status))))
           throw new Error("Only approved, eligible publication state can be selected.");

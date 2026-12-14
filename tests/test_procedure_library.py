@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from target.evidence import UTILITY
+from target.authorization import SELF_APPROVAL
 from target.monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
 from target.monitoring_state import CAS_ATTEMPTS, WorkflowCapacity, WorkflowConflict, WorkflowUnavailable
 from target.procedure_library import ProcedureLibrary, PrivateProcedureBlobs, content_bytes, digest
@@ -129,6 +130,41 @@ def test_rejection_and_approval_without_publication_are_not_runtime_authority(li
     with pytest.raises(KnowledgeNotApproved):
         service.read(UTILITY, "tank-procedure", "1.0.1")
     assert not control["calls"]
+
+
+def test_authorized_self_review_keeps_real_identities_and_requires_separate_publication(library):
+    service, _, control = library
+    entry = upload(service)
+    with pytest.raises(ConfigurationDenied):
+        service.review(ACTOR, 1, "tank-procedure", "1.0.0", entry["contentSha256"],
+                       "approve", "Not attested", False, allow_self_approval=True)
+    reviewed = service.review(ACTOR, 1, "tank-procedure", "1.0.0", entry["contentSha256"],
+                              "approve", "Full text checked under assigned POC authority.", True,
+                              allow_self_approval=True)
+    saved = reviewed["documents"]["tank-procedure"]["1.0.0"]
+    assert saved["author"] == saved["review"]["reviewer"] == ACTOR
+    assert saved["review"]["approvalMode"] == SELF_APPROVAL
+    assert saved["publication"] is None and not control["calls"]
+    published = service.publish(ACTOR, 2, "tank-procedure", "1.0.0", entry["contentSha256"])
+    assert published["documents"]["tank-procedure"]["1.0.0"]["publication"]["pin"]["reviewer"] == ACTOR
+    assert service.read(UTILITY, "tank-procedure", "1.0.0")["content"] == entry["document"]["content"]
+
+
+@pytest.mark.parametrize("damage", ["missing-mode", "wrong-mode", "different-reviewer"])
+def test_self_review_audit_cannot_be_missing_or_masquerade_as_independent(library, damage):
+    service, transport, _ = library
+    entry = upload(service)
+    service.review(ACTOR, 1, "tank-procedure", "1.0.0", entry["contentSha256"],
+                   "approve", "Checked", True, allow_self_approval=True)
+    review = transport.documents[UTILITY]["documents"]["tank-procedure"]["1.0.0"]["review"]
+    if damage == "missing-mode":
+        del review["approvalMode"]
+    elif damage == "wrong-mode":
+        review["approvalMode"] = "independent"
+    else:
+        review["reviewer"] = APPROVER
+    with pytest.raises(WorkflowUnavailable):
+        service.snapshot()
 
 
 def test_publish_reserves_before_one_conditional_write_and_joins_exact_runtime_knowledge(library):
@@ -299,9 +335,10 @@ def test_saved_publication_must_remain_bound_to_exact_content_review_and_receipt
         service.read(UTILITY, "tank-procedure", "1.0.0")
 
 
-def client_for(service, reader):
+def client_for(service, reader, *, actor_roles=None):
     return create_admin_app(settings(), SimpleNamespace(publication_enabled=True),
-        {ACTOR: {UTILITY: ROLES}, APPROVER: {UTILITY: ["view", "procedure-view", "procedure-review"]},
+        {ACTOR: {UTILITY: ROLES if actor_roles is None else actor_roles},
+         APPROVER: {UTILITY: ["view", "procedure-view", "procedure-review"]},
          VIEWER: {UTILITY: ["view", "edit", "approve", "publish"]}},
         reader=reader, cloud_drafts=True, cloud_publication=True, procedures=service).test_client()
 
@@ -332,6 +369,70 @@ def test_signed_api_round_trip_rejects_spoofing_and_exposes_only_explicit_author
     shell = client.get("/", base_url=origin)
     assert b'id="procedure-library"' in shell.data and b"procedure_library.js" in shell.data
     assert client.get("/admin-config", base_url=origin).json["procedureLibraryEnabled"] is True
+
+
+@pytest.mark.parametrize("publisher", [False, True])
+def test_same_assigned_approver_can_review_own_procedure_but_needs_publication_permission(
+        library, signed_identity, publisher):
+    service, _, _ = library
+    entry = upload(service)
+    reader, token = signed_identity
+    roles = [role for role in ROLES if role != "procedure-publish"] + ["approve", "approve-own"]
+    if publisher:
+        roles.append("procedure-publish")
+    client, origin = client_for(service, reader, actor_roles=roles), settings().origin
+    def post(action, body):
+        return client.post(PATH + "/tank-procedure/1.0.0/" + action, base_url=origin,
+                           headers={"Origin": origin, "Authorization": "Bearer " + token()}, json=body)
+    body = {"expectedRevision": 1, "contentSha256": entry["contentSha256"],
+            "decision": "approve", "note": "Checked exact complete saved procedure.", "contentReviewed": True}
+    assert post("review", {**body, "allow_self_approval": True}).status_code == 400
+    assert post("review", {**body, "contentReviewed": False}).status_code == 403
+    result = post("review", body)
+    assert result.status_code == 200
+    assert result.json["library"]["documents"]["tank-procedure"]["1.0.0"]["review"]["approvalMode"] == SELF_APPROVAL
+    assert post("publish", {"expectedRevision": 2, "contentSha256": entry["contentSha256"]}).status_code == (
+        200 if publisher else 403)
+
+
+def test_configuration_self_approval_never_implies_procedure_review_authority(library, signed_identity):
+    service, _, control = library
+    entry = upload(service)
+    reader, token = signed_identity
+    client = client_for(service, reader, actor_roles=["view", "approve", "approve-own", "procedure-view"])
+    result = client.post(PATH + "/tank-procedure/1.0.0/review", base_url=settings().origin,
+        headers={"Origin": settings().origin, "Authorization": "Bearer " + token()},
+        json={"expectedRevision": 1, "contentSha256": entry["contentSha256"],
+              "decision": "approve", "note": "Checked", "contentReviewed": True})
+    assert result.status_code == 403
+    assert service.snapshot()["revision"] == 1 and not control["calls"]
+
+
+@pytest.mark.parametrize("role,publish_status", [
+    ("Target.ApproverPublisher", 200), ("Target.Approver", 403),
+])
+def test_assigned_entra_roles_apply_to_procedure_self_review(library, role, publish_status):
+    from test_group_authorization import profile, request, signed_reader
+    service, _, _ = library
+    entry = upload(service)
+    reader, token = signed_reader()
+    assignments = profile("demo-configuration-editors.json")
+    assignments["role:" + role][UTILITY].extend(["procedure-view", "procedure-review"])
+    if publish_status == 200:
+        assignments["role:" + role][UTILITY].append("procedure-publish")
+    client = create_admin_app(settings(), SimpleNamespace(publication_enabled=True),
+        assignments, reader=reader,
+        cloud_drafts=True, cloud_publication=True, procedures=service).test_client()
+    bearer = token(ACTOR, role)
+    path = PATH + "/tank-procedure/1.0.0/"
+    result = request(client, bearer, path + "review",
+        {"expectedRevision": 1, "contentSha256": entry["contentSha256"],
+         "decision": "approve", "note": "Exact text checked under assigned role.", "contentReviewed": True})
+    assert result.status_code == 200
+    review = result.json["library"]["documents"]["tank-procedure"]["1.0.0"]["review"]
+    assert review["reviewer"] == ACTOR and review["approvalMode"] == SELF_APPROVAL
+    assert request(client, bearer, path + "publish",
+                   {"expectedRevision": 2, "contentSha256": entry["contentSha256"]}).status_code == publish_status
 
 
 @pytest.mark.parametrize("change,status", [

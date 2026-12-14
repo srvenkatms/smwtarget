@@ -225,7 +225,8 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         try:
             if action == "review":
                 procedures.review(g.actor, value["expectedRevision"], document_id, edition,
-                    value["contentSha256"], value["decision"], value["note"], value["contentReviewed"])
+                    value["contentSha256"], value["decision"], value["note"], value["contentReviewed"],
+                    allow_self_approval="approve-own" in g.grants[utility])
             else:
                 procedures.publish(g.actor, value["expectedRevision"], document_id, edition,
                     value["contentSha256"], reconcile=action == "reconcile")

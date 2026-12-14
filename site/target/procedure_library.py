@@ -12,6 +12,7 @@ from urllib.parse import quote
 from azure.core.exceptions import AzureError
 
 from .case_handoff import canonical_guid
+from .authorization import SELF_APPROVAL
 from .evidence import UTILITY, utc
 from .evidence_query import PrivateConnection, SourceUnavailable
 from .knowledge import document_text
@@ -152,12 +153,16 @@ class ProcedureLibrary:
                     utc(entry["uploadedAt"])
                     review, publication = entry["review"], entry["publication"]
                     if review is not None:
-                        fields(review, "reviewer at decision note")
+                        fields(review, "reviewer at decision note" + (
+                            " approvalMode" if "approvalMode" in review else ""))
                         canonical_guid(review["reviewer"])
                         utc(review["at"])
                         text(review["note"], 1000)
-                        if review["reviewer"] == entry["author"] or review["decision"] not in ("approve", "reject"):
-                            raise ValueError("A different human reviewer must record the decision")
+                        self_review = review["reviewer"] == entry["author"]
+                        if (review["decision"] not in ("approve", "reject")
+                                or self_review and review.get("approvalMode") != SELF_APPROVAL
+                                or not self_review and "approvalMode" in review):
+                            raise ValueError("Self-review requires its explicit role-authorized audit marker")
                     if publication is not None:
                         fields(publication, "status operationId publisher startedAt completedAt pin error reconciledBy reconciledAt")
                         canonical_guid(publication["operationId"])
@@ -251,7 +256,8 @@ class ProcedureLibrary:
                 "review": None, "publication": None}
         return self._mutate(expected, save)
 
-    def review(self, actor, expected, document_id, edition, sha256, decision, note, content_reviewed):
+    def review(self, actor, expected, document_id, edition, sha256, decision, note, content_reviewed,
+               *, allow_self_approval=False):
         canonical_guid(actor)
         integer(expected, 0, 2_147_483_647)
         if not isinstance(sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", sha256):
@@ -259,13 +265,18 @@ class ProcedureLibrary:
         text(note, 1000)
         if decision not in ("approve", "reject") or type(content_reviewed) is not bool:
             raise ValueError("An explicit decision and complete-content attestation are required")
+        if type(allow_self_approval) is not bool:
+            raise ValueError("Explicit server-side self-review authorization required")
         def save(state):
             entry = self._entry(state, document_id, edition)
             if entry["contentSha256"] != sha256 or entry["review"] is not None:
                 raise ConfigurationConflict("Procedure content or decision changed; reload")
-            if actor == entry["author"] or decision == "approve" and not content_reviewed:
-                raise ConfigurationDenied("A different reviewer must verify the complete procedure before approval")
-            entry["review"] = {"reviewer": actor, "at": self.clock().isoformat(), "decision": decision, "note": note}
+            if actor == entry["author"] and not allow_self_approval:
+                raise ConfigurationDenied("Self-review requires an explicitly assigned approver")
+            if decision == "approve" and not content_reviewed:
+                raise ConfigurationDenied("Verify the complete saved procedure before approval")
+            entry["review"] = {"reviewer": actor, "at": self.clock().isoformat(), "decision": decision, "note": note,
+                              **({"approvalMode": SELF_APPROVAL} if actor == entry["author"] else {})}
         return self._mutate(expected, save)
 
     def publish(self, actor, expected, document_id, edition, sha256, *, reconcile=False):
@@ -280,7 +291,7 @@ class ProcedureLibrary:
             if entry["contentSha256"] != sha256:
                 raise ConfigurationConflict("Procedure content changed; reload")
             if not entry["review"] or entry["review"]["decision"] != "approve":
-                raise ConfigurationDenied("Independent human approval is required before publication")
+                raise ConfigurationDenied("Authorized human approval is required before publication")
             if reconcile:
                 if not entry["publication"] or entry["publication"]["status"] not in ("publishing", "unknown"):
                     raise ConfigurationConflict("Only an existing unconfirmed attempt can be reconciled")

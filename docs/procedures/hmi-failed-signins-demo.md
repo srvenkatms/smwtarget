@@ -1,9 +1,9 @@
 # HMI failed-login response
 
 Document ID: hmi-failed-signins-demo
-Version: 1.0.0
+Version: 1.0.1
 Utility: utility-demo-001
-Status: DRAFT - NOT APPROVED OR AUTHORIZED FOR OPERATIONAL USE
+Initial status: DRAFT. Current approval/publication is recorded in the procedure library.
 Origin: AI-assisted draft prepared for the Target water-utility lab.
 
 ## Purpose and applicability
@@ -126,10 +126,11 @@ or disrupt water operations merely because rejected sign-ins were observed.
 
 ## Review and publication gate
 
-This is an unreviewed candidate, not approved knowledge. A different authorized
-human from the uploader must check the complete text, applicability, contacts,
-safety boundaries and evidence requirements and decide on the exact saved hash.
-An authorized publisher may then publish the approved edition to versioned Blob
-Storage. Coach retrieval requires explicitly linking the confirmed reference
-through reviewed, published utility settings. Upload alone does none of this.
-Corrections require a new immutable version.
+Treat this as a draft until its exact saved hash has a valid review record.
+An authorized human checks the full text, applicability, contacts, safety and
+evidence requirements. Explicit per-utility approve-own permits POC self-review,
+recorded with actual identities and its audit mode; it is not independent review.
+Other uploaders need another reviewer. Publication needs separate permission and
+confirmed versioned Blob storage. Coach also needs the confirmed pin linked
+through reviewed, published settings. Upload grants no approval.
+Corrections need a new immutable edition. This updates draft 1.0.0's review policy.
