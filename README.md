@@ -1,14 +1,16 @@
 # Small Water Utility Target
 
-**Current procedure status, December 14, 2026:** the self-review policy is deployed
-in portal revision 30 from source `83daaa3`. You confirmed the complete 1.0.1
-playbook review and approved it through the UI; the saved decision truthfully
-records role-authorized self-review. Its publication attempt is **unconfirmed**,
-including after read-only reconciliation. Do not retry its upload/PUT or treat it
-as approved retrieval knowledge. Linking and the full procedure-grounded
-HMI-to-agent test remain blocked. The Azure-valid metadata correction is deployed
-in revision 31/source `cb3c661`; live publication acceptance is still pending.
-The image-only rollout preserved all workflow records and kept workers/email off.
+**Current procedure status, December 14, 2026:** the user reviewed, self-approved
+and published immutable recovery edition `hmi-failed-signins-demo / 1.0.2`
+through the deployed UI. An independent managed-identity GET verified its exact
+Blob version, complete text and canonical content hash. Separately, the user
+approved saved utility settings revision 5 (approval produced revision 6) and
+published configuration version 2 (current saved revision 7), linking 1.0.2.
+Published context approval is verified and the draft matches the published copy.
+The metadata correction in portal revision 31/source `cb3c661` has therefore
+passed real publication acceptance. The original 1.0.1 publication remains
+**unconfirmed** and must not be replayed. Workers/email remain off; the fresh,
+user-triggered HMI-to-agent test has not started.
 
 Python tests belong under `tests\`, never the application package. Temporary
 diagnostic/deployment helpers stay under ignored `.local\`. Docker excludes both
@@ -29,7 +31,7 @@ See [procedure management](docs/evidence-portal.md#approved-procedure-management
 per-utility `approve-own` authority as configuration approval. Assigned
 procedure reviewers may review their own uploads; publisher permission remains
 separate. Real identities and an explicit self-review audit marker are retained.
-The current playbook edition is 1.0.1; saved edition 1.0.0 is immutable.
+The current playbook edition is 1.0.2; earlier saved editions are immutable.
 Self-approval does not confirm Blob publication or link an edition to Coach.
 
 **New coding increment - automatic failed-sign-in demo:** an opt-in bounded

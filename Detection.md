@@ -43,19 +43,19 @@ matching corrected application image and Exposure version 2 are deployed;
 the preceding synthetic rejection remains recorded.
 
 **Actual live readiness:** the private context reader accepts published utility
-configuration version 1 and reports its context approval verified. The current
-draft's separate approval flag is false; this does not invalidate that published
-snapshot. On December 14 the procedure library advanced to revision 1 with the
-unreviewed `hmi-failed-signins-demo / 1.0.0` candidate. Its complete source was
-read back from private Cosmos DB; no review, Blob publication or configuration
-link was created. Monitoring,
+configuration version 2 and reports its context approval verified. Saved revision
+7 matches that published snapshot; the post-publication draft approval flag is
+false, not an outstanding approval gate. On December 14 the procedure library
+advanced to revision 11 with the human-reviewed, self-approved and published
+`hmi-failed-signins-demo / 1.0.2` recovery edition. Exact-version Blob retrieval,
+full-content equality and its published configuration link were independently
+verified. Monitoring,
 historical/Coach background processing and notifications remain off; the site
-network remains parked. Real authorized, reviewed/published/linked procedures,
-an admitted fresh activation window, resumed verified collection and actual
-case/inbox acceptance are still required. No reviewer, approval, live trigger,
+network remains parked. An admitted fresh activation window, resumed verified
+collection and actual case/inbox acceptance are still required. No live trigger,
 recipient receipt or retained-evidence replay was manufactured.
 
-**Approved procedure management (deployed; real publication not accepted):** an opt-in administration panel
+**Approved procedure management (deployed; 1.0.2 publication accepted):** an opt-in administration panel
 accepts complete UTF-8 text/Markdown, requires an assigned human reviewer, and
 publishes an exact immutable Blob version. Upload, review and publication have
 separate explicit permissions. The source update additionally permits self-review
@@ -64,17 +64,17 @@ only with the existing explicit per-utility `approve-own` grant plus
 Publication still requires separate `procedure-publish` authority.
 Unknown publication outcomes are held for
 read-only reconciliation, never automatically retried. Only confirmed versions
-explicitly linked through published utility settings can reach Coach. No live
-procedure approval or publication acceptance is claimed.
+explicitly linked through published utility settings can reach Coach. Human
+approval, publication and settings linking are now verified for edition 1.0.2;
+that does not establish a fresh live Coach result.
 See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
-**Current guided-test hold:** procedure 1.0.1 has actual human self-review approval
-under the deployed role policy, but its Blob publication remains unconfirmed
-after reconciliation. Do not repeat that publication PUT or claim the playbook
-is retrievable. Linking, bounded runtime activation and the user's HMI trigger
-are still pending. The metadata-name correction is deployed in revision 31 but
-is not live publication acceptance. Basic Monitoring can report
-procedure-not-configured; this hold concerns the full procedure-grounded Coach path.
+**Current guided-test gate:** procedure 1.0.2 is approved, published and linked
+through published utility configuration version 2. Bounded runtime activation
+and the user's HMI trigger are still pending. The older 1.0.1 attempt remains
+unknown after reconciliation; do not repeat that publication PUT or substitute
+it for the confirmed 1.0.2 pin. Basic Monitoring can still report
+procedure-not-configured when no approved references are assigned.
 
 **Operator Coach first slice (deployed; live acceptance separate):** independently pinned procedure
 selection now produces a cited review checklist on existing UC-01 cases. The

@@ -1632,19 +1632,31 @@ approval or delivery. No cloud activation is performed by these source changes.
 
 ###### Approved procedure management
 
-**December 14 update:** portal revision 30/source `83daaa3` has the explicit
-role-authorized self-review policy. The user read and approved immutable draft
-`hmi-failed-signins-demo / 1.0.1`; Cosmos records actual author/reviewer identity,
-the exact content hash, approval time and self-review mode. The subsequent
-publication attempt `08ee02cc-eb0a-490f-80c3-7dd68b372911` is held as `unknown`,
-including after read-only reconciliation. No confirmed Blob pin or settings link
-exists, and the guided HMI-to-agent test has not started.
-Azure metadata keys cannot contain hyphens; the correction uses `operation_id`
-and `content_sha256` and is deployed in revision 31/source `cb3c661`. An independent
-managed-identity read confirmed all procedure and investigation fingerprints
-unchanged across that image-only deployment. The existing Blob path returned
-HTTP 404 to a read-only HEAD probe; no replacement PUT was attempted.
-This does not establish live publication acceptance or start the lab.
+**December 14 update:** portal revision 31/source `cb3c661` has the explicit
+role-authorized self-review policy and Azure-valid `operation_id` /
+`content_sha256` metadata names. The user read, approved and published immutable
+recovery edition `hmi-failed-signins-demo / 1.0.2` through the actual UI.
+Its review truthfully records self-review by the assigned author/reviewer,
+not independent approval. The independent managed-identity exact-version Blob
+GET confirmed full saved-content equality and:
+
+- Blob version: `2026-12-14T03:30:04.0880313Z`.
+- Canonical content SHA-256:
+  `823dbfdee11d0f51bd217297b1a31e9252d5b559411254c274c33ba1739f2af8`.
+- Publication operation: `1d7d14a5-02db-4da4-bbcc-56b45feace35`.
+
+The user separately approved saved settings revision 5 (creating revision 6)
+and published utility configuration version 2 (current saved revision 7).
+Independent production readback verified its 1.0.2 reference, matching draft
+and published settings, and published context approval. The library is revision
+11. The post-publication draft approval flag is false; publication consumed that
+approval, not the approved published snapshot.
+
+The older 1.0.1 publication operation
+`08ee02cc-eb0a-490f-80c3-7dd68b372911` remains `unknown` after read-only
+reconciliation and a read-only HEAD returned 404; it was not reset or replayed.
+No approval was carried into 1.0.2. Workers/email remain off and the fresh
+guided HMI-to-agent test has not started.
 
 The deployed administration panel provides **upload -> human review ->
 versioned publication** for `utility-demo-001`. It reuses the existing
@@ -1686,11 +1698,11 @@ An independent managed-identity point read verified the exact saved content.
 The source-byte hash refers to that exact upload, not a Git blob with normalized
 line endings.
 
-Both `review` and `publication` remain null. The normal UI prevents the uploader
-from approving the candidate and disables publication. This is an AI-assisted,
-lab-only draft, not an approved operational procedure or Coach retrieval pin.
-There is no approved Blob version yet. Published utility configuration/context
-remain at version 1; workers and notifications remain paused. Operational
+Both `review` and `publication` remain null for this historical 1.0.0 candidate.
+At that checkpoint, the UI prevented uploader self-review. It remains an
+AI-assisted lab draft, not an approved operational procedure or Coach retrieval
+pin; the confirmed publication above belongs to separately reviewed 1.0.2.
+Operational
 readback receipts are under `.local/hmi-playbook-20261214/` (ignored, not
 guaranteed in a fresh clone). The earlier empty-library checkpoints are historical.
 

@@ -818,13 +818,21 @@ def compatible_demo_sources(previous):
     changed = set(result.stdout.splitlines())
     # These inputs are not consumed by any replacement/startup template.
     non_site_inputs = {
+        "config/agentic-demo-runtime.example.json", "config/exposure-assessor-agent.json",
+        "config/operator-coach-agent.json", "config/response-coordinator-agent.json",
         "config/demo-configuration-editors.json", "config/demo-cyber-reviewers.json",
         "config/monitoring-agent.json", "config/cyber-impact-agent.json",
         "config/workspace-query-access.json",
         "infra/cyber-impact-agent.bicep",
         "infra/detections/firewall-ot-denials.kql", "infra/detections/hmi-login-failures.kql",
         "infra/detections/linux-login-failures.kql", "infra/detections/operator-login-failures.kql",
-        "infra/entra/evidence-permissions.bicep", "infra/evidence-app.bicep",
+        "infra/entra/evidence-permissions.bicep",
+        "infra/entra/target-role-groups.bicep", "infra/entra/target-role-group-owners.bicep",
+        "infra/target-role-groups.bicep", "infra/evidence-app.bicep",
+        "infra/evidence-environment.bicep", "infra/evidence-email-egress.bicep",
+        "infra/evidence-foundry-egress.bicep", "infra/monitoring-agent-update.bicep",
+        "infra/monitoring-invocation-access.bicep",
+        "infra/procedure-library-access.bicep", "infra/procedure-library-role.bicep",
         "infra/evidence-permissions.bicep", "infra/evidence-read-access.bicep",
         "infra/evidence-rollout.bicep", "infra/monitoring-foundation.bicep",
         "infra/monitoring-knowledge-read.bicep", "infra/monitoring-knowledge-role.bicep",

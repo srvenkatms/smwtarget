@@ -779,7 +779,14 @@ def test_demo_adoption_records_only_known_cloud_only_changes(monkeypatch):
     changes = ["config/demo-cyber-reviewers.json", "infra/cyber-impact-agent.bicep",
                "infra/monitoring-services.bicep",
                "infra/monitoring-model-deployment.bicep", "infra/monitoring-model-update.bicep",
-               "infra/security-detections.bicep", "infra/workspace.bicep"]
+               "infra/security-detections.bicep", "infra/workspace.bicep",
+               "config/agentic-demo-runtime.example.json", "config/exposure-assessor-agent.json",
+               "config/operator-coach-agent.json", "config/response-coordinator-agent.json",
+               "infra/entra/target-role-groups.bicep", "infra/entra/target-role-group-owners.bicep",
+               "infra/target-role-groups.bicep", "infra/evidence-environment.bicep",
+               "infra/evidence-email-egress.bicep", "infra/evidence-foundry-egress.bicep",
+               "infra/monitoring-agent-update.bicep", "infra/monitoring-invocation-access.bicep",
+               "infra/procedure-library-access.bicep", "infra/procedure-library-role.bicep"]
     monkeypatch.setattr(recovery.subprocess, "run",
                         lambda *args, **kwargs: SimpleNamespace(stdout="\n".join(changes)))
     monkeypatch.setattr(recovery, "source", lambda: "b" * 40)
