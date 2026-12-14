@@ -1,118 +1,155 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" role="img" aria-labelledby="title description">
-  <title id="title">Small Water Systems Cybersecurity Solution Accelerator</title>
-  <desc id="description">Reference architecture showing local utility operations and read-only edge collection, evidence services and reviewed knowledge, Utility IQ and specialized advisory agents, and a private workspace for human review. Identity, private access, audit, and infrastructure as code apply across all layers. Equipment control remains local.</desc>
-  <rect x="0" y="0" width="1600" height="1080" fill="#ffffff"/>
-  <rect x="0" y="0" width="1600" height="136" fill="#102b46"/>
-  <g font-family="Segoe UI, Arial, sans-serif">
-    <text x="44" y="52" font-size="33" font-weight="700" fill="#ffffff">Small Water Systems Cybersecurity Solution Accelerator</text>
-    <text x="44" y="96" font-size="23" fill="#c6deef">Connect utility evidence. Ground assessments. Coordinate human decisions.</text>
-    <rect x="44" y="160" width="1512" height="52" rx="12" fill="#f1f5f9"/>
-    <text x="800" y="194" text-anchor="middle" font-size="21" fill="#334155">Plant operators  /  Utility managers  /  Security analysts  /  Authorized administrators</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1180" viewBox="0 0 1920 1180" style="width:100%;height:auto" role="img" aria-labelledby="title description">
+  <title id="title">Small Water Systems Cybersecurity Solution Accelerator - revised architecture proposal</title>
+  <desc id="description">Five colored logical areas: utility site, Utility IQ, assessment and guidance, application workflow and cases, and utility workspace. The workspace setup UI feeds governed knowledge through validation, human review and approval, and versioned publication. IQ contains evidence access, governed knowledge, a scheduled worker, context building and invocation. Foundry advisory agents and separately Microsoft-managed Perception are outside IQ. Output validation, case deduplication, workflow checkpoints and Cosmos case persistence belong to application workflow, not IQ. Control remains local. This is a proposed architecture, not a deployment-status diagram.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#61758a"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; }
+      .heading { font-size: 19px; font-weight: 700; }
+      .title { font-size: 22px; font-weight: 700; }
+      .body { font-size: 18px; fill: #40566c; }
+      .small { font-size: 16px; fill: #52667c; }
+      .card { fill: #fff; stroke-width: 1.5; }
+    </style>
+  </defs>
+  <rect width="1920" height="1180" fill="#fff"/>
+  <rect width="1920" height="136" fill="#102b46"/>
+  <text x="40" y="55" font-size="35" font-weight="700" fill="#fff">Small Water Systems Cybersecurity Solution Accelerator</text>
+  <text x="40" y="99" font-size="23" fill="#c6deef">Utility-grounded evidence. Independent advisory agents. Human-owned investigations.</text>
+  <rect x="40" y="160" width="1840" height="54" rx="12" fill="#f1f5f9"/>
+  <text x="960" y="195" text-anchor="middle" font-size="21" fill="#334155">Plant operators  /  Utility managers  /  Security analysts  /  Authorized administrators</text>
 
-    <rect x="44" y="244" width="340" height="674" rx="16" fill="#eefaf7" stroke="#abd8cc" stroke-width="2"/>
-    <rect x="434" y="244" width="340" height="674" rx="16" fill="#f0f7fe" stroke="#b7d5f1" stroke-width="2"/>
-    <rect x="824" y="244" width="340" height="674" rx="16" fill="#f5f2fc" stroke="#cfbff0" stroke-width="2"/>
-    <rect x="1214" y="244" width="342" height="674" rx="16" fill="#fff8ed" stroke="#efd6ab" stroke-width="2"/>
-    <text x="66" y="282" font-size="20" font-weight="700" fill="#11614c">UTILITY SITE</text>
-    <text x="456" y="282" font-size="20" font-weight="700" fill="#155c91">EVIDENCE &amp; KNOWLEDGE</text>
-    <text x="846" y="282" font-size="20" font-weight="700" fill="#60408f">ASSESSMENT &amp; GUIDANCE</text>
-    <text x="1236" y="282" font-size="20" font-weight="700" fill="#82530e">UTILITY WORKSPACE</text>
+  <rect id="site" x="40" y="250" width="260" height="690" rx="16" fill="#eefaf7" stroke="#abd8cc" stroke-width="2"/>
+  <text x="60" y="286" class="heading" fill="#11614c">UTILITY SITE</text>
+  <text x="60" y="310" class="small">Local operations boundary</text>
+  <rect x="60" y="334" width="220" height="124" rx="12" class="card" stroke="#abd8cc"/>
+  <text x="76" y="368" class="title" fill="#163e35">Operator and HMI</text>
+  <text x="76" y="402" class="body">Authenticated actions</text>
+  <text x="76" y="430" class="body">Local plant control</text>
+  <rect x="60" y="484" width="220" height="160" rx="12" class="card" stroke="#abd8cc"/>
+  <text x="76" y="519" class="title" fill="#163e35">PLCs and assets</text>
+  <text x="76" y="556" class="body">Tank and sensors</text>
+  <text x="76" y="586" class="body">Pumps and motors</text>
+  <text x="76" y="616" class="body">Local operating logic</text>
+  <rect x="60" y="670" width="220" height="160" rx="12" class="card" stroke="#abd8cc"/>
+  <text x="76" y="705" class="title" fill="#163e35">Edge collection</text>
+  <text x="76" y="741" class="body">Collector and relay</text>
+  <text x="76" y="771" class="body">Telemetry / HMI audit</text>
+  <text x="76" y="801" class="body">Private forwarding</text>
+  <text x="60" y="877" font-size="17" font-weight="700" fill="#11614c">Read-only cloud collection</text>
+  <text x="60" y="906" class="small">Equipment control stays local</text>
 
-    <g fill="none" stroke="#61758a" stroke-width="3">
-      <polyline points="214,418 214,466"/>
-      <polyline points="214,594 214,668"/>
-      <polyline points="364,730 408,730 408,412 454,412"/>
-      <polyline points="754,390 844,390"/>
-      <polyline points="754,734 800,734 800,410 844,410"/>
-      <polyline points="994,426 994,490"/>
-      <polyline points="1144,664 1188,664 1188,394 1234,394"/>
-      <polyline points="1385,466 1385,546"/>
-      <polyline points="1385,694 1385,758"/>
-    </g>
-    <g fill="#61758a">
-      <polygon points="208,454 220,454 214,466"/>
-      <polygon points="208,656 220,656 214,668"/>
-      <polygon points="442,406 442,418 454,412"/>
-      <polygon points="832,384 832,396 844,390"/>
-      <polygon points="832,404 832,416 844,410"/>
-      <polygon points="988,478 1000,478 994,490"/>
-      <polygon points="1222,388 1222,400 1234,394"/>
-      <polygon points="1379,534 1391,534 1385,546"/>
-      <polygon points="1379,746 1391,746 1385,758"/>
-    </g>
-    <text x="230" y="448" font-size="17" fill="#426456">Local control</text>
-    <text x="232" y="628" font-size="17" fill="#426456">Read-only data</text>
-    <text x="778" y="374" font-size="15" fill="#52667c">Evidence</text>
-    <text x="810" y="445" font-size="16" fill="#52667c">Approved context</text>
-    <text x="1400" y="512" font-size="16" fill="#7a633e">Review</text>
-    <text x="1400" y="734" font-size="16" fill="#7a633e">Record</text>
+  <rect id="iq" x="330" y="250" width="520" height="690" rx="16" fill="#f0f7fe" stroke="#86b9e3" stroke-width="2"/>
+  <text x="352" y="286" class="heading" fill="#155c91">UTILITY IQ LAYER</text>
+  <text x="352" y="310" class="small">Evidence access + governed context + pre-assessment orchestration</text>
+  <rect x="352" y="334" width="226" height="226" rx="12" class="card" stroke="#b7d5f1"/>
+  <text x="368" y="369" class="title" fill="#193f60">Evidence access</text>
+  <text x="368" y="406" font-size="19" font-weight="700" fill="#155c91">Log Analytics</text>
+  <text x="368" y="434" class="body">Plant telemetry / audit</text>
+  <text x="368" y="475" font-size="19" font-weight="700" fill="#155c91">Sentinel / Defender</text>
+  <text x="368" y="503" class="body">Supported signals</text>
+  <text x="368" y="535" class="small">Scoped source reads</text>
+  <rect x="596" y="334" width="232" height="226" rx="12" class="card" stroke="#b7d5f1"/>
+  <text x="612" y="369" font-size="20" font-weight="700" fill="#193f60">Governed knowledge</text>
+  <text x="612" y="406" font-size="19" font-weight="700" fill="#155c91">Cosmos DB</text>
+  <text x="612" y="434" class="body">Reviewed utility context</text>
+  <text x="612" y="475" font-size="19" font-weight="700" fill="#155c91">Blob / Search</text>
+  <text x="612" y="503" class="body">Approved sources / index</text>
+  <text x="612" y="535" class="small">Published versions / lineage</text>
+  <rect x="352" y="584" width="476" height="108" rx="12" class="card" stroke="#b7d5f1"/>
+  <text x="370" y="619" class="title" fill="#193f60">Scheduled worker</text>
+  <text x="370" y="650" class="body">Configured interval + explicit evidence lookback</text>
+  <text x="370" y="676" class="small">Source deduplication and retrieval checkpoints</text>
+  <rect x="352" y="716" width="476" height="134" rx="12" fill="#e1effc" stroke="#86b9e3" stroke-width="1.5"/>
+  <text x="370" y="751" class="title" fill="#193f60">Context builder and invocation</text>
+  <text x="370" y="782" class="body">Utility configuration + plant + security evidence</text>
+  <text x="370" y="810" class="body">Validate input scope, freshness and coverage</text>
+  <text x="370" y="836" class="small">Cited, version-bound evidence package supplied to agents</text>
+  <text x="352" y="881" font-size="17" font-weight="700" fill="#155c91">Sources retain authority; IQ prepares assessment inputs</text>
+  <text x="352" y="908" class="small">Logical access layer - not a copy of every source system</text>
 
-    <rect x="64" y="314" width="300" height="104" rx="12" fill="#ffffff" stroke="#abd8cc" stroke-width="2"/>
-    <text x="84" y="351" font-size="23" font-weight="700" fill="#163e35">Operator and HMI</text>
-    <text x="84" y="388" font-size="19" fill="#47625a">Authenticated local actions</text>
-
-    <rect x="64" y="466" width="300" height="128" rx="12" fill="#ffffff" stroke="#abd8cc" stroke-width="2"/>
-    <text x="84" y="504" font-size="23" font-weight="700" fill="#163e35">PLCs and water assets</text>
-    <text x="84" y="542" font-size="19" fill="#47625a">Sensors, pumps and process</text>
-    <text x="84" y="572" font-size="19" fill="#47625a">Local operating logic</text>
-
-    <rect x="64" y="668" width="300" height="128" rx="12" fill="#ffffff" stroke="#abd8cc" stroke-width="2"/>
-    <text x="84" y="706" font-size="23" font-weight="700" fill="#163e35">Edge collector / relay</text>
-    <text x="84" y="744" font-size="19" fill="#47625a">Observations and HMI audit</text>
-    <text x="84" y="774" font-size="19" fill="#47625a">Buffer and private forwarding</text>
-    <text x="84" y="858" font-size="18" font-weight="700" fill="#11614c">Equipment control stays local</text>
-
-    <rect x="454" y="314" width="300" height="212" rx="12" fill="#ffffff" stroke="#b7d5f1" stroke-width="2"/>
-    <text x="474" y="351" font-size="23" font-weight="700" fill="#193f60">Evidence services</text>
-    <text x="474" y="391" font-size="20" font-weight="700" fill="#155c91">Log Analytics</text>
-    <text x="474" y="421" font-size="18" fill="#4a6378">Telemetry, audit and history</text>
-    <text x="474" y="467" font-size="20" font-weight="700" fill="#155c91">Sentinel / Defender</text>
-    <text x="474" y="497" font-size="18" fill="#4a6378">Supported security evidence</text>
-
-    <rect x="454" y="580" width="300" height="254" rx="12" fill="#ffffff" stroke="#b7d5f1" stroke-width="2"/>
-    <text x="474" y="617" font-size="23" font-weight="700" fill="#193f60">Governed knowledge</text>
-    <text x="474" y="657" font-size="18" fill="#4a6378">Documents and asset inventory</text>
-    <text x="474" y="689" font-size="18" fill="#4a6378">Review, approve and publish</text>
-    <text x="474" y="739" font-size="20" font-weight="700" fill="#155c91">Blob Storage</text>
-    <text x="474" y="769" font-size="18" fill="#4a6378">Approved sources / procedures</text>
-    <text x="474" y="808" font-size="20" font-weight="700" fill="#155c91">Cosmos DB: context / cases</text>
-    <text x="474" y="878" font-size="18" fill="#155c91">Provenance and versioned records</text>
-
-    <rect x="844" y="314" width="300" height="112" rx="12" fill="#ece3fb" stroke="#b8a0df" stroke-width="2"/>
-    <text x="864" y="354" font-size="27" font-weight="700" fill="#4b2c78">Utility IQ</text>
-    <text x="864" y="390" font-size="19" fill="#5f4b7c">Asset context + evidence joins</text>
-
-    <rect x="844" y="490" width="300" height="346" rx="12" fill="#ffffff" stroke="#cfbff0" stroke-width="2"/>
-    <text x="864" y="529" font-size="23" font-weight="700" fill="#4b2c78">Foundry advisory agents</text>
-    <rect x="862" y="552" width="264" height="42" rx="8" fill="#f3eefb"/>
-    <text x="878" y="579" font-size="20" fill="#594275">Monitoring</text>
-    <rect x="862" y="604" width="264" height="42" rx="8" fill="#f3eefb"/>
-    <text x="878" y="631" font-size="18" fill="#594275">Historical plant assessment</text>
-    <rect x="862" y="656" width="264" height="42" rx="8" fill="#f3eefb"/>
-    <text x="878" y="683" font-size="20" fill="#594275">Operator Coach</text>
-    <rect x="862" y="708" width="264" height="42" rx="8" fill="#f3eefb"/>
-    <text x="878" y="735" font-size="20" fill="#594275">Response Coordinator</text>
-    <rect x="862" y="760" width="264" height="42" rx="8" fill="#f3eefb"/>
-    <text x="878" y="787" font-size="20" fill="#594275">Exposure Assessor</text>
-    <text x="864" y="878" font-size="18" fill="#60408f">Cited assessments and guidance</text>
-
-    <rect x="1234" y="314" width="302" height="152" rx="12" fill="#ffffff" stroke="#efd6ab" stroke-width="2"/>
-    <text x="1254" y="351" font-size="23" font-weight="700" fill="#72490e">Private investigations UI</text>
-    <text x="1254" y="391" font-size="19" fill="#7a633e">Case timeline and citations</text>
-    <text x="1254" y="423" font-size="19" fill="#7a633e">Observations and guidance</text>
-
-    <rect x="1234" y="546" width="302" height="148" rx="12" fill="#ffffff" stroke="#efd6ab" stroke-width="2"/>
-    <text x="1254" y="585" font-size="23" font-weight="700" fill="#72490e">Human review</text>
-    <text x="1254" y="625" font-size="19" fill="#7a633e">Approved procedure review</text>
-    <text x="1254" y="657" font-size="19" fill="#7a633e">Decisions and responsibility</text>
-
-    <rect x="1234" y="758" width="302" height="114" rx="12" fill="#ffffff" stroke="#efd6ab" stroke-width="2"/>
-    <text x="1254" y="797" font-size="23" font-weight="700" fill="#72490e">Coordinated follow-up</text>
-    <text x="1254" y="836" font-size="19" fill="#7a633e">Review records and case audit</text>
-
-    <rect x="44" y="948" width="1512" height="90" rx="14" fill="#eaf0f6" stroke="#cad6e2" stroke-width="2"/>
-    <text x="68" y="982" font-size="20" font-weight="700" fill="#294965">SECURITY AND OPERATIONS ACROSS ALL LAYERS</text>
-    <text x="68" y="1014" font-size="20" fill="#405d76">Entra ID + MFA  /  Private connectivity + DNS  /  Scoped identities  /  Review + audit  /  Bicep + Python lifecycle</text>
-    <text x="1556" y="1065" text-anchor="end" font-size="16" fill="#64748b">REFERENCE ARCHITECTURE</text>
+  <rect id="assessment" x="880" y="250" width="300" height="690" rx="16" fill="#f5f2fc" stroke="#cfbff0" stroke-width="2"/>
+  <text x="900" y="286" font-size="18" font-weight="700" fill="#60408f">ASSESSMENT &amp; GUIDANCE</text>
+  <text x="900" y="310" class="small">Agents outside Utility IQ</text>
+  <rect x="900" y="334" width="260" height="376" rx="12" class="card" stroke="#cfbff0"/>
+  <text x="916" y="369" font-size="20" font-weight="700" fill="#4b2c78">Foundry advisory agents</text>
+  <g fill="#f0eafa">
+    <rect x="914" y="392" width="232" height="44" rx="8"/>
+    <rect x="914" y="448" width="232" height="52" rx="8"/>
+    <rect x="914" y="512" width="232" height="44" rx="8"/>
+    <rect x="914" y="568" width="232" height="44" rx="8"/>
+    <rect x="914" y="624" width="232" height="44" rx="8"/>
   </g>
+  <text x="928" y="420" font-size="19" fill="#594275">Monitoring</text>
+  <text x="928" y="470" font-size="18" fill="#594275">Historical Plant</text>
+  <text x="928" y="491" font-size="18" fill="#594275">Assessment</text>
+  <text x="928" y="540" font-size="19" fill="#594275">Operator Coach</text>
+  <text x="928" y="596" font-size="19" fill="#594275">Response Coordinator</text>
+  <text x="928" y="652" font-size="19" fill="#594275">Exposure Assessor</text>
+  <text x="916" y="693" class="small">Cited assessments and guidance</text>
+  <rect x="900" y="734" width="260" height="148" rx="12" fill="#faf8ff" stroke="#9e8bb7" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="916" y="767" class="title" fill="#4b2c78">Perception</text>
+  <text x="916" y="796" class="body">Microsoft-managed</text>
+  <text x="916" y="824" class="small">Own authorization and lifecycle</text>
+  <text x="916" y="852" class="small">Reviewed findings available to IQ</text>
+  <text x="900" y="910" class="small">No autonomous equipment control</text>
+
+  <rect id="workflow" x="1210" y="250" width="320" height="690" rx="16" fill="#edf8fa" stroke="#9bcbd2" stroke-width="2"/>
+  <text x="1230" y="286" class="heading" fill="#17616c">WORKFLOW &amp; CASES</text>
+  <text x="1230" y="310" class="small">Application responsibilities outside IQ</text>
+  <rect x="1230" y="334" width="280" height="144" rx="12" class="card" stroke="#9bcbd2"/>
+  <text x="1246" y="369" class="title" fill="#164b54">Result validation</text>
+  <text x="1246" y="405" class="body">Validate agent outputs</text>
+  <text x="1246" y="435" class="body">Check citations and contracts</text>
+  <text x="1246" y="461" class="small">Reject or flag invalid assessments</text>
+  <rect x="1230" y="502" width="280" height="160" rx="12" class="card" stroke="#9bcbd2"/>
+  <text x="1246" y="537" class="title" fill="#164b54">Case and workflow state</text>
+  <text x="1246" y="573" font-size="19" font-weight="700" fill="#17616c">Cosmos DB</text>
+  <text x="1246" y="602" class="body">Case correlation / deduplication</text>
+  <text x="1246" y="631" class="body">Workflow checkpoints / retries</text>
+  <rect x="1230" y="686" width="280" height="164" rx="12" class="card" stroke="#9bcbd2"/>
+  <text x="1246" y="721" class="title" fill="#164b54">Review and delivery</text>
+  <text x="1246" y="757" class="body">Notifications and follow-ups</text>
+  <text x="1246" y="787" class="body">Decisions and outcome records</text>
+  <text x="1246" y="817" class="body">Investigation audit trail</text>
+  <text x="1230" y="881" font-size="17" font-weight="700" fill="#17616c">Owns post-assessment processing</text>
+  <text x="1230" y="908" class="small">Case records are not IQ knowledge</text>
+
+  <rect id="workspace" x="1560" y="250" width="320" height="690" rx="16" fill="#fff8ed" stroke="#efd6ab" stroke-width="2"/>
+  <text x="1580" y="286" class="heading" fill="#82530e">UTILITY WORKSPACE</text>
+  <text x="1580" y="310" class="small">Human interaction and accountability</text>
+  <rect x="1580" y="334" width="280" height="148" rx="12" fill="#fff0d6" stroke="#d7a348" stroke-width="2"/>
+  <text x="1596" y="369" class="title" fill="#72490e">Setup and publication UI</text>
+  <text x="1596" y="401" class="body">Utility, assets and source maps</text>
+  <text x="1596" y="429" class="body">Context and procedures</text>
+  <text x="1596" y="461" class="small">Draft, validate, review and publish</text>
+  <rect x="1580" y="502" width="280" height="112" rx="12" class="card" stroke="#efd6ab"/>
+  <text x="1596" y="537" font-size="21" font-weight="700" fill="#72490e">Private investigations UI</text>
+  <text x="1596" y="570" class="body">Citations and case timeline</text>
+  <text x="1596" y="598" class="body">Observations and guidance</text>
+  <rect x="1580" y="634" width="280" height="106" rx="12" class="card" stroke="#efd6ab"/>
+  <text x="1596" y="668" class="title" fill="#72490e">Human review</text>
+  <text x="1596" y="700" class="body">Review, decisions and owners</text>
+  <text x="1596" y="726" class="small">Acknowledge / assign / review</text>
+  <rect x="1580" y="760" width="280" height="90" rx="12" class="card" stroke="#efd6ab"/>
+  <text x="1596" y="794" class="title" fill="#72490e">Coordinated follow-up</text>
+  <text x="1596" y="827" class="body">Track actions and outcomes</text>
+  <text x="1580" y="881" font-size="17" font-weight="700" fill="#82530e">People retain operational authority</text>
+  <text x="1580" y="908" class="small">No cloud-to-PLC command path</text>
+
+  <g fill="none" stroke="#61758a" stroke-width="2.5" marker-end="url(#arrow)">
+    <path d="M301 600 H328"/>
+    <path d="M851 600 H878"/>
+    <path d="M1181 600 H1208"/>
+    <path d="M1531 600 H1558"/>
+  </g>
+  <path d="M1720 334 V232 H712 V332" fill="none" stroke="#155c91" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="901" y="219" width="654" height="24" rx="6" fill="#fff"/>
+  <text x="1228" y="237" text-anchor="middle" font-size="17" font-weight="700" fill="#155c91">Setup UI to governed knowledge: validate / review and approve / versioned publish</text>
+  <rect x="40" y="970" width="1840" height="104" rx="14" fill="#eaf0f6" stroke="#cad6e2" stroke-width="2"/>
+  <text x="62" y="1005" font-size="20" font-weight="700" fill="#294965">SECURITY AND OPERATIONS ACROSS ALL LAYERS</text>
+  <text x="62" y="1039" font-size="20" fill="#405d76">Entra ID + MFA  /  Private connectivity + DNS  /  Scoped identities  /  Publication governance + audit  /  Declarative IaC + lifecycle</text>
+  <text x="40" y="1111" font-size="18" fill="#52667c">Logical responsibility boundaries, not deployment containers. Native evidence stays in its source; IQ context and case records have separate ownership.</text>
+  <text x="40" y="1143" font-size="17" fill="#52667c">Principal dependencies shown; the companion flow diagram explains execution order. No capability enablement or deployment status is implied.</text>
+  <text x="1880" y="1170" text-anchor="end" font-size="16" font-weight="700" fill="#64748b">REVISED REFERENCE ARCHITECTURE - PROPOSAL</text>
 </svg>

@@ -35,7 +35,7 @@ evidence and knowledge model.
 
 ## Solution architecture
 
-![Small Water Systems Cybersecurity Solution Accelerator architecture: utility-site collection feeds evidence services; reviewed documents and asset context ground Utility IQ and advisory agents; a private workspace supports human review and response coordination.](images/solution-accelerator-architecture.png)
+![Small Water Systems Cybersecurity Solution Accelerator architecture: Utility IQ groups evidence access, governed knowledge, scheduling and context assembly; advisory agents and application workflow/case management remain outside IQ; the utility workspace publishes approved setup knowledge back into IQ and supports human review.](images/solution-accelerator-architecture.png)
 
 [Open full-size diagram](images/solution-accelerator-architecture.png) |
 [Editable vector diagram](images/solution-accelerator-architecture.svg)
@@ -48,22 +48,28 @@ independently of a particular deployment.
 | Utility operations | Local HMI, PLCs, sensors, pumps, and other assets provide operational observations and authenticated operator activity |
 | Collection and connectivity | A segmented edge collector/relay buffers and forwards read-only observations and audit records through approved private paths |
 | Evidence services | Log Analytics retains plant telemetry, audit and history; Sentinel supplies security alerts/incidents, and supported Defender interfaces provide native security evidence |
-| Governed knowledge | Blob holds approved source documents and procedures; Cosmos DB holds reviewed utility context and case/workflow records |
-| Utility IQ - context and orchestration | Schedules monitoring cycles, joins reviewed utility knowledge with authorized plant and security evidence, invokes agents, and validates and checkpoints workflow/case updates |
+| Governed knowledge within IQ | Blob holds approved source documents and procedures, Search supports the approved-source index, and Cosmos DB holds reviewed utility context; authorized setup users validate, review, approve and publish versioned knowledge |
+| Utility IQ - context and orchestration | Groups evidence access and governed knowledge, schedules monitoring cycles, joins reviewed utility context with authorized plant and security evidence, validates input coverage, and invokes agents |
 | Advisory agents | Specialized Foundry agents assess supplied evidence for monitoring triage, historical plant assessment, operator guidance, coordination, and exposure-context review |
-| Utility workspace | A private application presents observations, investigations, citations, procedure guidance, review decisions, and follow-up |
+| Application workflow and case management | Outside IQ: validates agent outputs and citations, correlates and deduplicates cases, manages execution safeguards and workflow checkpoints, persists case/workflow records in Cosmos DB, and coordinates notifications and audit |
+| Utility workspace | A private application provides setup and publication UI feeding governed knowledge, alongside investigations, citations, procedure guidance, review decisions, and follow-up |
 | Security and operations | Entra ID, MFA, private networking, scoped identities, audit, and infrastructure as code support the solution across layers |
 
 Utility IQ is the accelerator's utility-specific context and evidence-joining
 layer. Source systems retain authority over their records, and local operators
-retain authority over equipment commands.
+retain authority over equipment commands. The colored architecture shows logical
+responsibility boundaries; the companion flow diagram below shows assessment
+execution and the governed setup-publication path, not deployment enablement.
 
 ## Utility IQ layer
 
 Utility IQ is the accelerator's **context and orchestration layer**, not only a
 static knowledge store. In this reference design, it groups the scheduled worker,
 reviewed utility semantic model, authorized source readers, context builder and
-agent invocation/result handling behind one utility-specific interface.
+agent invocation behind one utility-specific interface. Advisory agents remain
+outside IQ. Agent-output validation, case correlation and deduplication,
+workflow checkpoints, notifications and case/workflow persistence belong to
+the separate application workflow and case-management layer.
 
 Its reviewed knowledge describes assets, relationships, tag meanings, operating
 limits and approved procedure references. Its source readers retrieve dynamic
@@ -72,45 +78,71 @@ IQ associates these inputs by utility, verified asset mappings and event-time
 window, preserving source identities, configuration versions and coverage gaps.
 The source systems remain authoritative; IQ does not need another copy of all logs.
 
+The utility workspace also supplies a **setup and publication UI**. Authorized
+staff configure utility assets, source mappings, context and procedures, then
+validate, review, approve and publish versioned knowledge into IQ. Only the
+approved published versions ground assessments; drafts and case outcomes do not
+silently become governed knowledge. Context and case records can share Cosmos DB
+as a backing service without sharing responsibility or publication authority.
+
+### Assessment and knowledge-publication flow
+
 ```mermaid
 flowchart LR
-    C["Reviewed utility configuration<br/>Assets, relationships, mappings, limits"]
     L["Plant Log Analytics<br/>Telemetry and audit evidence"]
     S["Sentinel<br/>Security alerts and incidents"]
-    D["Approved procedures<br/>Blob Storage"]
-    P["Perception<br/>Separate native investigation"]
+    P["Perception<br/>Separate Microsoft-managed investigation"]
 
     subgraph IQ["Utility IQ - Context and Orchestration Layer"]
         direction TB
-        W["Scheduler / worker<br/>Configured run interval"]
-        K["Load reviewed utility context"]
+        G["Governed knowledge<br/>Cosmos: published utility context<br/>Blob / Search: approved sources and index"]
+        W["Scheduler / worker<br/>Configured run interval and evidence window"]
         R["Authorized source readers<br/>Utility, assets and evidence window"]
         B["Build combined evidence package<br/>Context + plant + security<br/>Citations, timestamps and coverage gaps"]
-        O["Invoke agent<br/>Execution limits and run reservations"]
-        V["Validate result<br/>Case updates, deduplication and checkpoints"]
+        O["Invoke agent<br/>Validated evidence package"]
 
-        W --> K --> R --> B --> O
-        K --> B
+        W --> R --> B --> O
+        G --> B
     end
 
-    C --> K
+    subgraph AG["Foundry Advisory Agents - Outside IQ"]
+        M["Monitoring<br/>Assess plant and security together"]
+        F["Other advisory agents<br/>Eligible assessment and guidance stages"]
+    end
+
+    subgraph WF["Application Workflow / Case Management - Outside IQ"]
+        V["Validate agent outputs and citations<br/>Execution safeguards"]
+        CS["Cosmos DB: case and workflow records<br/>Case correlation and deduplication<br/>Workflow checkpoints, notifications and audit"]
+        V --> CS
+    end
+
+    subgraph UI["Utility Workspace"]
+        SETUP["Setup and publication UI<br/>Utility, assets, source mappings and documents"]
+        PUB["Validate / review / approve<br/>Versioned publication"]
+        REVIEW["Private investigations UI<br/>Evidence, human review and follow-up"]
+        SETUP --> PUB
+    end
+
     L -->|"Query results"| R
     S -->|"Query results"| R
-    D -->|"Approved content"| R
+    PUB -->|"Approved published knowledge"| G
     P -.->|"Reviewed findings when available"| B
-    O -->|"Combined evidence package"| M["Monitoring Agent<br/>Assess plant and security together"]
+    O -->|"Scheduled assessment"| M
+    O -.->|"Eligible workflow stages"| F
     M -->|"Cited assessment"| V
-    V --> CS["Cosmos DB<br/>Workflow and case records"]
-    CS --> UI["Investigation UI<br/>Human review and follow-up"]
+    F -->|"Findings and guidance"| V
+    CS --> REVIEW
+    REVIEW -->|"Review decisions and outcomes"| CS
 ```
 
 The worker starts a monitoring cycle at the configured **run interval**. It
 assembles and validates the IQ evidence package before invoking Monitoring;
 the model does not independently query Log Analytics or Sentinel. The
 **evidence window** is a separate setting and can overlap successive runs to
-account for delayed records, with checkpoints and deduplication preventing
-duplicate processing. A missing source remains an explicit coverage gap, not
-evidence that nothing happened.
+account for delayed records. IQ owns source-evidence deduplication and retrieval
+checkpoints; the application workflow owns case deduplication, execution
+safeguards and processing checkpoints. A missing source remains an explicit
+coverage gap, not evidence that nothing happened.
 
 Monitoring assesses both directions: whether a plant deviation has related
 security evidence, and whether security activity has associated operational
