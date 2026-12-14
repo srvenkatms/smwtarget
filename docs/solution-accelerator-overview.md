@@ -48,7 +48,7 @@ independently of a particular deployment.
 | Utility operations | Local HMI, PLCs, sensors, pumps, and other assets provide operational observations and authenticated operator activity |
 | Collection and connectivity | A segmented edge collector/relay buffers and forwards read-only observations and audit records through approved private paths |
 | Evidence services | Log Analytics retains selected telemetry and history; supported Sentinel and Defender interfaces provide their source-authoritative security evidence |
-| Governed knowledge | Blob holds approved source documents and procedures; Cosmos DB holds reviewed utility context and case/workflow records |
+| Governed knowledge | Blob holds approved source documents and procedures; [Cosmos DB](#cosmos-db-utility-context-and-case-state) maintains the structured utility model, versioned configuration, document-governance records, and durable investigation/workflow state |
 | Utility IQ | Joins authorized evidence with asset relationships, tag mappings, effective versions, and approved procedure references |
 | Advisory agents | Specialized Foundry agents support monitoring triage, historical plant assessment, operator guidance, coordination, and exposure-context review |
 | Utility workspace | A private application presents observations, investigations, citations, procedure guidance, review decisions, and follow-up |
@@ -57,6 +57,47 @@ independently of a particular deployment.
 Utility IQ is the accelerator's utility-specific context and evidence-joining
 layer. Source systems retain authority over their records, and local operators
 retain authority over equipment commands.
+
+### Cosmos DB: utility context and case state
+
+Cosmos DB is the solution's structured operational store. It maintains **what
+the utility's equipment and approved configuration mean**, together with **what
+has happened in an investigation and what processing or review remains**.
+These are related responsibilities, but they are not the same kind of record.
+
+| Record category | Information held in Cosmos DB | How the solution uses it |
+|---|---|---|
+| Utility context | Asset identities and roles, equipment relationships, tag-to-asset mappings, units, context versions, effective dates, and provenance hashes | Relate an observation to the correct HMI, controller, or process asset using an explicitly identified context version |
+| Utility configuration | Working drafts, published settings and context, monitoring policy, operating limits, notification settings, revision numbers, and approval/publication metadata | Supply the reviewed configuration used for an assessment while keeping saved drafts distinct from published settings |
+| Procedure governance | Procedure drafts, review decisions, document identifiers and versions, content hashes, publication state, and exact Blob references | Track a procedure from submission through authorized review and publication, and resolve the permitted edition for guidance |
+| Cases and assessments | Case identities, source-finding and evidence references, observation windows, processing status, assessment outputs, and context/procedure version references | Maintain the investigation timeline and connect each interpretation to its supporting evidence and knowledge |
+| Workflow and delivery state | Tasks, processing leases and reservations, attempt state, scheduling checkpoints, usage counters, notification records, and follow-up state | Coordinate work across application restarts, control duplicate processing, and distinguish completed, failed, and unknown outcomes |
+| Human review and coordination | Ownership and acknowledgment records, proposed briefs, review decisions, procedure-review status, actor identities, revisions, and timestamps | Show who reviewed or decided what, which version they reviewed, and which follow-up remains outstanding |
+
+**Reviewed knowledge and operational state stay distinct.** A procedure draft
+or a model-generated case assessment does not become approved utility knowledge
+merely because it is stored in Cosmos DB. Publication and human-review records
+establish the relevant authority and version.
+
+**Records are utility-scoped and version-aware.** Context, configuration, and
+workflow records use distinct record structures and utility identifiers.
+Application authorization and scoped data access enforce utility permissions;
+partitioning supports the access pattern but does not replace authorization.
+Mutable configuration and workflow documents use revision checks and
+conditional updates with ETags to detect concurrent edits.
+
+**Cosmos DB complements the evidence and document stores.** Raw process readings,
+HMI events, and selected host history remain in Log Analytics; native security
+services retain authority over their own evidence. Approved source documents
+and procedure editions remain in Blob. Cosmos DB connects those records through
+structured identifiers, citations, versions, and workflow state rather than
+replacing every source with another copy of its data.
+
+For example, an HMI access case can reference the original sign-in evidence,
+the reviewed HMI-to-controller relationship, the configuration used by the
+assessment, and the approved procedure edition. Cosmos DB tracks the resulting
+assessment, guidance review, and follow-up; the application performs the context
+joins and policy checks.
 
 ## Key features
 
