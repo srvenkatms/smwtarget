@@ -14,7 +14,7 @@ The existing private HTTPS origin, same-origin policy, delegated Entra
 `Evidence.Read` scope, `Evidence.Reader` role and independent server-side
 utility assignment all apply. Only `utility-demo-001` is admitted. Configuration
 administrator access alone does not grant evidence access. App-only tokens
-remain rejected; no new identity, permission or consent is introduced.
+remain rejected; no new caller identity, delegated permission or consent is introduced.
 
 The environment factory wires `UnifiedIQReader` when the existing
 `EVIDENCE_MONITORING_CONTEXT_ENABLED=true` gate and its publication/private
@@ -238,3 +238,59 @@ this deployment.
 
 The native adapter source and opt-in permissions described above extend this
 checkpoint; revision 32 itself did not have these adapters connected.
+
+## Native security deployment checkpoint: revision 33
+
+The existing private app reached ready revision
+`ca-swutgt-evidence--0000033` with runtime source
+`be2f729d566e441b7f7f0ba4859fd20c1dbc0110` and its successful
+[exact-source image workflow](https://github.com/srvenkatms/smwtarget/actions/runs/49452281699).
+The immutable deployed image is:
+
+```text
+acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:eb7551e355e510c775cb252a409b1c7a088000bf59c24aafd6f58ea6fda6a939
+```
+
+The two source-specific custom roles were deployed through
+`native-security-read-access.bicep`: Sentinel incident reads at the owned
+workspace and Defender for Cloud alert reads at `rg-swutgt-u001-site`.
+The existing conditional Log Analytics grant was not replaced or broadened.
+These ARM grants are workspace/resource-group scoped; the IQ adapter separately
+restricts returned incidents to the four reviewed utility rules and Defender
+associations to the configured owned resources.
+
+Initial deployed native reads exposed the existing NSG's outbound ARM denial.
+The network-only correction is commit
+`46eff89753110df96e6e685af64f01d68fa31b85`, validated by its successful
+[exact-source workflow](https://github.com/srvenkatms/smwtarget/actions/runs/49454101169).
+`evidence-native-security-egress.bicep` then added only
+`native-security-arm-https`, outbound TCP 443 from `10.60.5.0/27` to
+`AzureResourceManager`. Readback confirmed all prior NSG policy fields unchanged
+(Azure refreshed their ETags), with no app revision or setting change.
+
+Actual read-only verification inside the ready replica used its managed
+identity, confirmed the four installed module hashes against the runtime
+commit, and returned the genuine Sentinel incident
+`e07f9720-02fe-4986-a47f-b8b17319f0a3`. Its native snapshot was last modified
+at `2026-12-11T23:27:10.1333333Z`; this is not the attack's original activity
+time. The Defender for Cloud endpoint succeeded and scanned zero native alerts,
+with no unauthorized/unavailable source errors. No Defender finding was
+fabricated or inferred from the Sentinel provider label or host logs.
+
+A combined nine-family IQ read using published configuration version 2 and
+the 30-second window `2026-12-11T23:26:50.133333Z` through
+`2026-12-11T23:27:20.133333Z` returned one Sentinel incident, 3 process,
+3 collection-health, 79 Linux and 130 firewall records. Audit, Defender, VPN
+and Windows had no records in that window. All nine sources were connected
+without source errors; the package correctly remained partial rather than
+claiming complete coverage or current plant health. A separate retained-process
+window again returned six reviewed mapped readings.
+
+Configuration and workflow document fingerprints were unchanged across these
+reads. Private HTTP access without a token returned 401; a signed-in human
+delegated HTTP read was not executed. Private ingress, existing app identities,
+other environment settings, resources, scaling and probes were preserved.
+All six existing site VM instances remain deallocated. Monitoring, assessment
+workers and notifications remain disabled. No paid plan, connector,
+tenant-wide Defender XDR/MDE consent, Perception invocation, agent tool
+registration or automated response was activated.

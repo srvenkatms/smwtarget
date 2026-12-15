@@ -23,15 +23,22 @@ It requires explicit assets, source families, configuration version and an
 absolute UTC window. Original citations, coverage gaps and failures remain
 visible. Native Sentinel and Defender for Cloud snapshots have a separate
 explicit binding and least-privilege read-grant deployment; absent bindings
-report `not-configured`. This does not grant tenant-wide Defender XDR access.
+report `not-configured`. Both are now connected in the deployed IQ reader.
+This does not grant tenant-wide Defender XDR access or add native findings to
+the older evidence endpoint or its UI cards.
 
-**Deployed to ready revision `ca-swutgt-evidence--0000032`.** It reuses
+**Deployed to ready revision `ca-swutgt-evidence--0000033`.** It reuses
 the existing private readers, reader authorization and monitoring-context
 enablement gate without activating agents, schedules or notifications. The
 linked contract records the exact runtime commit/image and deployment
 acceptance limits. The older evidence, asset-history and case-draft contracts
 described below are unchanged; their earlier source/selection limits do not
-describe this new route. See the linked contract for bounds and HTTP outcomes.
+describe this new route. Managed-identity reads returned a genuine Sentinel
+incident; the Defender for Cloud endpoint succeeded with zero native alerts.
+Only a scoped ARM HTTPS egress rule and the two minimal read grants were added;
+existing NSG rules, private ingress and the six deallocated site VMs were
+preserved. See the linked contract for exact runtime/network source pins,
+source and acceptance limits, bounds and HTTP outcomes.
 
 ## Workspace navigation and cards
 
@@ -77,7 +84,8 @@ view, not complete historical or forensic coverage. Missing records are labeled
 `no-records-in-window`. Errors/partial results/invalid records produce explicit
 source errors and HTTP 503, never an empty healthy result.
 
-Native Defender and Perception are explicitly **unavailable** in this API.
+Native Defender and Perception are explicitly **unavailable** in the legacy
+four-family evidence API, not the separate Unified IQ read API above.
 Existing native acceptance does not supply a live adapter, a new connector,
 export authorization, or a Perception finding. Entra/MFA correlation and utility
 assessments remain unavailable/not implemented. The separate network-diagnostic
