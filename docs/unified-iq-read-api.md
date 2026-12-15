@@ -255,6 +255,51 @@ configuration, enable the scheduler, send email, create a case or start a VM.
 Offline connection coverage is in `tests/test_monitoring_foundry.py`; the actual
 disconnected image check also requires the shared IQ-reader instance.
 
+### Deployed Monitoring connection: revision 35
+
+The private app is ready at `ca-swutgt-evidence--0000035`, running source
+`aab34be1778d562849dd3c80f8f3ba470feee6dc` from the successful
+[exact-source image workflow](https://github.com/srvenkatms/smwtarget/actions/runs/49493126728).
+Its immutable image is:
+
+```text
+acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:2fe8a5b1d9325062cbd8b1db9ee90debaab9aedf8f44227160fe97635f78d438
+```
+
+`monitoring-agent-update.bicep` reconciled the existing `target-monitoring`
+prompt agent to immutable **version 4**, with definition SHA-256
+`cfcd147647e7db4d87d8e6da7ec5e17574c10ceaf26af2d7a2db728441295614`.
+The finite reconciler terminated successfully without modifying Foundry
+accounts, models or role assignments. The app rollout changed only its image
+and that pinned Monitoring version. The intermediate revision 34 exposed
+Foundry's rejection of per-request tool overrides; revision 35 contains the
+live-verified protocol correction and does not repeat the definition mutation.
+
+A bounded connection probe inside the **unmodified installed runtime** used
+the app's managed identity and actual pinned Foundry agent: the agent requested
+one `utility_iq_read` call, the host executed the real reader, and a second
+Foundry request consumed its output and returned `insufficient-evidence`.
+All five inspected installed module hashes matched the runtime commit, and
+the assessor shared the HTTP route's exact IQ-reader instance.
+
+The read selected published configuration version 2, its five configured assets,
+and `process`, `sentinel` and `defender` over
+`2026-12-15T08:09:27.481660Z` through `2026-12-15T08:09:32.481660Z`.
+It returned a 15,016-byte partial package with reviewed context and no source
+errors. All three sources had zero records in that particular five-second
+window. The parked plant was not represented as healthy, and the absence of
+new Sentinel records does not remove the earlier retained incident.
+This proves the real function exchange, **not a fresh operational assessment
+or scheduled end-to-end concern/historical/notification acceptance**.
+
+Configuration and workflow document fingerprints stayed unchanged. Private
+HTTP access without a token remained 401; no signed-in human HTTP acceptance
+is claimed. Monitoring and historical workers and notifications remain off,
+the runtime configuration selection remains paused, and all six site VM
+instances remain deallocated. Existing native read grants, ARM egress, other
+NSG rules, private ingress, identities, resources, scaling and probes were
+preserved. The probe did not create a case, send email or alter a policy.
+
 ## Earlier deployment checkpoint: revision 32
 
 The app-only Bicep rollout reached ready revision

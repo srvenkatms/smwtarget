@@ -27,7 +27,7 @@ report `not-configured`. Both are now connected in the deployed IQ reader.
 This does not grant tenant-wide Defender XDR access or add native findings to
 the older evidence endpoint or its UI cards.
 
-**Deployed to ready revision `ca-swutgt-evidence--0000033`.** It reuses
+**Deployed to ready revision `ca-swutgt-evidence--0000035`.** It reuses
 the existing private readers, reader authorization and monitoring-context
 enablement gate without activating agents, schedules or notifications. The
 linked contract records the exact runtime commit/image and deployment
@@ -35,14 +35,16 @@ acceptance limits. The older evidence, asset-history and case-draft contracts
 described below are unchanged; their earlier source/selection limits do not
 describe this new route. Managed-identity reads returned a genuine Sentinel
 incident; the Defender for Cloud endpoint succeeded with zero native alerts.
-Only a scoped ARM HTTPS egress rule and the two minimal read grants were added;
+The native-source increment added a scoped ARM HTTPS egress rule and two minimal read grants;
 existing NSG rules, private ingress and the six deallocated site VMs were
 preserved. See the linked contract for exact runtime/network source pins,
 source and acceptance limits, bounds and HTTP outcomes.
 
-The Monitoring assessor now includes a bounded client-side `utility_iq_read`
-function host using that same reader service, not an anonymous or app-only
-request to the human HTTP route. See the [Monitoring connection contract](unified-iq-read-api.md#monitoring-agent-read-connection)
+The deployed **Monitoring agent version 4** now includes a bounded client-side
+`utility_iq_read` function host using that same reader service, not an anonymous
+or app-only request to the human HTTP route. An actual Foundry function exchange
+read the IQ package and returned `insufficient-evidence` for the parked plant.
+See the [Monitoring connection contract](unified-iq-read-api.md#monitoring-agent-read-connection)
 for exact authority, byte/call limits and remaining process-only outcome
 citations. Wiring a tool does not activate a schedule or change notification
 and historical-handoff behavior.
