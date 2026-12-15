@@ -117,7 +117,7 @@ Records retain `retrievedAt`; no Log Analytics `ingestedAt`, table or workspace
 citation is invented. `latestIngestedAt` remains null for these sources.
 Source payloads preserve a bounded projection of native fields and original
 identifiers, not every property or an evidence signature. Owner/contact fields
-and executable remediation instructions are not projected.
+and native `remediationSteps` fields are not projected.
 
 Defender for Cloud can be connected and legitimately return zero owned alerts.
 That is not proof of protection, licensing, health or no attack, nor proof that

@@ -34,7 +34,8 @@ module sentinel 'native-security-role.bicep' = {
   scope: data
   params: {
     source: 'sentinel'
-    principalId: admitted ? expectedPrincipalId : fail('Native reader app/workspace ownership differs from the verified baseline.')
+    principalId: expectedPrincipalId
+    readBindingVerified: admitted
     workspaceName: workspaceName
   }
 }
@@ -43,7 +44,8 @@ module defender 'native-security-role.bicep' = {
   scope: site
   params: {
     source: 'defender'
-    principalId: admitted ? expectedPrincipalId : fail('Native reader app/workspace ownership differs from the verified baseline.')
+    principalId: expectedPrincipalId
+    readBindingVerified: admitted
     workspaceName: workspaceName
   }
 }

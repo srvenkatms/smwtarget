@@ -2,6 +2,7 @@
 param source string
 param principalId string
 param workspaceName string
+param readBindingVerified bool = false
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: workspaceName
@@ -10,7 +11,7 @@ resource role 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
   name: guid(resourceGroup().id, 'target-native-${source}-read-v1')
   properties: {
     roleName: 'Target native ${source} snapshot reader'
-    description: 'Read-only native IQ source; no alert/incident writes, response actions, licensing or connector management.'
+    description: readBindingVerified ? 'Read-only native IQ source; no alert/incident writes, response actions, licensing or connector management.' : fail('Native reader app/workspace ownership differs from the verified baseline.')
     type: 'CustomRole'
     assignableScopes: [resourceGroup().id]
     permissions: [{
