@@ -32,16 +32,24 @@ class MonitoringRuntime:
     def __init__(self, configuration, cosmos_endpoint, credential, context, *, iq_reader=None, clock=None):
         expected = {"enabled", "configurationVersion", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
-        if (set(configuration) != expected or type(configuration["enabled"]) is not bool
+        optional = {"pollSeconds", "notificationsEnabled"}
+        if (not isinstance(configuration, dict) or set(configuration) - optional != expected
+                or type(configuration["enabled"]) is not bool
                 or type(configuration["configurationVersion"]) is not int
                 or not 0 <= configuration["configurationVersion"] <= 2_147_483_647
                 or configuration["recipient"] != RECIPIENT
                 or not isinstance(configuration["agentVersion"], str)
                 or configuration["agentVersion"] != "" and not re.fullmatch(r"[1-9][0-9]{0,8}", configuration["agentVersion"])
                 or configuration["enabled"] and (not configuration["configurationVersion"] or not configuration["agentVersion"])
+                or type(configuration.get("pollSeconds", 15)) is not int
+                or not 5 <= configuration.get("pollSeconds", 15) <= 60
+                or type(configuration.get("notificationsEnabled", False)) is not bool
+                or configuration.get("notificationsEnabled", False) and not configuration["enabled"]
                 or context is None):
             raise ValueError("Explicit scoped runtime, reviewed-version selection and pinned agent required for activation")
         self.enabled, self.configuration_version = configuration["enabled"], configuration["configurationVersion"]
+        self.poll_seconds = configuration.get("pollSeconds", 15)
+        self.notifications_enabled = configuration.get("notificationsEnabled", False)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.stopping, self.thread, self.error = threading.Event(), None, None
         store = CosmosWorkflowStore(PrivateWorkflowContainer(cosmos_endpoint, credential), [UTILITY])
@@ -62,6 +70,8 @@ class MonitoringRuntime:
     def start(self):
         if not self.enabled:
             return
+        if self.stopping.is_set():
+            raise RuntimeError("A stopped Monitoring runtime requires a new configured instance")
         if self.thread is not None:
             raise RuntimeError("Monitoring worker already started")
         self.thread = threading.Thread(target=self._run, name="target-monitoring", daemon=True)
@@ -77,8 +87,11 @@ class MonitoringRuntime:
     def tick_once(self):
         if not self.enabled or self.workflow is None:
             raise RuntimeError("Monitoring is paused; an HTTP reader cannot activate it")
+        if self.stopping.is_set():
+            raise RuntimeError("Monitoring worker is stopping")
         result = self.workflow.tick()
-        if result["status"] != "disabled":
+        if (self.notifications_enabled and not self.stopping.is_set()
+                and result["status"] != "disabled"):
             self.workflow.deliver(self.sender)
             self.workflow.poll(self.sender)
         return result
@@ -91,13 +104,19 @@ class MonitoringRuntime:
             except (RuntimeError, AzureError, OSError, ValueError, KeyError, TypeError):
                 self.error = "Scheduler or persisted state unavailable; no complete-coverage claim."
                 LOG.exception("Monitoring tick failed; no substituted evaluation or automatic resend")
-            self.stopping.wait(15)
+            self.stopping.wait(self.poll_seconds)
 
     def signals(self, utility, minutes):
         if utility != UTILITY or type(minutes) is not int or minutes not in (15, 30, 60):
             raise ValueError("Only assigned utility and last 15/30/60 minutes are admitted")
         body = {"schemaVersion": "1", "utilityId": UTILITY, "windowMinutes": minutes,
                 "generatedAt": self.clock().isoformat(), "concerns": [],
+                "worker": {
+                    "enabled": self.enabled, "configurationVersion": self.configuration_version,
+                    "running": self.thread is not None and self.thread.is_alive(),
+                    "stopping": self.stopping.is_set(), "pollSeconds": self.poll_seconds,
+                    "notificationsEnabled": self.notifications_enabled,
+                },
                 "visibility": {"status": "paused", "summary":
                     "Monitoring is paused. Select an independently published policy and reviewed context/procedure sources "
                     "before activating a version-pinned runtime. No automated evaluations or notifications are running."}}

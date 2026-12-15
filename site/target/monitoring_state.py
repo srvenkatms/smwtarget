@@ -11,7 +11,7 @@ from urllib.parse import quote, urlsplit
 from azure.core.exceptions import AzureError
 
 from .case_handoff import unique_fields
-from .evidence import invalid_constant
+from .evidence import invalid_constant, utc
 from .evidence_query import PrivateConnection, SourceUnavailable
 from .utility_config import encoded, identifier
 
@@ -23,6 +23,7 @@ MAX_OUTBOX = 256
 DAILY_ASSESSMENT_LIMIT = 128
 MAX_ASSESSMENT_DAYS = 366
 MAX_STATUS_CHECKS = 3
+MAX_PROCESSED_OBSERVATIONS = 4096
 CAS_ATTEMPTS = 5
 COLLECTION = "/dbs/target/colls/monitoring-workflow/docs"
 METADATA = {"_rid", "_self", "_etag", "_attachments", "_ts"}
@@ -69,6 +70,35 @@ def _bounded(document):
         if (not isinstance(day, str) or datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day
                 or type(attempts) is not int or not 0 <= attempts <= DAILY_ASSESSMENT_LIMIT):
             raise ValueError("Invalid daily assessment reservation counter")
+    processed_count = 0
+    for scheduler in document["scheduler"].values():
+        if not isinstance(scheduler, dict) or "evidenceProgress" not in scheduler:
+            continue
+        progress = scheduler["evidenceProgress"]
+        if (not isinstance(progress, dict)
+                or set(progress) != {"snapshotSha256", "windowEnd", "taskId", "processed", "coverageGap"}
+                or not isinstance(progress["processed"], dict)):
+            raise ValueError("Invalid monitoring evidence progress")
+        for value in (progress["snapshotSha256"], *progress["processed"]):
+            if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+                raise ValueError("Invalid monitoring evidence fingerprint")
+        window_end = utc(progress["windowEnd"])
+        if not isinstance(progress["taskId"], str) or not re.fullmatch(r"[a-f0-9-]{36}", progress["taskId"]):
+            raise ValueError("Invalid monitoring evidence task reference")
+        for entry in progress["processed"].values():
+            if (not isinstance(entry, dict) or set(entry) != {"sha256", "observedAt"}
+                    or not isinstance(entry["sha256"], str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", entry["sha256"])
+                    or utc(entry["observedAt"]) > window_end):
+                raise ValueError("Invalid processed monitoring evidence")
+        gap = progress["coverageGap"]
+        if gap is not None and (
+                not isinstance(gap, dict) or set(gap) != {"windowStart", "windowEnd"}
+                or not utc(gap["windowStart"]) < utc(gap["windowEnd"]) <= window_end):
+            raise ValueError("Invalid monitoring catch-up gap")
+        processed_count += len(progress["processed"])
+    if processed_count > MAX_PROCESSED_OBSERVATIONS:
+        raise WorkflowCapacity("Monitoring evidence ledger full; no evidence was acknowledged or evicted")
     if "agenticFollowupDays" in document["scheduler"]:
         ledger = document["scheduler"]["agenticFollowupDays"]
         if not isinstance(ledger, dict) or len(ledger) > MAX_ASSESSMENT_DAYS:

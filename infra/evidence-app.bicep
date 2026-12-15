@@ -35,7 +35,7 @@ param nativeSecurity object = {}
 param procedureLibrary object = {}
 @description('Opt-in human coordination and separately gated pinned advisory agent. Requires explicit investigation/model authority and private workflow access; no email or equipment action.')
 param responseCoordinator object = {}
-@description('Explicit pinned agent/email runtime configuration. enabled=true requires reviewed source prerequisites and an always-on replica.')
+@description('Explicit worker configuration: enabled starts/stops scheduling, pollSeconds controls wake-ups (5-60, default 15), notificationsEnabled separately opts into email (default false). Activation requires a reviewed version, pinned agent and always-on replica. See config/monitoring-worker.example.json.')
 param monitoringRuntime object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
 param cyberReviewAssignments object = {}

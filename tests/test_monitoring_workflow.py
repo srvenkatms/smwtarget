@@ -72,6 +72,9 @@ class Context:
         request.update(configurationVersion=version, evaluatedAt=now.isoformat(),
                        windowStart=(now - timedelta(minutes=15)).isoformat(), windowEnd=now.isoformat())
         reading = request["observations"][0]
+        event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, now.isoformat()))
+        reading["id"] = "reading-" + event_id
+        reading["provenance"]["recordId"] = event_id
         reading.update(observedAt=(now - timedelta(seconds=10)).isoformat(), ingestedAt=now.isoformat(),
                        value=self.value)
         if self.damage in ("missing", "stale", "unreviewed"):
@@ -145,6 +148,217 @@ def test_restart_stable_utc_admission_and_no_telemetry_copy():
     time[0] += timedelta(seconds=60)
     assert restarted.tick()["taskId"] != first["taskId"]
     assert len(store.read("utility-01")["notifications"]) == 1
+
+
+def frozen_evidence(context):
+    original = context.read
+    observations = deepcopy(original(context.utility, 1)["evaluation"]["observations"])
+    def read(utility, version):
+        joined = original(utility, version)
+        start = monitoring_workflow.utc(joined["evaluation"]["windowStart"])
+        if joined["evaluation"]["evidenceStatus"] != "unavailable":
+            joined["evaluation"]["observations"] = [
+                deepcopy(item) for item in observations if monitoring_workflow.utc(item["observedAt"]) >= start]
+        return joined
+    context.read = read
+    return observations
+
+
+def test_overlapping_windows_and_restart_skip_unchanged_evidence_without_model_charge():
+    worker, store, container, context, assessor, time = fixture()
+    observations = frozen_evidence(context)
+    worker.tick()
+    time[0] += timedelta(minutes=1)
+    restarted = MonitoringWorkflow(CosmosWorkflowStore(container, ["utility-01"]), context, assessor,
+                                   utility="utility-01", configuration_version=1,
+                                   recipient=APPROVED_RECIPIENT, clock=lambda: time[0])
+    response = restarted.tick()
+    assert response["status"] == "no-new-evidence"
+    state = store.read("utility-01")
+    assert len(assessor.calls) == 1
+    assert state["assessmentDays"] == {NOW.date().isoformat(): 1}
+    assert state["tasks"][response["taskId"]]["evidenceCounts"] == {
+        "newObservations": 0, "reusedObservations": 1, "lateObservations": 0}
+    assert len(state["notifications"]) == len(state["followUps"]) == 1
+    assert state["visibility"]["status"] == "no-new-evidence"
+    assert observations[0]["id"] == state["cases"][next(iter(state["cases"]))]["references"][0]["id"]
+
+
+def test_late_arrival_older_than_previous_cutoff_is_assessed_once_with_full_context():
+    worker, store, _, context, assessor, time = fixture()
+    observations = frozen_evidence(context)
+    worker.tick()
+    time[0] += timedelta(minutes=1)
+    late = deepcopy(observations[0])
+    late.update(id="reading-late", observedAt=(NOW - timedelta(minutes=2)).isoformat(),
+                ingestedAt=time[0].isoformat(), value=5)
+    late["provenance"]["recordId"] = str(uuid.uuid4())
+    observations.append(late)
+    response = worker.tick()
+    state = store.read("utility-01")
+    assert response["status"] == "potential-concern" and len(assessor.calls) == 2
+    assert len(assessor.calls[-1]["evaluation"]["observations"]) == 2
+    assert state["tasks"][response["taskId"]]["evidenceCounts"] == {
+        "newObservations": 1, "reusedObservations": 1, "lateObservations": 1}
+    time[0] += timedelta(minutes=1)
+    assert worker.tick()["status"] == "no-new-evidence"
+    assert len(assessor.calls) == 2
+    assert len(store.read("utility-01")["notifications"]) == 2
+
+
+def test_repeat_ingestion_of_same_source_event_does_not_make_new_work():
+    worker, store, _, context, assessor, time = fixture()
+    observations = frozen_evidence(context)
+    worker.tick()
+    time[0] += timedelta(minutes=1)
+    observations[0]["ingestedAt"] = time[0].isoformat()
+    assert worker.tick()["status"] == "no-new-evidence"
+    assert len(assessor.calls) == 1
+    assert len(store.read("utility-01")["notifications"]) == 1
+
+
+def test_late_evidence_extends_existing_case_timeline_without_second_notification():
+    worker, store, _, context, assessor, time = fixture()
+    observations = frozen_evidence(context)
+    worker.tick()
+    latest = observations[0]["observedAt"]
+    late = deepcopy(observations[0])
+    late.update(id="reading-late", observedAt=(NOW - timedelta(minutes=2)).isoformat())
+    late["provenance"]["recordId"] = str(uuid.uuid4())
+    observations.append(late)
+    time[0] += timedelta(minutes=1)
+    assert worker.tick()["status"] == "potential-concern"
+    state = store.read("utility-01")
+    case = next(iter(state["cases"].values()))
+    assert case["firstObservedAt"] == late["observedAt"] and case["lastObservedAt"] == latest
+    assert len(state["notifications"]) == len(state["followUps"]) == 1
+    assert len(assessor.calls) == 2
+
+
+def test_stale_reused_evidence_is_insufficient_not_cached_as_healthy():
+    worker, store, _, context, assessor, time = fixture()
+    frozen_evidence(context)
+    assessor.outcome = "no-concern"
+    worker.tick()
+    time[0] += timedelta(minutes=6)
+    assert worker.tick()["status"] == "insufficient-evidence"
+    assert len(assessor.calls) == 1
+    assert store.read("utility-01")["visibility"]["status"] == "insufficient-evidence"
+
+
+def test_partial_read_and_failed_assessment_do_not_acknowledge_new_evidence():
+    worker, store, _, context, assessor, time = fixture()
+    observations = frozen_evidence(context)
+    context.damage = "unavailable"
+    assert worker.tick()["status"] == "insufficient-evidence"
+    assert "evidenceProgress" not in store.read("utility-01")["scheduler"]["1"]
+    context.damage = None
+    time[0] += timedelta(minutes=1)
+    assessor.failure = True
+    assert worker.tick()["status"] == "retry-pending"
+    assert "evidenceProgress" not in store.read("utility-01")["scheduler"]["1"]
+    assessor.failure = False
+    assert worker.tick()["status"] == "potential-concern"
+    assert len(store.read("utility-01")["scheduler"]["1"]["evidenceProgress"]["processed"]) == len(observations)
+
+
+def test_changed_processed_measurement_fails_without_acknowledgement_or_model_call():
+    worker, store, _, context, assessor, time = fixture()
+    observations = frozen_evidence(context)
+    worker.tick()
+    prior = deepcopy(store.read("utility-01")["scheduler"]["1"]["evidenceProgress"])
+    time[0] += timedelta(minutes=1)
+    observations[0]["value"] = 5
+    assert worker.tick()["status"] == "retry-pending"
+    assert len(assessor.calls) == 1
+    assert store.read("utility-01")["scheduler"]["1"]["evidenceProgress"] == prior
+
+
+def test_evidence_progress_commits_atomically_with_case_and_survives_cas_retries():
+    worker, store, container, context, assessor, _ = fixture()
+    frozen_evidence(context)
+    assessor.hook = lambda: setattr(container, "conflicts", 2)
+    response = worker.tick()
+    state = store.read("utility-01")
+    assert state["scheduler"]["1"]["evidenceProgress"]["taskId"] == response["taskId"]
+    assert len(state["notifications"]) == len(assessor.calls) == 1
+
+
+def test_evidence_ledger_capacity_blocks_before_model_and_preserves_checkpoint(monkeypatch):
+    worker, store, _, _, assessor, _ = fixture()
+    monkeypatch.setattr(monitoring_workflow, "MAX_PROCESSED_OBSERVATIONS", 0)
+    with pytest.raises(WorkflowCapacity, match="ledger full"):
+        worker.tick()
+    assert assessor.calls == []
+    assert "evidenceProgress" not in store.read("utility-01")["scheduler"]["1"]
+
+
+def test_restart_beyond_window_records_persistent_catch_up_gap_and_bounds_ledger():
+    worker, store, _, context, assessor, time = fixture()
+    worker.tick()
+    time[0] += timedelta(minutes=20)
+    worker.tick()
+    state = store.read("utility-01")
+    progress = state["scheduler"]["1"]["evidenceProgress"]
+    assert len(progress["processed"]) == 1
+    assert progress["coverageGap"] == {
+        "windowStart": NOW.isoformat(), "windowEnd": (NOW + timedelta(minutes=5)).isoformat()}
+    assert state["visibility"]["status"] == "catch-up-gap"
+    worker.tick()
+    assert store.read("utility-01")["visibility"]["status"] == "catch-up-gap"
+    assert len(assessor.calls) == 2
+
+
+def test_new_configuration_reassesses_same_evidence_in_its_own_scope():
+    worker, store, _, context, assessor, _ = fixture()
+    frozen_evidence(context)
+    worker.tick()
+    worker.configuration_version = 2
+    assert worker.tick()["status"] == "potential-concern"
+    state = store.read("utility-01")
+    assert len(assessor.calls) == 2
+    assert set(state["scheduler"]) == {"1", "2"}
+    assert all(len(entry["evidenceProgress"]["processed"]) == 1
+               for entry in state["scheduler"].values())
+
+
+def test_reviewed_context_change_reassesses_without_recounting_existing_evidence():
+    worker, store, _, context, assessor, time = fixture()
+    frozen_evidence(context)
+    worker.tick()
+    original = context.read
+    def revised(utility, version):
+        joined = original(utility, version)
+        joined["evaluation"]["context"]["contentSha256"] = "b" * 64
+        return joined
+    context.read = revised
+    time[0] += timedelta(minutes=1)
+    response = worker.tick()
+    assert response["status"] == "potential-concern" and len(assessor.calls) == 2
+    assert store.read("utility-01")["tasks"][response["taskId"]]["evidenceCounts"] == {
+        "newObservations": 0, "reusedObservations": 1, "lateObservations": 0}
+
+
+def test_source_and_context_gates_still_run_for_previously_assessed_evidence():
+    worker, store, _, context, assessor, time = fixture()
+    frozen_evidence(context)
+    worker.tick()
+    prior = deepcopy(store.read("utility-01")["scheduler"]["1"]["evidenceProgress"])
+    context.damage = "unreviewed"
+    time[0] += timedelta(minutes=1)
+    assert worker.tick()["status"] == "insufficient-evidence"
+    assert len(assessor.calls) == 1
+    assert store.read("utility-01")["scheduler"]["1"]["evidenceProgress"] == prior
+
+
+def test_reused_snapshot_visibility_becomes_stale_if_worker_stops_polling():
+    worker, _, _, context, _, time = fixture()
+    frozen_evidence(context)
+    worker.tick()
+    time[0] += timedelta(minutes=1)
+    worker.tick()
+    time[0] += timedelta(seconds=181)
+    assert worker.signals("utility-01", 15)["visibility"]["status"] == "stale"
 
 
 def test_create_race_and_conflicting_updates_are_bounded_and_not_silent():
@@ -287,6 +501,7 @@ def test_expired_lease_is_reclaimed_and_old_worker_cannot_commit():
     assert len(state["notifications"]) == 1
     # The first result cannot overwrite the second lease owner's durable summary.
     assert state["cases"][next(iter(state["cases"]))]["evaluationId"] == response["taskId"]
+    assert state["scheduler"]["1"]["evidenceProgress"]["windowEnd"] == time[0].isoformat()
 
 
 def test_poison_task_attempts_stop_at_three_and_expiration_is_visible():

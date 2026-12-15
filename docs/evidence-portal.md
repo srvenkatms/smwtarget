@@ -49,6 +49,11 @@ for exact authority, byte/call limits and remaining process-only outcome
 citations. Wiring a tool does not activate a schedule or change notification
 and historical-handoff behavior.
 
+The subsequent source-only [scheduled worker increment](unified-iq-read-api.md#scheduled-worker-configuration-and-bounded-late-arrivals)
+adds durable rolling-window deduplication, bounded late-arrival reconsideration,
+and explicit start/stop and separate email flags. It is not part of deployed
+revision 35, and the example configuration starts paused.
+
 ## Workspace navigation and cards
 
 The light workspace uses an icon-and-label left navigation, grouped into

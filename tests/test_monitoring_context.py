@@ -24,10 +24,11 @@ from test_utility_configuration import ACTOR, APPROVER, configuration
 NOW = datetime(2026, 12, 8, 18, 30, tzinfo=timezone.utc)
 
 
-def sources(utility=UTILITY, *, reviewed=True, publish=True, procedures=False):
+def sources(utility=UTILITY, *, reviewed=True, publish=True, procedures=False, monitoring=False):
     calls = []
     container = Container()
-    store = CosmosConfigurationStore(container, [utility], publication_enabled=True)
+    store = CosmosConfigurationStore(
+        container, [utility], publication_enabled=True, monitoring_supported=monitoring)
     policy = configuration(utility)
     if procedures:
         policy["playbooks"] = [{"documentId": "tank-procedure", "version": "1.0.0"}]
@@ -82,6 +83,47 @@ def test_join_reads_exact_published_snapshot_context_and_chronological_cited_his
     changed["assets"][0]["limits"][0]["minimum"] = 20
     store.change(UTILITY, ACTOR, "save", 3, changed)
     assert source.read(UTILITY, 1)["configuration"]["configuration"] == policy
+
+
+def test_real_context_query_and_workflow_reconsider_late_rows_without_duplicate_assessment(monkeypatch):
+    from target.monitoring_runtime import RuntimeContext
+    from target.monitoring_state import CosmosWorkflowStore
+    from target.monitoring_workflow import APPROVED_RECIPIENT, MonitoringWorkflow
+    from test_monitoring_workflow import Assessor, MemoryContainer
+
+    source, configurations, policy, control, _ = sources(monitoring=True)
+    policy["monitoring"]["enabled"] = True
+    policy["notifications"]["recipients"] = [APPROVED_RECIPIENT]
+    configurations.change(UTILITY, ACTOR, "save", 3, policy)
+    configurations.change(UTILITY, APPROVER, "approve", 4)
+    configurations.change(UTILITY, ACTOR, "publish", 5)
+    time, statements = [NOW], []
+    source.clock = lambda: time[0]
+    evidence = MonitorEvidence(WORKSPACE, None)
+    def query(statement):
+        statements.append(statement)
+        return deepcopy(control["rows"])
+    monkeypatch.setattr(evidence, "_query", query)
+    source.evidence = evidence
+    assessor = Assessor("no-concern")
+    store = CosmosWorkflowStore(MemoryContainer(), [UTILITY])
+    worker = MonitoringWorkflow(store, RuntimeContext(source, APPROVED_RECIPIENT), assessor,
+                                utility=UTILITY, configuration_version=2,
+                                recipient=APPROVED_RECIPIENT, clock=lambda: time[0])
+    assert worker.tick()["status"] == "no-concern"
+    time[0] += timedelta(minutes=1)
+    assert worker.tick()["status"] == "no-new-evidence"
+    control["rows"].append(process_row(NOW - timedelta(minutes=2), time[0]))
+    time[0] += timedelta(minutes=1)
+    response = worker.tick()
+    assert response["status"] == "no-concern"
+    assert store.read(UTILITY)["tasks"][response["taskId"]]["evidenceCounts"] == {
+        "newObservations": 1, "reusedObservations": 1, "lateObservations": 1}
+    time[0] += timedelta(minutes=1)
+    assert worker.tick()["status"] == "no-new-evidence"
+    assert len(assessor.calls) == 2 and len(statements) == 4
+    assert len(assessor.calls[-1]["evaluation"]["observations"]) == 2
+    assert store.read(UTILITY)["notifications"] == {}
 
 
 def test_signal_enrichment_preserves_full_reviewed_iq_graph_and_does_not_read_current_telemetry():

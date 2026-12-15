@@ -1,6 +1,7 @@
 """Bounded read-only assessment workflow; cases and outboxes commit atomically."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import logging
 import uuid
 
 from azure.core.exceptions import AzureError
@@ -9,7 +10,7 @@ from .evidence import utc
 from .monitoring_contract import evidence_gaps, validate_input, validate_result
 from .monitoring_state import (
     DAILY_ASSESSMENT_LIMIT, MAX_BACKLOG, MAX_TASKS, WorkflowCapacity, WorkflowConflict,
-    MAX_STATUS_CHECKS, WorkflowUnavailable, valid_service_status,
+    MAX_STATUS_CHECKS, MAX_PROCESSED_OBSERVATIONS, WorkflowUnavailable, valid_service_status,
 )
 from .utility_config import configuration_digest, encoded, identifier, integer, validate_configuration
 
@@ -19,6 +20,7 @@ TASK_MAX_AGE_SECONDS = 86400
 APPROVED_RECIPIENT = "srvenkat@microsoft.com"
 TERMINAL = ("completed", "expired")
 EXPECTED_FAILURES = (RuntimeError, ValueError, TypeError, KeyError, OSError, AzureError)
+LOG = logging.getLogger(__name__)
 
 
 def _now(value):
@@ -88,10 +90,8 @@ class MonitoringWorkflow:
                 "admittedAt": now.isoformat(), "status": "pending", "attempts": 0,
                 "lease": None, "attemptToken": None, "assessmentStatus": "pending", "error": None,
             }
-            document["scheduler"][key] = {
-                "intervalSeconds": interval, "lastSlot": next_slot,
-                "lastTaskId": task_id,
-            }
+            document["scheduler"].setdefault(key, {}).update(
+                intervalSeconds=interval, lastSlot=next_slot, lastTaskId=task_id)
             active += 1
             next_slot += interval
 
@@ -151,6 +151,53 @@ class MonitoringWorkflow:
             return "reserved"
         return "lease-lost"
 
+    def _evidence_progress(self, document, request, joined):
+        key = str(request["configurationVersion"])
+        prior = document["scheduler"][key].get("evidenceProgress")
+        start, end = utc(request["windowStart"]), utc(request["windowEnd"])
+        if prior and end < utc(prior["windowEnd"]):
+            raise ValueError("Monitoring evidence retrieval time cannot move backwards")
+        processed = deepcopy(prior["processed"]) if prior else {}
+        current, new, late = {}, 0, 0
+        for item in request["observations"]:
+            reference = item["provenance"]
+            identity = configuration_digest([
+                reference["workspaceId"], reference["table"], reference["recordId"],
+                item["assetId"], item["tag"],
+            ])
+            content = {field: item[field] for field in
+                       ("id", "assetId", "tag", "unit", "value", "quality", "provenance")}
+            content["observedAt"] = utc(item["observedAt"]).isoformat()
+            entry = {"sha256": configuration_digest(content), "observedAt": content["observedAt"]}
+            if identity in processed:
+                if processed[identity] != entry:
+                    raise ValueError("A processed source measurement changed; review is required")
+            else:
+                new += 1
+                late += bool(prior and utc(item["observedAt"]) <= utc(prior["windowEnd"]))
+            current[identity] = entry
+        processed = {identity: entry for identity, entry in processed.items()
+                     if utc(entry["observedAt"]) >= start}
+        processed.update(current)
+        other_count = sum(len(scheduler.get("evidenceProgress", {}).get("processed", {}))
+                          for version, scheduler in document["scheduler"].items() if version != key)
+        if len(processed) + other_count > MAX_PROCESSED_OBSERVATIONS:
+            raise WorkflowCapacity("Monitoring evidence ledger full; no assessment or evidence acknowledgement")
+        snapshot = configuration_digest({
+            "configurationSha256": request["configurationSha256"], "context": request["context"],
+            "observations": current, "knowledge": joined.get("knowledge", []),
+            "mappingGaps": joined.get("mappingGaps", []), "sourceErrors": joined.get("sourceErrors", []),
+        })
+        gap = deepcopy(prior["coverageGap"]) if prior else None
+        if prior and start > utc(prior["windowEnd"]):
+            gap = {"windowStart": gap["windowStart"] if gap else prior["windowEnd"],
+                   "windowEnd": start.isoformat()}
+        progress = {"snapshotSha256": snapshot, "windowEnd": end.isoformat(),
+                    "taskId": request["evaluationId"], "processed": processed, "coverageGap": gap}
+        counts = {"newObservations": new, "reusedObservations": len(current) - new,
+                  "lateObservations": late}
+        return progress, counts, bool(prior and prior["snapshotSha256"] == snapshot)
+
     def tick(self):
         now = _now(self.clock())
         try:
@@ -173,6 +220,7 @@ class MonitoringWorkflow:
             return {"status": "idle", "taskId": None}
         task_id = lease["taskId"]
         task = document["tasks"][task_id]
+        progress, counts = None, None
         try:
             if task["configurationVersion"] != self.configuration_version:
                 joined, policy = self._joined(task["configurationVersion"])
@@ -192,17 +240,24 @@ class MonitoringWorkflow:
                     result, status = None, "insufficient-evidence"
                     details = gaps or [{"code": "context-not-ready"}]
                 else:
-                    reservation = self._reserve_assessment(task_id, token)
-                    if reservation != "reserved":
-                        return {"status": reservation, "taskId": task_id}
-                    result = validate_result(
-                        self.assessor.evaluate(joined), request, self.utility,
-                        configuration=policy, configuration_version=task["configurationVersion"],
-                        workspace=self.context_provider.workspace)
-                    status, details = result["outcome"], result["gaps"]
+                    progress, counts, unchanged = self._evidence_progress(document, request, joined)
+                    if unchanged:
+                        result, status, details = None, "no-new-evidence", [counts]
+                    else:
+                        reservation = self._reserve_assessment(task_id, token)
+                        if reservation != "reserved":
+                            return {"status": reservation, "taskId": task_id}
+                        result = validate_result(
+                            self.assessor.evaluate(joined), request, self.utility,
+                            configuration=policy, configuration_version=task["configurationVersion"],
+                            workspace=self.context_provider.workspace)
+                        status, details = result["outcome"], result["gaps"]
+                        if status == "insufficient-evidence":
+                            progress = None
         except (WorkflowConflict, WorkflowUnavailable, WorkflowCapacity):
             raise
         except EXPECTED_FAILURES as error:
+            LOG.exception("Monitoring assessment failed; no evidence progress was acknowledged")
             finished = _now(self.clock())
             def failed(document):
                 if self._owns(document, task_id, token, finished):
@@ -224,16 +279,26 @@ class MonitoringWorkflow:
                 return
             if result is not None:
                 self._apply_result(document, result, request, policy, finished)
+            if progress is not None:
+                document["scheduler"][str(task["configurationVersion"])]["evidenceProgress"] = progress
             document["tasks"][task_id].update(status="completed", assessmentStatus=status,
                                              lease=None, completedAt=finished.isoformat())
+            if counts is not None:
+                document["tasks"][task_id]["evidenceCounts"] = counts
             document["lease"] = None
             document["lastEvaluation"] = {
                 "taskId": task_id, "status": status, "evaluatedAt": request["evaluatedAt"],
                 "configurationVersion": task["configurationVersion"], "completedAt": finished.isoformat(),
             }
             if document["visibility"] is None or document["visibility"]["status"] != "backlog-full":
+                coverage_gap = progress["coverageGap"] if progress else None
+                visibility_status = (status if status in
+                                     ("disabled", "insufficient-evidence", "no-new-evidence") else "available")
+                if coverage_gap:
+                    visibility_status = "catch-up-gap"
                 document["visibility"] = _visibility(
-                    status if status in ("disabled", "insufficient-evidence") else "available", finished, details)
+                    visibility_status, finished,
+                    details + ([{"code": "outside-evidence-window", **coverage_gap}] if coverage_gap else []))
         saved = self.store.mutate(self.utility, complete)
         committed = (saved["tasks"][task_id]["status"] == "completed"
                      and saved["tasks"][task_id]["attemptToken"] == token)
@@ -266,6 +331,7 @@ class MonitoringWorkflow:
             case_id = _identity("monitoring-concern", self.utility, version,
                                 request["configurationSha256"], asset, tag, condition)
             observed = max(utc(item["observedAt"]) for item in readings).isoformat()
+            first_observed = min(utc(item["observedAt"]) for item in readings)
             case = document["cases"].get(case_id)
             if case is None:
                 message_id = _identity("monitoring-initial-notification", case_id)
@@ -273,7 +339,7 @@ class MonitoringWorkflow:
                     "id": case_id, "utilityId": self.utility, "configurationVersion": version,
                     "assetId": asset, "tag": tag, "condition": condition,
                     "kind": "potential-concern", "incidentStatus": "not-confirmed",
-                    "operatorResolution": "not-recorded", "firstObservedAt": observed,
+                    "operatorResolution": "not-recorded", "firstObservedAt": first_observed.isoformat(),
                     "notificationId": message_id,
                 }
                 document["cases"][case_id] = case
@@ -290,7 +356,8 @@ class MonitoringWorkflow:
                     "id": follow_id, "concernId": case_id, "utilityId": self.utility,
                     "status": "pending-mon07", "createdAt": now.isoformat(),
                 }
-            case.update(lastObservedAt=max(observed, case.get("lastObservedAt", observed)),
+            case.update(firstObservedAt=min(first_observed, utc(case["firstObservedAt"])).isoformat(),
+                        lastObservedAt=max(observed, case.get("lastObservedAt", observed)),
                         lastEvaluatedAt=now.isoformat(), episodeStatus="observed",
                         summary=result["summary"], severity=result["severity"],
                         evaluationId=request["evaluationId"],
@@ -317,7 +384,7 @@ class MonitoringWorkflow:
         last = document["lastEvaluation"]
         stale_after = (document["scheduler"][str(last["configurationVersion"])]["intervalSeconds"]
                        + LEASE_SECONDS) if last else LEASE_SECONDS
-        if (document["lastEvaluation"] and visibility["status"] == "available"
+        if (document["lastEvaluation"] and visibility["status"] in ("available", "no-new-evidence")
                 and (now - utc(document["lastEvaluation"]["completedAt"])).total_seconds() > stale_after):
             visibility = _visibility("stale", now)
         return {

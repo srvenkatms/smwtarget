@@ -1,5 +1,7 @@
 from copy import deepcopy
 from datetime import datetime, timezone
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -68,13 +70,49 @@ def test_normalized_signals_keep_preliminary_status_citations_and_visibility_sep
 
 
 def test_tick_delivers_independently_but_a_disabled_policy_does_not_send(monkeypatch):
-    instance, workflow, _, calls = runtime(monkeypatch, enabled=True, configurationVersion=1)
+    instance, workflow, _, calls = runtime(
+        monkeypatch, enabled=True, configurationVersion=1, notificationsEnabled=True)
     instance.tick_once()
     assert calls == ["tick", "deliver", "poll"]
     calls.clear()
     workflow.tick = lambda: {"status": "disabled"}
     instance.tick_once()
     assert calls == []
+
+
+def test_worker_can_run_with_notifications_off_and_stop_blocks_more_ticks(monkeypatch):
+    instance, _, _, calls = runtime(monkeypatch, enabled=True, configurationVersion=1)
+    instance.tick_once()
+    assert calls == ["tick"]
+    instance.stop()
+    with pytest.raises(RuntimeError, match="stopping"):
+        instance.tick_once()
+    assert calls == ["tick"]
+    with pytest.raises(RuntimeError, match="new configured instance"):
+        instance.start()
+
+
+def test_stop_during_assessment_does_not_start_notification_delivery(monkeypatch):
+    instance, workflow, _, calls = runtime(
+        monkeypatch, enabled=True, configurationVersion=1, notificationsEnabled=True)
+    def tick():
+        calls.append("tick")
+        instance.stopping.set()
+        return {"status": "completed"}
+    workflow.tick = tick
+    instance.tick_once()
+    assert calls == ["tick"]
+
+
+def test_configured_poll_interval_does_not_replace_published_assessment_cadence(monkeypatch):
+    instance, _, _, calls = runtime(monkeypatch, enabled=True, configurationVersion=1, pollSeconds=30)
+    waits = []
+    def wait(seconds):
+        waits.append(seconds)
+        instance.stopping.set()
+    monkeypatch.setattr(instance.stopping, "wait", wait)
+    instance._run()
+    assert calls == ["tick"] and waits == [30]
 
 
 def test_worker_start_and_stop_are_explicit_and_reader_never_ticks(monkeypatch):
@@ -93,6 +131,9 @@ def test_worker_start_and_stop_are_explicit_and_reader_never_ticks(monkeypatch):
 @pytest.mark.parametrize("changes", [
     {"enabled": True}, {"enabled": True, "configurationVersion": 1, "agentVersion": ""},
     {"recipient": "other@example.com"}, {"configurationVersion": True},
+    {"pollSeconds": True}, {"pollSeconds": 4}, {"pollSeconds": 61},
+    {"notificationsEnabled": True}, {"notificationsEnabled": "false"},
+    {"unknownWorkerFlag": False},
 ])
 def test_runtime_activation_cannot_infer_policy_or_expand_recipient(monkeypatch, changes):
     with pytest.raises(ValueError):
@@ -131,3 +172,19 @@ def test_actual_paused_image_environment_constructs_without_network_or_worker(mo
     runtime.start()
     assert runtime.thread is None
     assert runtime.signals(UTILITY, 15)["visibility"]["status"] == "paused"
+
+
+def test_checked_in_worker_configuration_is_paused_and_constructs_without_network(monkeypatch):
+    import socket
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Example configuration must not access any service")
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+    settings = json.loads((Path(__file__).resolve().parents[1]
+                           / "config" / "monitoring-worker.example.json").read_text())
+    instance = MonitoringRuntime(settings, "https://cosmos-target-fixture.documents.azure.com",
+                                 None, SimpleNamespace(workspace=WORKSPACE), clock=lambda: NOW)
+    instance.start()
+    assert instance.signals(UTILITY, 15)["worker"] == {
+        "enabled": False, "configurationVersion": 0, "running": False, "stopping": False,
+        "pollSeconds": 15, "notificationsEnabled": False}

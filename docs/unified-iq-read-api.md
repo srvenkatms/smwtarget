@@ -255,6 +255,81 @@ configuration, enable the scheduler, send email, create a case or start a VM.
 Offline connection coverage is in `tests/test_monitoring_foundry.py`; the actual
 disconnected image check also requires the shared IQ-reader instance.
 
+### Scheduled worker configuration and bounded late arrivals
+
+The source implementation now persists an evidence ledger alongside each
+configuration version's scheduler checkpoint. This increment is **not deployed
+or activated by editing the example file**; revision 35 below predates it.
+
+Use [`config/monitoring-worker.example.json`](../config/monitoring-worker.example.json)
+as the `monitoringRuntime` object in the existing reviewed
+`infra/evidence-rollout.bicep` parameters. Its initial state is paused and does
+not select a published configuration. Preserve all unrelated rollout parameters,
+including native source bindings. The app serializes this object as
+`EVIDENCE_MONITORING_RUNTIME`; no interactive HTTP query starts the worker.
+
+| Setting | Meaning |
+|---|---|
+| `enabled` | Deployment-level start/stop switch. `true` requires a positive, explicitly selected published `configurationVersion` and pinned `agentVersion`; it also requests one always-on app replica. `false` prevents ticks and email delivery. |
+| `configurationVersion` | Exact published utility policy, not the latest draft. Its own `monitoring.enabled` must also be `true`; disabling a draft does not stop an already selected published policy. |
+| `pollSeconds` | Worker wake-up interval, 5-60 seconds; default 15. It does not replace the published `monitoring.intervalSeconds` assessment cadence. |
+| Published `monitoring.trendMinutes` | Independent observed-time lookback, 1-60 minutes. Every admitted evaluation rereads this full window, including late arrivals; this is also the late-arrival recovery bound. |
+| `notificationsEnabled` | Separate email opt-in, default `false`. A running worker can assess without sending. `true` requires `enabled=true` and the existing approved recipient/notification prerequisites; it can also deliver retained eligible outbox entries. Previously configured runtimes without this new flag remain email-paused on upgrade. |
+
+To start assessments, explicitly select a reviewed, enabled published policy,
+set `enabled=true`, keep `notificationsEnabled=false` unless email is separately
+intended, and deploy the reviewed configuration with the new runtime image.
+To stop, deploy `enabled=false` and `notificationsEnabled=false`; keep the
+selected version to retain concern visibility. Pause takes effect as the
+replacement revision takes over and old workers shut down, not when the file
+is saved. An in-flight assessment may finish; once shutdown is signaled, it
+does not start its subsequent email delivery. A send
+already submitted cannot be recalled. No state or evidence is deleted by pause.
+Restart is a new configured application instance using the same durable state,
+not an HTTP control route. The Signals response's `worker` object reports the
+configured flags, version, wake-up interval and local thread state.
+
+At each due slot, existing scope, completeness, quality, review, maintenance and
+freshness gates still apply. The ledger keys measurements by original
+workspace/table/record/asset/tag identity and stores only hashes and observation
+times, not measurement payloads. It is utility- and published-version-scoped.
+Repeat ingestion timestamps do not create new evidence; a changed payload for
+an already processed identity fails explicitly rather than replacing it.
+
+An unchanged complete, fresh snapshot returns `no-new-evidence` without another
+model call, case update or assessment-budget reservation. This is a scheduler
+status, **not a fourth agent decision or a new healthy-state verdict**. Existing
+observations remain context when new evidence changes an assessment; changing
+window membership or reviewed context/procedures can also require reassessment.
+A previously unseen record is reconsidered even when its observation time is
+older than the prior successful read cutoff. Tasks record new/reused/late
+measurement counts. Result, ledger progress, concern and outbox changes commit
+in the same conditional transaction. Failed, partial-process and insufficient-evidence
+assessments do not acknowledge new evidence.
+
+Ledger entries age out only after their observation time leaves the monotonically
+advancing lookback. The 4,096-entry utility-wide ledger and existing document,
+task-history and daily assessment limits fail visibly at capacity; they do not
+silently drop unprocessed evidence. Existing published versions without a ledger
+start one on their next accepted assessment. Version changes reassess under the
+new policy, without borrowing another version's acknowledgement.
+
+These are **bounded rolling-window semantics**, not unlimited historical
+backfill. Records arriving after their observed time leaves the window are
+outside coverage. A pause/outage longer than the lookback records a persistent
+`catch-up-gap`; subsequent fresh reads do not erase it or pretend queued slots
+reconstruct past telemetry. The first activation makes no claim about earlier
+history. Use a lookback larger than cadence plus expected ingestion delay and
+outages; the existing 250-record/512-observation caps can still make busy
+windows partial. No completeness watermark is inferred from absence of records.
+
+Leases and conditional commits prevent duplicate durable effects. A process
+crash or expired lease can still repeat an external model invocation; exactly-once
+model execution is not promised. Unknown email outcomes remain held under the
+existing delivery protocol. Deduplication currently covers the admitted process
+assessment snapshot, **not independent Sentinel/Defender-driven scheduling**.
+The combined security decision/citation redesign remains separate.
+
 ### Deployed Monitoring connection: revision 35
 
 The private app is ready at `ca-swutgt-evidence--0000035`, running source
