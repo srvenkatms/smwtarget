@@ -2,6 +2,7 @@
 param location string
 param tags object
 param workspaceId string
+param nativeSecurityEgressApproved bool = false
 
 var subnetPrefix = '10.60.5.0/27'
 var environmentName = 'cae-swutgt-evidence'
@@ -105,7 +106,14 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2023-11-01' = {
           destinationAddressPrefix: '*', destinationPortRange: '*'
         }
       }
-    ], platformRules)
+    ], platformRules, nativeSecurityEgressApproved ? [{
+      name: 'native-security-arm-https'
+      properties: {
+        priority: 207, direction: 'Outbound', access: 'Allow', protocol: 'Tcp'
+        sourceAddressPrefix: subnetPrefix, sourcePortRange: '*'
+        destinationAddressPrefix: 'AzureResourceManager', destinationPortRange: '443'
+      }
+    }] : [])
   }
 }
 resource routes 'Microsoft.Network/routeTables@2023-11-01' = {

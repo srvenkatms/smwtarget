@@ -98,6 +98,18 @@ reads. They use the existing managed identity and normal TLS verification,
 fixed owned paths, GET only and no redirect/next-link following. The private
 application ingress and existing private data-plane readers are unchanged.
 
+The evidence subnet also needs explicit outbound TCP 443 access to Azure's
+`AzureResourceManager` service tag. The separately approved
+`infra/evidence-native-security-egress.bicep` adds only that NSG child rule,
+from the evidence subnet; it does not replace the NSG or allow general Internet
+egress. The subnet's plant-network deny and private-only ingress remain intact.
+For full portal reconstruction or NSG reconciliation, explicitly preserve
+`nativeSecurityEgressApproved=true` in `infra/evidence-portal.bicep`; its safe
+default is false. Read permissions alone do not establish network reachability.
+The runtime still fixes the HTTPS host to `management.azure.com`, verifies TLS,
+and issues only the two admitted GET collections. The service tag is an
+Azure-maintained IP boundary, not a per-URL or per-HTTP-method NSG filter.
+
 Each native read scans at most the first 250 resources in one response page,
 with a 2,000,000-byte response limit. A continuation link or full page produces
 explicit truncation, including when no scanned resource matches; it never

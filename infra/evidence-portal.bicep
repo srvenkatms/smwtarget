@@ -19,6 +19,7 @@ param workspaceName string
 @maxLength(50)
 param registryName string
 param enableIqContextRead bool = false
+param nativeSecurityEgressApproved bool = false
 param iqReadApprovalReference string = ''
 param cosmosAccountName string = ''
 @allowed(['1.0.0'])
@@ -54,6 +55,7 @@ module environment 'evidence-environment.bicep' = {
     location: location
     tags: tags
     workspaceId: workspace.id
+    nativeSecurityEgressApproved: nativeSecurityEgressApproved
   }
 }
 module pull 'evidence-pull.bicep' = {
