@@ -12,6 +12,7 @@ from azure.core.exceptions import AzureError
 from .case_handoff import unique_fields
 from .evidence import UTILITY, invalid_constant, normalize, utc
 from .monitoring_contract import evidence_gaps, validate_input, validate_result
+from .monitoring_iq import MAX_TOOL_BYTES, MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQTool, TOOL, TOOL_NAME
 from .utility_config import configuration_digest, encoded, identifier, validate_configuration
 
 LOG = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ def _http_failure(reply):
 
 
 class FoundryAssessor:
-    def __init__(self, endpoint, credential, *, agent_version, workspace):
+    def __init__(self, endpoint, credential, *, agent_version, workspace, iq_reader=None):
         parsed = urlsplit(endpoint)
         if (parsed.scheme != "https" or not parsed.hostname
                 or not re.fullmatch(r"ai-swutgt-[a-z0-9-]+\.services\.ai\.azure\.com", parsed.hostname)
@@ -74,6 +75,9 @@ class FoundryAssessor:
             raise ValueError("An exact owned Foundry project and immutable agent version are required")
         self.host, self.path, self.credential = parsed.hostname, parsed.path, credential
         self.agent_version, self.workspace = agent_version, workspace
+        if iq_reader is not None and (iq_reader.utility != UTILITY or iq_reader.workspace != workspace):
+            raise ValueError("Monitoring's Unified IQ reader must match its assigned utility/workspace")
+        self.iq_reader = iq_reader
 
     def prepare_signal(self, finding, joined):
         """Interpret admitted login evidence, never substitute for plant assessment."""
@@ -117,7 +121,7 @@ class FoundryAssessor:
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}], "store": False,
-                "max_output_tokens": 1200}
+                "max_output_tokens": 1200, "tool_choice": "none"}
         payload = encoded(body).encode()
         if len(payload) > 32000:
             raise AssessmentUnavailable("Signal exceeds the model input budget; no truncation fallback")
@@ -175,10 +179,23 @@ class FoundryAssessor:
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}], "store": False,
                 "max_output_tokens": 1200}
+        if self.iq_reader is not None:
+            packet["iqRead"] = {
+                "function": TOOL_NAME, "sourceFamilies": list(TOOL["parameters"]["properties"]["sourceFamilies"]["items"]["enum"]),
+                "maximumCalls": MAX_TOOL_CALLS, "maximumOutputBytesPerCall": MAX_TOOL_BYTES,
+                "windowStart": request["windowStart"], "windowEnd": request["windowEnd"],
+                "instruction": "Read Unified IQ before assessing. Request narrow source/time selections. "
+                    "Only evaluation.observations IDs are admitted final outcome citations; IQ raw/security "
+                    "records are context, not independently mapped process measurements or confirmed cyber causes.",
+            }
+            body["input"][0]["content"] = encoded(packet)
+        else:
+            body["tool_choice"] = "none"
         payload = encoded(body).encode()
         if len(payload) > 32000:
             raise AssessmentUnavailable("Approved IQ snapshot exceeds the model input budget; no truncation fallback")
-        response = self._invoke(payload)
+        iq_tool = MonitoringIQTool(self.iq_reader, joined, request) if self.iq_reader is not None else None
+        response = self._with_iq(body, iq_tool) if iq_tool is not None else self._invoke(payload)
         try:
             if response["status"] != "completed":
                 raise ValueError("Agent response was not completed")
@@ -191,11 +208,50 @@ class FoundryAssessor:
                                    parse_constant=invalid_constant, object_pairs_hook=unique_fields)
             if not isinstance(candidate, dict) or set(candidate) != {"outcome", "severity", "summary", "evidenceIds"}:
                 raise ValueError("Agent result shape differs")
+            if iq_tool is not None and candidate["outcome"] == "no-concern" and iq_tool.partial:
+                raise ValueError("Partial Unified IQ evidence cannot support no-concern")
             result.update(candidate)
             return validate_result(result, request, utility, configuration=policy,
                                    configuration_version=published["version"], workspace=self.workspace)
         except (ValueError, KeyError, TypeError) as error:
             raise AssessmentUnavailable("Agent result failed scope, citation or outcome validation") from error
+
+    def _with_iq(self, body, tool):
+        body = deepcopy(body)
+        body.update(tools=[deepcopy(TOOL)], parallel_tool_calls=False,
+                    tool_choice={"type": "function", "name": TOOL_NAME})
+        seen = set()
+        for turn in range(MAX_TOOL_CALLS + 1):
+            payload = encoded(body).encode()
+            if len(payload) > MAX_TRANSCRIPT_BYTES:
+                raise AssessmentUnavailable("Monitoring IQ transcript exceeds its cumulative byte budget")
+            response = self._invoke(payload)
+            try:
+                output = response["output"]
+                if response["status"] != "completed" or not isinstance(output, list) or len(output) != 1:
+                    raise ValueError("Exactly one completed response item is required")
+                call = output[0]
+                if call["type"] != "function_call":
+                    if not tool.calls:
+                        raise ValueError("Monitoring must read Unified IQ before returning an assessment")
+                    return response
+                if (turn == MAX_TOOL_CALLS or call["name"] != TOOL_NAME
+                        or call.get("status", "completed") != "completed"
+                        or not isinstance(call["call_id"], str)
+                        or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", call["call_id"])
+                        or call["call_id"] in seen):
+                    raise ValueError("Unexpected, duplicate or over-budget IQ function call")
+                seen.add(call["call_id"])
+                result = tool.read(call["arguments"])
+                body["input"].extend([
+                    {"type": "function_call", "name": TOOL_NAME,
+                     "call_id": call["call_id"], "arguments": call["arguments"]},
+                    {"type": "function_call_output", "call_id": call["call_id"], "output": result},
+                ])
+                body["tool_choice"] = "none" if tool.calls == MAX_TOOL_CALLS else "auto"
+            except (ValueError, KeyError, TypeError, RuntimeError, AzureError, OSError) as error:
+                raise AssessmentUnavailable("Monitoring IQ tool exchange failed; no substituted evidence") from error
+        raise AssessmentUnavailable("Monitoring IQ function-call budget exhausted")
 
     def _invoke(self, payload):
         connection = http.client.HTTPSConnection(self.host, timeout=60, context=ssl.create_default_context())

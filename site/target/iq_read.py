@@ -222,7 +222,7 @@ class UnifiedIQReader:
                 "Procedures are version-pinned utility knowledge, not an incident-specific authorized action plan.",
                 "Native security adapters require explicit configuration and scoped read grants; no findings are fabricated.",
                 "Sentinel/Defender for Cloud provide current snapshots, not historical point-in-time versions or tenant-wide XDR.",
-                "No case history reader, Foundry tool registration, scheduling or agent handoff is activated.",
+                "This read does not itself register tools, schedule work, write a case or hand off to another agent.",
             ],
         }
         body["contentSha256"] = configuration_digest(body)

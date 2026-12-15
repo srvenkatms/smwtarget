@@ -127,6 +127,7 @@ def test_actual_paused_image_environment_constructs_without_network_or_worker(mo
         raise AssertionError("Paused startup/read must not connect to any service")
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     runtime = from_environment().config["MONITORING_RUNTIME"]
+    assert runtime.assessor.iq_reader is not None
     runtime.start()
     assert runtime.thread is None
     assert runtime.signals(UTILITY, 15)["visibility"]["status"] == "paused"

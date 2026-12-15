@@ -23,10 +23,11 @@ Blob and Log Analytics readers and bindings. An absent reader returns HTTP 503 r
 than reading seeds or drafts. This gate alone does not start Monitoring.
 
 The same bounded operation is callable through
-`target.iq_read.UnifiedIQReader.read` by a future application-owned agent tool
-host. That host must supply its server-authorized utility and enforce tool-call
-budgets. Foundry tool registration and Monitoring integration are separate,
-not implemented by exposing this endpoint.
+`target.iq_read.UnifiedIQReader.read` by an application-owned agent tool host.
+Monitoring now has a client-side `utility_iq_read` function definition and
+bounded host exchange, described below. This does not bypass the HTTP route's
+delegated-user authorization or expose that private route to Foundry.
+Exposing the endpoint alone does not activate Monitoring.
 
 ## Request
 
@@ -203,6 +204,54 @@ trigger or case-history retrieval.
 
 Focused offline coverage is in `tests/test_iq_read.py`, with existing
 monitoring-context, authorization and evidence-reader regression tests.
+
+## Monitoring agent read connection
+
+The application factory passes the **same `UnifiedIQReader` instance** used by
+the HTTP route into the pinned Monitoring assessor. The declarative
+`config/monitoring-agent.json` registers exactly one client-side function:
+`utility_iq_read`. The application, not Foundry or source text, executes it
+through `MonitoringIQTool`. There is no new public endpoint, remote arbitrary
+URL tool, application-only HTTP access token, reader role or backend grant.
+
+For an admitted scheduled plant evaluation, the host requires an IQ function
+read before accepting the model's final assessment. Function arguments admit
+only `sourceFamilies`, `windowStart` and `windowEnd`. Utility, published version
+and all configured assets are server-bound; the absolute UTC subwindow must lie
+inside that evaluation's existing trend window. All nine IQ source families
+are selectable, including native Sentinel and Defender for Cloud. Returned
+configuration/context hashes and the package fingerprint must match the
+authorized binding. Missing sources retain their explicit errors and gaps.
+
+The exchange allows at most **two sequential IQ reads and three Foundry
+requests**, never parallel or arbitrary tools. Each tool output is at most
+64,000 UTF-8 bytes; the accumulated request is at most 128,000 bytes. Existing
+32,000-byte initial-input and 64,000-byte model-response limits remain.
+An oversized read, duplicate call ID, unknown function, invalid arguments,
+source-binding mismatch or exhausted budget fails explicitly without silent
+truncation, substituted data or notification. A caller must request a smaller
+source/time selection rather than assume complete coverage. Responses use
+`store=false` and replay only the bounded local exchange; no conversation
+resource or stored-response lookup is created. One reserved scheduled
+assessment can now make up to three model requests, not necessarily one.
+
+This connection **does not redesign the Monitoring decision contract**.
+The existing reviewed/fresh plant-input and maintenance gates still run before
+model invocation; a parked or missing plant feed does not start model calls.
+Ordinary assessment outcomes still cite only their initially admitted process
+observation IDs. IQ security records provide contextual evidence, not newly
+authorized security-only concern IDs, verified physical asset mappings or
+causal cyber findings. A partial IQ read cannot support `no-concern`.
+The separate HMI failed-login interpretation explicitly disables tools and
+retains its existing notification/historical workflow. Broader unified
+security-driven concern admission, the agreed post-validation notification
+trigger and historical handoff remain separate changes.
+
+An immutable agent-version reconciliation and app rollout are required to
+install this connection. The wiring does not publish a policy, select an active
+configuration, enable the scheduler, send email, create a case or start a VM.
+Offline connection coverage is in `tests/test_monitoring_foundry.py`; the actual
+disconnected image check also requires the shared IQ-reader instance.
 
 ## Earlier deployment checkpoint: revision 32
 

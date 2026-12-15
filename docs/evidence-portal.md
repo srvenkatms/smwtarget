@@ -40,6 +40,13 @@ existing NSG rules, private ingress and the six deallocated site VMs were
 preserved. See the linked contract for exact runtime/network source pins,
 source and acceptance limits, bounds and HTTP outcomes.
 
+The Monitoring assessor now includes a bounded client-side `utility_iq_read`
+function host using that same reader service, not an anonymous or app-only
+request to the human HTTP route. See the [Monitoring connection contract](unified-iq-read-api.md#monitoring-agent-read-connection)
+for exact authority, byte/call limits and remaining process-only outcome
+citations. Wiring a tool does not activate a schedule or change notification
+and historical-handoff behavior.
+
 ## Workspace navigation and cards
 
 The light workspace uses an icon-and-label left navigation, grouped into

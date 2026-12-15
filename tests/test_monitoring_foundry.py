@@ -235,3 +235,148 @@ def test_agent_reconciliation_rejects_unmanaged_scope_or_execution_tools(damage)
         pytest.fail("Invalid agent scope must not reach the service")
     with pytest.raises(ValueError):
         reconcile(ENDPOINT, manifest, "fixture", request=forbidden)
+
+
+def iq_assessment():
+    from target.monitoring_iq import MonitoringIQTool
+    from test_iq_read import setup_reader
+
+    reader, store, _, _, _ = setup_reader()
+    joined = reader.context.read(UTILITY, 1)
+    model = FoundryAssessor(ENDPOINT, None, agent_version="3", workspace=WORKSPACE, iq_reader=reader)
+    arguments = json.dumps({
+        "sourceFamilies": ["process"], "windowStart": joined["evaluation"]["windowStart"],
+        "windowEnd": joined["evaluation"]["windowEnd"],
+    })
+    call = {"type": "function_call", "name": "utility_iq_read", "call_id": "call_fixture",
+            "arguments": arguments, "status": "completed"}
+    return model, joined, reader, store, call, MonitoringIQTool(reader, joined, joined["evaluation"])
+
+
+def test_monitoring_calls_real_unified_reader_and_returns_output_in_same_bounded_stateless_exchange():
+    model, joined, reader, store, call, _ = iq_assessment()
+    before = store.read(UTILITY)
+    candidate = {"outcome": "potential-concern", "severity": "medium", "summary": "Fixture concern for human review.",
+                 "evidenceIds": [joined["evaluation"]["observations"][0]["id"]]}
+    responses = [
+        {"status": "completed", "output": [call]},
+        {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": json.dumps(candidate)}]}]},
+    ]
+    sent = []
+    model._invoke = lambda raw: sent.append(json.loads(raw)) or responses.pop(0)
+    assert model.evaluate(joined)["outcome"] == "potential-concern"
+    assert sent[0]["tool_choice"] == {"type": "function", "name": "utility_iq_read"}
+    assert sent[0]["parallel_tool_calls"] is False
+    assert all(item["store"] is False and "previous_response_id" not in item for item in sent)
+    output = sent[1]["input"][-1]
+    package = json.loads(output["output"])
+    assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
+    assert package["tool"] == "utility-iq.read" and package["evidence"]["process"]
+    assert package["context"]["approvalVerified"] is True
+    assert package["contentSha256"] and package["configuration"]["version"] == 1
+    assert {item[1] for item in reader.evidence.calls} == {"process"}
+    assert store.read(UTILITY) == before
+
+
+@pytest.mark.parametrize("damage", ["utility", "version", "assets", "endpoint", "extra", "window", "duplicates", "malformed"])
+def test_iq_tool_rejects_model_scope_expansion_before_reading_any_backend(damage):
+    _, joined, reader, _, call, tool = iq_assessment()
+    values = json.loads(call["arguments"])
+    if damage in ("utility", "version", "assets", "endpoint", "extra"):
+        values[damage] = "untrusted"
+    elif damage == "window":
+        from datetime import timedelta
+        from target.evidence import utc
+        values["windowStart"] = (utc(joined["evaluation"]["windowStart"]) - timedelta(seconds=1)).isoformat()
+    elif damage == "duplicates":
+        values["sourceFamilies"] *= 2
+    arguments = "{" if damage == "malformed" else json.dumps(values)
+    with pytest.raises(ValueError):
+        tool.read(arguments)
+    assert reader.evidence.calls == [] and tool.calls == 0
+
+
+@pytest.mark.parametrize("damage", ["configuration", "context", "hash", "oversized"])
+def test_iq_tool_revalidates_returned_binding_and_rejects_oversized_content_without_truncation(damage):
+    _, _, reader, _, call, tool = iq_assessment()
+    from target.utility_config import configuration_digest
+    read = reader.read
+    def corrupted(*args):
+        package = read(*args)
+        if damage == "configuration":
+            package["configuration"]["version"] += 1
+        elif damage == "context":
+            package["context"]["contentSha256"] = "a" * 64
+        elif damage == "oversized":
+            package["knowledge"].append({"content": "x" * 64_000})
+        if damage != "hash":
+            package["contentSha256"] = configuration_digest(
+                {key: value for key, value in package.items() if key != "contentSha256"})
+        else:
+            package["contentSha256"] = "b" * 64
+        return package
+    reader.read = corrupted
+    with pytest.raises(ValueError):
+        tool.read(call["arguments"])
+
+
+@pytest.mark.parametrize("damage", ["unknown-tool", "duplicate-id", "parallel", "no-read", "third-call"])
+def test_iq_exchange_never_executes_arbitrary_parallel_or_over_budget_functions(damage):
+    model, joined, reader, _, call, _ = iq_assessment()
+    calls = [deepcopy(call)]
+    if damage == "unknown-tool":
+        calls[0]["name"] = "plc_write"
+    elif damage == "parallel":
+        calls.append(deepcopy(call))
+    elif damage == "no-read":
+        calls = [{"type": "message", "role": "assistant", "content": []}]
+    response = {"status": "completed", "output": calls}
+    sent = []
+    def invoke(raw):
+        sent.append(json.loads(raw))
+        value = deepcopy(response)
+        if damage == "third-call":
+            value["output"][0]["call_id"] += str(len(sent))
+        return value
+    model._invoke = invoke
+    with pytest.raises(AssessmentUnavailable):
+        model.evaluate(joined)
+    assert len(reader.evidence.calls) == {"unknown-tool": 0, "parallel": 0, "no-read": 0,
+                                          "duplicate-id": 1, "third-call": 2}[damage]
+    assert len(sent) <= 3
+
+
+def test_partial_iq_source_cannot_be_turned_into_no_concern():
+    model, joined, _, _, call, _ = iq_assessment()
+    values = json.loads(call["arguments"])
+    values["sourceFamilies"] = ["defender"]
+    call["arguments"] = json.dumps(values)
+    candidate = {"outcome": "no-concern", "severity": "none", "summary": "Fixture claim must be rejected.",
+                 "evidenceIds": [joined["evaluation"]["observations"][0]["id"]]}
+    responses = [{"status": "completed", "output": [call]},
+                 {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+                     {"type": "output_text", "text": json.dumps(candidate)}]}]}]
+    model._invoke = lambda raw: responses.pop(0)
+    with pytest.raises(AssessmentUnavailable, match="validation"):
+        model.evaluate(joined)
+
+
+def test_declarative_monitoring_tool_schema_matches_the_actual_application_host():
+    from pathlib import Path
+    from target.monitoring_iq import TOOL
+    manifest = json.loads((Path(__file__).parents[1] / "config" / "monitoring-agent.json").read_text())
+    assert manifest["definition"]["tools"] == [TOOL]
+
+
+def test_iq_exchange_checks_accumulated_bytes_before_sending_tool_results(monkeypatch):
+    model, joined, reader, _, call, _ = iq_assessment()
+    sent = []
+    def invoke(raw):
+        sent.append(raw)
+        monkeypatch.setattr("target.monitoring_foundry.MAX_TRANSCRIPT_BYTES", len(raw) + 1)
+        return {"status": "completed", "output": [call]}
+    model._invoke = invoke
+    with pytest.raises(AssessmentUnavailable, match="cumulative"):
+        model.evaluate(joined)
+    assert len(sent) == len(reader.evidence.calls) == 1

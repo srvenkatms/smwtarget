@@ -70,6 +70,7 @@ assert "/api/utilities/<utility>/iq/read" in {rule.rule for rule in configured.u
 assert configured.config["IQ_READ_PROVIDER"] is not None
 assert configured.config["IQ_READ_PROVIDER"].native is not None
 assert not configured.config["MONITORING_RUNTIME"].enabled
+assert configured.config["MONITORING_RUNTIME"].assessor.iq_reader is configured.config["IQ_READ_PROVIDER"]
 del configured
 
 host = os.environ["EVIDENCE_PORTAL_ORIGIN"].removeprefix("https://")

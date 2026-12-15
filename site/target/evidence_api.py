@@ -488,7 +488,8 @@ def from_environment():
     if runtime_settings is not None:
         from .monitoring_runtime import MonitoringRuntime
         app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
-            runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"])
+            runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"],
+            iq_reader=app.config["IQ_READ_PROVIDER"])
     cyber_assignments = os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")
     coordinator_settings = os.environ.get("EVIDENCE_RESPONSE_COORDINATOR", "")
     if coordinator_settings and not cyber_assignments:

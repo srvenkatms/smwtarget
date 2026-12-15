@@ -22,9 +22,22 @@ def reconcile(endpoint, manifest, token, *, request=None):
     expected = manifest["definition"]
     digest = hashlib.sha256(json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     name = manifest["name"]
+    tools = expected["tools"]
+    monitoring_read = (
+        name == "target-monitoring" and isinstance(tools, list) and len(tools) == 1
+        and isinstance(tools[0], dict)
+        and set(tools[0]) == {"type", "name", "description", "strict", "parameters"}
+        and tools[0]["type"] == "function" and tools[0]["name"] == "utility_iq_read"
+        and tools[0]["strict"] is True
+        and isinstance(tools[0]["parameters"], dict)
+        and tools[0]["parameters"].get("additionalProperties") is False
+        and set(tools[0]["parameters"].get("properties", {}))
+        == {"sourceFamilies", "windowStart", "windowEnd"}
+        and tools[0]["parameters"].get("required") == ["sourceFamilies", "windowStart", "windowEnd"]
+    )
     if name not in ("target-monitoring", "target-cyber-impact", "target-operator-coach",
-                    "target-response-coordinator", "target-exposure-assessor") or expected["kind"] != "prompt" or expected["tools"] != []:
-        raise ValueError("Only the tool-free Target prompt agent is managed by this deployment")
+                    "target-response-coordinator", "target-exposure-assessor") or expected["kind"] != "prompt" or not (tools == [] or monitoring_read):
+        raise ValueError("Only Target prompt agents with no tools or Monitoring's bounded IQ function are managed")
     try:
         existing = invoke("GET", f"/agents/{name}/versions?api-version=v1&limit=100")
     except HTTPError as error:
@@ -74,7 +87,7 @@ def smoke(endpoint, version, token):
         }
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": version},
                 "input": [{"role": "user", "content": json.dumps(packet)}], "store": False,
-                "max_output_tokens": 400}
+                "max_output_tokens": 400, "tool_choice": "none"}
         request = Request(endpoint + "/openai/v1/responses", method="POST",
                           data=json.dumps(body).encode(), headers={
                               "Authorization": "Bearer " + token, "Content-Type": "application/json"})

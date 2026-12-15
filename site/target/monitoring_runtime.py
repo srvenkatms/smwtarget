@@ -29,7 +29,7 @@ class RuntimeContext:
 
 
 class MonitoringRuntime:
-    def __init__(self, configuration, cosmos_endpoint, credential, context, *, clock=None):
+    def __init__(self, configuration, cosmos_endpoint, credential, context, *, iq_reader=None, clock=None):
         expected = {"enabled", "configurationVersion", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
         if (set(configuration) != expected or type(configuration["enabled"]) is not bool
@@ -51,7 +51,8 @@ class MonitoringRuntime:
         self.assessor = None
         if configuration["agentVersion"]:
             assessor = FoundryAssessor(configuration["agentEndpoint"], credential,
-                                        agent_version=configuration["agentVersion"], workspace=context.workspace)
+                                        agent_version=configuration["agentVersion"], workspace=context.workspace,
+                                        iq_reader=iq_reader)
             self.assessor = assessor
             if self.configuration_version:
                 self.workflow = MonitoringWorkflow(
