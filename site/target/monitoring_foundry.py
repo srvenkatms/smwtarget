@@ -22,6 +22,7 @@ ERROR_CODES = frozenset({
     "NotFound", "DeploymentNotFound", "TooManyRequests", "InternalServerError", "ServiceUnavailable",
     "permission_denied", "unauthorized", "invalid_api_key", "invalid_request_error",
     "rate_limit_exceeded", "insufficient_quota", "model_not_found", "server_error", "service_unavailable",
+    "invalid_payload",
 })
 REQUEST_ID = re.compile(r"(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|req_[a-f0-9]{32})",
                         re.IGNORECASE)
@@ -218,8 +219,7 @@ class FoundryAssessor:
 
     def _with_iq(self, body, tool):
         body = deepcopy(body)
-        body.update(tools=[deepcopy(TOOL)], parallel_tool_calls=False,
-                    tool_choice={"type": "function", "name": TOOL_NAME})
+        body.update(parallel_tool_calls=False, tool_choice={"type": "function", "name": TOOL_NAME})
         seen = set()
         for turn in range(MAX_TOOL_CALLS + 1):
             payload = encoded(body).encode()

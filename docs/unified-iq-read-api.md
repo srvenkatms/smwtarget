@@ -213,6 +213,8 @@ the HTTP route into the pinned Monitoring assessor. The declarative
 `utility_iq_read`. The application, not Foundry or source text, executes it
 through `MonitoringIQTool`. There is no new public endpoint, remote arbitrary
 URL tool, application-only HTTP access token, reader role or backend grant.
+Responses requests use the pinned agent's declared tool; Foundry rejects a
+per-request `tools` override alongside `agent_reference`.
 
 For an admitted scheduled plant evaluation, the host requires an IQ function
 read before accepting the model's final assessment. Function arguments admit

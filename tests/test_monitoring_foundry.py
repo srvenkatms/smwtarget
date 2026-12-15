@@ -269,6 +269,7 @@ def test_monitoring_calls_real_unified_reader_and_returns_output_in_same_bounded
     assert sent[0]["tool_choice"] == {"type": "function", "name": "utility_iq_read"}
     assert sent[0]["parallel_tool_calls"] is False
     assert all(item["store"] is False and "previous_response_id" not in item for item in sent)
+    assert all("tools" not in item for item in sent)
     output = sent[1]["input"][-1]
     package = json.loads(output["output"])
     assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
