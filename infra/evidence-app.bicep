@@ -29,6 +29,8 @@ param enableMonitoringContext bool = false
 param monitoringContextReviews object = {}
 @description('Optional private Blob endpoint and exact approved utility/document/version pins. Requires separately approved scoped read role.')
 param monitoringKnowledge object = {}
+@description('Opt-in native Sentinel workspace/rule allowlist and Defender for Cloud reads. Separate scoped ARM read grants are required; never enables workers, licensing or XDR.')
+param nativeSecurity object = {}
 @description('Opt-in private Blob procedure library endpoint. Requires separate scoped publication access and explicit procedure permissions; never activates workers.')
 param procedureLibrary object = {}
 @description('Opt-in human coordination and separately gated pinned advisory agent. Requires explicit investigation/model authority and private workflow access; no email or equipment action.')
@@ -102,6 +104,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_CONTEXT_REVIEWS', value: enableMonitoringContext ? string(monitoringContextReviews) : fail('Context review pins require the read-only context endpoint.') }
         ], empty(monitoringKnowledge) ? [] : [
           { name: 'EVIDENCE_MONITORING_KNOWLEDGE', value: enableMonitoringContext ? string(monitoringKnowledge) : fail('Knowledge reads require the read-only context endpoint.') }
+        ], empty(nativeSecurity) ? [] : [
+          { name: 'EVIDENCE_NATIVE_SECURITY', value: enableMonitoringContext ? string(nativeSecurity) : fail('Native security requires the reviewed IQ reader.') }
         ], empty(responseCoordinator) ? [] : [
           { name: 'EVIDENCE_RESPONSE_COORDINATOR', value: enableMonitoringContext && !empty(cyberReviewAssignments) ? string(responseCoordinator) : fail('Coordinator requires reviewed context and explicit investigation authority.') }
         ], empty(procedureLibrary) ? [] : [

@@ -21,7 +21,9 @@ combines published configuration, reviewed context/procedures, plant data,
 HMI audit, collection health and supported Windows/Linux/firewall/VPN evidence.
 It requires explicit assets, source families, configuration version and an
 absolute UTC window. Original citations, coverage gaps and failures remain
-visible; native Sentinel/Defender requests explicitly report `not-configured`.
+visible. Native Sentinel and Defender for Cloud snapshots have a separate
+explicit binding and least-privilege read-grant deployment; absent bindings
+report `not-configured`. This does not grant tenant-wide Defender XDR access.
 
 **Deployed to ready revision `ca-swutgt-evidence--0000032`.** It reuses
 the existing private readers, reader authorization and monitoring-context

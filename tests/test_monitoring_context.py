@@ -284,6 +284,11 @@ def test_runtime_enablement_is_explicit_and_never_uses_configuration_grants_as_e
     from target.iq_read import UnifiedIQReader
     assert isinstance(app.config["IQ_READ_PROVIDER"], UnifiedIQReader)
     assert source.reviews == {} and source.knowledge is None
+    assert app.config["IQ_READ_PROVIDER"].native is None
+    monkeypatch.setenv("EVIDENCE_NATIVE_SECURITY", json.dumps({
+        "workspaceName": "law-target-test", "analyticRuleIds": ["11111111-1111-4111-8111-111111111111"]}))
+    from target.native_security import NativeSecurityEvidence
+    assert isinstance(evidence_api.from_environment().config["IQ_READ_PROVIDER"].native, NativeSecurityEvidence)
     monkeypatch.setenv("EVIDENCE_MONITORING_CONTEXT_ENABLED", "false")
     monkeypatch.setenv("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "{}")
     with pytest.raises(ValueError, match="explicit"):

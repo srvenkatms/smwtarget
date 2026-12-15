@@ -68,6 +68,7 @@ from target.evidence_api import from_environment
 configured = from_environment()
 assert "/api/utilities/<utility>/iq/read" in {rule.rule for rule in configured.url_map.iter_rules()}
 assert configured.config["IQ_READ_PROVIDER"] is not None
+assert configured.config["IQ_READ_PROVIDER"].native is not None
 assert not configured.config["MONITORING_RUNTIME"].enabled
 del configured
 
@@ -138,6 +139,8 @@ def main():
         if loaded_id not in (config_id, args.build_image_id):
             raise ValueError("Loaded runtime is not the exact tested archive image")
     environment = {
+        "EVIDENCE_NATIVE_SECURITY": json.dumps({"workspaceName": "law-target-imagecheck",
+                                               "analyticRuleIds": ["11111111-1111-4111-8111-111111111111"]}),
         "EVIDENCE_HOSTING_MODE": "container-apps",
         "EVIDENCE_PORTAL_ORIGIN": "https://ca-swutgt-evidence.image-check.westus3.azurecontainerapps.io",
         "EVIDENCE_API_AUDIENCE": "33333333-3333-4333-8333-333333333333",

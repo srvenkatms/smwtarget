@@ -11,11 +11,11 @@ from .case_handoff import canonical_guid
 from .evidence import UTILITY, utc
 from .evidence_query import HISTORICAL_KINDS, SourceUnavailable, checked_historical_window
 from .iq import AssetNotFound, ContextUnavailable
+from .native_security import COLLECTIONS, FAMILIES as NATIVE_FAMILIES
 from .utility_config import configuration_digest, encoded, identifier, integer
 
 LOG = logging.getLogger(__name__)
-UNCONNECTED_SOURCES = ("sentinel", "defender")
-SOURCE_FAMILIES = (*HISTORICAL_KINDS, *UNCONNECTED_SOURCES)
+SOURCE_FAMILIES = (*HISTORICAL_KINDS, *NATIVE_FAMILIES)
 MAX_RESPONSE_BYTES = 1_000_000
 TABLES = {
     "process": "TargetEvidence_CL", "audit": "TargetEvidence_CL", "health": "TargetEvidence_CL",
@@ -62,12 +62,21 @@ def read_request(utility, configuration_version, asset_ids, families, start, end
     }
 
 
+def citation_key(record):
+    source = record["provenance"]
+    return (source["service"], source.get("workspaceId"), source.get("table"),
+            source.get("resourceId"), source["recordId"])
+
+
 class UnifiedIQReader:
-    def __init__(self, context, evidence, *, clock=None):
+    def __init__(self, context, evidence, *, native=None, clock=None):
         if context.utility != UTILITY:
             raise ValueError("Unified IQ requires the admitted utility's reviewed context reader")
         self.utility, self.workspace = context.utility, canonical_guid(context.workspace)
         self.context, self.evidence = context, evidence
+        if native is not None and (native.utility != self.utility or native.workspace != self.workspace):
+            raise ValueError("Native security sources must match the admitted IQ utility/workspace")
+        self.native = native
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     def read(self, utility, configuration_version, asset_ids, families, start, end):
@@ -119,7 +128,7 @@ class UnifiedIQReader:
         references, ambiguous = {}, set()
         for family, (records, _, _) in zip(requested, results):
             for record in records:
-                key = tuple(record["provenance"][key] for key in ("workspaceId", "table", "recordId"))
+                key = citation_key(record)
                 if key in references:
                     ambiguous.update((family, references[key]))
                 references[key] = family
@@ -211,7 +220,8 @@ class UnifiedIQReader:
                 "Process values are simulated. HMI intents/results are not independent physical readback.",
                 "Asset selection filters context and mapped readings; audit/health/security remain utility-wide context.",
                 "Procedures are version-pinned utility knowledge, not an incident-specific authorized action plan.",
-                "Sentinel incident and Defender-native adapters are not connected; no native findings are fabricated.",
+                "Native security adapters require explicit configuration and scoped read grants; no findings are fabricated.",
+                "Sentinel/Defender for Cloud provide current snapshots, not historical point-in-time versions or tenant-wide XDR.",
                 "No case history reader, Foundry tool registration, scheduling or agent handoff is activated.",
             ],
         }
@@ -229,12 +239,23 @@ class UnifiedIQReader:
             "latestAgeAtRetrievalSeconds": None, "latestAgeAtWindowEndSeconds": None,
             "provenance": {"workspaceId": self.workspace, "table": TABLES.get(family)},
         }
-        if family in UNCONNECTED_SOURCES:
+        if family in NATIVE_FAMILIES and self.native is None:
             return [], coverage, family + "-not-configured"
         try:
-            source = self.evidence.historical_window(utility, family, start, end, retrieved_at)
-            records = checked_historical_window(
-                source, utility, self.workspace, family, start, end, retrieved_at)
+            if family in NATIVE_FAMILIES:
+                source = self.native.read_window(utility, family, start, end, retrieved_at)
+                records = self.native.checked_window(source, utility, family, start, end, retrieved_at)
+                coverage.update(
+                    provenance={"service": "MicrosoftSentinel" if family == "sentinel" else "MicrosoftDefenderForCloud",
+                                "collection": COLLECTIONS[family]},
+                    scannedRecords=source["scannedRecords"], excludedRecords=source["excludedRecords"],
+                    timeBasis="incident-last-modified" if family == "sentinel" else "alert-generated",
+                    history="current-native-snapshot; not point-in-time history",
+                    retrievedAt=retrieved_at)
+            else:
+                source = self.evidence.historical_window(utility, family, start, end, retrieved_at)
+                records = checked_historical_window(
+                    source, utility, self.workspace, family, start, end, retrieved_at)
             truncated = source["truncated"] or len(records) == 250
             coverage.update(
                 status="truncated" if truncated else "records-returned" if records else "no-records-in-window",
@@ -243,7 +264,8 @@ class UnifiedIQReader:
                 latest = max(utc(record["observedAt"]) for record in records)
                 coverage.update(
                     latestObservedAt=latest.isoformat(),
-                    latestIngestedAt=max(utc(record["ingestedAt"]) for record in records).isoformat(),
+                    latestIngestedAt=(max(utc(record["ingestedAt"]) for record in records).isoformat()
+                                      if family not in NATIVE_FAMILIES else None),
                     latestAgeAtRetrievalSeconds=(utc(retrieved_at) - latest).total_seconds(),
                     latestAgeAtWindowEndSeconds=(utc(end) - latest).total_seconds())
             return records, coverage, None

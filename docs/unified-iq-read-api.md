@@ -19,8 +19,7 @@ remain rejected; no new identity, permission or consent is introduced.
 The environment factory wires `UnifiedIQReader` when the existing
 `EVIDENCE_MONITORING_CONTEXT_ENABLED=true` gate and its publication/private
 context prerequisites are satisfied. It reuses the existing private Cosmos,
-Blob and Log Analytics readers and bindings; no new infrastructure or
-configuration setting is required. An absent reader returns HTTP 503 rather
+Blob and Log Analytics readers and bindings. An absent reader returns HTTP 503 rather
 than reading seeds or drafts. This gate alone does not start Monitoring.
 
 The same bounded operation is callable through
@@ -65,8 +64,8 @@ when to call; the read window controls which observations are requested.
 | `linux` | Existing selected authentication/security/service records in `Syslog`, exact configured owned Linux VM generations |
 | `firewall` | Existing allowed diagnostic categories in `AzureDiagnostics`, owned site firewall only |
 | `vpn` | Existing allowed diagnostic categories in `AzureDiagnostics`, owned site/cloud VPN gateways only |
-| `sentinel` | Explicitly `not-configured`: no native Sentinel incident adapter is connected |
-| `defender` | Explicitly `not-configured`: no Defender-native finding adapter is connected |
+| `sentinel` | Opt-in native Sentinel incident REST API in the admitted workspace, restricted to configured reviewed utility analytic-rule IDs |
+| `defender` | Opt-in native **Defender for Cloud** alert REST API in the owned site resource group, requiring an exact owned current-generation VM/network resource association; not tenant-wide Defender XDR/MDE |
 
 Only requested connected families are queried, at most four concurrently.
 Each uses the same absolute observation window and a single ingestion cutoff
@@ -75,6 +74,56 @@ its observation lies in the requested window and ingestion precedes the
 retrieval cutoff. The existing private historical reader scans at most 30 days,
 returns at most 250 records per family and does not follow public fallbacks.
 Actual retention, collection coverage and permissions can be narrower.
+
+### Native Sentinel and Defender for Cloud
+
+`EVIDENCE_NATIVE_SECURITY` is an explicit JSON binding containing
+`workspaceName` and `analyticRuleIds` (1-16 canonical rule GUIDs). Without this
+binding, either native selection remains `not-configured`. It requires the
+existing reviewed IQ context gate; it cannot start a worker or notification.
+`nativeSecurity` in `infra/evidence-rollout.bicep` declares the binding.
+
+`infra/native-security-read-access.bicep` separately declares the existing
+app's read-only grants: `Microsoft.SecurityInsights/incidents/read` at the
+owned workspace and `Microsoft.Security/alerts/read` plus
+`Microsoft.Security/locations/alerts/read` at the owned site resource group.
+It checks the allowed tenant/subscription, app ownership/principal and workspace
+GUID. It does not modify the existing conditional Log Analytics grant.
+No incident/alert updates, response actions, tenant-wide application consent,
+Defender plan changes, connector creation or synthetic native findings occur.
+
+These are HTTPS Azure Resource Manager **control-plane** calls to
+`management.azure.com`, not private Log Analytics queries or ordinary database
+reads. They use the existing managed identity and normal TLS verification,
+fixed owned paths, GET only and no redirect/next-link following. The private
+application ingress and existing private data-plane readers are unchanged.
+
+Each native read scans at most the first 250 resources in one response page,
+with a 2,000,000-byte response limit. A continuation link or full page produces
+explicit truncation, including when no scanned resource matches; it never
+implies complete history. Sentinel also applies an absolute last-modification
+filter server-side. Both adapters revalidate resource IDs, associations,
+timestamps, state, source projections and duplicate citations before returning
+records. A Sentinel incident must reference only the reviewed utility rule
+allowlist; a display title, hostname, or `providerName="Microsoft XDR"` alone
+does not establish utility ownership or convert a Sentinel incident into a
+Defender finding.
+
+Native APIs return **current snapshots, not historical point-in-time versions**.
+The window selects Sentinel `lastModifiedTimeUtc` and Defender
+`timeGeneratedUtc`, not the original attack/activity time. Native provenance
+contains service, collection, ARM resource ID, native record ID and API version.
+Records retain `retrievedAt`; no Log Analytics `ingestedAt`, table or workspace
+citation is invented. `latestIngestedAt` remains null for these sources.
+Source payloads preserve a bounded projection of native fields and original
+identifiers, not every property or an evidence signature. Owner/contact fields
+and executable remediation instructions are not projected.
+
+Defender for Cloud can be connected and legitimately return zero owned alerts.
+That is not proof of protection, licensing, health or no attack, nor proof that
+all Defender for Endpoint/XDR alerts are exported through this API. A direct
+tenant-wide XDR connector, associated permissions and broader exports remain
+outside this connection.
 
 Every returned source envelope and record is revalidated against the admitted
 utility, workspace, family, exact owned source, time bounds, original payload
@@ -92,7 +141,7 @@ families are discarded rather than arbitrarily trusting whichever arrived first.
 | `configuration` | Pinned version/hash, publication time and approval mode, selected assets/limits, freshness threshold and maintenance note; notification recipients are excluded |
 | `context` | Reviewed source version/hash and approval reference, effective-from time, selected entities, relationships with both endpoints selected, and valid tag mappings |
 | `knowledge`, `knowledgeStatus` | The published configuration's exact approved procedure references and available content/provenance; missing or unapproved documents have no substitute content |
-| `evidence` | Requested families keyed to their original normalized records, including observation/ingestion times and workspace/table/record references |
+| `evidence` | Requested families keyed to their normalized source records: original Log Analytics observation/ingestion and workspace/table citations, or native snapshot times and ARM citations |
 | `observations` | Selected asset/tag/unit/value projections using reviewed mappings, with stable reading IDs and original source citations; pre-context-validity readings are not promoted |
 | `coverage` | Per-source status, returned count or null on failure, conservative truncation indicator, latest observation/ingestion and age relative to retrieval and window end |
 | `gaps`, `sourceErrors` | Missing mappings, missing/stale records, context validity, truncation, unavailable/unapproved procedures, unavailable/unauthorized sources and unconnected adapters |
@@ -138,12 +187,12 @@ Responses have `Cache-Control: no-store`. No read packet or telemetry copy is
 persisted to Cosmos by this operation. Existing asset, monitoring-context,
 security and case-draft routes retain their contracts. This increment does not
 alter the Monitoring decision contract, historical workflow, notification
-trigger, native adapters or case-history retrieval.
+trigger or case-history retrieval.
 
 Focused offline coverage is in `tests/test_iq_read.py`, with existing
 monitoring-context, authorization and evidence-reader regression tests.
 
-## Deployment checkpoint: revision 32
+## Earlier deployment checkpoint: revision 32
 
 The app-only Bicep rollout reached ready revision
 `ca-swutgt-evidence--0000032` in the existing private
@@ -174,3 +223,6 @@ Monitoring, assessment workers and notifications remain disabled, and all six
 existing site VM instances remain deallocated. Agent tool registration,
 Monitoring scheduling and concern/historical handoffs are not activated by
 this deployment.
+
+The native adapter source and opt-in permissions described above extend this
+checkpoint; revision 32 itself did not have these adapters connected.

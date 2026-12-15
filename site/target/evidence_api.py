@@ -414,12 +414,13 @@ def from_environment():
         raise ValueError("Explicit configuration assignments and true/false publication setting required")
     publishing = publication == "true"
     monitoring = os.environ.get("EVIDENCE_MONITORING_CONTEXT_ENABLED", "false")
+    native_security = os.environ.get("EVIDENCE_NATIVE_SECURITY", "")
     review_pins = os.environ.get("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "")
     knowledge_settings = os.environ.get("EVIDENCE_MONITORING_KNOWLEDGE", "")
     procedure_settings = os.environ.get("EVIDENCE_PROCEDURE_LIBRARY", "")
     runtime_settings = os.environ.get("EVIDENCE_MONITORING_RUNTIME", "")
     if (monitoring not in ("true", "false") or monitoring == "true" and not publishing
-            or monitoring != "true" and (review_pins or knowledge_settings or runtime_settings or procedure_settings)):
+            or monitoring != "true" and (review_pins or knowledge_settings or runtime_settings or procedure_settings or native_security)):
         raise ValueError("Monitoring context reads require explicit enablement and published configurations")
     runtime_settings = json.loads(runtime_settings, parse_constant=invalid_constant,
                                   object_pairs_hook=unique_fields) if runtime_settings else None
@@ -473,8 +474,12 @@ def from_environment():
                 UTILITY, settings.workspace, store, iq_provider.context_source, provider,
                 reviews=reviews, knowledge=knowledge_source)
             from .iq_read import UnifiedIQReader
+            from .native_security import NativeSecurityEvidence
+            native = (NativeSecurityEvidence(settings.workspace, credential, json.loads(
+                native_security, parse_constant=invalid_constant, object_pairs_hook=unique_fields))
+                      if native_security else None)
             app.config["IQ_READ_PROVIDER"] = UnifiedIQReader(
-                app.config["MONITORING_CONTEXT_PROVIDER"], provider)
+                app.config["MONITORING_CONTEXT_PROVIDER"], provider, native=native)
         admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
                                  cloud_publication=publishing, base_path="/administration", procedures=procedures,
                                  cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))

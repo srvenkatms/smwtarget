@@ -19,6 +19,7 @@ param enableConfigurationPublishing bool = false
 param enableMonitoringContext bool = false
 param monitoringContextReviews object = {}
 param monitoringKnowledge object = {}
+param nativeSecurity object = {}
 param procedureLibrary object = {}
 param responseCoordinator object = {}
 param monitoringRuntime object = {}
@@ -52,6 +53,7 @@ module app 'evidence-app.bicep' = {
     enableMonitoringContext: enableMonitoringContext
     monitoringContextReviews: monitoringContextReviews
     monitoringKnowledge: monitoringKnowledge
+    nativeSecurity: nativeSecurity
     procedureLibrary: procedureLibrary
     responseCoordinator: responseCoordinator
     monitoringRuntime: monitoringRuntime
