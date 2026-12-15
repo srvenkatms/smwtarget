@@ -14,7 +14,7 @@ genuine findings. No restart or new deployment is implied.
 | 8: process view | Read-only tank/pump/sensor/OpenPLC design and collected register values; fresh/timely-only animation; explicit failed/stale/delayed states | Actual authenticated private-cloud display and feed-loss/staleness acceptance |
 | 9: activity/security view | Genuine HMI audit and selected owned-VM Monitor records where queries succeed; distinct source coverage and record references | Actual live queries, reader access and denial checks; approved supported native Defender/Perception finding adapters remain unavailable |
 
-## Unified IQ read API: source increment
+## Unified IQ read API
 
 The new [`GET /api/utilities/{utilityId}/iq/read`](unified-iq-read-api.md)
 combines published configuration, reviewed context/procedures, plant data,
@@ -23,9 +23,11 @@ It requires explicit assets, source families, configuration version and an
 absolute UTC window. Original citations, coverage gaps and failures remain
 visible; native Sentinel/Defender requests explicitly report `not-configured`.
 
-This is source implementation, not deployment or agent activation. It reuses
+**Deployed to ready revision `ca-swutgt-evidence--0000032`.** It reuses
 the existing private readers, reader authorization and monitoring-context
-enablement gate. The older evidence, asset-history and case-draft contracts
+enablement gate without activating agents, schedules or notifications. The
+linked contract records the exact runtime commit/image and deployment
+acceptance limits. The older evidence, asset-history and case-draft contracts
 described below are unchanged; their earlier source/selection limits do not
 describe this new route. See the linked contract for bounds and HTTP outcomes.
 

@@ -1,9 +1,9 @@
 # Unified IQ Read API
 
-This source increment combines reviewed utility configuration and context,
+This API combines reviewed utility configuration and context,
 approved procedure versions, plant observations, HMI audit, collection health,
 and supported host/network evidence in one read-only package. It does not
-deploy anything, invoke an agent, start a schedule, write a case, send a
+create resources, invoke an agent, start a schedule, write a case, send a
 notification or control equipment.
 
 ## Endpoint and authorization
@@ -138,7 +138,39 @@ Responses have `Cache-Control: no-store`. No read packet or telemetry copy is
 persisted to Cosmos by this operation. Existing asset, monitoring-context,
 security and case-draft routes retain their contracts. This increment does not
 alter the Monitoring decision contract, historical workflow, notification
-trigger, native adapters, case-history retrieval or live deployment state.
+trigger, native adapters or case-history retrieval.
 
 Focused offline coverage is in `tests/test_iq_read.py`, with existing
 monitoring-context, authorization and evidence-reader regression tests.
+
+## Deployment checkpoint: revision 32
+
+The app-only Bicep rollout reached ready revision
+`ca-swutgt-evidence--0000032` in the existing private
+`ca-swutgt-evidence` app. Runtime source is commit
+`968723e063e8bb2877aea1b5e01fc6f6c7aebb24`; its
+[exact-source image workflow](https://github.com/srvenkatms/smwtarget/actions/runs/49445549411)
+completed successfully. The immutable deployed image is:
+
+```text
+acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:40699501aa61f140a23341b6f742b4c24db3feb571680b185efb259e27e754fb
+```
+
+Installed module bytes matched that commit, and the deployed route and reader
+were registered. A native-managed-identity read using published configuration
+version 2 and a 30-second retained-data window returned a 150,792-byte package:
+2 process records, 2 health records, 59 Linux records, 74 firewall records and
+6 reviewed mapped readings. It correctly reported a partial package because
+audit, VPN and Windows had no records in that particular window; no connected
+source failed. A separate native-adapter selection explicitly reported Sentinel
+and Defender as `not-configured`. These are historical observations, not current
+plant-health or complete-source-coverage acceptance.
+
+Configuration and workflow document fingerprints were unchanged across the
+reads. Private HTTP access without a token returned 401; a signed-in human
+delegated HTTP read was not executed in this rollout. Existing app bindings,
+identities, private ingress, resources, scaling and probes were preserved.
+Monitoring, assessment workers and notifications remain disabled, and all six
+existing site VM instances remain deallocated. Agent tool registration,
+Monitoring scheduling and concern/historical handoffs are not activated by
+this deployment.
