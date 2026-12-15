@@ -1,0 +1,144 @@
+# Unified IQ Read API
+
+This source increment combines reviewed utility configuration and context,
+approved procedure versions, plant observations, HMI audit, collection health,
+and supported host/network evidence in one read-only package. It does not
+deploy anything, invoke an agent, start a schedule, write a case, send a
+notification or control equipment.
+
+## Endpoint and authorization
+
+`GET /api/utilities/{utilityId}/iq/read`
+
+The existing private HTTPS origin, same-origin policy, delegated Entra
+`Evidence.Read` scope, `Evidence.Reader` role and independent server-side
+utility assignment all apply. Only `utility-demo-001` is admitted. Configuration
+administrator access alone does not grant evidence access. App-only tokens
+remain rejected; no new identity, permission or consent is introduced.
+
+The environment factory wires `UnifiedIQReader` when the existing
+`EVIDENCE_MONITORING_CONTEXT_ENABLED=true` gate and its publication/private
+context prerequisites are satisfied. It reuses the existing private Cosmos,
+Blob and Log Analytics readers and bindings; no new infrastructure or
+configuration setting is required. An absent reader returns HTTP 503 rather
+than reading seeds or drafts. This gate alone does not start Monitoring.
+
+The same bounded operation is callable through
+`target.iq_read.UnifiedIQReader.read` by a future application-owned agent tool
+host. That host must supply its server-authorized utility and enforce tool-call
+budgets. Foundry tool registration and Monitoring integration are separate,
+not implemented by exposing this endpoint.
+
+## Request
+
+Supply each query parameter exactly once. Unknown or repeated parameters,
+arbitrary KQL, workspace overrides, source URLs and implicit/latest versions
+are rejected.
+
+| Parameter | Contract |
+|---|---|
+| `configurationVersion` | Explicit published integer version, 1 through 2,147,483,647; no draft substitution |
+| `assetIds` | Comma-separated list of 1-16 unique IDs present in that published configuration |
+| `sourceFamilies` | Comma-separated unique selections from the source table below; at least one |
+| `windowStart`, `windowEnd` | Absolute UTC timestamps; start precedes end, duration is at most 70 minutes, both lie within the preceding 30 days, and end is not in the future |
+
+Example request shape, not a live acceptance result:
+
+```http
+GET /api/utilities/utility-demo-001/iq/read?configurationVersion=1&assetIds=tank-01&sourceFamilies=process,audit,health,windows,linux,firewall,vpn&windowStart=2026-12-14T18:00:00Z&windowEnd=2026-12-14T18:15:00Z
+Authorization: Bearer <delegated-reader-access-token>
+```
+
+Use the required investigation window rather than copying these example
+timestamps. URL-encode parameters, particularly the `+` in a `+00:00` offset.
+Polling cadence is deliberately not a query parameter: a future scheduler owns
+when to call; the read window controls which observations are requested.
+
+## Source families
+
+| Selection | Reader and boundary |
+|---|---|
+| `process` | Existing simulated PLC register snapshots in `TargetEvidence_CL`, selected utility only |
+| `audit` | Existing HMI action/login audit in `TargetEvidence_CL`, not independent equipment readback |
+| `health` | Existing HMI audit cursor and edge collection-error records in `TargetEvidence_CL`, not complete host/service health |
+| `windows` | Selected Security event IDs in `Event`, exact configured owned Windows VM generation |
+| `linux` | Existing selected authentication/security/service records in `Syslog`, exact configured owned Linux VM generations |
+| `firewall` | Existing allowed diagnostic categories in `AzureDiagnostics`, owned site firewall only |
+| `vpn` | Existing allowed diagnostic categories in `AzureDiagnostics`, owned site/cloud VPN gateways only |
+| `sentinel` | Explicitly `not-configured`: no native Sentinel incident adapter is connected |
+| `defender` | Explicitly `not-configured`: no Defender-native finding adapter is connected |
+
+Only requested connected families are queried, at most four concurrently.
+Each uses the same absolute observation window and a single ingestion cutoff
+captured before the read. Late-ingested history can therefore be returned when
+its observation lies in the requested window and ingestion precedes the
+retrieval cutoff. The existing private historical reader scans at most 30 days,
+returns at most 250 records per family and does not follow public fallbacks.
+Actual retention, collection coverage and permissions can be narrower.
+
+Every returned source envelope and record is revalidated against the admitted
+utility, workspace, family, exact owned source, time bounds, original payload
+contract and provenance. Invalid or duplicate citations discard that entire
+family with a visible source error; valid other families are retained.
+If the same source citation conflicts across families, both implicated
+families are discarded rather than arbitrarily trusting whichever arrived first.
+
+## Response contract, schema version 1
+
+| Field | Meaning |
+|---|---|
+| `tool`, `readId`, `retrievedAt`, `request` | `utility-iq.read`, per-read correlation ID, UTC retrieval cutoff and canonical admitted selection |
+| `utilityId`, `workspaceId` | Server-bound utility and workspace, not caller-selected resource access |
+| `configuration` | Pinned version/hash, publication time and approval mode, selected assets/limits, freshness threshold and maintenance note; notification recipients are excluded |
+| `context` | Reviewed source version/hash and approval reference, effective-from time, selected entities, relationships with both endpoints selected, and valid tag mappings |
+| `knowledge`, `knowledgeStatus` | The published configuration's exact approved procedure references and available content/provenance; missing or unapproved documents have no substitute content |
+| `evidence` | Requested families keyed to their original normalized records, including observation/ingestion times and workspace/table/record references |
+| `observations` | Selected asset/tag/unit/value projections using reviewed mappings, with stable reading IDs and original source citations; pre-context-validity readings are not promoted |
+| `coverage` | Per-source status, returned count or null on failure, conservative truncation indicator, latest observation/ingestion and age relative to retrieval and window end |
+| `gaps`, `sourceErrors` | Missing mappings, missing/stale records, context validity, truncation, unavailable/unapproved procedures, unavailable/unauthorized sources and unconnected adapters |
+| `status` | `available` or `partial`, never a healthy/no-concern/incident assessment |
+| `association`, `limitations` | Explicit scope and interpretation limits |
+| `contentSha256` | SHA-256 of compact, sorted-key, ASCII-escaped JSON excluding this field; a package fingerprint, not a signature or source-authenticity proof |
+
+Configuration and context hashes identify their full approved sources, not a
+new approval for their selected-asset projections. Explicit configuration
+selection does not prove that the version is currently active or was effective
+during the historical window.
+Both configuration and context retain `activeVersionVerified=false`.
+
+Asset selection limits governed context and mapped readings. Raw process
+snapshots retain their original payload for citation; audit/health/security
+records are utility-wide contextual evidence. These records are **not claimed
+to be physically mapped to each selected asset**, and no causal cyber link is
+inferred. Procedure documents are utility-scoped approved knowledge, not an
+incident-specific action authorization.
+
+`records-returned` never means complete history. Empty queries are
+`no-records-in-window`, not proof of no activity. A full 250-record family is
+conservatively marked truncated even if a source omits that warning. Process
+staleness at the requested window end is distinct from source freshness at
+retrieval; older historical observations are not presented as current state.
+The response never claims verified complete history or native Defender/Entra
+identity/MFA correlation.
+
+## HTTP outcomes and failure handling
+
+| Status | Meaning |
+|---|---|
+| 200 | Package returned; inspect `status`, `gaps` and `coverage`. Empty, stale or truncated sources can still make it partial. |
+| 400 | Invalid or unbounded selection; malformed requests do not read backends |
+| 401 / 403 | Failed existing identity/role/scope or origin/utility authorization |
+| 404 | An asset is absent from the selected published configuration |
+| 405 | Write methods are not admitted |
+| 409 | Requested published configuration version is unavailable; no draft/latest fallback |
+| 413 | Package exceeds 1,000,000 serialized JSON bytes; narrow the window/assets/sources, rather than silently dropping content |
+| 503 | Reader, reviewed context or source unavailable/invalid. Source-level failures return the partial package with `sourceErrors`; context-binding failures return an error without querying telemetry. |
+
+Responses have `Cache-Control: no-store`. No read packet or telemetry copy is
+persisted to Cosmos by this operation. Existing asset, monitoring-context,
+security and case-draft routes retain their contracts. This increment does not
+alter the Monitoring decision contract, historical workflow, notification
+trigger, native adapters, case-history retrieval or live deployment state.
+
+Focused offline coverage is in `tests/test_iq_read.py`, with existing
+monitoring-context, authorization and evidence-reader regression tests.

@@ -68,12 +68,13 @@ class EntraReader:
 
 
 def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None, monitoring_provider=None,
-               monitoring_runtime=None):
+               monitoring_runtime=None, iq_read_provider=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
     app.config["MONITORING_CONTEXT_PROVIDER"] = monitoring_provider
     app.config["MONITORING_RUNTIME"] = monitoring_runtime
+    app.config["IQ_READ_PROVIDER"] = iq_read_provider
 
     @app.before_request
     def boundary():
@@ -183,6 +184,49 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             LOG.exception("Persisted monitoring signals are unavailable; no healthy empty-state fallback")
             abort(503, "Signals unavailable. No claim about utility health or complete monitoring coverage.")
         return jsonify(body)
+
+    @app.get("/api/utilities/<utility>/iq/read")
+    def iq_read(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned evidence scope")
+        if (set(request.args) != {"configurationVersion", "assetIds", "sourceFamilies", "windowStart", "windowEnd"}
+                or any(len(request.args.getlist(key)) != 1 for key in request.args)
+                or not re.fullmatch(r"[1-9][0-9]{0,9}", request.args["configurationVersion"])):
+            abort(400, "One explicit configurationVersion, assetIds, sourceFamilies, windowStart and windowEnd required")
+        from .configuration_cosmos import ConfigurationUnavailable
+        from .iq_read import IQReadCapacityError, IQReadRequestError, MAX_RESPONSE_BYTES, read_request
+        from .monitoring_context import PublishedConfigurationRequired
+        selected_version = int(request.args["configurationVersion"])
+        assets, families = request.args["assetIds"].split(","), request.args["sourceFamilies"].split(",")
+        start, end = request.args["windowStart"], request.args["windowEnd"]
+        try:
+            selection = read_request(utility, selected_version, assets, families, start, end, datetime.now(timezone.utc))
+        except IQReadRequestError as error:
+            abort(400, str(error))
+        source = app.config["IQ_READ_PROVIDER"]
+        if source is None:
+            abort(503, "Unified IQ reader is not configured; no sample or draft fallback")
+        try:
+            body = source.read(utility, selected_version, assets, families, start, end)
+            if (body["utilityId"] != utility or body["workspaceId"] != settings.workspace
+                    or body["request"] != selection or body["context"]["approvalVerified"] is not True):
+                raise ContextUnavailable("Unified IQ package differs from the authorized request")
+            result = jsonify(body)
+            if len(result.get_data()) > MAX_RESPONSE_BYTES:
+                raise IQReadCapacityError("Unified IQ response exceeds 1,000,000 bytes; narrow the window/assets/sources")
+        except IQReadRequestError as error:
+            abort(400, str(error))
+        except IQReadCapacityError as error:
+            LOG.warning("Unified IQ read exceeds the response capacity; no truncated fallback")
+            abort(413, str(error))
+        except PublishedConfigurationRequired as error:
+            abort(409, str(error))
+        except AssetNotFound as error:
+            abort(404, str(error))
+        except (ConfigurationUnavailable, ContextUnavailable, AzureError, ValueError, TypeError, KeyError):
+            LOG.exception("Unified IQ read unavailable or invalid; no substituted evidence")
+            abort(503, "Unified IQ package unavailable or invalid; no sample, draft or healthy fallback")
+        return result, 503 if body["sourceErrors"] else 200
 
     @app.get("/api/utilities/<utility>/iq/monitoring-context")
     def monitoring_context(utility):
@@ -428,6 +472,9 @@ def from_environment():
             app.config["MONITORING_CONTEXT_PROVIDER"] = MonitoringContext(
                 UTILITY, settings.workspace, store, iq_provider.context_source, provider,
                 reviews=reviews, knowledge=knowledge_source)
+            from .iq_read import UnifiedIQReader
+            app.config["IQ_READ_PROVIDER"] = UnifiedIQReader(
+                app.config["MONITORING_CONTEXT_PROVIDER"], provider)
         admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
                                  cloud_publication=publishing, base_path="/administration", procedures=procedures,
                                  cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))

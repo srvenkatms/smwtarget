@@ -14,12 +14,62 @@ from . import security_evidence
 HOST = "api.loganalytics.azure.com"
 SCOPE = "https://api.loganalytics.io/.default"
 LOG = logging.getLogger(__name__)
+HISTORICAL_KINDS = {
+    "process": {"process"}, "audit": {"hmi-audit"}, "health": {"hmi-health", "collection-error"},
+    "windows": {"windows-event"}, "linux": {"syslog"},
+    "firewall": {"firewall-diagnostic"}, "vpn": {"vpn-diagnostic"},
+}
 
 
 class SourceUnavailable(RuntimeError):
     def __init__(self, message, *, status_code=None):
         super().__init__(message)
         self.status_code = status_code
+
+
+def checked_historical_window(source, utility, workspace, family, start, end, retrieved_at):
+    """Revalidate citations at a consumer boundary, including injected source adapters."""
+    first, last, as_of = utc(start), utc(end), utc(retrieved_at)
+    if (utility != UTILITY or family not in HISTORICAL_KINDS
+            or not as_of - timedelta(days=30) <= first < last <= as_of
+            or last - first > timedelta(minutes=70)
+            or source["utilityId"] != utility or source["workspaceId"] != workspace
+            or source["family"] != family or source["windowStart"] != start
+            or source["windowEnd"] != end or source["retrievedAt"] != retrieved_at
+            or type(source["truncated"]) is not bool
+            or not isinstance(source["records"], list) or len(source["records"]) > 250):
+        raise SourceUnavailable("Historical evidence envelope differs from the admitted request")
+    checked, seen = [], set()
+    custom = {"process": "plant", "hmi-audit": "hmi", "hmi-health": "hmi", "collection-error": "edge"}
+    for record in source["records"]:
+        kind = record["kind"]
+        if (kind not in HISTORICAL_KINDS[family]
+                or not first <= utc(record["observedAt"]) <= last
+                or not utc(record["observedAt"]) <= utc(record["ingestedAt"]) <= as_of):
+            raise SourceUnavailable("Historical evidence family/window differs")
+        if family in ("process", "audit", "health"):
+            if not isinstance(record["eventId"], str) or str(uuid.UUID(record["eventId"])) != record["eventId"]:
+                raise SourceUnavailable("Canonical custom evidence reference required")
+            name, resource = custom[kind], ""
+            normalizer = normalize
+        else:
+            resource = record["sourceAssetId"]
+            resources = VM_IDS if family in ("windows", "linux") else security_evidence.RESOURCES
+            name = next((name for name, value in resources.items()
+                         if isinstance(resource, str) and value.casefold() == resource.casefold()), "unowned")
+            normalizer = lambda row, scope, now: security_evidence.normalize(row, scope, now, family)
+        rebuilt = normalizer([
+            record["eventId"], record["observedAt"], record["ingestedAt"], name, kind,
+            json.dumps(record["payload"], allow_nan=False), resource,
+        ], workspace, as_of)
+        if record != rebuilt:
+            raise SourceUnavailable("Historical evidence content or provenance differs from its source contract")
+        key = tuple(rebuilt["provenance"][key] for key in ("workspaceId", "table", "recordId"))
+        if key in seen:
+            raise SourceUnavailable("Duplicate historical evidence reference")
+        seen.add(key)
+        checked.append(rebuilt)
+    return sorted(checked, key=lambda record: (utc(record["observedAt"]), record["eventId"]))
 
 
 class PrivateConnection(http.client.HTTPSConnection):

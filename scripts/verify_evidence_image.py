@@ -64,6 +64,13 @@ test_files = [str(path) for path in Path("/app").rglob("*.py")
 if test_files:
     raise RuntimeError("Application test files must not ship in the runtime image: " + ", ".join(test_files))
 
+from target.evidence_api import from_environment
+configured = from_environment()
+assert "/api/utilities/<utility>/iq/read" in {rule.rule for rule in configured.url_map.iter_rules()}
+assert configured.config["IQ_READ_PROVIDER"] is not None
+assert not configured.config["MONITORING_RUNTIME"].enabled
+del configured
+
 host = os.environ["EVIDENCE_PORTAL_ORIGIN"].removeprefix("https://")
 started = time.monotonic()
 with tempfile.TemporaryFile(mode="w+") as logs:
@@ -92,6 +99,7 @@ with tempfile.TemporaryFile(mode="w+") as logs:
             ("/", {"Host": "untrusted.invalid", "X-Forwarded-Host": host, "X-Forwarded-Proto": "https"}, 403),
             ("/api/utilities/utility-demo-001/evidence", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
             ("/api/utilities/utility-demo-001/signals?windowMinutes=15", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
+            ("/api/utilities/utility-demo-001/iq/read", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
         ]:
             connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
             connection.request("GET", path, headers=headers)

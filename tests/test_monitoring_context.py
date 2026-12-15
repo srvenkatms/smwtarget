@@ -281,6 +281,8 @@ def test_runtime_enablement_is_explicit_and_never_uses_configuration_grants_as_e
     app = evidence_api.from_environment()
     source = app.config["MONITORING_CONTEXT_PROVIDER"]
     assert isinstance(source, MonitoringContext)
+    from target.iq_read import UnifiedIQReader
+    assert isinstance(app.config["IQ_READ_PROVIDER"], UnifiedIQReader)
     assert source.reviews == {} and source.knowledge is None
     monkeypatch.setenv("EVIDENCE_MONITORING_CONTEXT_ENABLED", "false")
     monkeypatch.setenv("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "{}")
