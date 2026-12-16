@@ -3,8 +3,11 @@ import json
 import logging
 import sqlite3
 import base64
+import hashlib
+from pathlib import Path
+import re
 
-from flask import Flask, abort, g, jsonify, render_template, request
+from flask import Flask, abort, g, jsonify, make_response, render_template, request
 import jwt
 
 from .case_handoff import unique_fields
@@ -99,10 +102,11 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         response.headers.update({
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer", "Strict-Transport-Security": "max-age=31536000",
-            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
-                "connect-src 'self' https://login.microsoftonline.com; img-src 'self'; "
-                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         })
+        response.headers.setdefault(
+            "Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "connect-src 'self' https://login.microsoftonline.com; img-src 'self'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         return response
 
     def denied(error):
@@ -157,6 +161,23 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                                    for utilities in grants.values() for permissions in utilities.values()),
                                context_tags=[(tag, kind, MAP[tag], METRICS[tag][0], SCALE)
                                              for tag, kind in TAG_TYPES.items()])
+
+    @app.get("/simulation")
+    def simulation():
+        path = Path(__file__).resolve().parents[2] / "docs" / "simulations" / "data-decision-simulation.html"
+        content = path.read_text(encoding="utf-8")
+        sources = {
+            tag: " ".join(
+                "'sha256-" + base64.b64encode(hashlib.sha256(block.encode("utf-8")).digest()).decode() + "'"
+                for block in re.findall(fr"<{tag}>(.*?)</{tag}>", content, re.DOTALL)
+            ) for tag in ("script", "style")
+        }
+        response = make_response(content)
+        response.headers["Content-Security-Policy"] = (
+            f"default-src 'none'; script-src {sources['script']}; style-src {sources['style']}; "
+            "connect-src 'none'; img-src data:; frame-ancestors 'none'; base-uri 'none'; "
+            "form-action 'none'; object-src 'none'")
+        return response
 
     @app.get("/admin-config")
     def config():

@@ -1,8 +1,11 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
+import base64
+import hashlib
 import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -296,6 +299,41 @@ def test_admin_ui_is_explicit_about_development_scope(administration):
     config = client.get("/admin-config", base_url=settings().origin)
     assert config.json["scope"].endswith("/Configuration.Manage")
     assert config.json["runtimeActivation"] == "not-connected"
+
+
+def test_setup_links_to_self_contained_simulation_with_hash_limited_scripts(administration):
+    client, _, store = administration
+    page = client.get("/", base_url=settings().origin)
+    assert b'href="/simulation" target="_blank" rel="noopener noreferrer"' in page.data
+    response = client.get("/simulation", base_url=settings().origin)
+    source = (Path(__file__).resolve().parents[1] / "docs" / "simulations"
+              / "data-decision-simulation.html").read_text(encoding="utf-8")
+    assert response.status_code == 200 and response.mimetype == "text/html"
+    assert response.data.decode("utf-8") == source
+    policy = response.headers["Content-Security-Policy"]
+    assert "connect-src 'none'" in policy and "'unsafe-inline'" not in policy
+    assert "frame-ancestors 'none'" in policy
+    for tag in ("script", "style"):
+        blocks = re.findall(fr"<{tag}>(.*?)</{tag}>", source, re.DOTALL)
+        assert blocks
+        for block in blocks:
+            digest = base64.b64encode(hashlib.sha256(block.encode("utf-8")).digest()).decode()
+            assert "'sha256-" + digest + "'" in policy
+    assert ' style="' not in source
+    with pytest.raises(KeyError, match="not registered"):
+        store.read("utility-01")
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "script-src 'self'" in page.headers["Content-Security-Policy"]
+
+
+@pytest.mark.parametrize("base_url,headers", [
+    ("http://portal.platform.swutgt.internal", {}),
+    ("https://untrusted.invalid", {}),
+    ("https://portal.platform.swutgt.internal", {"Origin": "https://untrusted.invalid"}),
+])
+def test_simulation_keeps_setup_origin_boundary(administration, base_url, headers):
+    client, _, _ = administration
+    assert client.get("/simulation", base_url=base_url, headers=headers).status_code == 403
 
 
 def test_storage_failure_is_not_an_empty_utility(administration, monkeypatch):

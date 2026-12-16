@@ -53,6 +53,7 @@
     .edge { stroke: #bccbd8; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
     .edge.visited { stroke: #4087bc; stroke-width: 3; }
     .edge-label { font-size: 14px; fill: #587287; }
+    .edge-label.concern-label { font-size: 12px; }
     .token { fill: #087cd3; stroke: white; stroke-width: 2; filter: drop-shadow(0 1px 3px #387ba9); }
     .parallel-label { font-size: 13px; fill: #9a680e; font-weight: 650; }
     .map-note { padding: 0 17px 15px; color: #647b8f; font-size: 12px; line-height: 1.5; }
@@ -87,7 +88,7 @@
 </head>
 <body data-run-state="ready">
   <header>
-    <span class="badge">LOCAL DESIGN SIMULATION / NO AZURE CONNECTION</span>
+    <span class="badge">DESIGN SIMULATION / NO LIVE DATA OR CONTROL</span>
     <h1>Follow the evidence. See the decisions.</h1>
     <p>Watch synthetic records move through the proposed utility workflow. Pause, advance one step, inspect the evidence, and see when cases and notifications change.</p>
   </header>
@@ -145,7 +146,7 @@
             <path id="e-update" class="edge" d="M590 850 H615 V730 H640"/>
             <path id="e-normal" class="edge" d="M1065 570 V650"/>
             <path id="e-gap" class="edge" d="M1190 512 H1215 V875 H1190"/>
-            <text x="894" y="497" class="edge-label" style="font-size:12px">Concern</text>
+            <text x="894" y="497" class="edge-label concern-label">Concern</text>
             <text x="1078" y="613" class="edge-label">No concern</text>
             <text x="1092" y="799" class="edge-label">Insufficient</text>
             <text x="644" y="623" class="parallel-label">PARALLEL HANDOFF + QUEUE</text>

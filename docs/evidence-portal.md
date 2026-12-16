@@ -54,6 +54,21 @@ adds durable rolling-window deduplication, bounded late-arrival reconsideration,
 and explicit start/stop and separate email flags. It is not part of deployed
 revision 35, and the example configuration starts paused.
 
+## Setup simulation
+
+Setup (`/administration/`) links to **Interactive simulation** at
+`/administration/simulation`, opening in a separate tab. The image packages the
+same self-contained HTML from `docs/simulations/data-decision-simulation.html`;
+there is no separate website, hosting resource or runtime feature flag.
+
+The route retains Setup's reviewed HTTPS-origin and same-origin boundary.
+Like the existing Setup shell, it contains no utility-specific records; live
+configuration APIs still require their existing delegated authorization.
+The simulation runs entirely in the browser with synthetic records, no live
+queries, notifications or equipment commands. Its response permits only the
+packaged inline script/style hashes and blocks outbound connections. Setup's
+other pages retain their existing content-security policy.
+
 ## Workspace navigation and cards
 
 The light workspace uses an icon-and-label left navigation, grouped into

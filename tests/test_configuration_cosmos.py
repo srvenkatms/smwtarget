@@ -361,6 +361,11 @@ def test_mounted_cloud_ui_preserves_reader_and_separates_signed_write_authority(
     page = client.get("/", base_url=origin)
     assert page.status_code == 200 and b'href="/administration/"' in page.data
     assert client.get("/administration/static/utility_admin.js", base_url=origin).status_code == 200
+    setup = client.get("/administration/", base_url=origin)
+    assert b'href="/administration/simulation"' in setup.data
+    simulation = client.get("/administration/simulation", base_url=origin)
+    assert simulation.status_code == 200 and b"NO LIVE DATA OR CONTROL" in simulation.data
+    assert "connect-src 'none'" in simulation.headers["Content-Security-Policy"]
     config = client.get("/administration/admin-config", base_url=origin).json
     assert config["basePath"] == "/administration" and config["publicationScope"] == "cloud-draft"
     path = "/administration/api/configuration/utilities/utility-01/create"

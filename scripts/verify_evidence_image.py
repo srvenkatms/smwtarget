@@ -95,6 +95,19 @@ with tempfile.TemporaryFile(mode="w+") as logs:
                     raise RuntimeError("Cloud listener startup exceeded 60 seconds")
                 time.sleep(.25)
         assert b"process" in body.lower()
+        for path, expected in [
+            ("/administration/", b'href="/administration/simulation"'),
+            ("/administration/simulation", b"NO LIVE DATA OR CONTROL"),
+        ]:
+            connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+            connection.request("GET", path, headers={"Host": host, "X-Forwarded-Proto": "https"})
+            reply = connection.getresponse()
+            content = reply.read()
+            assert reply.status == 200 and expected in content, (path, reply.status)
+            if path.endswith("/simulation"):
+                policy = reply.getheader("Content-Security-Policy")
+                assert "connect-src 'none'" in policy and "'unsafe-inline'" not in policy
+            connection.close()
         for path, headers, expected in [
             ("/", {"Host": host}, 403),
             ("/", {"Host": host, "X-Forwarded-Proto": "https,http"}, 403),
