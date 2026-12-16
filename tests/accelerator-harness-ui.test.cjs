@@ -130,7 +130,7 @@ test("a rejected upload displays a stopped run, not successful ingestion or an a
   assert.equal(ui.timers.length, 0);
 });
 
-test("occupied-window readiness block shows retry guidance and no pending assessment or automatic retry", async () => {
+test("historical readiness block explains the removed restriction without replaying it", async () => {
   const receipt = {
     runId: "blocked-run", stage: "blocked-readiness", passed: null,
     readiness: {
@@ -141,8 +141,8 @@ test("occupied-window readiness block shows retry guidance and no pending assess
   };
   const ui = harness([receipt]);
   await ui.node("show-result").click();
-  assert.match(ui.node("actual-status").textContent, /Blocked before generation/);
-  assert.match(ui.node("actual-status").textContent, /2026-12-16 19:52:16.000 UTC/);
+  assert.match(ui.node("actual-status").textContent, /Historical attempt blocked/);
+  assert.match(ui.node("actual-status").textContent, /empty-window restriction has been removed/);
   assert.match(ui.node("actual-readable-panel").textContent, /not evaluated \(readiness blocked\)/);
   assert.match(ui.node("actual-readable-panel").textContent, /No upload attempted/);
   assert.match(ui.node("actual-readable-panel").textContent, /Model invocation performed: No/);
@@ -150,7 +150,7 @@ test("occupied-window readiness block shows retry guidance and no pending assess
     assert.equal(ui.node(id).label.textContent, "Not run: blocked before generation");
   }
   assert.equal(ui.node("sources").label.textContent, "Blocked: earlier evidence in lookback");
-  assert.match(ui.node("finding").textContent, /Generate test data rechecks readiness/);
+  assert.match(ui.node("finding").textContent, /Generate test data starts a fresh attempt/);
   assert.equal(ui.node("generate").disabled, false);
   assert.equal(ui.requests.length, 1);
   assert.equal(ui.timers.length, 0);
@@ -441,10 +441,40 @@ test("gap scenario submits health-only selection and shows an evidence gate, nev
   assert.match(ui.node("actual-readable-panel").textContent, /production evidence gate.*without calling the model/);
   assert.match(ui.node("actual-readable-panel").textContent, /Model invocation performed: No/);
   assert.equal(ui.node("gap").label.textContent, "Actual insufficient-evidence; not a healthy verdict");
-  assert.equal(ui.node("normal").label.textContent, "Not selected: plant readings missing");
+  assert.equal(ui.node("normal").label.textContent, "Not selected by actual assessment");
   assert.equal(ui.node("scenario").disabled, false);
   ui.node("scenario").value = "normal";
   ui.node("scenario").dispatchEvent({type: "change"});
   assert.equal(ui.requests.length, 3);
   assert.equal(ui.node("finding").textContent, "Plant readings are required.");
+});
+
+test("health-only runs show existing plant context and the actual decision rather than forcing insufficient evidence", async () => {
+  const ui = harness([{
+    runId: "context-run", scenario: "gap", stage: "completed", passed: null,
+    plan: {records: [{Kind: "hmi-health"}, {Kind: "hmi-health"}, {Kind: "hmi-health"}]},
+    assessment: {
+      modelInvocationPerformed: true,
+      expectation: {status: "context-dependent", reason: "Existing plant readings are present."},
+      evidenceContext: {generatedProcessRecords: 0, generatedHealthRecords: 3, existingProcessRecords: 3,
+        existingHealthRecords: 6, assessedProcessRecords: 3, assessedHealthRecords: 9},
+      result: {outcome: "no-concern", summary: "Existing plant readings support this result.", gaps: [], evidenceIds: []},
+      iq: {status: "available", evidence: {health: [
+        ...Array.from({length: 3}, () => ({freshness: "fresh"})),
+        ...Array.from({length: 6}, () => ({freshness: "stale"}))
+      ]}}
+    }
+  }]);
+  await ui.node("show-result").click();
+  const summary = ui.node("actual-readable-panel").textContent;
+  assert.match(summary, /context-dependent \(existing plant readings present\)/);
+  assert.match(summary, /New batch: 0 plant and 3 health/);
+  assert.match(summary, /Existing returned context: 3 plant and 6 health/);
+  assert.match(summary, /Health freshness: 3 fresh; 6 stale/);
+  assert.match(summary, /Model invocation performed: Yes/);
+  assert.doesNotMatch(summary, /Expectation: passed|Expectation: not met/);
+  assert.equal(ui.node("normal").label.textContent, "Actual validated no-concern");
+  assert.equal(ui.node("gap").label.textContent, "Not selected by actual assessment");
+  assert.equal(ui.node("generate").disabled, false);
+  assert.equal(ui.requests.length, 1);
 });

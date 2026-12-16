@@ -16,10 +16,10 @@ from target.plant import step
 from test_evidence import WORKSPACE
 from test_utility_configuration import configuration
 from tools.accelerator_test.scenarios import fixture, normal_operation, validate_records, UTILITY
-from tools.accelerator_test.installed_probe import verify_evidence
+from tools.accelerator_test.installed_probe import outcome_expectation, verify_evidence
 from tools.accelerator_test.server import Runs, create_app
 from tools.accelerator_test import server
-from tools.accelerator_test.cloud import Cloud as AzureCloud, IsolationWindowOccupied, require_empty_window
+from tools.accelerator_test.cloud import Cloud as AzureCloud
 
 NOW = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
@@ -131,31 +131,6 @@ def test_stale_generated_data_is_rejected_before_any_ingestion_connection():
         credential.upload(old)
 
 
-@pytest.mark.parametrize("families", [("process",), ("health",), ("process", "health")])
-def test_occupied_lookback_reports_latest_expiry_without_deleting_or_admitting_records(families):
-    windows = {family: {"records": [], "truncated": False} for family in ("process", "health")}
-    for index, family in enumerate(families):
-        windows[family]["records"] = [{"observedAt": (NOW - timedelta(minutes=5 - index)).isoformat()}]
-    original = deepcopy(windows)
-    with pytest.raises(IsolationWindowOccupied) as caught:
-        require_empty_window(windows, NOW, 15)
-    details = caught.value.details
-    expected = NOW + timedelta(minutes=10 + len(families) - 1, seconds=1)
-    assert details["retryAfter"] == expected.isoformat()
-    assert details["lookbackMinutes"] == 15
-    assert {item["source"] for item in details["sources"]} == set(families)
-    assert details["checkedAt"] == NOW.isoformat() and windows == original
-
-
-def test_empty_window_is_admitted_but_truncated_window_has_no_promised_retry_time():
-    empty = {"records": [], "truncated": False}
-    require_empty_window({"process": empty, "health": empty}, NOW, 15)
-    with pytest.raises(IsolationWindowOccupied) as caught:
-        require_empty_window({"health": {"records": [], "truncated": True}}, NOW, 15)
-    assert caught.value.details["retryAfter"] is None
-    assert caught.value.details["sources"][0]["truncated"] is True
-
-
 class Cloud:
     def __init__(self, *, ingest=True, fail_upload=False, passed=True):
         self.uploads, self.assessments = [], []
@@ -196,22 +171,13 @@ def test_run_uses_observed_results_and_persists_receipt(tmp_path):
     assert stages.index("ingestion-verified") < stages.index("assessment-submitted")
 
 
-def test_readiness_block_is_terminal_not_an_assessment_failure_and_never_automatically_retried(tmp_path, monkeypatch):
+def test_context_dependent_assessment_completes_without_claiming_scenario_pass_or_failure(tmp_path):
     cloud = Cloud()
-    cloud.inspect = lambda: require_empty_window(
-        {"health": {"records": [{"observedAt": NOW.isoformat()}], "truncated": False}}, NOW, 15)
-    runs = run_inline(tmp_path, cloud)
-    result = runs.read()
-    assert result["stage"] == "blocked-readiness" and result["passed"] is None
-    assert "plan" not in result and "assessment" not in result and "error" not in result
-    assert cloud.uploads == cloud.assessments == []
-    restored = Runs(cloud, tmp_path, wait_seconds=0)
-    assert restored.read() == result and not restored.read().get("interrupted")
-    assert cloud.uploads == cloud.assessments == []
-    cloud.inspect = lambda: {"configurationVersion": 2, "policy": configuration(UTILITY)}
-    monkeypatch.setattr(server.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
-    restored.start(RUN)
-    assert restored.read()["runId"] != RUN and restored.read()["stage"] == "completed"
+    cloud.assess = lambda plan: cloud.assessments.append(plan) or {
+        "passed": None, "expectation": {"status": "context-dependent"}, "result": {"outcome": "no-concern"}}
+    result = run_inline(tmp_path, cloud).read()
+    assert result["stage"] == "completed" and result["passed"] is None
+    assert Runs(cloud, tmp_path).read() == result
     assert len(cloud.uploads) == len(cloud.assessments) == 1
 
 
@@ -446,11 +412,11 @@ def test_health_only_scenario_exercises_real_production_gap_guard_without_model_
     assert gaps and all(gap["code"] == "reading-missing" for gap in gaps)
 
 
-@pytest.mark.parametrize("damage", ["unexpected-process", "missing-health", "wrong-health-id", "stale-health",
-                                   "source-error", "truncation", "extra-iq-gap"])
-def test_gap_test_cannot_pass_for_a_different_or_unverified_evidence_failure(damage):
+@pytest.mark.parametrize("damage", ["inconsistent-process-coverage", "missing-health", "wrong-health-id",
+                                   "stale-health", "source-error", "truncation"])
+def test_current_batch_integrity_and_query_failures_remain_explicit(damage):
     request, joined, package = gap_context()
-    if damage == "unexpected-process":
+    if damage == "inconsistent-process-coverage":
         joined["evaluation"]["observations"] = [{"provenance": {"recordId": "foreign"}}]
     elif damage == "missing-health":
         package["evidence"]["health"] = []
@@ -462,10 +428,48 @@ def test_gap_test_cannot_pass_for_a_different_or_unverified_evidence_failure(dam
         package["sourceErrors"] = ["process-unavailable"]
     elif damage == "truncation":
         package["coverage"][0]["truncated"] = True
-    else:
-        package["gaps"].append({"source": "health", "code": "collection-error-in-window"})
     with pytest.raises(RuntimeError):
         verify_evidence(request, joined, package)
+
+
+def test_existing_health_records_and_their_coverage_gaps_remain_available_to_iq():
+    request, joined, package = gap_context()
+    package["evidence"]["health"].append({
+        "eventId": str(uuid.uuid4()), "kind": "collection-error", "freshness": "stale", "delivery": "timely"})
+    package["gaps"].append({"source": "health", "code": "collection-error-in-window"})
+    package["coverage"][1]["returnedRecords"] = 4
+    original = deepcopy(package)
+    gaps = verify_evidence(request, joined, package)
+    assert gaps and all(gap["code"] == "reading-missing" for gap in gaps)
+    assert package == original and len(package["evidence"]["health"]) == 4
+
+
+def test_health_only_generation_does_not_hide_existing_plant_readings_or_force_the_no_model_path():
+    from target.monitoring_foundry import FoundryAssessor
+    from test_monitoring_context import sources
+
+    request, _, package = gap_context()
+    joined = sources()[0].read(UTILITY, 1)
+    ids = {row["provenance"]["recordId"] for row in joined["evaluation"]["observations"]}
+    package.update(status="available", gaps=[])
+    package["evidence"]["process"] = [{"eventId": event_id} for event_id in ids]
+    package["observations"] = deepcopy(joined["evaluation"]["observations"])
+    package["coverage"][0].update(status="records-returned", returnedRecords=len(ids))
+    assert verify_evidence(request, joined, package) == []
+    assert outcome_expectation("gap", joined["evaluation"], {"outcome": "no-concern"})["status"] == "context-dependent"
+    model = FoundryAssessor("https://ai-swutgt-fixture.services.ai.azure.com/api/projects/target-monitoring",
+                           None, agent_version="4", workspace=WORKSPACE)
+    calls = []
+
+    def invoke(payload):
+        calls.append(json.loads(payload))
+        raise RuntimeError("unit-test-model-path-reached")
+
+    model._invoke = invoke
+    with pytest.raises(RuntimeError, match="unit-test-model-path-reached"):
+        model.evaluate(joined)
+    assert len(calls) == 1
+    assert json.loads(calls[0]["input"][0]["content"])["evaluation"]["observations"] == joined["evaluation"]["observations"]
 
 
 def test_normal_probe_still_requires_complete_process_and_health_context():

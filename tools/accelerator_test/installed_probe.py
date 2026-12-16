@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def verify_evidence(request, joined, package):
-    """Admit only the selected real evidence condition, never a substituted answer."""
+    """Verify new records without filtering existing evidence out of the real IQ context."""
     from target.monitoring_contract import evidence_gaps
 
     scenario = request["scenario"]
@@ -13,36 +13,34 @@ def verify_evidence(request, joined, package):
     policy, evaluation = joined["configuration"]["configuration"], joined["evaluation"]
     expected = set(request["processEventIds"])
     observed = {item["provenance"]["recordId"] for item in evaluation["observations"]}
-    if (len(expected) != (3 if scenario == "normal" else 0) or observed != expected
-            or joined["coverage"]["returnedProcessRecords"] != len(expected)):
-        raise RuntimeError("Assessment window differs from this run's required process records")
+    iq_process = {record["eventId"] for record in package["evidence"]["process"]}
+    if (len(expected) != (3 if scenario == "normal" else 0) or not expected <= observed
+            or not expected <= iq_process or joined["coverage"]["returnedProcessRecords"] < len(observed)):
+        raise RuntimeError("This run's generated process records are missing from the actual assessment/IQ context")
     if (joined["mappingGaps"] or joined["sourceErrors"] or policy["monitoring"]["maintenanceNote"]
             or package["sourceErrors"] or any(source["truncated"] for source in package["coverage"])):
         raise RuntimeError("Unexpected mapping, source, maintenance or truncation gap")
     health = package["evidence"]["health"]
     health_ids = {record["eventId"] for record in health}
-    if (len(health) != 3 or len(health_ids) != 3 or health_ids != set(request["healthEventIds"])
+    expected_health = set(request["healthEventIds"])
+    generated_health = [record for record in health if record["eventId"] in expected_health]
+    if (len(expected_health) != 3 or len(health_ids) != len(health) or not expected_health <= health_ids
             or any(record["kind"] != "hmi-health" or record["freshness"] != "fresh"
-                   or record["delivery"] != "timely" for record in health)):
-        raise RuntimeError("This run's exact fresh HMI health records are required")
-    gaps = evidence_gaps(evaluation, policy)
-    if scenario == "normal":
-        if gaps or package["status"] != "available" or package["gaps"]:
-            raise RuntimeError("Actual process/IQ context is partial; no normal-operation pass")
-    else:
-        missing = {("reading-missing", asset["id"], limit["tag"])
-                   for asset in policy["assets"] for limit in asset["limits"]}
-        actual = {(gap["code"], gap["assetId"], gap["tag"]) for gap in gaps}
-        coverage = {source["source"]: source for source in package["coverage"]}
-        if (not missing or actual != missing or len(gaps) != len(missing)
-                or evaluation["observations"] or package["observations"] or package["evidence"]["process"]
-                or package["status"] != "partial"
-                or package["gaps"] != [{"source": "process", "code": "no-records-in-window"}]
-                or coverage["process"]["status"] != "no-records-in-window"
-                or coverage["process"]["returnedRecords"] != 0
-                or coverage["health"]["status"] != "records-returned"):
-            raise RuntimeError("Only missing plant readings with present HMI health are expected")
-    return gaps
+                   or record["delivery"] != "timely" for record in generated_health)):
+        raise RuntimeError("This run's three fresh HMI health records must be present in IQ")
+    return evidence_gaps(evaluation, policy)
+
+
+def outcome_expectation(scenario, evaluation, result):
+    expected = "insufficient-evidence" if scenario == "gap" else "no-concern"
+    if scenario == "gap" and evaluation["observations"]:
+        return {
+            "expectedOutcome": expected, "status": "context-dependent",
+            "reason": "No new plant readings were generated, but existing plant readings are in the assessment window. "
+                      "This is not an isolated missing-readings assertion; the actual evidence determines the outcome.",
+        }
+    return {"expectedOutcome": expected, "status": "met" if result["outcome"] == expected else "not-met",
+            "reason": "Compared the actual validated outcome with the generated scenario's expectation."}
 
 
 def execute(request):
@@ -105,22 +103,33 @@ def execute(request):
     package = reader.read(UTILITY, selected, assets, ["process", "health"],
                           evaluation["windowStart"], evaluation["windowEnd"])
     gaps = verify_evidence(request, joined, package)
-    missing = request["scenario"] == "gap"
+    model_invoked = not gaps and joined["context"]["approvalVerified"] is True
     result = runtime.assessor.evaluate(joined)
+    if result["gaps"] != gaps:
+        raise RuntimeError("Actual result did not preserve the production-derived evidence gaps")
+    expectation = outcome_expectation(request["scenario"], evaluation, result)
     after = fingerprints()
     if before != after:
         raise RuntimeError("Diagnostic assessment unexpectedly changed persisted configuration/workflow state")
     return {
         "runId": request["runId"], "result": result,
-        "passed": result["outcome"] == ("insufficient-evidence" if missing else "no-concern")
-                  and result["gaps"] == gaps,
+        "passed": None if expectation["status"] == "context-dependent" else expectation["status"] == "met",
+        "expectation": expectation,
         "configurationVersion": selected, "configurationSha256": request["configurationSha256"],
         "agentVersion": runtime.assessor.agent_version, "sourceHashes": installed,
         "evaluation": evaluation, "iq": package,
         "before": before, "after": after, "workflowRecordsUnchanged": True,
-        "assessmentMode": ("Installed FoundryAssessor.evaluate; production missing-evidence gate; no Foundry model call"
-                           if missing else "Installed FoundryAssessor.evaluate; scheduler and case workflow not exercised"),
-        "modelInvocationPerformed": not missing,
+        "assessmentMode": ("Installed FoundryAssessor.evaluate; production evidence gate; no Foundry model call"
+                           if not model_invoked else "Installed FoundryAssessor.evaluate with existing IQ history; scheduler/case workflow not exercised"),
+        "modelInvocationPerformed": model_invoked,
+        "evidenceContext": {
+            "generatedProcessRecords": len(request["processEventIds"]),
+            "generatedHealthRecords": len(request["healthEventIds"]),
+            "existingProcessRecords": joined["coverage"]["returnedProcessRecords"] - len(request["processEventIds"]),
+            "existingHealthRecords": len(package["evidence"]["health"]) - len(request["healthEventIds"]),
+            "assessedProcessRecords": joined["coverage"]["returnedProcessRecords"],
+            "assessedHealthRecords": len(package["evidence"]["health"]),
+        },
         "evidenceGate": {"processObservations": len(evaluation["observations"]),
                          "processRecords": joined["coverage"]["returnedProcessRecords"],
                          "healthRecords": len(package["evidence"]["health"]), "derivedGaps": gaps},

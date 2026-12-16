@@ -1,5 +1,5 @@
 """Explicitly scoped Azure adapter for the external administrator test harness."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -16,36 +16,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SUB = "cdc3a3af-3639-47eb-89d6-31497f8b169f"
 TENANT = "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
 GROUP = "rg-swutgt-u001-data"
-
-
-class IsolationWindowOccupied(RuntimeError):
-    def __init__(self, details):
-        super().__init__(details["message"])
-        self.details = details
-
-
-def require_empty_window(windows, checked_at, lookback_minutes):
-    occupied = []
-    latest_times = []
-    for family, window in windows.items():
-        if not window["records"] and not window["truncated"]:
-            continue
-        latest = max((datetime.fromisoformat(record["observedAt"].replace("Z", "+00:00"))
-                      for record in window["records"]), default=None)
-        if latest is not None:
-            latest_times.append(latest)
-        occupied.append({"source": family, "returnedRecords": len(window["records"]),
-                         "truncated": window["truncated"],
-                         "latestObservedAt": latest.isoformat() if latest else None})
-    if occupied:
-        retry = (max(latest_times) + timedelta(minutes=lookback_minutes, seconds=1)
-                 if all(item["latestObservedAt"] and not item["truncated"] for item in occupied) else None)
-        raise IsolationWindowOccupied({
-            "message": "Earlier or truncated evidence occupies the assessment window. "
-                       "No new records were generated or submitted; assessment was not run.",
-            "checkedAt": checked_at.isoformat(), "lookbackMinutes": lookback_minutes,
-            "sources": occupied, "retryAfter": retry.isoformat() if retry else None,
-        })
 
 
 class Cloud:
@@ -147,13 +117,6 @@ class Cloud:
         self.binding = binding
         # CLI startup must not consume the private query connection's idle deadline.
         self.get_token("https://api.loganalytics.io/.default")
-        now = datetime.now(timezone.utc)
-        start = (now - timedelta(minutes=binding["policy"]["monitoring"]["trendMinutes"])).isoformat()
-        recent = self.evidence.process_window(
-            UTILITY, start, now.isoformat())
-        health = self.evidence.historical_window(UTILITY, "health", start, now.isoformat(), now.isoformat())
-        require_empty_window({"process": recent, "health": health}, now,
-                             binding["policy"]["monitoring"]["trendMinutes"])
         return binding
 
     def upload(self, plan):

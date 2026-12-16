@@ -13,7 +13,6 @@ import uuid
 
 from flask import Flask, abort, jsonify, request
 
-from .cloud import IsolationWindowOccupied
 from .scenarios import EXPECTED_OUTCOMES, fixture
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,7 +77,7 @@ class Runs:
         try:
             binding = self.cloud.inspect()
             self.update("context-binding-verified", configurationVersion=binding["configurationVersion"],
-                        scope="Process-only assessment; not a security all-clear")
+                        scope="Process assessment with existing IQ history; not a security all-clear")
             plan = fixture(self.current["scenario"], self.current["runId"],
                            datetime.now(timezone.utc) - timedelta(seconds=1), binding["policy"])
             # Persist intent before either irreversible operation; failed/unknown writes are never replayed.
@@ -98,11 +97,8 @@ class Runs:
             self.update("ingestion-verified")
             self.update("assessment-submitted")
             result = self.cloud.assess(plan)
-            self.update("completed" if result["passed"] else "failed-expectation",
+            self.update("failed-expectation" if result["passed"] is False else "completed",
                         assessment=result, passed=result["passed"])
-        except IsolationWindowOccupied as error:
-            LOG.warning("Readiness blocked before generation; no automatic retry: %s", error)
-            self.update("blocked-readiness", readiness=error.details, passed=None)
         except Exception as error:
             LOG.exception("Harness run failed; no automatic replay")
             details = {"type": type(error).__name__, "message": str(error)[:2000]}
@@ -126,18 +122,18 @@ def page(token):
     )
     source = source.replace('<button id="step">', addition + '<button id="step">', 1)
     panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual accelerator test</h2>'
-             '<div class="inset"><p id="actual-status">Select Normal operation or Missing plant readings to generate test data. '
+             '<div class="inset"><p id="actual-status">Select Normal operation or HMI health only to generate test data. '
              'Play simulation never ingests data.</p><pre id="actual-details"></pre></div></section>')
     source = source.replace('<div class="metrics"', panel + '<div class="metrics"', 1)
     source = source.replace("Observed simulation result", "Observed result (see mode)")
     source = source.replace('<option value="gap">Missing evidence, no established security concern</option>',
-                            '<option value="gap">Missing plant readings; HMI health present</option>', 1)
+                            '<option value="gap">HMI health only; no new plant readings</option>', 1)
     source = re.sub(
         r"<footer>.*?</footer>",
         "<footer>Two separate modes: Play simulation runs the browser-only illustration. "
         "Generate test data writes six normal-operation records or three HMI health-only records "
-        "to the private lab workspace and invokes the real installed assessor. Missing plant readings "
-        "exercise the production evidence gate without a model call. Test receipts are local. "
+        "to the private lab workspace and invokes the real installed assessor. IQ may use existing history; "
+        "no empty-window restriction is applied. Production evidence gates remain unchanged. Test receipts are local. "
         "Native security feeds, scheduler/case workflow, email and equipment control are not exercised. "
         "An administrator-only loopback harness is not a production application endpoint.</footer>",
         source, flags=re.S)

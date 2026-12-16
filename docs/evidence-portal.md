@@ -104,21 +104,20 @@ Launch from the repository root with the existing development dependencies:
 
 Open `http://127.0.0.1:8766/`. **Play simulation** makes no ingestion or assessment
 requests. **Generate test data** is a distinct, same-origin/session-token-protected
-action, admitted for **Normal operation** and **Missing plant readings; HMI
-health present**. Normal operation submits three 10-second plant snapshots and
-three HMI collection-health records; the missing-readings scenario submits only
+action, admitted for **Normal operation** and **HMI health only; no new plant
+readings**. Normal operation submits three 10-second plant snapshots and
+three HMI collection-health records; the health-only scenario submits only
 three HMI health records, with no plant records or fabricated missing-reading
-values. Both preserve
-the existing `Custom-TargetEvidence` schema, full register payload, UTC source
-times, stream and unchanged DCR transformation. It does not fabricate Windows,
+values. Both preserve the existing `Custom-TargetEvidence` schema, full register
+payload, UTC source times, stream and unchanged DCR transformation. It does not fabricate Windows,
 firewall, Entra or Microsoft-native Defender findings. All submitted records retain
 `Simulation=true`; the local synthetic-run manifest maps its run UUID to exact
 event UUIDs without adding demo fields to production payloads.
 
 The harness requires the existing Target tenant/subscription, private VPN/DNS,
 an already-authorized administrator session, all six site VMs deallocated,
-reviewed published context, and empty process and health assessment windows. It does
-not create identities, grant roles, enable workers, send email, start VMs or
+and reviewed published context. It does not create identities, grant roles,
+enable workers, send email, start VMs or
 modify network rules. It writes only the explicit synthetic batch to the
 existing lab workspace; those records incur normal ingestion/retention costs
 and remain subject to the workspace's retention policy. No automatic purge is
@@ -127,35 +126,33 @@ performed.
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all
-submitted IDs/content before assessment, checks that the actual evaluation
-contains exactly this run's required process IDs and three fresh HMI health IDs.
-Unexpected gaps, stale evidence, source errors and truncation fail the test.
-The missing-readings scenario admits only the intended process evidence gap:
-zero plant records and observations, three present health records, and one
-`reading-missing` gap per published monitored measurement. Its actual IQ package
-must be partial specifically because process has `no-records-in-window`.
+submitted IDs/content before assessment and checks that this run's generated
+process IDs and three fresh HMI health IDs are included in the actual context.
+**Existing records are allowed.** IQ and the assessor keep their real authorized
+source/time scope, including earlier process/health evidence and its freshness
+or coverage limitations. The harness does not filter to the new run's IDs,
+purge history, rewrite timestamps, or require an empty assessment window.
+Missing current-batch records, query/source errors, mapping failures and
+truncation remain explicit failures rather than silently accepted complete reads.
+
+Health-only generation does not establish that the real assessment window has
+no plant readings. If earlier plant readings are present, the actual outcome may
+differ from the isolated missing-readings expectation. That expectation is marked
+**context-dependent**, with `passed: null`, not falsely passed or failed; the
+actual validated result is still displayed. When no plant observations exist,
+the original missing-readings assertion remains testable. The receipt and
+readable summary separately count generated records, existing returned context
+and total assessed process/health records. Model-invocation metadata follows the
+actual production evidence gate, not the selected scenario.
+
 An uncertain upload or assessment is not automatically repeated. **Generate
 test data** explicitly starts a fresh run after the current run has finished,
-using a new run UUID, event IDs and current timestamps. Earlier process and health records
-must leave the published lookback window before a new isolated run; preflight
-rejects an overlapping window before uploading, without deleting evidence or
-adjusting timestamps. This "isolation window" is the assessor's rolling
-published lookback (currently 15 minutes), not an Azure feature or a pause
-required by normal production monitoring. Tests share one utility/workspace,
-so earlier records must age out of the selected time range; they remain stored.
-
-An occupied window ends the attempt as **readiness blocked**, not a failed
-assessment. No data is generated/uploaded and no assessor/model is invoked.
-The receipt records the occupied source families, returned counts, lookback
-and an earliest retry time based on the latest returned source timestamp plus
-the lookback, past the inclusive query boundary. Truncation or missing timing
-prevents a reliable retry estimate. That estimate is not a readiness promise:
-new arrivals can extend the wait, and a fresh preflight must still verify both
-windows. There is no automatic resume or submission. **Generate test data**
-explicitly rechecks readiness for a new attempt; **Show test result** only reads
-the existing receipt. Downstream diagram nodes say **not run**, not awaiting
-an assessment that will never occur. Older pre-generation occupied-window
-receipts are explained the same way without rewriting their original Raw JSON.
+using a new run UUID, event IDs and current timestamps. There is **no 15-minute
+wait between completed tests**. The production assessor's published lookback
+(currently 15 minutes) still applies to its evidence selection, not as a test
+cooldown. Earlier receipts blocked under the former empty-window policy remain
+unchanged; the UI explains that the restriction has been removed. Showing those
+receipts does not resume/replay them automatically.
 
 A new generation clears the previous result immediately.
 **Show test result** reads the **current generated run's** progress/result,
@@ -196,10 +193,11 @@ unmodified `FoundryAssessor.evaluate` with actual `MonitoringContext` and
 installed modules nor substitutes a prewritten model response. This is
 **ingestion/IQ/process-assessor acceptance**, not scheduler, persistent
 case/outbox, historical-agent, native-security or email end-to-end acceptance.
-For missing plant readings, the existing production assessor returns a validated
-`insufficient-evidence` result **before any Foundry model invocation**. The test
-does not bypass this guard or invent an AI response. A passing test means the
-guard rejected an unsupported healthy verdict, not that the plant is healthy;
+When required plant readings are missing or unusable, the existing production
+assessor returns a validated `insufficient-evidence` result **before any Foundry
+model invocation**. The test does not bypass this guard or invent an AI response.
+A passing isolated missing-readings test means the guard rejected an unsupported
+healthy verdict, not that the plant is healthy;
 the UI shows the evidence gap rather than a green normal-operation result and
 records `modelInvocationPerformed: false`. HMI health alone cannot establish
 plant measurements, full collection history, equipment connectivity or security
@@ -322,6 +320,28 @@ The durable local receipt is
 The result proves that present HMI health did not produce a false healthy
 verdict when plant readings were absent. It does not demonstrate a real PLC
 outage or diagnose why readings would be missing at a physical plant.
+
+### Consecutive tests with existing IQ context
+
+After removal of the test-only empty-window restriction, two distinct real
+health-only runs completed on 16 December 2026:
+`aa455018-a98f-4a06-991c-62d7f04ee6d6` at `20:31:20Z` and
+`f180a11d-13c1-4772-9bb1-c4add314ecdc` at `20:35:12Z`. The second
+attempt started at `20:31:26Z`, about six seconds after the first completed,
+without waiting for earlier records to age out.
+
+The second run verified its three new HMI health records and returned all three
+first-run health IDs as existing IQ context: **six health records total**.
+The actual Monitoring window was `20:20:04Z` to `20:35:04Z`, preserving the
+published 15-minute scope. Three new health records were fresh; the earlier
+three were marked stale but remained visible as context. No plant observations
+were present, so the unchanged production safeguard returned
+`insufficient-evidence` with the three required measurement gaps and no model
+call. Both outcomes met that applicable missing-readings expectation.
+Configuration version 2, agent version 4, revision 36 and before/after workflow
+fingerprints remained unchanged. This verifies history admission and actual
+evidence-gate behavior, not a new AI-inference or security-workflow acceptance.
+The complete receipts remain under `.local/accelerator-test-runs/`.
 
 ## Workspace navigation and cards
 
