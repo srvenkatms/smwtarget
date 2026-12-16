@@ -5,6 +5,10 @@
   const generate = document.getElementById("generate");
   const status = document.getElementById("actual-status");
   const details = document.getElementById("actual-details");
+  const flowStatus = document.getElementById("actual-flow-status");
+  const flowEdges = ["ingest", "context", "monitor", "validate", "decide", "case", "historical",
+    "initial", "request", "response", "read", "finding", "save", "advice", "advice-return",
+    "review", "update", "normal", "gap"];
   function element(tag, text, className) {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -243,12 +247,23 @@
   }
   function setNode(id, text, state) {
     const node = document.getElementById(id);
-    node.classList.remove("active", "done", "error", "waiting");
+    node.classList.remove("active", "done", "error", "waiting", "skipped", "partial", "evidence-gap");
     node.classList.add(state);
     node.querySelector("[data-node-status]").textContent = text;
   }
+  function resetPaths() {
+    document.getElementById("map").classList.add("actual-flow");
+    flowEdges.forEach(id => document.getElementById(`e-${id}`).classList.remove("visited"));
+  }
+  function visitPath(id) {
+    document.getElementById(`e-${id}`).classList.add("visited");
+  }
   function render(run) {
     const block = readiness(run);
+    resetPaths();
+    flowStatus.hidden = false;
+    flowStatus.textContent = stageLabel(run);
+    flowStatus.setAttribute("data-outcome", "pending");
     status.textContent = `Current ${block ? "test attempt" : "generated run"} ${run.runId}: ${stageLabel(run)}` +
       (block ? `. ${retryAdvice()}` : run.error ? `: ${run.error.message}` : "") +
       (run.interrupted ? ". Interrupted run; outcome unconfirmed. Verify the receipt; no automatic replay." : "");
@@ -259,6 +274,17 @@
     document.getElementById("step-title").textContent = stageLabel(run);
     document.getElementById("step-description").textContent =
       "Observed checkpoints only. No live security all-clear, scheduler test, email or equipment control.";
+    const progress = document.getElementById("progress");
+    progress.max = 1;
+    progress.value = terminal(run) ? 1 : 0;
+    progress.setAttribute("aria-label", "Test attempt completion, not workflow coverage");
+    const elapsed = Math.floor((Date.parse(run.events?.at(-1)?.at) - Date.parse(run.events?.[0]?.at)) / 1000);
+    document.getElementById("clock").textContent = Number.isFinite(elapsed) && elapsed >= 0 ?
+      `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}` : "Not recorded";
+    document.getElementById("clock").setAttribute("title", "Elapsed time between recorded checkpoints");
+    document.querySelector(".map-note").textContent =
+      "Recorded test result. Green: completed steps. Amber: evidence limitations or the selected insufficient-evidence outcome. " +
+      "Gray: not exercised or not selected. Highlighted arrows show the recorded route, not a live execution trace. No equipment control.";
     document.getElementById("expected").textContent =
       run.scenario === "gap" ?
         "Generate HMI health only. IQ may use existing plant readings. Return insufficient-evidence when required readings " +
@@ -267,7 +293,7 @@
     document.querySelector(".hint").hidden = true;
     const descriptions = document.getElementById("sources").querySelectorAll(".description");
     (block ? ["No test data generated", "Earlier evidence still in lookback", "Readiness check only"] :
-      [run.scenario === "gap" ? "New HMI health; plant history retained" : "New plant snapshots + HMI health",
+      [run.scenario === "gap" ? "HMI health; history allowed" : "New plant + HMI health",
         "Native security not generated", "Real collector envelope"]).forEach(
       (text, index) => { descriptions[index].textContent = text; });
     document.getElementById("record-count").textContent = run.ingestion?.queryable ?? 0;
@@ -275,8 +301,9 @@
     document.getElementById("tool-count").textContent = "Not traced";
     document.getElementById("notice-count").textContent = "Disabled";
     document.getElementById("finding").textContent = "No assessment result for the current generated run yet.";
+    document.getElementById("finding").setAttribute("data-outcome", "pending");
     for (const id of ["case", "historical", "reader", "notice", "finding-node", "saved", "advisory", "human"]) {
-      setNode(id, "Not exercised in this slice", "waiting");
+      setNode(id, "Not exercised in this slice", "skipped");
     }
     for (const id of ["iq", "monitoring", "validation", "decision", "normal", "gap"]) {
       setNode(id, "Awaiting current run assessment", "waiting");
@@ -284,6 +311,7 @@
     setNode("sources", run.plan ? "Generated collector-format records" : "Checking readiness", run.plan ? "done" : "active");
     setNode("evidence", run.ingestion?.complete ? "Exact records queryable" : "Awaiting confirmation",
       run.ingestion?.complete ? "done" : "waiting");
+    if (run.ingestion?.complete) visitPath("ingest");
     if (run.stage === "assessment-submitted") {
       setNode("iq", "Actual IQ + assessor running; no internal trace", "active");
       setNode("monitoring", "Awaiting actual assessment result", "waiting");
@@ -291,24 +319,39 @@
     if (run.assessment) {
       const outcome = run.assessment.result.outcome;
       const gap = outcome === "insufficient-evidence";
-      const state = gap ? "waiting" : outcome === "no-concern" ? "done" : "error";
+      const state = gap ? "evidence-gap" : outcome === "no-concern" ? "done" : "error";
       const partial = run.assessment.iq?.status === "partial";
-      setNode("iq", partial ? "Real IQ returned: partial context" : "Real IQ package returned", partial ? "waiting" : "done");
+      setNode("iq", partial ? "Real IQ returned: partial context" : "Real IQ package returned", partial ? "partial" : "done");
       setNode("monitoring", outcome, state);
-      setNode("validation", "Production result validation completed", "done");
+      setNode("validation", "Result validation completed", "done");
       setNode("decision", outcome, state);
-      setNode("gap", "Not selected by actual assessment", "waiting");
-      setNode("normal", "Not selected by actual assessment", "waiting");
+      setNode("gap", "Not selected by actual assessment", "skipped");
+      setNode("normal", "Not selected by actual assessment", "skipped");
+      ["context", "monitor", "validate", "decide"].forEach(visitPath);
       if (gap) {
-        setNode("gap", "Actual insufficient-evidence; not a healthy verdict", state);
-      } else if (outcome === "no-concern") setNode("normal", "Actual validated no-concern", "done");
+        setNode("gap", "Selected: insufficient evidence", state);
+        visitPath("gap");
+      } else if (outcome === "no-concern") {
+        setNode("normal", "Actual validated no-concern", "done");
+        visitPath("normal");
+      }
+      const completion = `Assessment complete: ${outcome.replaceAll("-", " ")}`;
+      document.getElementById("step-title").textContent = completion;
+      document.getElementById("run-status").textContent = run.stage === "failed-expectation" ?
+        "Assessment complete; test expectation not met" : completion;
+      flowStatus.textContent = completion + (gap ? ". Record evidence gap selected. Not a healthy verdict." : ".") +
+        (run.assessment.modelInvocationPerformed === false ? " Evidence gate returned without a model call." : "") +
+        " Case and notification workflows were not exercised." +
+        (run.stage === "failed-expectation" ? " Test expectation was not met." : "");
+      flowStatus.setAttribute("data-outcome", outcome);
       document.getElementById("finding").textContent = run.assessment.result.summary;
+      document.getElementById("finding").setAttribute("data-outcome", outcome);
     }
     if (block) {
       setNode("sources", "Blocked: earlier evidence in lookback", "waiting");
       setNode("evidence", "No new records submitted", "waiting");
       for (const id of ["iq", "monitoring", "validation", "decision", "normal", "gap"]) {
-        setNode(id, "Not run: blocked before generation", "waiting");
+        setNode(id, "Not run: blocked before generation", "skipped");
       }
       document.getElementById("tool-count").textContent = "Not run";
       document.getElementById("finding").textContent = "Not assessed. " + retryAdvice();
@@ -329,6 +372,12 @@
     pollTimer = null;
   }
   function clearOutput(message) {
+    resetPaths();
+    flowStatus.hidden = false;
+    flowStatus.textContent = message;
+    flowStatus.setAttribute("data-outcome", "pending");
+    document.getElementById("progress").value = 0;
+    document.getElementById("clock").textContent = "Not recorded";
     details.textContent = "";
     readable.replaceChildren(element("p", message));
     status.textContent = message;

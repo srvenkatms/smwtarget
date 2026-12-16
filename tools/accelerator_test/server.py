@@ -115,6 +115,20 @@ def page(token):
     # Only the external harness adds write-capable controls. Canonical/deployed simulation stays offline.
     source = "\n".join(line for line in source.splitlines()
                        if '<meta http-equiv="Content-Security-Policy"' not in line)
+    source = source.replace("</style>", """
+    .node.skipped rect { fill: #f4f6f8; stroke: #cbd5df; stroke-dasharray: none; }
+    .node.skipped text { fill: #5f6f7c; }
+    .node.partial rect { fill: #fff7df; stroke: #bd790b; stroke-dasharray: none; }
+    .node.evidence-gap rect { fill: #fff7df; stroke: #bd790b; stroke-width: 3; stroke-dasharray: none; }
+    .node.evidence-gap .tag { fill: #825506; }
+    .actual-flow .edge:not(.visited) { opacity: .25; }
+    #actual-flow-status { margin: 0; border-bottom: 1px solid #d6e0e9; font-weight: 650; }
+    #actual-flow-status[data-outcome="insufficient-evidence"] { background: #fff7df; color: #825506; }
+    #actual-flow-status[data-outcome="no-concern"] { background: #eaf7f0; }
+    </style>""", 1)
+    flow_heading = "<h2>Data, decision and notification flow</h2>"
+    source = source.replace(flow_heading, flow_heading +
+                            '<p id="actual-flow-status" class="inset" role="status" hidden></p>', 1)
     addition = (
         '<button id="generate" type="button">Generate test data</button>'
         '<button id="show-result" type="button">Show test result</button>'

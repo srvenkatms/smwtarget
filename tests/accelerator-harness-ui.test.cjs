@@ -421,13 +421,14 @@ test("gap scenario submits health-only selection and shows an evidence gate, nev
   const missing = {code: "reading-missing", assetId: "tank-01", tag: "TankLevelPct"};
   const ui = harness([null, {runId: "gap-run", scenario: "gap", stage: "preflight"}, {
     runId: "gap-run", scenario: "gap", stage: "completed", passed: true,
+    events: [{stage: "preflight", at: "2026-12-16T21:30:00Z"}, {stage: "completed", at: "2026-12-16T21:33:40Z"}],
     plan: {records: [{Kind: "hmi-health"}, {Kind: "hmi-health"}, {Kind: "hmi-health"}]},
     ingestion: {expected: 3, queryable: 3, complete: true},
     assessment: {
       modelInvocationPerformed: false,
       result: {outcome: "insufficient-evidence", severity: "none", summary: "Plant readings are required.",
         evidenceIds: [], gaps: [missing]},
-      iq: {gaps: [{source: "process", code: "no-records-in-window"}], evidence: {process: [], health: []}},
+      iq: {status: "partial", gaps: [{source: "process", code: "no-records-in-window"}], evidence: {process: [], health: []}},
       evaluation: {observations: []}
     }
   }]);
@@ -440,13 +441,66 @@ test("gap scenario submits health-only selection and shows an evidence gate, nev
   assert.match(ui.node("actual-readable-panel").textContent, /No plant process records in the assessment window/);
   assert.match(ui.node("actual-readable-panel").textContent, /production evidence gate.*without calling the model/);
   assert.match(ui.node("actual-readable-panel").textContent, /Model invocation performed: No/);
-  assert.equal(ui.node("gap").label.textContent, "Actual insufficient-evidence; not a healthy verdict");
+  assert.equal(ui.node("gap").label.textContent, "Selected: insufficient evidence");
+  assert.equal(ui.node("gap").classList.contains("evidence-gap"), true);
+  assert.equal(ui.node("gap").classList.contains("waiting"), false);
+  assert.equal(ui.node("monitoring").classList.contains("waiting"), false);
+  assert.equal(ui.node("iq").classList.contains("partial"), true);
+  for (const id of ["case", "historical", "reader", "notice", "finding-node", "saved", "advisory", "human", "normal"]) {
+    assert.equal(ui.node(id).classList.contains("skipped"), true, id);
+    assert.equal(ui.node(id).classList.contains("waiting"), false, id);
+  }
+  for (const id of ["ingest", "context", "monitor", "validate", "decide", "gap"]) {
+    assert.equal(ui.node(`e-${id}`).classList.contains("visited"), true, id);
+  }
+  for (const id of ["case", "historical", "normal", "initial"]) {
+    assert.equal(ui.node(`e-${id}`).classList.contains("visited"), false, id);
+  }
+  assert.match(ui.node("actual-flow-status").textContent, /Assessment complete: insufficient evidence.*Not a healthy verdict.*without a model call/);
+  assert.equal(ui.node("actual-flow-status").attributes["data-outcome"], "insufficient-evidence");
+  assert.equal(ui.node("run-status").textContent, "Assessment complete: insufficient evidence");
+  assert.equal(ui.node("progress").value, 1);
+  assert.equal(ui.node("clock").textContent, "03:40");
+  assert.equal(ui.timers.length, 0);
   assert.equal(ui.node("normal").label.textContent, "Not selected by actual assessment");
   assert.equal(ui.node("scenario").disabled, false);
   ui.node("scenario").value = "normal";
   ui.node("scenario").dispatchEvent({type: "change"});
   assert.equal(ui.requests.length, 3);
   assert.equal(ui.node("finding").textContent, "Plant readings are required.");
+});
+
+test("read-only restoration clears the prior terminal branch while following another run to completion", async () => {
+  const ui = harness([{
+    runId: "gap", scenario: "gap", stage: "completed", passed: true,
+    assessment: {modelInvocationPerformed: false, iq: {status: "partial"},
+      result: {outcome: "insufficient-evidence", summary: "Plant readings missing."}}
+  }, {
+    runId: "next", scenario: "normal", stage: "assessment-submitted"
+  }, {
+    runId: "next", scenario: "normal", stage: "completed", passed: true,
+    assessment: {result: {outcome: "no-concern", summary: "No concern in the assessed window."}}
+  }]);
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-flow-status").textContent, /Record evidence gap selected/);
+  assert.equal(ui.node("e-gap").classList.contains("visited"), true);
+  await ui.node("show-result").click();
+  assert.equal(ui.node("e-gap").classList.contains("visited"), false);
+  assert.equal(ui.node("gap").classList.contains("evidence-gap"), false);
+  assert.equal(ui.node("gap").classList.contains("waiting"), true);
+  assert.equal(ui.node("progress").value, 0);
+  assert.doesNotMatch(ui.node("actual-flow-status").textContent, /Record evidence gap selected/);
+  await ui.node("show-result").click();
+  assert.equal(ui.node("gap").classList.contains("skipped"), true);
+  assert.equal(ui.node("gap").classList.contains("waiting"), false);
+  assert.equal(ui.node("normal").classList.contains("done"), true);
+  assert.equal(ui.node("e-normal").classList.contains("visited"), true);
+  assert.equal(ui.node("e-gap").classList.contains("visited"), false);
+  assert.equal(ui.node("run-status").textContent, "Assessment complete: no concern");
+  assert.equal(ui.node("progress").value, 1);
+  assert.equal(ui.timers.length, 0);
+  assert.equal(ui.requests.length, 3);
+  assert.ok(ui.requests.every(request => !request.options.method));
 });
 
 test("health-only runs show existing plant context and the actual decision rather than forcing insufficient evidence", async () => {

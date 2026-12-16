@@ -185,6 +185,13 @@ updates preserve each section's open/closed state; missing results remain
 explicitly unavailable. Both views describe the recorded test, not current
 plant state.
 
+The actual-test diagram distinguishes a **completed insufficient-evidence
+assessment** (solid amber, selected terminal branch) from steps still waiting
+and from workflows **not exercised** (gray). A visible outcome banner and
+highlighted recorded route identify the end state; neither imply a healthy
+plant, a model call, or a persisted case/notification. Completion and elapsed
+time describe the recorded test attempt, not full accelerator workflow coverage.
+
 There is no public on-demand assessment API. For this administrator-only first
 slice, a fixed external probe runs in memory through the existing Container Apps
 diagnostic console. It verifies installed source hashes and invokes the
