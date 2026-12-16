@@ -17,6 +17,7 @@ from test_evidence import WORKSPACE
 from test_utility_configuration import configuration
 from tools.accelerator_test.scenarios import normal_operation, validate_records, UTILITY
 from tools.accelerator_test.server import Runs, create_app
+from tools.accelerator_test import server
 from tools.accelerator_test.cloud import Cloud as AzureCloud
 
 NOW = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
@@ -174,7 +175,7 @@ def test_failed_or_uncertain_run_never_reuploads_or_claims_pass(tmp_path, failur
     assert not runs.read()["passed"]
     assert len(cloud.uploads) == 1
     assert len(cloud.assessments) == (1 if failure == "wrong-outcome" else 0)
-    with pytest.raises(ValueError, match="already owns"):
+    with pytest.raises(ValueError, match="current run changed"):
         runs.start()
 
 
@@ -233,6 +234,108 @@ def test_duplicate_submission_keeps_original_run_available_for_recovery(tmp_path
     html = client.get("/", **base).data
     token = re.search(rb'id="harness-token" type="hidden" value="([^"]+)"', html)[1].decode()
     headers = {"X-Harness-Token": token, "Origin": base["base_url"]}
-    assert client.post("/api/run", json={"scenario": "normal"}, headers=headers, **base).status_code == 409
+    assert client.post("/api/run", json={"scenario": "normal", "previousRunId": None},
+                       headers=headers, **base).status_code == 409
     assert client.get("/api/run", headers=headers, **base).json == original
     assert not cloud.uploads and not cloud.assessments
+
+
+class InlineThread:
+    def __init__(self, *, target, daemon):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+def test_fresh_runs_replace_only_current_result_and_preserve_both_receipts(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.threading, "Thread", InlineThread)
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path)
+    first_id = runs.start()["runId"]
+    first = runs.read()
+    assert first["stage"] == "completed"
+    first_file = tmp_path / (first_id + ".json")
+    first_saved = first_file.read_bytes()
+    second_id = runs.start(first_id)["runId"]
+    second = runs.read()
+    assert second["stage"] == "completed" and second_id != first_id
+    assert len(cloud.uploads) == len(cloud.assessments) == 2
+    assert set(r["EventId"] for r in first["plan"]["records"]).isdisjoint(
+        r["EventId"] for r in second["plan"]["records"])
+    assert first["plan"]["records"][-1]["ObservedAt"] < second["plan"]["records"][-1]["ObservedAt"]
+    assert first_file.read_bytes() == first_saved
+    assert json.loads((tmp_path / (second_id + ".json")).read_text()) == second
+    assert Runs(cloud, tmp_path).read() == second
+    with pytest.raises(ValueError, match="current run changed"):
+        runs.start(first_id)
+    assert len(cloud.uploads) == len(cloud.assessments) == 2
+
+
+def test_overlapping_process_window_blocks_fresh_upload_without_reusing_old_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.threading, "Thread", InlineThread)
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path)
+    first_id = runs.start()["runId"]
+
+    def reject_overlap():
+        raise RuntimeError("Process assessment window already contains data; wait before a new isolated run")
+
+    cloud.inspect = reject_overlap
+    second_id = runs.start(first_id)["runId"]
+    current = runs.read()
+    assert second_id != first_id
+    assert current["stage"] == "failed"
+    assert "assessment" not in current and "plan" not in current
+    assert "window already contains data" in current["error"]["message"]
+    assert len(cloud.uploads) == len(cloud.assessments) == 1
+
+
+def test_active_or_interrupted_run_cannot_be_replaced_or_replayed(tmp_path, monkeypatch):
+    class PausedThread(InlineThread):
+        def start(self):
+            pass
+
+    monkeypatch.setattr(server.threading, "Thread", PausedThread)
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path)
+    current = runs.start()
+    with pytest.raises(ValueError, match="still active"):
+        runs.start(current["runId"])
+    restored = Runs(cloud, tmp_path)
+    assert restored.read()["runId"] == current["runId"]
+    assert restored.read()["interrupted"] is True
+    with pytest.raises(ValueError, match="outcome is unconfirmed"):
+        restored.start(current["runId"])
+    assert not cloud.uploads and not cloud.assessments
+
+
+def test_corrupt_latest_receipt_stops_startup_instead_of_silently_starting_another_run(tmp_path):
+    (tmp_path / (RUN + ".json")).write_text(json.dumps({"runId": RUN}), encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid latest test receipt"):
+        Runs(Cloud(), tmp_path)
+
+
+def test_generation_api_requires_explicit_current_identity_and_rejects_stale_requests(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.threading, "Thread", InlineThread)
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path)
+    client = create_app(runs, "http://127.0.0.1:8766").test_client()
+    base = {"base_url": "http://127.0.0.1:8766"}
+    html = client.get("/", **base).data
+    token = re.search(rb'id="harness-token" type="hidden" value="([^"]+)"', html)[1].decode()
+    headers = {"X-Harness-Token": token, "Origin": base["base_url"]}
+    first_body = {"scenario": "normal", "previousRunId": None}
+    for invalid in ({"scenario": "normal"}, {**first_body, "previousRunId": "not-a-uuid"},
+                    {**first_body, "previousRunId": 123}):
+        assert client.post("/api/run", json=invalid, headers=headers, **base).status_code == 400
+    first = client.post("/api/run", json=first_body, headers=headers, **base)
+    assert first.status_code == 202
+    assert client.post("/api/run", json=first_body, headers=headers, **base).status_code == 409
+    latest = client.get("/api/run", headers=headers, **base).json
+    assert latest["runId"] == first.json["runId"] and latest["stage"] == "completed"
+    second = client.post("/api/run", json={"scenario": "normal", "previousRunId": latest["runId"]},
+                         headers=headers, **base)
+    assert second.status_code == 202 and second.json["runId"] != latest["runId"]
+    assert client.get("/api/run", headers=headers, **base).json["runId"] == second.json["runId"]
+    assert len(cloud.uploads) == len(cloud.assessments) == 2

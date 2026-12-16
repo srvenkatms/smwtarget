@@ -17,6 +17,7 @@ from .scenarios import normal_operation
 
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger(__name__)
+TERMINAL_STAGES = {"completed", "failed-expectation", "failed"}
 
 
 class Runs:
@@ -26,6 +27,19 @@ class Runs:
         self.wait_seconds, self.poll_seconds = wait_seconds, poll_seconds
         self.lock = threading.Lock()
         self.current = None
+        receipts = list(self.directory.glob("*.json"))
+        if receipts:
+            path = max(receipts, key=lambda item: item.stat().st_mtime_ns)
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if (not isinstance(value, dict) or str(uuid.UUID(path.stem)) != path.stem
+                    or value.get("runId") != path.stem or not isinstance(value.get("stage"), str)
+                    or not isinstance(value.get("events"), list)):
+                raise ValueError(f"Invalid latest test receipt: {path.name}; inspect it before starting the harness")
+            self.current = value
+            if value["stage"] not in TERMINAL_STAGES:
+                self.current["interrupted"] = True
+                LOG.warning("Restored interrupted run %s; outcome must be verified, never automatically replayed",
+                            value["runId"])
 
     def read(self):
         with self.lock:
@@ -33,23 +47,29 @@ class Runs:
 
     def update(self, stage, **details):
         with self.lock:
-            self.current.update(stage=stage, **details)
-            self.current["events"].append({"stage": stage, "at": datetime.now(timezone.utc).isoformat()})
-            path = self.directory / (self.current["runId"] + ".json")
+            value = deepcopy(self.current)
+            value.update(stage=stage, **details)
+            value["events"].append({"stage": stage, "at": datetime.now(timezone.utc).isoformat()})
+            path = self.directory / (value["runId"] + ".json")
             temporary = path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(self.current, indent=2), encoding="utf-8")
+            temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
             temporary.replace(path)
+            self.current = value
 
-    def start(self):
+    def start(self, previous_run_id=None):
         with self.lock:
-            if self.current is not None:
-                raise ValueError("This harness session already owns a run; inspect its receipt before starting another session")
+            current_id = self.current["runId"] if self.current else None
+            if current_id != previous_run_id:
+                raise ValueError("The current run changed; show its result before requesting a fresh run")
+            if self.current and (self.current["stage"] not in TERMINAL_STAGES or self.current.get("interrupted")):
+                raise ValueError("The current run is still active or its outcome is unconfirmed; no new run submitted")
             self.current = {"runId": str(uuid.uuid4()), "scenario": "normal", "stage": "preflight",
                             "mode": "actual-test", "events": [], "passed": False}
         self.update("preflight")
+        value = self.read()
         thread = threading.Thread(target=self.execute, daemon=True)
         thread.start()
-        return self.read()
+        return value
 
     def execute(self):
         try:
@@ -164,10 +184,20 @@ def create_app(runs, origin):
 
     @app.post("/api/run")
     def generate():
-        if request.get_json() != {"scenario": "normal"}:
-            abort(400, "Only Normal operation is implemented")
+        body = request.get_json()
+        if (not isinstance(body, dict) or set(body) != {"scenario", "previousRunId"}
+                or body["scenario"] != "normal"):
+            abort(400, "Only Normal operation with an explicit previousRunId is implemented")
+        previous = body["previousRunId"]
+        if previous is not None:
+            try:
+                canonical = isinstance(previous, str) and str(uuid.UUID(previous)) == previous
+            except ValueError:
+                canonical = False
+            if not canonical:
+                abort(400, "previousRunId must be a canonical UUID or null")
         try:
-            value = runs.start()
+            value = runs.start(previous)
         except ValueError as error:
             abort(409, str(error))
         return jsonify(value), 202

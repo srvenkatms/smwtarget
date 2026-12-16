@@ -5,12 +5,13 @@ const {readFileSync} = require("node:fs");
 const source = readFileSync(require("node:path").join(__dirname, "../tools/accelerator_test/harness.js"), "utf8");
 
 function harness(responses = []) {
-  const nodes = new Map(), requests = [], timers = [];
+  const nodes = new Map(), requests = [], timers = new Map();
+  let nextTimer = 0;
   function createNode(tag = "div") {
     let id, text = "";
     const classes = new Set();
     return {
-      tag, children: [], attributes: {}, hidden: false,
+      tag, children: [], attributes: {}, hidden: false, open: false,
       get id() { return id; },
       set id(value) { id = value; nodes.set(value, this); },
       get textContent() { return text + this.children.map(child => child.textContent).join(""); },
@@ -45,17 +46,19 @@ function harness(responses = []) {
   const document = {getElementById: node, querySelector: node, createElement: createNode};
   vm.runInNewContext(source, {
     document, window: {addEventListener() {}}, Event: class {constructor(type) {this.type = type;}},
-    setTimeout: callback => timers.push(callback),
+    setTimeout: callback => { timers.set(++nextTimer, callback); return nextTimer; },
+    clearTimeout: id => timers.delete(id),
     fetch: async (url, options) => {
       requests.push({url, options});
       assert.ok(responses.length, "Unexpected network request");
-      const value = responses.shift();
+      const response = responses.shift();
+      const value = typeof response === "function" ? await response() : response;
       if (value instanceof Error) throw value;
       const status = value?.httpStatus ?? 200;
       return {ok: status >= 200 && status < 300, status, json: async () => value};
     }
   });
-  return {node, requests, timers};
+  return {node, requests, get timers() { return [...timers.values()]; }};
 }
 
 test("simulation selection and playback cannot initiate ingestion", () => {
@@ -83,14 +86,13 @@ test("explicit generation submits once and renders the actual result, not a simu
   assert.equal(ui.requests.length, 3);
   assert.equal(ui.requests[0].options.method, undefined);
   assert.equal(ui.requests[1].options.method, "POST");
-  assert.equal(ui.requests[1].options.body, '{"scenario":"normal"}');
+  assert.equal(ui.requests[1].options.body, '{"scenario":"normal","previousRunId":null}');
   assert.equal(ui.requests[1].options.headers["X-Harness-Token"], "session-token");
   assert.equal(ui.node("finding").textContent, "Actual validated result");
   assert.equal(ui.node("iq").label.textContent, "Real IQ package returned");
   assert.equal(ui.node("case-count").textContent, "Not exercised");
   assert.equal(ui.node("play").disabled, true);
-  await ui.node("generate").click();
-  assert.equal(ui.requests.length, 3);
+  assert.equal(ui.node("generate").disabled, false);
 });
 
 test("uncertain submission stays explicit and is never automatically repeated", async () => {
@@ -112,9 +114,7 @@ test("showing an existing receipt after reload cannot generate another batch", a
   assert.equal(ui.requests.length, 1);
   assert.equal(ui.requests[0].options.method, undefined);
   assert.equal(ui.node("finding").textContent, "Persisted assessment");
-  assert.equal(ui.node("generate").disabled, true);
-  await ui.node("generate").click();
-  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.node("generate").disabled, false);
 });
 
 test("a rejected upload displays a stopped run, not successful ingestion or an assessment", async () => {
@@ -130,18 +130,20 @@ test("a rejected upload displays a stopped run, not successful ingestion or an a
   assert.equal(ui.timers.length, 0);
 });
 
-test("Generate after a reload recovers the existing failure without submitting records", async () => {
-  const ui = harness([{
-    runId: "existing-run", stage: "failed", passed: false,
-    error: {message: "Operator lacks DCR ingestion permission"}
-  }]);
+test("Generate after a terminal run starts fresh instead of displaying the old failure", async () => {
+  const ui = harness([
+    {runId: "existing-run", stage: "failed", passed: false,
+      error: {message: "Old permission error"}},
+    {runId: "fresh-run", stage: "preflight"},
+    {runId: "fresh-run", stage: "awaiting-ingestion", ingestion: {queryable: 0}}
+  ]);
   await ui.node("generate").click();
-  assert.equal(ui.requests.length, 1);
-  assert.equal(ui.requests[0].options.method, undefined);
-  assert.match(ui.node("actual-status").textContent, /Existing run recovered; no new records submitted/);
-  assert.match(ui.node("actual-status").textContent, /Operator lacks DCR ingestion permission/);
+  assert.deepEqual(ui.requests.map(request => request.options.method || "GET"), ["GET", "POST", "GET"]);
+  assert.equal(ui.requests[1].options.body, '{"scenario":"normal","previousRunId":"existing-run"}');
+  assert.match(ui.node("actual-status").textContent, /Current generated run fresh-run/);
+  assert.doesNotMatch(ui.node("actual-details").textContent, /Old permission error|existing-run/);
   assert.equal(ui.node("generate").disabled, true);
-  assert.equal(ui.timers.length, 0);
+  assert.equal(ui.timers.length, 1);
 });
 
 test("a concurrent-tab 409 recovers the winning run without retrying the submission", async () => {
@@ -152,7 +154,7 @@ test("a concurrent-tab 409 recovers the winning run without retrying the submiss
   ]);
   await ui.node("generate").click();
   assert.deepEqual(ui.requests.map(request => request.options.method || "GET"), ["GET", "POST", "GET"]);
-  assert.match(ui.node("actual-status").textContent, /Existing run recovered.*other-tab-run/);
+  assert.match(ui.node("actual-status").textContent, /Current generated run other-tab-run/);
   assert.equal(ui.timers.length, 1);
   await ui.node("generate").click();
   assert.equal(ui.requests.length, 3);
@@ -168,29 +170,19 @@ test("an uncertain POST is not retried after the empty-session check", async () 
   assert.equal(ui.timers.length, 0);
 });
 
-test("readable and raw tabs are keyboard accessible and never initiate requests", () => {
+test("readable and raw results have independent collapsed disclosure headings", () => {
   const ui = harness();
   const summary = ui.node("actual-readable-panel"), raw = ui.node("actual-raw-panel");
-  const summaryTab = ui.node("actual-readable-tab"), rawTab = ui.node("actual-raw-tab");
-  assert.equal(summary.hidden, false);
-  assert.equal(raw.hidden, true);
-  assert.equal(summaryTab.attributes["aria-selected"], "true");
-  assert.equal(rawTab.attributes["aria-controls"], raw.id);
-  assert.equal(raw.attributes["aria-labelledby"], rawTab.id);
-  assert.equal(rawTab.tabIndex, -1);
-  let prevented = false;
-  summaryTab.dispatchEvent({type: "keydown", key: "ArrowRight", preventDefault() { prevented = true; }});
-  assert.equal(prevented, true);
-  assert.equal(raw.hidden, false);
-  assert.equal(summary.hidden, true);
-  assert.equal(rawTab.focused, true);
-  assert.equal(rawTab.classList.contains("primary"), true);
-  rawTab.dispatchEvent({type: "keydown", key: "Home", preventDefault() {}});
-  assert.equal(summary.hidden, false);
-  rawTab.click();
-  assert.equal(raw.hidden, false);
-  summaryTab.click();
-  assert.equal(raw.hidden, true);
+  assert.equal(summary.tag, "details");
+  assert.equal(raw.tag, "details");
+  assert.equal(summary.open, false);
+  assert.equal(raw.open, false);
+  assert.equal(summary.children[0].tag, "summary");
+  assert.equal(summary.children[0].textContent, "Readable summary");
+  assert.equal(raw.children[0].tag, "summary");
+  assert.equal(raw.children[0].textContent, "Raw JSON");
+  assert.equal(ui.node("actual-details").replacements[0], summary);
+  assert.equal(ui.node("actual-details").replacements[1], raw);
   assert.equal(ui.requests.length, 0);
 });
 
@@ -252,22 +244,26 @@ test("readable results derive counts, ordered values and limitations from the un
   assert.equal(ui.requests.length, 1);
 });
 
-test("pending and failed receipts never become successful summaries and preserve the selected tab", async () => {
+test("pending and failed receipts stay truthful and preserve independently expanded views", async () => {
   const pending = {runId: "run", scenario: "normal", stage: "awaiting-ingestion", passed: false,
     ingestion: {expected: 6, queryable: 0, complete: false}};
   const failed = {runId: "run", scenario: "normal", stage: "failed", passed: false,
     error: {type: "HttpResponseError", message: "Ingestion denied"}};
   const ui = harness([pending, failed]);
-  ui.node("actual-raw-tab").click();
+  ui.node("actual-raw-panel").open = true;
   await ui.node("show-result").click();
   assert.match(ui.node("actual-readable-panel").textContent, /Expectation: pending/);
   assert.match(ui.node("actual-readable-panel").textContent, /0 of 6 records queryable/);
   assert.match(ui.node("actual-readable-panel").textContent, /No assessment result returned/);
-  assert.equal(ui.node("actual-raw-panel").hidden, false);
+  assert.equal(ui.node("actual-raw-panel").open, true);
+  assert.equal(ui.node("actual-readable-panel").open, false);
   await ui.node("show-result").click();
   assert.match(ui.node("actual-readable-panel").textContent, /Expectation: not met/);
   assert.match(ui.node("actual-readable-panel").textContent, /HttpResponseError: Ingestion denied/);
-  assert.equal(ui.node("actual-raw-panel").hidden, false);
+  assert.equal(ui.node("actual-raw-panel").open, true);
+  assert.equal(ui.node("actual-readable-panel").open, false);
+  assert.equal(ui.node("actual-readable-panel").children[0].textContent, "Readable summary");
+  assert.equal(ui.node("actual-raw-panel").children[0].textContent, "Raw JSON");
   assert.equal(ui.requests.every(request => !request.options.method), true);
 });
 
@@ -282,4 +278,99 @@ test("changed or missing fingerprints are not described as an unchanged workflow
   assert.match(ui.node("actual-readable-panel").textContent, /fingerprints differ or a comparison is missing/);
   assert.match(ui.node("actual-readable-panel").textContent, /Missing process readings/);
   assert.doesNotMatch(ui.node("actual-readable-panel").textContent, /fingerprints match/);
+});
+
+test("a fresh generation clears the old result and Show follows that new run without submitting again", async () => {
+  const old = {runId: "old", stage: "completed", passed: true,
+    assessment: {result: {outcome: "no-concern", summary: "Old assessment"}}};
+  const active = {runId: "new", stage: "awaiting-ingestion", passed: false,
+    ingestion: {expected: 6, queryable: 0, complete: false}};
+  const complete = {...active, stage: "completed", passed: true,
+    ingestion: {expected: 6, queryable: 6, complete: true},
+    assessment: {result: {outcome: "no-concern", summary: "New assessment"}}};
+  const responses = [old, old, {runId: "new", stage: "preflight"}, active, complete];
+  const ui = harness(responses);
+  await ui.node("show-result").click();
+  assert.equal(ui.node("finding").textContent, "Old assessment");
+  const generating = ui.node("generate").click();
+  assert.equal(ui.node("actual-details").textContent, "");
+  assert.doesNotMatch(ui.node("actual-readable-panel").textContent, /Old assessment/);
+  assert.doesNotMatch(ui.node("finding").textContent, /Old assessment/);
+  assert.equal(ui.node("show-result").disabled, true);
+  await ui.node("generate").click();
+  await ui.node("show-result").click();
+  await generating;
+  assert.equal(ui.node("normal").label.textContent, "Awaiting current run assessment");
+  assert.equal(JSON.parse(ui.node("actual-details").textContent).runId, "new");
+  assert.doesNotMatch(ui.node("actual-readable-panel").textContent, /Old assessment/);
+  await ui.node("show-result").click();
+  assert.equal(ui.node("finding").textContent, "New assessment");
+  assert.equal(ui.node("generate").disabled, false);
+  assert.equal(ui.requests.filter(request => request.options.method === "POST").length, 1);
+  assert.equal(ui.timers.length, 0);
+  responses.push(complete, {runId: "third", stage: "preflight"}, {runId: "third", stage: "preflight"});
+  await ui.node("generate").click();
+  const submissions = ui.requests.filter(request => request.options.method === "POST");
+  assert.equal(submissions.length, 2);
+  assert.equal(JSON.parse(submissions[1].options.body).previousRunId, "new");
+  assert.equal(JSON.parse(ui.node("actual-details").textContent).runId, "third");
+});
+
+test("an older in-flight Show response cannot overwrite a newly generated run", async () => {
+  let releaseOld;
+  const delayed = new Promise(resolve => { releaseOld = resolve; });
+  const ui = harness([
+    () => delayed, null, {runId: "fresh", stage: "preflight"},
+    {runId: "fresh", stage: "completed", passed: true,
+      assessment: {result: {outcome: "no-concern", summary: "Fresh assessment"}}}
+  ]);
+  const oldRead = ui.node("show-result").click();
+  await ui.node("generate").click();
+  releaseOld({runId: "stale", stage: "completed", passed: true,
+    assessment: {result: {outcome: "no-concern", summary: "Stale assessment"}}});
+  await oldRead;
+  assert.equal(ui.node("finding").textContent, "Fresh assessment");
+  assert.equal(JSON.parse(ui.node("actual-details").textContent).runId, "fresh");
+});
+
+test("an uncertain fresh submission cannot display the previous result as its outcome", async () => {
+  const old = {runId: "old", stage: "completed", passed: true,
+    assessment: {result: {outcome: "no-concern", summary: "Old assessment"}}};
+  const ui = harness([old, new Error("POST interrupted"), old,
+    {runId: "new", stage: "completed", passed: true,
+      assessment: {result: {outcome: "no-concern", summary: "Current assessment"}}}]);
+  await ui.node("generate").click();
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-status").textContent, /new run is not confirmed.*previous run's result is not shown/);
+  assert.equal(ui.node("actual-details").textContent, "");
+  assert.equal(ui.node("generate").disabled, true);
+  await ui.node("show-result").click();
+  assert.equal(ui.node("finding").textContent, "Current assessment");
+  assert.equal(ui.node("generate").disabled, false);
+  assert.equal(ui.requests.filter(request => request.options.method === "POST").length, 1);
+});
+
+test("Generate cannot overlap an active run and repeated Show reads keep one polling timer", async () => {
+  const active = {runId: "current", stage: "assessment-submitted", passed: false};
+  const ui = harness([active, active, active]);
+  await ui.node("generate").click();
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.requests[0].options.method, undefined);
+  assert.equal(ui.node("generate").disabled, true);
+  await ui.node("show-result").click();
+  await ui.node("show-result").click();
+  assert.equal(ui.timers.length, 1);
+  assert.equal(ui.requests.every(request => !request.options.method), true);
+});
+
+test("Show with no generated run is read-only and an interrupted run cannot be regenerated", async () => {
+  const ui = harness([null, {runId: "interrupted", stage: "upload-submitted", interrupted: true}]);
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-status").textContent, /No generated run yet/);
+  assert.equal(ui.timers.length, 0);
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-status").textContent, /Interrupted run; outcome unconfirmed/);
+  assert.equal(ui.node("generate").disabled, true);
+  assert.equal(ui.timers.length, 0);
+  assert.equal(ui.requests.every(request => !request.options.method), true);
 });

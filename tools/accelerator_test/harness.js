@@ -11,50 +11,20 @@
     if (className) node.className = className;
     return node;
   }
-  const tabs = element("div");
-  tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Test result format");
-  const readable = element("div");
-  const raw = element("div");
-  details.replaceWith(tabs, readable, raw);
-  raw.append(details);
-  const views = [
-    {label: "Readable summary", id: "readable", panel: readable},
-    {label: "Raw JSON", id: "raw", panel: raw}
-  ];
-  function selectView(index, focus = false) {
-    views.forEach((view, position) => {
-      const selected = index === position;
-      view.button.setAttribute("aria-selected", String(selected));
-      view.button.tabIndex = selected ? 0 : -1;
-      view.button.classList.toggle("primary", selected);
-      view.panel.hidden = !selected;
-    });
-    if (focus) views[index].button.focus();
-  }
-  views.forEach((view, index) => {
-    const button = element("button", view.label);
-    view.button = button;
-    button.type = "button";
-    button.id = `actual-${view.id}-tab`;
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-controls", `actual-${view.id}-panel`);
-    view.panel.id = `actual-${view.id}-panel`;
-    view.panel.setAttribute("role", "tabpanel");
-    view.panel.setAttribute("aria-labelledby", button.id);
-    view.panel.tabIndex = 0;
-    button.addEventListener("click", () => selectView(index));
-    button.addEventListener("keydown", event => {
-      const next = {ArrowRight: (index + 1) % views.length, ArrowLeft: (index + views.length - 1) % views.length,
-        Home: 0, End: views.length - 1}[event.key];
-      if (next !== undefined) {
-        event.preventDefault();
-        selectView(next, true);
-      }
-    });
-    tabs.append(button);
-  });
-  selectView(0);
+  const readable = element("div", undefined, "inset");
+  const readableSection = element("details", undefined, "panel");
+  const rawSection = element("details", undefined, "panel");
+  readableSection.id = "actual-readable-panel";
+  rawSection.id = "actual-raw-panel";
+  details.replaceWith(readableSection, rawSection);
+  const readableToggle = element("summary", "Readable summary", "inset");
+  readableToggle.id = "actual-readable-toggle";
+  readableSection.append(readableToggle, readable);
+  const rawToggle = element("summary", "Raw JSON", "inset");
+  rawToggle.id = "actual-raw-toggle";
+  const rawContent = element("div", undefined, "inset");
+  rawContent.append(details);
+  rawSection.append(rawToggle, rawContent);
   readable.append(element("p", "Show a test result to read its meaning and recorded data."));
 
   function table(headers, rows) {
@@ -187,8 +157,15 @@
   }
   const token = document.getElementById("harness-token").value;
   const simulationButtons = ["play", "step", "reset", "review"].map(id => document.getElementById(id));
-  let submitted = false;
-  let recovered = false;
+  const showResult = document.getElementById("show-result");
+  let currentRun = null;
+  let submitting = false;
+  let uncertain = false;
+  let simulationLocked = false;
+  let awaitingNewRun = false;
+  let previousRunId = null;
+  let pollTimer = null;
+  let readVersion = 0;
   const stages = {
     preflight: "Checking private lab and published configuration",
     "context-binding-verified": "Approved configuration binding verified",
@@ -200,8 +177,13 @@
     "failed-expectation": "Assessment completed; expected outcome not met",
     failed: "Test failed; inspect the error. No automatic replay."
   };
+  function terminal(run) {
+    return ["completed", "failed-expectation", "failed"].includes(run.stage);
+  }
   function selection() {
-    generate.disabled = submitted || scenario.value !== "normal";
+    generate.disabled = submitting || uncertain || scenario.value !== "normal" ||
+      Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
+    showResult.disabled = submitting;
   }
   function setNode(id, text, state) {
     const node = document.getElementById(id);
@@ -210,9 +192,9 @@
     node.querySelector("[data-node-status]").textContent = text;
   }
   function render(run) {
-    status.textContent = (recovered ? "Existing run recovered; no new records submitted. " : "") +
-      `${stages[run.stage] || run.stage} - run ${run.runId}` +
-      (run.error ? `: ${run.error.message}` : "");
+    status.textContent = `Current generated run ${run.runId}: ${stages[run.stage] || run.stage}` +
+      (run.error ? `: ${run.error.message}` : "") +
+      (run.interrupted ? ". Interrupted run; outcome unconfirmed. Verify the receipt; no automatic replay." : "");
     details.textContent = JSON.stringify(run, null, 2);
     renderSummary(run);
     document.querySelector(".badge").textContent = "ACTUAL ACCELERATOR TEST / SYNTHETIC UTILITY INPUT";
@@ -230,8 +212,12 @@
     document.getElementById("case-count").textContent = "Not exercised";
     document.getElementById("tool-count").textContent = "Not traced";
     document.getElementById("notice-count").textContent = "Disabled";
+    document.getElementById("finding").textContent = "No assessment result for the current generated run yet.";
     for (const id of ["case", "historical", "reader", "notice", "finding-node", "saved", "advisory", "human"]) {
       setNode(id, "Not exercised in this slice", "waiting");
+    }
+    for (const id of ["iq", "monitoring", "validation", "decision", "normal", "gap"]) {
+      setNode(id, "Awaiting current run assessment", "waiting");
     }
     setNode("sources", run.plan ? "Generated collector-format records" : "Checking readiness", run.plan ? "done" : "active");
     setNode("evidence", run.ingestion?.complete ? "Exact records queryable" : "Awaiting confirmation",
@@ -258,57 +244,110 @@
     if (!response.ok) throw new Error(`Progress read failed: HTTP ${response.status}`);
     return response.json();
   }
+  function stopPolling() {
+    if (pollTimer !== null) clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  function clearOutput(message) {
+    details.textContent = "";
+    readable.replaceChildren(element("p", message));
+    status.textContent = message;
+    document.getElementById("finding").textContent = message;
+    document.getElementById("run-status").textContent = "Awaiting new run";
+    document.getElementById("step-title").textContent = "Preparing a fresh test";
+    document.getElementById("record-count").textContent = 0;
+    for (const id of ["sources", "evidence", "iq", "monitoring", "validation", "decision", "normal", "gap"]) {
+      setNode(id, "Awaiting new run", "waiting");
+    }
+  }
   function follow(run) {
-    if (!submitted) lockSimulation();
+    currentRun = run;
+    uncertain = false;
+    awaitingNewRun = false;
+    lockSimulation();
     render(run);
-    if (!["completed", "failed-expectation", "failed"].includes(run.stage)) setTimeout(poll, 2000);
+    selection();
+    stopPolling();
+    if (!terminal(run) && !run.interrupted) {
+      pollTimer = setTimeout(() => { pollTimer = null; poll(); }, 2000);
+    }
   }
   async function poll() {
+    if (submitting) return;
+    stopPolling();
+    const version = ++readVersion;
     try {
       const run = await readRun();
-      if (!run) throw new Error("Run receipt unavailable; do not regenerate automatically");
+      if (version !== readVersion) return;
+      if (awaitingNewRun && (!run || run.runId === previousRunId)) {
+        status.textContent = "The new run is not confirmed yet. The previous run's result is not shown. No automatic retry.";
+        return;
+      }
+      if (!run) {
+        clearOutput("No generated run yet. Generate test data to create one; Show test result only reads its progress.");
+        return;
+      }
       follow(run);
     } catch (error) {
+      if (version !== readVersion) return;
       status.textContent = error.message + ". Submission may still be running; do not regenerate.";
     }
   }
-  function lockSimulation() {
-    document.getElementById("reset").click();
-    submitted = true;
-    selection();
+  function lockSimulation(reset = false) {
+    if (!simulationLocked || reset) {
+      const resetButton = document.getElementById("reset");
+      resetButton.disabled = false;
+      resetButton.click();
+      simulationLocked = true;
+    }
     scenario.disabled = true;
     document.getElementById("delivery-fault").disabled = true;
     document.getElementById("speed").disabled = true;
     simulationButtons.forEach(button => { button.disabled = true; });
   }
-  document.getElementById("show-result").addEventListener("click", poll);
+  showResult.addEventListener("click", poll);
   generate.addEventListener("click", async () => {
-    if (scenario.value !== "normal" || submitted) return;
-    // Reset the local animation, then prevent it from replacing actual observed results.
-    lockSimulation();
-    status.textContent = "Checking for an existing test before submitting...";
+    if (generate.disabled || scenario.value !== "normal") return;
+    submitting = true;
+    uncertain = false;
+    awaitingNewRun = false;
+    ++readVersion;
+    stopPolling();
+    lockSimulation(true);
+    clearOutput("Preparing a fresh generated-data run; the previous result has been cleared.");
+    selection();
     try {
       const existing = await readRun();
-      if (existing) {
-        recovered = true;
+      if (existing && (!terminal(existing) || existing.interrupted)) {
+        submitting = false;
         follow(existing);
         return;
       }
+      previousRunId = existing?.runId ?? null;
+      awaitingNewRun = true;
       status.textContent = "Submitting explicit synthetic ingestion request...";
       const response = await fetch("/api/run", {
         method: "POST",
         headers: {"Content-Type": "application/json", "X-Harness-Token": token},
-        body: JSON.stringify({scenario: "normal"})
+        body: JSON.stringify({scenario: "normal", previousRunId})
       });
       if (response.status === 409) {
-        recovered = true;
+        submitting = false;
+        uncertain = true;
+        selection();
         await poll();
         return;
       }
       if (!response.ok) throw new Error(`Run submission failed: HTTP ${response.status}`);
-      render(await response.json());
+      const run = await response.json();
+      if (!run || run.runId === previousRunId) throw new Error("A fresh run was not confirmed");
+      submitting = false;
+      follow(run);
       await poll();
     } catch (error) {
+      submitting = false;
+      uncertain = true;
+      selection();
       status.textContent = error.message + ". No automatic retry.";
     }
   });

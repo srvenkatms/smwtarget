@@ -126,24 +126,41 @@ exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all
 submitted IDs/content before assessment, checks that the actual evaluation
 contains exactly this run's process IDs, and refuses partial or stale evidence.
-An uncertain upload or assessment is not automatically repeated. Each server
-session admits one run; inspect its persisted receipt before deliberately
-starting another session. Earlier records must leave the published lookback
-window before a new isolated run. After reloading the page, **Show test result**
-reads the current server session's receipt without submitting another batch.
-**Generate test data** also checks for an existing run before submitting. If
-one exists, or another tab wins a submission race (HTTP 409), it recovers that
-receipt and shows the original outcome/error instead of retrying ingestion.
-This recovery performs read-only progress requests, not a new test run.
+An uncertain upload or assessment is not automatically repeated. **Generate
+test data** explicitly starts a fresh run after the current run has finished,
+using a new run UUID, event IDs and current timestamps. Earlier process records
+must leave the published lookback window before a new isolated run; preflight
+rejects an overlapping window before uploading, without deleting evidence or
+adjusting timestamps. A new generation clears the previous result immediately.
+**Show test result** reads the **current generated run's** progress/result,
+including while ingestion or assessment is pending; it never submits records or
+starts another assessment. After a reload, it reads the latest current receipt.
+Previous run receipts remain on disk, not substituted for a pending new result.
 
-Results have two tabs. **Readable summary** is the default, with **Section**,
+Only one run may be active. Submission names the previously observed current
+run UUID (or null for the first run), so stale/repeated requests and concurrent
+tabs cannot create duplicate batches. An HTTP 409 reads the winning current run
+without resubmitting. Older in-flight progress responses cannot overwrite a
+fresh generation. If a submission response is lost, the previous receipt cannot
+be presented as the new run's result; no automatic retry occurs. Repeated
+**Show test result** reads maintain one progress-polling timer.
+
+On harness startup, the most recently written receipt is restored without
+executing any cloud operation. A malformed latest receipt stops startup rather
+than silently dropping run ownership. A restored nonterminal run is marked
+interrupted, blocks generation and is never resumed/replayed automatically;
+the operator must verify its actual outcome before further testing.
+
+Below the always-visible run status, results have two independently expandable
+sections, both collapsed initially. **Readable summary** has **Section**,
 **Meaning**, and **Data** columns covering inputs, verified ingestion, the actual
 decision, time-ordered measurements, IQ context, knowledge, citations, integrity
 checks and evidence limitations. An expandable timeline shows observed
-checkpoints in UTC. **Raw JSON** preserves the complete receipt. Switching tabs
-does not submit data, invoke an assessment or reset the selected tab during
-progress updates; missing results remain explicitly unavailable. Both views
-describe the recorded test, not current plant state.
+checkpoints in UTC. **Raw JSON** preserves the complete receipt. Expanding or
+collapsing a section does not submit data or invoke an assessment. Progress
+updates preserve each section's open/closed state; missing results remain
+explicitly unavailable. Both views describe the recorded test, not current
+plant state.
 
 There is no public on-demand assessment API. For this administrator-only first
 slice, a fixed external probe runs in memory through the existing Container Apps
