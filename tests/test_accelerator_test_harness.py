@@ -4,6 +4,7 @@ import json
 import re
 import uuid
 import time
+from types import SimpleNamespace
 
 import pytest
 from azure.core.pipeline.transport import HttpResponse, HttpTransport
@@ -175,6 +176,26 @@ def test_failed_or_uncertain_run_never_reuploads_or_claims_pass(tmp_path, failur
     assert len(cloud.assessments) == (1 if failure == "wrong-outcome" else 0)
     with pytest.raises(ValueError, match="already owns"):
         runs.start()
+
+
+def test_service_rejection_preserves_status_and_request_id_without_copying_headers(tmp_path):
+    class Rejection(RuntimeError):
+        status_code = 403
+        response = SimpleNamespace(headers={"x-ms-request-id": "unit-test-request",
+                                            "Authorization": "synthetic-sensitive-header"})
+
+    cloud = Cloud()
+
+    def reject(value):
+        cloud.uploads.append(value)
+        raise Rejection("DCR ingestion denied")
+
+    cloud.upload = reject
+    result = run_inline(tmp_path, cloud).read()
+    assert result["error"] == {"type": "Rejection", "message": "DCR ingestion denied",
+                               "httpStatus": 403, "requestId": "unit-test-request"}
+    assert len(cloud.uploads) == 1 and not cloud.assessments
+    assert "synthetic-sensitive-header" not in (tmp_path / (RUN + ".json")).read_text()
 
 
 def test_loopback_ui_has_separate_controls_and_requires_same_origin_authority(tmp_path):

@@ -78,8 +78,13 @@ class Runs:
                         assessment=result, passed=result["passed"])
         except Exception as error:
             LOG.exception("Harness run failed; no automatic replay")
-            self.update("failed", error={"type": type(error).__name__, "message": str(error)[:2000]},
-                        passed=False)
+            details = {"type": type(error).__name__, "message": str(error)[:2000]}
+            if isinstance(getattr(error, "status_code", None), int):
+                details["httpStatus"] = error.status_code
+            response = getattr(error, "response", None)
+            if response is not None and response.headers.get("x-ms-request-id"):
+                details["requestId"] = response.headers["x-ms-request-id"]
+            self.update("failed", error=details, passed=False)
 
 
 def page(token):

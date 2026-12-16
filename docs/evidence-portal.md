@@ -180,6 +180,58 @@ The harness does not grant this role or broaden tenant/subscription access.
 After authorization, rerun with fresh timestamps and retain the new receipt;
 the failed receipt is not replayed or relabeled as successful.
 
+The operator subsequently explicitly approved this DCR-scoped assignment and
+a fresh normal-operation run. Deployment `target-test-ingestion-20261216`
+succeeded; direct ARM verification confirmed **Monitoring Metrics Publisher**
+at this DCR only. Its reviewed what-if contained one role-assignment creation;
+all 47 unrelated resource entries were ignored, not modified.
+
+The reproducible access template is
+`tools/accelerator_test/operator-access.bicep`, separately compiled in CI and
+excluded with the rest of the harness from the production image. It accepts
+the approved operator's object ID/principal type, fails outside the fixed
+Target tenant/subscription/data group, and declares only this DCR role
+assignment. It neither persists an operator login name in source nor adds a
+subscription-wide grant. Compile with the repository-pinned Bicep tool, review
+the resource-group what-if, and deploy incrementally to the exact data group
+only after approval. The harness server never executes this access template
+or grants permissions itself.
+
+### First successful actual normal-operation test
+
+Run `fc3f2c82-ac5f-491f-aac7-6af52d12f26b` **passed** on 16 December 2026:
+
+- Six real-contract synthetic records (three plant snapshots and three HMI
+  health records) were submitted once at `18:30:16Z`; all six exact IDs,
+  payloads and source timestamps were queryable by `18:32:33Z`.
+- Actual Unified IQ returned `available`, without coverage gaps/source errors.
+  The installed Monitoring agent version **4**, using reviewed configuration
+  version **2**, returned validated **`no-concern`** at `18:33:13Z`, with nine
+  metric-reading citations from this run's three process snapshots and no
+  result gaps.
+- The actual summary was: "Pump is running and filling the tank with stable
+  chlorine residual and tank level within configured limits; no operational
+  concern detected in the recent 15-minute window."
+- Before/after configuration and workflow fingerprints matched. Revision 36,
+  its immutable image and managed identity remained unchanged; all six site
+  VMs remained deallocated. Scheduler/case workflow, historical assessment,
+  native-security coverage, email and equipment actions were not exercised.
+
+The earlier post-grant attempt
+`864dd6c8-2462-42d7-b656-cb8db159e62c` was still rejected by ingestion while
+the new role was propagating; a private query confirmed 0/6 IDs. The successful
+attempt followed a 10-minute-30-second propagation allowance, verification that
+the token matched the approved operator/tenant and effective DCR data actions,
+and a silent token refresh without changing sign-in identity. No uncertain
+upload was replayed, no additional permission was granted, and the failed
+receipts remain intact.
+
+The full observed result, IQ package, event mapping and fingerprints are in
+`.local/accelerator-test-runs/fc3f2c82-ac5f-491f-aac7-6af52d12f26b.json`.
+The separate local access/acceptance receipts are under
+`.local/accelerator-test-access/`. The open harness visualization displays the
+actual result, not a browser-simulation outcome.
+
 ## Workspace navigation and cards
 
 The light workspace uses an icon-and-label left navigation, grouped into
