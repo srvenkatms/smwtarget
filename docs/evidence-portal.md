@@ -136,6 +136,15 @@ one exists, or another tab wins a submission race (HTTP 409), it recovers that
 receipt and shows the original outcome/error instead of retrying ingestion.
 This recovery performs read-only progress requests, not a new test run.
 
+Results have two tabs. **Readable summary** is the default, with **Section**,
+**Meaning**, and **Data** columns covering inputs, verified ingestion, the actual
+decision, time-ordered measurements, IQ context, knowledge, citations, integrity
+checks and evidence limitations. An expandable timeline shows observed
+checkpoints in UTC. **Raw JSON** preserves the complete receipt. Switching tabs
+does not submit data, invoke an assessment or reset the selected tab during
+progress updates; missing results remain explicitly unavailable. Both views
+describe the recorded test, not current plant state.
+
 There is no public on-demand assessment API. For this administrator-only first
 slice, a fixed external probe runs in memory through the existing Container Apps
 diagnostic console. It verifies installed source hashes and invokes the
