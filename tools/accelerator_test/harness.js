@@ -8,6 +8,7 @@
   const token = document.getElementById("harness-token").value;
   const simulationButtons = ["play", "step", "reset", "review"].map(id => document.getElementById(id));
   let submitted = false;
+  let recovered = false;
   const stages = {
     preflight: "Checking private lab and published configuration",
     "context-binding-verified": "Approved configuration binding verified",
@@ -29,7 +30,9 @@
     node.querySelector("[data-node-status]").textContent = text;
   }
   function render(run) {
-    status.textContent = `${stages[run.stage] || run.stage} - run ${run.runId}`;
+    status.textContent = (recovered ? "Existing run recovered; no new records submitted. " : "") +
+      `${stages[run.stage] || run.stage} - run ${run.runId}` +
+      (run.error ? `: ${run.error.message}` : "");
     details.textContent = JSON.stringify(run, null, 2);
     document.querySelector(".badge").textContent = "ACTUAL ACCELERATOR TEST / SYNTHETIC UTILITY INPUT";
     document.getElementById("run-status").textContent = run.stage;
@@ -69,15 +72,21 @@
       setNode("monitoring", "Run failed - see receipt", "error");
     }
   }
+  async function readRun() {
+    const response = await fetch("/api/run", {headers: {"X-Harness-Token": token}});
+    if (!response.ok) throw new Error(`Progress read failed: HTTP ${response.status}`);
+    return response.json();
+  }
+  function follow(run) {
+    if (!submitted) lockSimulation();
+    render(run);
+    if (!["completed", "failed-expectation", "failed"].includes(run.stage)) setTimeout(poll, 2000);
+  }
   async function poll() {
     try {
-      const response = await fetch("/api/run", {headers: {"X-Harness-Token": token}});
-      if (!response.ok) throw new Error(`Progress read failed: HTTP ${response.status}`);
-      const run = await response.json();
+      const run = await readRun();
       if (!run) throw new Error("Run receipt unavailable; do not regenerate automatically");
-      if (!submitted) lockSimulation();
-      render(run);
-      if (!["completed", "failed-expectation", "failed"].includes(run.stage)) setTimeout(poll, 2000);
+      follow(run);
     } catch (error) {
       status.textContent = error.message + ". Submission may still be running; do not regenerate.";
     }
@@ -96,13 +105,25 @@
     if (scenario.value !== "normal" || submitted) return;
     // Reset the local animation, then prevent it from replacing actual observed results.
     lockSimulation();
-    status.textContent = "Submitting explicit synthetic ingestion request...";
+    status.textContent = "Checking for an existing test before submitting...";
     try {
+      const existing = await readRun();
+      if (existing) {
+        recovered = true;
+        follow(existing);
+        return;
+      }
+      status.textContent = "Submitting explicit synthetic ingestion request...";
       const response = await fetch("/api/run", {
         method: "POST",
         headers: {"Content-Type": "application/json", "X-Harness-Token": token},
         body: JSON.stringify({scenario: "normal"})
       });
+      if (response.status === 409) {
+        recovered = true;
+        await poll();
+        return;
+      }
       if (!response.ok) throw new Error(`Run submission failed: HTTP ${response.status}`);
       render(await response.json());
       await poll();

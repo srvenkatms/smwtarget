@@ -199,3 +199,19 @@ def test_loopback_ui_has_separate_controls_and_requires_same_origin_authority(tm
     assert client.get("/", base_url="http://attacker.invalid:8766").status_code == 403
     assert client.get("/", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}, **base).status_code == 403
     assert not cloud.uploads and not cloud.assessments
+
+
+def test_duplicate_submission_keeps_original_run_available_for_recovery(tmp_path):
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path)
+    original = {"runId": RUN, "scenario": "normal", "stage": "failed", "passed": False,
+                "error": {"message": "DCR ingestion permission required"}}
+    runs.current = deepcopy(original)
+    client = create_app(runs, "http://127.0.0.1:8766").test_client()
+    base = {"base_url": "http://127.0.0.1:8766"}
+    html = client.get("/", **base).data
+    token = re.search(rb'id="harness-token" type="hidden" value="([^"]+)"', html)[1].decode()
+    headers = {"X-Harness-Token": token, "Origin": base["base_url"]}
+    assert client.post("/api/run", json={"scenario": "normal"}, headers=headers, **base).status_code == 409
+    assert client.get("/api/run", headers=headers, **base).json == original
+    assert not cloud.uploads and not cloud.assessments

@@ -131,6 +131,10 @@ session admits one run; inspect its persisted receipt before deliberately
 starting another session. Earlier records must leave the published lookback
 window before a new isolated run. After reloading the page, **Show test result**
 reads the current server session's receipt without submitting another batch.
+**Generate test data** also checks for an existing run before submitting. If
+one exists, or another tab wins a submission race (HTTP 409), it recovers that
+receipt and shows the original outcome/error instead of retrying ingestion.
+This recovery performs read-only progress requests, not a new test run.
 
 There is no public on-demand assessment API. For this administrator-only first
 slice, a fixed external probe runs in memory through the existing Container Apps

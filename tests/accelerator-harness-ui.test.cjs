@@ -25,10 +25,11 @@ function harness(responses = []) {
     setTimeout: callback => timers.push(callback),
     fetch: async (url, options) => {
       requests.push({url, options});
+      assert.ok(responses.length, "Unexpected network request");
       const value = responses.shift();
       if (value instanceof Error) throw value;
-      assert.ok(value, "Unexpected network request");
-      return {ok: true, json: async () => value};
+      const status = value?.httpStatus ?? 200;
+      return {ok: status >= 200 && status < 300, status, json: async () => value};
     }
   });
   return {node, requests, timers};
@@ -50,21 +51,23 @@ test("simulation selection and playback cannot initiate ingestion", () => {
 
 test("explicit generation submits once and renders the actual result, not a simulated case", async () => {
   const ui = harness([
+    null,
     {runId: "run", stage: "preflight"},
     {runId: "run", stage: "completed", passed: true, ingestion: {queryable: 6, complete: true},
       assessment: {result: {outcome: "no-concern", summary: "Actual validated result"}}}
   ]);
   await ui.node("generate").click();
-  assert.equal(ui.requests.length, 2);
-  assert.equal(ui.requests[0].options.method, "POST");
-  assert.equal(ui.requests[0].options.body, '{"scenario":"normal"}');
-  assert.equal(ui.requests[0].options.headers["X-Harness-Token"], "session-token");
+  assert.equal(ui.requests.length, 3);
+  assert.equal(ui.requests[0].options.method, undefined);
+  assert.equal(ui.requests[1].options.method, "POST");
+  assert.equal(ui.requests[1].options.body, '{"scenario":"normal"}');
+  assert.equal(ui.requests[1].options.headers["X-Harness-Token"], "session-token");
   assert.equal(ui.node("finding").textContent, "Actual validated result");
   assert.equal(ui.node("iq").label.textContent, "Real IQ package returned");
   assert.equal(ui.node("case-count").textContent, "Not exercised");
   assert.equal(ui.node("play").disabled, true);
   await ui.node("generate").click();
-  assert.equal(ui.requests.length, 2);
+  assert.equal(ui.requests.length, 3);
 });
 
 test("uncertain submission stays explicit and is never automatically repeated", async () => {
@@ -101,5 +104,43 @@ test("a rejected upload displays a stopped run, not successful ingestion or an a
   assert.equal(ui.node("case").label.textContent, "Not exercised in this slice");
   assert.equal(ui.node("record-count").textContent, 0);
   assert.notEqual(ui.node("normal").label?.textContent, "Actual validated no-concern");
+  assert.equal(ui.timers.length, 0);
+});
+
+test("Generate after a reload recovers the existing failure without submitting records", async () => {
+  const ui = harness([{
+    runId: "existing-run", stage: "failed", passed: false,
+    error: {message: "Operator lacks DCR ingestion permission"}
+  }]);
+  await ui.node("generate").click();
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.requests[0].options.method, undefined);
+  assert.match(ui.node("actual-status").textContent, /Existing run recovered; no new records submitted/);
+  assert.match(ui.node("actual-status").textContent, /Operator lacks DCR ingestion permission/);
+  assert.equal(ui.node("generate").disabled, true);
+  assert.equal(ui.timers.length, 0);
+});
+
+test("a concurrent-tab 409 recovers the winning run without retrying the submission", async () => {
+  const ui = harness([
+    null,
+    {httpStatus: 409},
+    {runId: "other-tab-run", stage: "awaiting-ingestion", ingestion: {queryable: 0}}
+  ]);
+  await ui.node("generate").click();
+  assert.deepEqual(ui.requests.map(request => request.options.method || "GET"), ["GET", "POST", "GET"]);
+  assert.match(ui.node("actual-status").textContent, /Existing run recovered.*other-tab-run/);
+  assert.equal(ui.timers.length, 1);
+  await ui.node("generate").click();
+  assert.equal(ui.requests.length, 3);
+});
+
+test("an uncertain POST is not retried after the empty-session check", async () => {
+  const ui = harness([null, new Error("Submission interrupted")]);
+  await ui.node("generate").click();
+  assert.deepEqual(ui.requests.map(request => request.options.method || "GET"), ["GET", "POST"]);
+  assert.match(ui.node("actual-status").textContent, /Submission interrupted.*No automatic retry/);
+  await ui.node("generate").click();
+  assert.equal(ui.requests.length, 2);
   assert.equal(ui.timers.length, 0);
 });
