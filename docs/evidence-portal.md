@@ -173,6 +173,31 @@ and included plant context, the same pinned agent v4/runtime revision 36, paused
 workers, and the still-pristine workflow. This configuration publication alone is
 not a recorded case/email delivery acceptance.
 
+The approved live run `992b2582-1e70-47d7-bd25-861376217e28` then ingested and
+exact-content verified all six generated records. At 23:33:53 UTC the actual
+agent v4 assessed three chlorine readings of 0.1 mg/L against the unchanged
+0.2 mg/L minimum, with normal tank level and pump status, and returned a validated
+medium-severity `potential-concern`. The real workflow committed task
+`0837207d-c05b-5242-88a0-5ac8fc07d6d8`, preliminary case
+`e9b29284-9750-5e46-8af0-ae1f841fc9d9`, and outbox
+`0ef5a1ae-6145-572d-86d3-562bf3439953`.
+
+There was exactly one email submission attempt. Operation
+`ace57b08-eece-5123-b470-7c31986c55a1` reported `Succeeded` after two status reads
+by 23:34:22 UTC. An independent installed-store read verified the completed task,
+one case, one outbox and one submission attempt; only the expected Monitoring
+workflow fingerprint changed. All other protected document fingerprints matched.
+The same policy cannot replay this one-shot path, and the local harness was
+restarted with further case/email testing disarmed. Workers remain paused.
+At that checkpoint inbox receipt was **unverified**, so the local run correctly
+remained `awaiting-recipient-confirmation` with `passed: null`, not falsely delivered.
+The user subsequently confirmed receiving the email with the matching case ID.
+At 23:39:17 UTC this explicit operator-reported receipt was saved locally against
+the exact run, case, message and operation; the bounded test became `completed`
+with `passed: true`. No email was resubmitted. This is a recipient's reported
+receipt, not independently verified delivery telemetry or incident resolution.
+Published policy v3 remains unchanged; automatic Monitoring remains paused.
+
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all
