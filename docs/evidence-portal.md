@@ -27,7 +27,7 @@ report `not-configured`. Both are now connected in the deployed IQ reader.
 This does not grant tenant-wide Defender XDR access or add native findings to
 the older evidence endpoint or its UI cards.
 
-**Deployed to ready revision `ca-swutgt-evidence--0000035`.** It reuses
+**Deployed to ready revision `ca-swutgt-evidence--0000036`.** It reuses
 the existing private readers, reader authorization and monitoring-context
 enablement gate without activating agents, schedules or notifications. The
 linked contract records the exact runtime commit/image and deployment
@@ -49,10 +49,11 @@ for exact authority, byte/call limits and remaining process-only outcome
 citations. Wiring a tool does not activate a schedule or change notification
 and historical-handoff behavior.
 
-The subsequent source-only [scheduled worker increment](unified-iq-read-api.md#scheduled-worker-configuration-and-bounded-late-arrivals)
+The subsequent [scheduled worker increment](unified-iq-read-api.md#scheduled-worker-configuration-and-bounded-late-arrivals)
 adds durable rolling-window deduplication, bounded late-arrival reconsideration,
-and explicit start/stop and separate email flags. It is not part of deployed
-revision 35, and the example configuration starts paused.
+and explicit start/stop and separate email flags. Its code shipped in revision
+36; existing worker and notification settings remain disabled, and the example
+configuration starts paused. Shipping the code is not scheduled-flow acceptance.
 
 ## Setup simulation
 
@@ -68,6 +69,20 @@ The simulation runs entirely in the browser with synthetic records, no live
 queries, notifications or equipment commands. Its response permits only the
 packaged inline script/style hashes and blocks outbound connections. Setup's
 other pages retain their existing content-security policy.
+
+**Deployed December 16, 2026**, to ready revision
+`ca-swutgt-evidence--0000036` from source
+`c6c40fb95606dd85648d217747639d47736b1f29`, after successful
+[exact-source CI](https://github.com/srvenkatms/smwtarget/actions/runs/49690357025).
+The immutable image is
+`target-runtime@sha256:bcb600b6a8a00a6f75f0d58add7769828114ed7b7c61252b26fadf8790c86f22`.
+Private HTTP checks confirmed the Setup link, canonical simulation HTML and
+matching script/style CSP hashes. All six browser scenarios reached their
+terminal stages, including missing evidence and a failed historical reader;
+normal operation created no case or notice. Browser runs made no resource
+requests. This is simulation acceptance, not live agent, ingestion or email
+acceptance. The image-only Bicep rollout preserved app settings, identity,
+private networking, scaling, probes and all six deallocated site VM states.
 
 ## Workspace navigation and cards
 

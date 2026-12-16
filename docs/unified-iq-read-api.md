@@ -257,9 +257,12 @@ disconnected image check also requires the shared IQ-reader instance.
 
 ### Scheduled worker configuration and bounded late arrivals
 
-The source implementation now persists an evidence ledger alongside each
-configuration version's scheduler checkpoint. This increment is **not deployed
-or activated by editing the example file**; revision 35 below predates it.
+The implementation now persists an evidence ledger alongside each configuration
+version's scheduler checkpoint. This code shipped in revision 36 on December 16,
+2026, but **remains disabled** by the preserved runtime settings. Editing the
+example file does not deploy or activate it. Revision 35 below predates it;
+see the [revision 36 rollout](evidence-portal.md#setup-simulation) for the
+image/source pins and limited acceptance.
 
 Use [`config/monitoring-worker.example.json`](../config/monitoring-worker.example.json)
 as the `monitoringRuntime` object in the existing reviewed
@@ -332,7 +335,7 @@ The combined security decision/citation redesign remains separate.
 
 ### Deployed Monitoring connection: revision 35
 
-The private app is ready at `ca-swutgt-evidence--0000035`, running source
+The Monitoring connection reached ready revision `ca-swutgt-evidence--0000035`, running source
 `aab34be1778d562849dd3c80f8f3ba470feee6dc` from the successful
 [exact-source image workflow](https://github.com/srvenkatms/smwtarget/actions/runs/49493126728).
 Its immutable image is:
@@ -374,6 +377,11 @@ the runtime configuration selection remains paused, and all six site VM
 instances remain deallocated. Existing native read grants, ARM egress, other
 NSG rules, private ingress, identities, resources, scaling and probes were
 preserved. The probe did not create a case, send email or alter a policy.
+
+The subsequent [revision 36 image-only rollout](evidence-portal.md#setup-simulation)
+preserved Monitoring version 4 and its existing settings. It added the browser
+simulation and included the inactive scheduled-worker code; it did not repeat
+the Foundry connection probe or activate live assessments or notifications.
 
 ## Earlier deployment checkpoint: revision 32
 
