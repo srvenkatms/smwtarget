@@ -117,11 +117,56 @@ event UUIDs without adding demo fields to production payloads.
 The harness requires the existing Target tenant/subscription, private VPN/DNS,
 an already-authorized administrator session, all six site VMs deallocated,
 and reviewed published context. It does not create identities, grant roles,
-enable workers, send email, start VMs or
-modify network rules. It writes only the explicit synthetic batch to the
+enable workers, start VMs or modify network rules. Normal and health-only tests
+write only the explicit synthetic batch to the
 existing lab workspace; those records incur normal ingestion/retention costs
 and remain subject to the workspace's retention policy. No automatic purge is
 performed.
+
+The additional **Low chlorine: real case and one test email** scenario is
+disabled by default. Launching with `--allow-workflow-test` explicitly arms this
+mutation-capable path; it is not permission to enable background workers or
+send to a different recipient. It additionally requires a reviewed published
+policy with Monitoring enabled and the existing approved recipient unchanged.
+Publishing that policy does not activate the runtime or expire the setting
+after one run. Save, approval and append-only publication must use the authorized
+administration API/UI, with revision checks and the actual assigned human actor;
+the harness cannot impersonate an approver or bypass missing delegated consent.
+
+This scenario generates three complete process snapshots with chlorine at half
+the published positive minimum, plus three HMI health records. Other configured
+measurements remain in limit. Existing IQ history remains visible. After exact
+ingestion verification, the fixed probe invokes the installed
+`MonitoringWorkflow.tick()` once with the real evidence/context snapshot and
+actual installed assessor, then reads the actual Cosmos task, case and outbox.
+No background scheduler thread starts. A newly selected policy with no unrelated
+active tasks or consumable outboxes is required to avoid backfill or consuming a
+different notification; this is a workflow-ownership guard, not an empty evidence
+window. The run is not automatically replayed.
+
+Before any case is created, actual potential-concern citations must select only
+the authorized low-chlorine condition; citations that would create additional
+case groups stop the test rather than filtering or rewriting the model answer.
+Exactly one newly committed low-chlorine case/outbox permits one call to the
+existing application email sender. The normal durable lease, stable operation
+identity, and bounded status reconciliation remain in force. Failed or uncertain
+submission is never automatically resent. Historical/advisory stages and
+equipment control remain unexercised; native security is not an all-clear.
+
+The receipt distinguishes the persisted preliminary case, email submission,
+provider operation status, and inbox receipt. `Succeeded` is provider send-operation
+success, **not recipient delivery**. A successful provider operation leaves
+`passed: null` and `awaiting-recipient-confirmation`; only an explicit
+**Confirm I received the matching test email** action records an operator-reported
+receipt and completes this end-to-end expectation. That confirmation names the
+current run/case/message/operation, writes only the local receipt, and cannot
+resend email or resolve the incident. It is not independently verified delivery
+telemetry. Showing a receipt remains GET-only and cannot confirm delivery.
+
+The low-chlorine case/email extension has focused offline tests; it is not yet a
+recorded live acceptance. The current published policy remains Monitoring-disabled.
+Its authorized publication and the one approved real test require an authenticated
+administration session; no new policy, case or test email is claimed here.
 
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
@@ -198,7 +243,7 @@ diagnostic console. It verifies installed source hashes and invokes the
 unmodified `FoundryAssessor.evaluate` with actual `MonitoringContext` and
 `UnifiedIQReader` results and the app's managed identity. It neither edits
 installed modules nor substitutes a prewritten model response. This is
-**ingestion/IQ/process-assessor acceptance**, not scheduler, persistent
+**ingestion/IQ/process-assessor acceptance** for normal/health-only tests, not scheduler, persistent
 case/outbox, historical-agent, native-security or email end-to-end acceptance.
 When required plant readings are missing or unusable, the existing production
 assessor returns a validated `insufficient-evidence` result **before any Foundry
@@ -210,8 +255,11 @@ records `modelInvocationPerformed: false`. HMI health alone cannot establish
 plant measurements, full collection history, equipment connectivity or security
 health.
 
-The UI labels unexercised branches explicitly. Configuration/workflow document
-fingerprints must remain unchanged around assessment.
+The UI labels unexercised branches explicitly. For normal/health-only tests,
+configuration/workflow document fingerprints must remain unchanged around
+assessment. The explicitly armed low-chlorine path permits the recorded
+Monitoring workflow writes only; configuration and all other protected workflow
+document fingerprints must still match.
 
 Detailed internal spans are not added to the main accelerator path. While the
 probe is running, the UI shows one combined IQ/assessment-running state rather

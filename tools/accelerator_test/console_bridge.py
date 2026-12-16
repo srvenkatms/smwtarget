@@ -109,7 +109,7 @@ def main():
         for offset in range(0, len(payload), 128):
             channel.send(b"\x00\x00" + payload[offset:offset + 128])
             time.sleep(.02)
-        deadline = time.monotonic() + 240
+        deadline = time.monotonic() + (480 if request.get("scenario") == "concern" else 240)
         match = None
         while match is None:
             if time.monotonic() > deadline:

@@ -3,18 +3,129 @@ import hashlib
 from pathlib import Path
 
 
+def workflow_readiness(binding):
+    from target.monitoring_email import RECIPIENT
+
+    if binding["policy"]["monitoring"]["enabled"] is not True:
+        raise RuntimeError("The published policy disables Monitoring; an explicitly approved enabled version is required")
+    if binding["policy"]["notifications"]["recipients"] != [RECIPIENT]:
+        raise RuntimeError("The published policy must retain the single approved test recipient")
+    state = binding["workflowReadiness"]
+    if not state["senderConfigured"]:
+        raise RuntimeError("The existing approved application email sender is not configured")
+    if (str(binding["configurationVersion"]) in state["scheduler"]
+            or any(task["status"] not in ("completed", "expired") for task in state["tasks"])
+            or any(item["status"] in ("pending", "not-configured", "failed", "sending")
+                   or (item["status"] == "submitted" and item.get("serviceStatus") != "Succeeded")
+                   for item in state["notifications"])):
+        raise RuntimeError("One-shot workflow test requires a newly selected policy with no unrelated active tasks or sendable outboxes")
+
+
+def execute_workflow(runtime, reader, joined, request, store):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    import time
+    from target.monitoring_email import RECIPIENT
+    from target.monitoring_workflow import MonitoringWorkflow
+    from target.utility_config import configuration_digest
+
+    before = store.read_existing(joined["utilityId"])
+    if configuration_digest(before) != request["workflowStateSha256"]:
+        raise RuntimeError("Workflow changed after preflight; no case or email test was started")
+
+    class SnapshotContext:
+        workspace = reader.context.workspace
+
+        def read(self, utility, version):
+            if utility != joined["utilityId"] or version != request["configurationVersion"]:
+                raise ValueError("The real evidence snapshot is bound to the approved utility and policy")
+            return deepcopy(joined)
+
+    class RecordedAssessor:
+        result = None
+        evaluation = None
+        scope_error = None
+
+        def evaluate(self, actual):
+            if self.evaluation is not None:
+                raise RuntimeError("Only one assessment is authorized")
+            self.evaluation = deepcopy(actual["evaluation"])
+            self.result = runtime.assessor.evaluate(actual)
+            if self.result["outcome"] == "potential-concern":
+                cited = set(self.result["evidenceIds"])
+                limits = {(asset["id"], limit["tag"]): limit
+                          for asset in actual["configuration"]["configuration"]["assets"] for limit in asset["limits"]}
+                if any(item["assetId"] != "tank-01" or item["tag"] != "ClResidual"
+                       or item["value"] >= limits[item["assetId"], item["tag"]]["minimum"]
+                       for item in self.evaluation["observations"] if item["id"] in cited):
+                    self.scope_error = "Actual citations would create additional or different case groups; held before case creation"
+                    raise RuntimeError(self.scope_error)
+            return self.result
+
+    assessor = RecordedAssessor()
+    workflow = MonitoringWorkflow(store, SnapshotContext(), assessor, utility=joined["utilityId"],
+                                  configuration_version=request["configurationVersion"], recipient=RECIPIENT)
+    tick = workflow.tick()
+    saved = store.read_existing(joined["utilityId"])
+    cases = [item for key, item in saved["cases"].items() if key not in before["cases"]]
+    notifications = [item for key, item in saved["notifications"].items() if key not in before["notifications"]]
+    events = [{"stage": "workflow-recorded", "at": datetime.now(timezone.utc).isoformat()}]
+    result = {"taskId": tick["taskId"], "tickStatus": tick["status"], "cases": cases,
+              "notifications": notifications, "events": events, "emailSubmitted": False,
+              "recipientDelivery": "unverified", "delivery": None, "error": None,
+              "store": "CosmosDB/target/monitoring-workflow/workflow"}
+    unchanged = all(saved[collection].get(key) == value
+                    for collection in ("tasks", "cases", "notifications", "followUps")
+                    for key, value in before[collection].items())
+    task = saved["tasks"].get(tick["taskId"], {})
+    if (not unchanged or tick["status"] != "potential-concern" or task.get("status") != "completed"
+            or len(cases) != 1 or len(notifications) != 1
+            or cases[0]["assetId"] != "tank-01" or cases[0]["tag"] != "ClResidual"
+            or cases[0]["condition"] != "below-minimum"
+            or notifications[0]["concernId"] != cases[0]["id"]
+            or len(set(saved["tasks"]) - set(before["tasks"])) != 1):
+        result["error"] = (assessor.scope_error or
+                           "One bounded low-chlorine case/outbox was not committed as expected; no email attempted")
+    else:
+        sent = workflow.deliver(runtime.sender)
+        events.append({"stage": "email-submission-recorded", "at": datetime.now(timezone.utc).isoformat()})
+        if sent["messageId"] != notifications[0]["messageId"]:
+            raise RuntimeError("Notification consumer selected an unexpected outbox; inspect durable state")
+        for attempt in range(3):
+            entry = store.read_existing(joined["utilityId"])["notifications"][sent["messageId"]]
+            if (entry["status"] != "submitted" or entry.get("serviceStatus") in
+                    ("Succeeded", "Failed", "Canceled", "unknown") or entry.get("held") or entry.get("pollExhausted")):
+                break
+            if attempt:
+                time.sleep(10)
+            polled = workflow.poll(runtime.sender)
+            if polled["messageId"] != sent["messageId"]:
+                raise RuntimeError("Status consumer selected an unexpected outbox; inspect durable state")
+        entry = store.read_existing(joined["utilityId"])["notifications"][sent["messageId"]]
+        result["notifications"] = [entry]
+        result["delivery"] = {key: entry[key] for key in
+                              ("messageId", "operationId", "status", "serviceStatus", "pollAttempts", "held")
+                              if key in entry}
+        result["emailSubmitted"] = entry["status"] == "submitted" and bool(entry.get("operationId"))
+        if not result["emailSubmitted"] or entry.get("serviceStatus") != "Succeeded":
+            result["error"] = "Email service acceptance is failed, uncertain or incomplete; no automatic resend"
+        events.append({"stage": "email-status-recorded", "at": datetime.now(timezone.utc).isoformat()})
+    result["modelInvocationPerformed"] = assessor.evaluation is not None
+    return result, assessor.result, assessor.evaluation
+
+
 def verify_evidence(request, joined, package):
     """Verify new records without filtering existing evidence out of the real IQ context."""
     from target.monitoring_contract import evidence_gaps
 
     scenario = request["scenario"]
-    if scenario not in ("normal", "gap"):
+    if scenario not in ("normal", "gap", "concern"):
         raise ValueError("Unknown assessment scenario")
     policy, evaluation = joined["configuration"]["configuration"], joined["evaluation"]
     expected = set(request["processEventIds"])
     observed = {item["provenance"]["recordId"] for item in evaluation["observations"]}
     iq_process = {record["eventId"] for record in package["evidence"]["process"]}
-    if (len(expected) != (3 if scenario == "normal" else 0) or not expected <= observed
+    if (len(expected) != (0 if scenario == "gap" else 3) or not expected <= observed
             or not expected <= iq_process or joined["coverage"]["returnedProcessRecords"] < len(observed)):
         raise RuntimeError("This run's generated process records are missing from the actual assessment/IQ context")
     if (joined["mappingGaps"] or joined["sourceErrors"] or policy["monitoring"]["maintenanceNote"]
@@ -32,7 +143,7 @@ def verify_evidence(request, joined, package):
 
 
 def outcome_expectation(scenario, evaluation, result):
-    expected = "insufficient-evidence" if scenario == "gap" else "no-concern"
+    expected = {"gap": "insufficient-evidence", "normal": "no-concern", "concern": "potential-concern"}[scenario]
     if scenario == "gap" and evaluation["observations"]:
         return {
             "expectedOutcome": expected, "status": "context-dependent",
@@ -48,7 +159,7 @@ def execute(request):
     import os
     from target.evidence import UTILITY
     from target.evidence_api import from_environment
-    from target.monitoring_state import PrivateWorkflowContainer
+    from target.monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
     from target.utility_config import configuration_digest
 
     installed = {
@@ -72,13 +183,27 @@ def execute(request):
     binding = context.read_binding(UTILITY, selected)
     if not binding["context"]["approvalVerified"]:
         raise RuntimeError("Published context is not reviewed")
-    if request["operation"] == "inspect":
-        return {
+    store = CosmosWorkflowStore(PrivateWorkflowContainer(
+        os.environ["EVIDENCE_IQ_COSMOS_ENDPOINT"], reader.evidence.credential), [UTILITY])
+    workflow = store.read_existing(UTILITY)
+    readiness = {
             "configurationVersion": selected, "policy": binding["configuration"]["configuration"],
             "configurationSha256": binding["configuration"]["contentSha256"],
             "approvedContext": True, "agentVersion": runtime.assessor.agent_version,
             "sourceHashes": installed,
-        }
+            "workflowReadiness": {
+                "sha256": configuration_digest(workflow), "revision": workflow["revision"],
+                "senderConfigured": runtime.sender is not None,
+                "scheduler": workflow["scheduler"],
+                "tasks": [{"id": task["id"], "status": task["status"]} for task in workflow["tasks"].values()],
+                "cases": len(workflow["cases"]),
+                "notifications": [{"messageId": item["messageId"], "status": item["status"],
+                                   "attempts": item["attempts"], "serviceStatus": item.get("serviceStatus")}
+                                  for item in workflow["notifications"].values()],
+            },
+    }
+    if request["operation"] == "inspect":
+        return readiness
     if request["operation"] != "assess" or selected != request["configurationVersion"]:
         raise ValueError("Known operation and unchanged published selection required")
     if binding["configuration"]["contentSha256"] != request["configurationSha256"]:
@@ -103,23 +228,39 @@ def execute(request):
     package = reader.read(UTILITY, selected, assets, ["process", "health"],
                           evaluation["windowStart"], evaluation["windowEnd"])
     gaps = verify_evidence(request, joined, package)
+    workflow_result = None
     model_invoked = not gaps and joined["context"]["approvalVerified"] is True
-    result = runtime.assessor.evaluate(joined)
+    if request["scenario"] == "concern":
+        workflow_readiness(readiness)
+        if gaps:
+            raise RuntimeError("Fresh complete plant evidence is required before the case/notification test")
+        workflow_result, result, evaluation = execute_workflow(runtime, reader, joined, request, store)
+        if result is None:
+            raise RuntimeError("Workflow did not complete an actual model assessment; inspect its durable task")
+    else:
+        result = runtime.assessor.evaluate(joined)
     if result["gaps"] != gaps:
         raise RuntimeError("Actual result did not preserve the production-derived evidence gaps")
     expectation = outcome_expectation(request["scenario"], evaluation, result)
     after = fingerprints()
-    if before != after:
+    protected = [key for key in before if key != "workflow" or workflow_result is None]
+    if any(before[key] != after[key] for key in protected):
         raise RuntimeError("Diagnostic assessment unexpectedly changed persisted configuration/workflow state")
     return {
         "runId": request["runId"], "result": result,
-        "passed": None if expectation["status"] == "context-dependent" else expectation["status"] == "met",
+        "passed": (False if workflow_result.get("error") or expectation["status"] != "met" else None)
+                  if workflow_result else
+                  (None if expectation["status"] == "context-dependent" else expectation["status"] == "met"),
         "expectation": expectation,
         "configurationVersion": selected, "configurationSha256": request["configurationSha256"],
         "agentVersion": runtime.assessor.agent_version, "sourceHashes": installed,
         "evaluation": evaluation, "iq": package,
-        "before": before, "after": after, "workflowRecordsUnchanged": True,
-        "assessmentMode": ("Installed FoundryAssessor.evaluate; production evidence gate; no Foundry model call"
+        "before": before, "after": after, "workflowRecordsUnchanged": before == after,
+        "protectedRecordsUnchanged": True,
+        **({"workflow": workflow_result} if workflow_result else {}),
+        "assessmentMode": ("Installed MonitoringWorkflow.tick, persisted case/outbox and bounded ACS submission; workers paused"
+                           if workflow_result else
+                           "Installed FoundryAssessor.evaluate; production evidence gate; no Foundry model call"
                            if not model_invoked else "Installed FoundryAssessor.evaluate with existing IQ history; scheduler/case workflow not exercised"),
         "modelInvocationPerformed": model_invoked,
         "evidenceContext": {
@@ -133,5 +274,5 @@ def execute(request):
         "evidenceGate": {"processObservations": len(evaluation["observations"]),
                          "processRecords": joined["coverage"]["returnedProcessRecords"],
                          "healthRecords": len(package["evidence"]["health"]), "derivedGaps": gaps},
-        "securityAssessmentPerformed": False, "emailSent": False,
+        "securityAssessmentPerformed": False, "emailSent": bool(workflow_result and workflow_result["emailSubmitted"]),
     }

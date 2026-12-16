@@ -4,7 +4,7 @@ const vm = require("node:vm");
 const {readFileSync} = require("node:fs");
 const source = readFileSync(require("node:path").join(__dirname, "../tools/accelerator_test/harness.js"), "utf8");
 
-function harness(responses = []) {
+function harness(responses = [], {workflowEnabled = false} = {}) {
   const nodes = new Map(), requests = [], timers = new Map();
   let nextTimer = 0;
   function createNode(tag = "div") {
@@ -39,7 +39,8 @@ function harness(responses = []) {
     if (!nodes.has(id)) {
       const value = createNode();
       value.id = id;
-      value.value = id === "harness-token" ? "session-token" : "";
+      value.value = id === "harness-token" ? "session-token" :
+        id === "workflow-test-enabled" ? String(workflowEnabled) : "";
     }
     return nodes.get(id);
   }
@@ -115,6 +116,58 @@ test("showing an existing receipt after reload cannot generate another batch", a
   assert.equal(ui.requests[0].options.method, undefined);
   assert.equal(ui.node("finding").textContent, "Persisted assessment");
   assert.equal(ui.node("generate").disabled, false);
+});
+
+test("real case/email selection remains disabled without explicit server authorization", () => {
+  const ui = harness();
+  ui.node("scenario").value = "concern";
+  ui.node("scenario").dispatchEvent({type: "change"});
+  assert.equal(ui.node("generate").disabled, true);
+  ui.node("generate").click();
+  assert.equal(ui.requests.length, 0);
+});
+
+test("actual case and provider success are rendered without inventing inbox delivery", async () => {
+  const pending = {runId: "concern-run", scenario: "concern", stage: "awaiting-recipient-confirmation", passed: null,
+    ingestion: {queryable: 6, complete: true},
+    assessment: {passed: null, protectedRecordsUnchanged: true,
+      before: {workflow: "old", configuration: "same"}, after: {workflow: "new", configuration: "same"},
+      result: {outcome: "potential-concern", summary: "Low chlorine"},
+      workflow: {taskId: "task", tickStatus: "potential-concern", emailSubmitted: true, recipientDelivery: "unverified",
+        error: null, cases: [{id: "case-one", assetId: "tank-01", tag: "ClResidual", condition: "below-minimum",
+          incidentStatus: "not-confirmed"}],
+        notifications: [{concernId: "case-one", messageId: "message", attempts: 1, status: "submitted", serviceStatus: "Succeeded"}],
+        delivery: {messageId: "message", operationId: "operation", serviceStatus: "Succeeded"}}}};
+  const confirmed = JSON.parse(JSON.stringify(pending));
+  confirmed.stage = "completed";
+  confirmed.passed = true;
+  confirmed.assessment.workflow.recipientDelivery = "operator-confirmed";
+  confirmed.assessment.workflow.recipientConfirmation = {source: "operator-reported", at: "2026-12-16T22:00:00Z"};
+  const ui = harness([pending, confirmed], {workflowEnabled: true});
+  await ui.node("show-result").click();
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.node("case-count").textContent, "1");
+  assert.equal(ui.node("notice-count").textContent, "Unconfirmed");
+  assert.equal(ui.node("case").classList.contains("done"), true);
+  assert.match(ui.node("notice").label.textContent, /receipt pending/);
+  assert.equal(ui.node("e-case").classList.contains("visited"), true);
+  assert.equal(ui.node("e-initial").classList.contains("visited"), true);
+  assert.equal(ui.node("historical").classList.contains("skipped"), true);
+  ui.node("packet").value = "assessment";
+  ui.node("packet").dispatchEvent({type: "change"});
+  assert.equal(JSON.parse(ui.node("inspector").textContent).workflow.cases[0].id, "case-one");
+  assert.match(ui.node("actual-readable-panel").textContent, /pending recipient confirmation/);
+  assert.doesNotMatch(ui.node("actual-readable-panel").textContent, /fingerprints differ/);
+  assert.equal(ui.node("confirm-delivery").hidden, false);
+  assert.match(ui.node("confirm-delivery").textContent, /case-one/);
+  await ui.node("confirm-delivery").click();
+  assert.equal(ui.requests[1].url, "/api/run/recipient-confirmation");
+  assert.deepEqual(JSON.parse(ui.requests[1].options.body), {
+    runId: "concern-run", caseId: "case-one", received: true, messageId: "message", operationId: "operation"});
+  assert.equal(ui.node("notice-count").textContent, "1 (operator report)");
+  assert.equal(ui.node("confirm-delivery").hidden, true);
+  assert.match(ui.node("actual-readable-panel").textContent, /Not independently verified delivery telemetry/);
+  assert.equal(ui.requests.length, 2);
 });
 
 test("a rejected upload displays a stopped run, not successful ingestion or an assessment", async () => {
@@ -276,7 +329,7 @@ test("readable results derive counts, ordered values and limitations from the un
   assert.match(summary.textContent, /results were truncated/);
   assert.match(summary.textContent, /replay status is unknown/);
   assert.match(summary.textContent, /fingerprints match/);
-  assert.match(summary.textContent, /Security assessment performed: No. Email sent: No/);
+  assert.match(summary.textContent, /Security assessment performed: No. Email submitted to service: No/);
   assert.match(summary.textContent, /2026-12-16 18:33:00.000 UTC/);
   assert.ok(summary.textContent.includes(receipt.assessment.result.summary));
   function tags(node) { return [node.tag, ...node.children.flatMap(tags)]; }

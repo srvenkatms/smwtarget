@@ -17,7 +17,7 @@ from .scenarios import EXPECTED_OUTCOMES, fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger(__name__)
-TERMINAL_STAGES = {"completed", "failed-expectation", "failed", "blocked-readiness"}
+TERMINAL_STAGES = {"completed", "failed-expectation", "failed", "blocked-readiness", "awaiting-recipient-confirmation"}
 
 
 class Runs:
@@ -50,15 +50,41 @@ class Runs:
             value = deepcopy(self.current)
             value.update(stage=stage, **details)
             value["events"].append({"stage": stage, "at": datetime.now(timezone.utc).isoformat()})
-            path = self.directory / (value["runId"] + ".json")
-            temporary = path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
-            temporary.replace(path)
-            self.current = value
+            self.persist(value)
+
+    def persist(self, value):
+        path = self.directory / (value["runId"] + ".json")
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+        temporary.replace(path)
+        self.current = value
+
+    def confirm_delivery(self, body):
+        with self.lock:
+            value = deepcopy(self.current)
+            workflow = value.get("assessment", {}).get("workflow", {}) if value else {}
+            delivery = workflow.get("delivery") or {}
+            cases = workflow.get("cases", [])
+            if (not value or value["stage"] != "awaiting-recipient-confirmation" or workflow.get("error")
+                    or body.get("received") is not True
+                    or len(cases) != 1 or delivery.get("serviceStatus") != "Succeeded"
+                    or body != {"runId": value["runId"], "caseId": cases[0]["id"], "received": True,
+                                "messageId": delivery.get("messageId"), "operationId": delivery.get("operationId")}):
+                raise ValueError("Confirm only the current case's email after checking the matching message; no submission or resend")
+            now = datetime.now(timezone.utc).isoformat()
+            workflow["recipientDelivery"] = "operator-confirmed"
+            workflow["recipientConfirmation"] = {**body, "at": now, "source": "operator-reported"}
+            value.update(stage="completed", passed=True)
+            value["assessment"]["passed"] = True
+            value["events"].append({"stage": "recipient-confirmed", "at": now})
+            self.persist(value)
+            return deepcopy(value)
 
     def start(self, previous_run_id=None, scenario="normal"):
         if scenario not in EXPECTED_OUTCOMES:
             raise ValueError("Unsupported test scenario")
+        if scenario == "concern" and not getattr(self.cloud, "allow_workflow_test", False):
+            raise ValueError("The real case/email test has not been explicitly armed")
         with self.lock:
             current_id = self.current["runId"] if self.current else None
             if current_id != previous_run_id:
@@ -76,6 +102,8 @@ class Runs:
     def execute(self):
         try:
             binding = self.cloud.inspect()
+            if self.current["scenario"] == "concern":
+                self.cloud.authorize_workflow()
             self.update("context-binding-verified", configurationVersion=binding["configurationVersion"],
                         scope="Process assessment with existing IQ history; not a security all-clear")
             plan = fixture(self.current["scenario"], self.current["runId"],
@@ -97,7 +125,9 @@ class Runs:
             self.update("ingestion-verified")
             self.update("assessment-submitted")
             result = self.cloud.assess(plan)
-            self.update("failed-expectation" if result["passed"] is False else "completed",
+            stage = ("failed-expectation" if result["passed"] is False else
+                     "awaiting-recipient-confirmation" if result.get("workflow") else "completed")
+            self.update(stage,
                         assessment=result, passed=result["passed"])
         except Exception as error:
             LOG.exception("Harness run failed; no automatic replay")
@@ -110,7 +140,7 @@ class Runs:
             self.update("failed", error=details, passed=False)
 
 
-def page(token):
+def page(token, allow_workflow_test=False):
     source = (ROOT / "docs" / "simulations" / "data-decision-simulation.html").read_text(encoding="utf-8")
     # Only the external harness adds write-capable controls. Canonical/deployed simulation stays offline.
     source = "\n".join(line for line in source.splitlines()
@@ -133,22 +163,34 @@ def page(token):
         '<button id="generate" type="button">Generate test data</button>'
         '<button id="show-result" type="button">Show test result</button>'
         f'<input id="harness-token" type="hidden" value="{token}">'
+        f'<input id="workflow-test-enabled" type="hidden" value="{str(allow_workflow_test).lower()}">'
     )
     source = source.replace('<button id="step">', addition + '<button id="step">', 1)
     panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual accelerator test</h2>'
              '<div class="inset"><p id="actual-status">Select Normal operation or HMI health only to generate test data. '
-             'Play simulation never ingests data.</p><pre id="actual-details"></pre></div></section>')
+             'Play simulation never ingests data.</p>'
+             '<button id="confirm-delivery" type="button" hidden>Confirm I received the matching test email</button>'
+             '<pre id="actual-details"></pre></div></section>')
     source = source.replace('<div class="metrics"', panel + '<div class="metrics"', 1)
     source = source.replace("Observed simulation result", "Observed result (see mode)")
+    source = source.replace("<span>Simulated notices delivered</span>",
+                            '<span id="notice-label">Simulated notices delivered</span>', 1)
+    source = source.replace("<h2>Notification delivery - simulated only</h2>",
+                            '<h2 id="notification-heading">Notification delivery - simulated only</h2>', 1)
     source = source.replace('<option value="gap">Missing evidence, no established security concern</option>',
                             '<option value="gap">HMI health only; no new plant readings</option>', 1)
+    source = source.replace('</select>', '<option value="concern"' +
+                            ('' if allow_workflow_test else ' disabled') +
+                            '>Low chlorine: real case and one test email</option></select>', 1)
     source = re.sub(
         r"<footer>.*?</footer>",
         "<footer>Two separate modes: Play simulation runs the browser-only illustration. "
-        "Generate test data writes six normal-operation records or three HMI health-only records "
+        "Generate test data writes six process/health records (normal or low-chlorine) or three HMI health-only records "
         "to the private lab workspace and invokes the real installed assessor. IQ may use existing history; "
         "no empty-window restriction is applied. Production evidence gates remain unchanged. Test receipts are local. "
-        "Native security feeds, scheduler/case workflow, email and equipment control are not exercised. "
+        "Only the explicitly armed low-chlorine scenario runs one real Monitoring workflow tick, saves a case/outbox "
+        "and attempts one labeled email to the existing approved recipient. Service success is not inbox delivery. "
+        "Background workers remain off. Native security feeds, historical/advisory workflows and equipment control are not exercised. "
         "An administrator-only loopback harness is not a production application endpoint.</footer>",
         source, flags=re.S)
     return source.replace("</body>", '<script src="/harness.js"></script></body>')
@@ -159,6 +201,7 @@ def create_app(runs, origin):
     app.config["MAX_CONTENT_LENGTH"] = 1024
     token = secrets.token_urlsafe(32)
     host = origin.removeprefix("http://")
+    allow_workflow_test = getattr(runs.cloud, "allow_workflow_test", False)
 
     @app.before_request
     def boundary():
@@ -174,7 +217,7 @@ def create_app(runs, origin):
 
     @app.after_request
     def headers(response):
-        html = page(token)
+        html = page(token, allow_workflow_test)
         import base64
         hashes = {
             tag: " ".join("'sha256-" + base64.b64encode(hashlib.sha256(block.encode()).digest()).decode() + "'"
@@ -192,7 +235,7 @@ def create_app(runs, origin):
 
     @app.get("/")
     def index():
-        return page(token)
+        return page(token, allow_workflow_test)
 
     @app.get("/harness.js")
     def javascript():
@@ -221,5 +264,15 @@ def create_app(runs, origin):
         except ValueError as error:
             abort(409, str(error))
         return jsonify(value), 202
+
+    @app.post("/api/run/recipient-confirmation")
+    def confirm_delivery():
+        body = request.get_json()
+        if not isinstance(body, dict):
+            abort(400, "A matching current-run email confirmation is required")
+        try:
+            return jsonify(runs.confirm_delivery(body))
+        except ValueError as error:
+            abort(409, str(error))
 
     return app

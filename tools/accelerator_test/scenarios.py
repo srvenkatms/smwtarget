@@ -12,7 +12,7 @@ TAGS = {
     "TankLevelPct", "ClResidual", "FlowPctPerMin", "PumpLowSetpoint", "PumpHighSetpoint",
     "ClDoseSetpoint", "PumpOverride", "Mode", "PumpState", "DoseRate",
 }
-EXPECTED_OUTCOMES = {"normal": "no-concern", "gap": "insufficient-evidence"}
+EXPECTED_OUTCOMES = {"normal": "no-concern", "gap": "insufficient-evidence", "concern": "potential-concern"}
 
 
 def normal_operation(run_id, end, policy):
@@ -23,12 +23,16 @@ def normal_operation(run_id, end, policy):
 def fixture(scenario, run_id, end, policy):
     """Generate only the bounded source families required by an admitted test."""
     if scenario not in EXPECTED_OUTCOMES:
-        raise ValueError("Only normal operation and missing plant readings are admitted")
+        raise ValueError("Only normal, missing-readings and low-chlorine concern fixtures are admitted")
     namespace = uuid.UUID(run_id)
     if str(namespace) != run_id or end.utcoffset() != timedelta(0):
         raise ValueError("A canonical run UUID and explicit UTC time are required")
     if policy["utilityId"] != UTILITY:
         raise ValueError("Only the existing isolated lab utility is admitted")
+    chlorine = [limit for asset in policy["assets"] if asset["id"] == "tank-01"
+                for limit in asset["limits"] if limit["tag"] == "ClResidual"]
+    if scenario == "concern" and (len(chlorine) != 1 or chlorine[0]["minimum"] <= 0):
+        raise ValueError("A published positive tank chlorine minimum is required for the low-chlorine test")
     records = []
     for index in range(3):
         payload = {
@@ -36,10 +40,14 @@ def fixture(scenario, run_id, end, policy):
             "PumpLowSetpoint": 30, "PumpHighSetpoint": 70, "ClDoseSetpoint": 1.0,
             "PumpOverride": 0, "Mode": 0, "PumpState": 1, "DoseRate": 1.0,
         }
-        if scenario == "normal":
+        if scenario == "concern":
+            payload["ClResidual"] = chlorine[0]["minimum"] / 2
+        if scenario != "gap":
             for asset in policy["assets"]:
                 for limit in asset["limits"]:
                     value = payload.get(limit["tag"])
+                    if scenario == "concern" and asset["id"] == "tank-01" and limit["tag"] == "ClResidual":
+                        continue
                     if (value is None or not limit["minimum"] <= value <= limit["maximum"]):
                         raise ValueError("Normal fixture is outside a published operating limit; review the fixture, not the policy")
         observed = (end - timedelta(seconds=(2 - index) * 10)).isoformat()
@@ -62,7 +70,9 @@ def fixture(scenario, run_id, end, policy):
         "processEventIds": [r["EventId"] for r in records if r["Kind"] == "process"],
         "healthEventIds": [r["EventId"] for r in records if r["Kind"] == "hmi-health"],
         "expectedOutcome": EXPECTED_OUTCOMES[scenario],
-        "scope": "Process assessment only; not a security all-clear or collector-connectivity test",
+        "scope": ("Synthetic low chlorine; real bounded case/notification test; no equipment actions"
+                  if scenario == "concern" else
+                  "Process assessment only; not a security all-clear or collector-connectivity test"),
     }
 
 
@@ -70,7 +80,7 @@ def validate_records(plan):
     records = plan["records"]
     scenario = plan["scenario"]
     if (scenario not in EXPECTED_OUTCOMES
-            or len(records) != (6 if scenario == "normal" else 3) or plan["synthetic"] is not True
+            or len(records) != (3 if scenario == "gap" else 6) or plan["synthetic"] is not True
             or plan["expectedOutcome"] != EXPECTED_OUTCOMES[scenario]
             or plan["stream"] != STREAM or plan["utilityId"] != UTILITY):
         raise ValueError("Exactly one bounded admitted scenario fixture is required")
@@ -91,8 +101,8 @@ def validate_records(plan):
         timestamp = datetime.fromisoformat(record["ObservedAt"])
         if timestamp.utcoffset() != timedelta(0):
             raise ValueError("Source timestamps must be UTC")
-        source, kind = (("plant", "process"), ("hmi", "hmi-health"))[index % 2] if scenario == "normal" else ("hmi", "hmi-health")
-        poll = index // 2 if scenario == "normal" else index
+        source, kind = (("plant", "process"), ("hmi", "hmi-health"))[index % 2] if scenario != "gap" else ("hmi", "hmi-health")
+        poll = index // 2 if scenario != "gap" else index
         if (record["Source"] != source or record["Kind"] != kind
                 or identifier != str(uuid.uuid5(namespace, f"{source}:{poll}"))
                 or timestamp != start + timedelta(seconds=poll * 10)):

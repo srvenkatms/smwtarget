@@ -16,7 +16,7 @@ from target.plant import step
 from test_evidence import WORKSPACE
 from test_utility_configuration import configuration
 from tools.accelerator_test.scenarios import fixture, normal_operation, validate_records, UTILITY
-from tools.accelerator_test.installed_probe import outcome_expectation, verify_evidence
+from tools.accelerator_test.installed_probe import execute_workflow, outcome_expectation, verify_evidence, workflow_readiness
 from tools.accelerator_test.server import Runs, create_app
 from tools.accelerator_test import server
 from tools.accelerator_test.cloud import Cloud as AzureCloud
@@ -59,6 +59,103 @@ def test_fixture_must_fit_the_actual_published_limits_not_rewrite_them():
     assert policy == before
     with pytest.raises(ValueError, match="UTC"):
         normal_operation(RUN, NOW.replace(tzinfo=None), configuration(UTILITY))
+
+
+def test_concern_fixture_only_crosses_the_published_chlorine_minimum():
+    policy = configuration(UTILITY)
+    policy["assets"][0]["limits"].append(
+        {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.2, "maximum": 4})
+    before = deepcopy(policy)
+    value = fixture("concern", RUN, NOW, policy)
+    records = validate_records(value)
+    assert len(records) == 6 and len(value["processEventIds"]) == len(value["healthEventIds"]) == 3
+    assert value["expectedOutcome"] == "potential-concern"
+    for record in records:
+        if record["Kind"] == "process":
+            payload = json.loads(record["Payload"])
+            assert payload["ClResidual"] == 0.1
+            assert 10 <= payload["TankLevelPct"] <= 95
+    assert policy == before
+    policy["assets"][0]["limits"][-1]["minimum"] = 0
+    with pytest.raises(ValueError, match="positive tank chlorine minimum"):
+        fixture("concern", RUN, NOW, policy)
+
+
+def test_workflow_readiness_requires_enabled_policy_and_no_unrelated_work():
+    policy = configuration(UTILITY)
+    state = {"scheduler": {}, "tasks": [], "notifications": [], "senderConfigured": True}
+    binding = {"configurationVersion": 3, "policy": policy, "workflowReadiness": state}
+    with pytest.raises(RuntimeError, match="disables Monitoring"):
+        workflow_readiness(binding)
+    policy["monitoring"]["enabled"] = True
+    policy["notifications"]["recipients"] = ["srvenkat@microsoft.com"]
+    workflow_readiness(binding)
+    for changed in (
+        {"scheduler": {"3": {}}}, {"tasks": [{"status": "pending"}]},
+        {"notifications": [{"status": "not-configured"}]},
+        {"notifications": [{"status": "submitted", "serviceStatus": "Running"}]},
+        {"senderConfigured": False},
+    ):
+        with pytest.raises(RuntimeError):
+            workflow_readiness({**binding, "workflowReadiness": {**state, **changed}})
+
+
+@pytest.mark.parametrize("mode", ["succeeded", "unknown", "supporting-citations"])
+def test_bounded_installed_workflow_saves_real_case_and_never_resends_or_claims_inbox_delivery(monkeypatch, mode):
+    from target import monitoring_workflow
+    from target.utility_config import configuration_digest
+    from test_monitoring_workflow import Context, Assessor, MemoryContainer, CosmosWorkflowStore
+
+    original = monitoring_workflow.MonitoringWorkflow
+    monkeypatch.setattr(monitoring_workflow, "MonitoringWorkflow",
+                        lambda *args, **kwargs: original(*args, **kwargs, clock=lambda: NOW))
+    context = Context(lambda: NOW, UTILITY)
+    context.policy["assets"][0]["limits"] = [
+        {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.2, "maximum": 4}]
+    joined = context.read(UTILITY, 1)
+    joined["evaluation"]["observations"][0].update(tag="ClResidual", unit="mg/L", value=0.1)
+    if mode == "supporting-citations":
+        context.policy["assets"][0]["limits"].append(
+            {"tag": "TankLevelPct", "unit": "percent", "minimum": 10, "maximum": 95})
+        joined["configuration"].update(configuration=deepcopy(context.policy),
+                                       contentSha256=configuration_digest(context.policy))
+        joined["evaluation"]["configurationSha256"] = configuration_digest(context.policy)
+        observation = deepcopy(joined["evaluation"]["observations"][0])
+        observation.update(id="reading-supporting", tag="TankLevelPct", unit="percent", value=50)
+        joined["evaluation"]["observations"].append(observation)
+    store = CosmosWorkflowStore(MemoryContainer(), [UTILITY])
+    sends, polls = [], []
+    operation = str(uuid.uuid4())
+
+    def send(entry):
+        assert entry["status"] == "sending" and entry["attempts"] == 1
+        sends.append(deepcopy(entry))
+        return {"status": "unknown"} if mode == "unknown" else {"status": "submitted", "operationId": operation}
+
+    def status(value):
+        polls.append(value)
+        return {"status": "submitted", "serviceStatus": "Succeeded", "operationId": value}
+
+    runtime = SimpleNamespace(assessor=Assessor(), sender=SimpleNamespace(send=send, status=status))
+    reader = SimpleNamespace(context=SimpleNamespace(workspace=context.workspace))
+    request = {"configurationVersion": 1, "workflowStateSha256": configuration_digest(store.read_existing(UTILITY))}
+    report, actual, evaluation = execute_workflow(runtime, reader, joined, request, store)
+    assert len(runtime.assessor.calls) == 1 and actual["outcome"] == "potential-concern"
+    assert report["recipientDelivery"] == "unverified"
+    saved = store.read_existing(UTILITY)
+    assert len(saved["tasks"]) == 1
+    if mode == "supporting-citations":
+        assert not sends and not polls and not saved["cases"] and not saved["notifications"]
+        assert "before case creation" in report["error"]
+    else:
+        assert len(sends) == len(saved["cases"]) == len(saved["notifications"]) == 1
+        assert report["cases"][0]["condition"] == "below-minimum"
+        assert saved["cases"][report["cases"][0]["id"]]["evaluationId"] == evaluation["evaluationId"]
+        assert (report["error"] is None) == (mode == "succeeded")
+        assert len(polls) == (1 if mode == "succeeded" else 0)
+    with pytest.raises(RuntimeError, match="changed after preflight"):
+        execute_workflow(runtime, reader, joined, request, store)
+    assert len(runtime.assessor.calls) == 1
 
 
 def test_real_ingestion_sdk_can_authenticate_without_broadening_credential_authority():
@@ -233,6 +330,44 @@ def test_loopback_ui_has_separate_controls_and_requires_same_origin_authority(tm
                        headers={**headers, "Origin": "https://foreign.invalid"}, **base).status_code == 403
     assert client.get("/", base_url="http://attacker.invalid:8766").status_code == 403
     assert client.get("/", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}, **base).status_code == 403
+    assert not cloud.uploads and not cloud.assessments
+
+
+def test_real_case_email_mode_is_disarmed_by_default_before_any_ingestion(tmp_path):
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path)
+    with pytest.raises(ValueError, match="explicitly armed"):
+        runs.start(scenario="concern")
+    assert runs.read() is None and not cloud.uploads and not cloud.assessments
+    html = create_app(runs, "http://127.0.0.1:8766").test_client().get("/", base_url="http://127.0.0.1:8766").data
+    assert b'<option value="concern" disabled>' in html
+
+
+def test_recipient_confirmation_is_separate_local_explicit_and_never_resends(tmp_path):
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path)
+    case_id, message_id, operation_id = [str(uuid.uuid4()) for _ in range(3)]
+    body = {"runId": RUN, "caseId": case_id, "messageId": message_id, "operationId": operation_id, "received": True}
+    runs.current = {"runId": RUN, "scenario": "concern", "events": [], "passed": None,
+                    "assessment": {"passed": None, "workflow": {
+                        "cases": [{"id": case_id}], "error": None, "recipientDelivery": "unverified",
+                        "delivery": {"messageId": message_id, "operationId": operation_id, "serviceStatus": "Succeeded"}}}}
+    runs.update("awaiting-recipient-confirmation")
+    client = create_app(runs, "http://127.0.0.1:8766").test_client()
+    base = {"base_url": "http://127.0.0.1:8766"}
+    token = re.search(rb'id="harness-token" type="hidden" value="([^"]+)"', client.get("/", **base).data)[1].decode()
+    headers = {"X-Harness-Token": token, "Origin": base["base_url"]}
+    route = "/api/run/recipient-confirmation"
+    assert client.post(route, json=body, **base).status_code == 403
+    for changed in ({"runId": str(uuid.uuid4())}, {"operationId": str(uuid.uuid4())}, {"received": False}, {"received": 1}):
+        assert client.post(route, json={**body, **changed}, headers=headers, **base).status_code == 409
+    assert client.get("/api/run", headers=headers, **base).json["passed"] is None
+    response = client.post(route, json=body, headers=headers, **base)
+    assert response.status_code == 200 and response.json["passed"] is True
+    assert response.json["assessment"]["workflow"]["recipientConfirmation"]["source"] == "operator-reported"
+    assert response.json["assessment"]["workflow"]["delivery"]["serviceStatus"] == "Succeeded"
+    assert client.post(route, json=body, headers=headers, **base).status_code == 409
+    assert Runs(cloud, tmp_path).read() == response.json
     assert not cloud.uploads and not cloud.assessments
 
 

@@ -6,6 +6,9 @@
   const status = document.getElementById("actual-status");
   const details = document.getElementById("actual-details");
   const flowStatus = document.getElementById("actual-flow-status");
+  const confirmDelivery = document.getElementById("confirm-delivery");
+  const admittedScenarios = ["normal", "gap"];
+  if (document.getElementById("workflow-test-enabled").value === "true") admittedScenarios.push("concern");
   const flowEdges = ["ingest", "context", "monitor", "validate", "decide", "case", "historical",
     "initial", "request", "response", "read", "finding", "save", "advice", "advice-return",
     "review", "update", "normal", "gap"];
@@ -69,6 +72,7 @@
     const evaluation = assessment?.evaluation;
     const context = assessment?.evidenceContext;
     const expectation = assessment?.expectation;
+    const workflow = assessment?.workflow;
     const observations = [...(evaluation?.observations || [])].sort(
       (a, b) => String(a.observedAt).localeCompare(String(b.observedAt)));
     const labels = {TankLevelPct: "Tank level", ClResidual: "Chlorine residual", PumpState: "Pump"};
@@ -120,8 +124,10 @@
     const rows = [
       ["Run", "The recorded test and its expectation check, not overall utility safety.",
         `${run.scenario === "normal" ? "Normal operation" : run.scenario === "gap" ?
-          "HMI health only; no new plant readings" : known(run.scenario)}; ${stageLabel(run)}. ` +
+          "HMI health only; no new plant readings" : run.scenario === "concern" ?
+          "Low chlorine; real case and one test email" : known(run.scenario)}; ${stageLabel(run)}. ` +
         `Expectation: ${block ? "not evaluated (readiness blocked)" :
+          run.stage === "awaiting-recipient-confirmation" ? "pending recipient confirmation" :
           expectation?.status === "context-dependent" ? "context-dependent (existing plant readings present)" :
           finished ? (run.passed === true ? "passed" : "not met") : "pending"}. Run ID: ${run.runId}`],
       ["Generated inputs", "Synthetic utility-format records prepared by the separate harness.",
@@ -165,16 +171,37 @@
           `Result gaps: ${gaps(result.gaps)}. IQ gaps: ${gaps(iq?.gaps)}.` : "No assessment citations returned."],
       ["Integrity checks", "SHA-256 fingerprints compare checked persisted documents, not agent executions. Full hashes remain in Raw JSON.",
         keys.length ? (unchanged ? `All ${keys.length} checked document fingerprints match; checked state was unchanged.` :
+          workflow && assessment.protectedRecordsUnchanged === true ?
+            "Protected configuration and other workflow fingerprints match. The Monitoring workflow changed: see its recorded task/case/outbox." :
           "Document fingerprints differ or a comparison is missing; inspect Raw JSON.") : "No before/after comparison returned."],
       ["Evidence limitations", "Uncertainty must not be interpreted as a safety or security all-clear.",
         limitations.join(" ") || "No detailed coverage verification returned."],
-      ["Test boundaries", "This slice does not exercise scheduler/case workflows or equipment control.",
+      ["Test boundaries", workflow ?
+        "One manually invoked Monitoring workflow; background workers, historical/advisory stages and equipment control remain off." :
+        "This slice does not exercise scheduler/case workflows or equipment control.",
         `Security assessment performed: ${yesNo(block ? false : assessment?.securityAssessmentPerformed)}. ` +
-          `Email sent: ${yesNo(block ? false : assessment?.emailSent)}. ` +
+          `Email submitted to service: ${yesNo(block ? false : assessment?.emailSent)}. ` +
           `Model invocation performed: ${yesNo(block ? false : assessment?.modelInvocationPerformed)}. ` +
           `Mode: ${block ? "Readiness check only; no generation or assessment" :
             known(assessment?.assessmentMode || run.scope)}.`]
     ];
+    if (workflow) {
+      rows.push(
+        ["Case workflow", "Actual persisted case, not a browser-only illustration or confirmed incident.",
+          `Task: ${known(workflow.taskId)}; status: ${known(workflow.tickStatus)}. ` +
+          `${workflow.cases.length} case(s): ${workflow.cases.map(item =>
+            `${item.id}, ${item.assetId}/${item.tag}, ${item.condition}, incident: ${item.incidentStatus}`).join("; ") || "none saved"}.`],
+        ["Notification", "Durable outbox and actual email service result; submission is not recipient delivery.",
+          workflow.notifications.map(item => `${item.messageId}; attempts: ${item.attempts}; status: ${item.status}; ` +
+            `service operation: ${known(item.operationId)}; service status: ${known(item.serviceStatus)}`).join("; ") ||
+            "No notification saved or submitted."],
+        ["Recipient receipt", "Operator-reported inbox receipt is recorded separately from service telemetry.",
+          workflow.recipientConfirmation ?
+            `Received, reported by the operator at ${utc(workflow.recipientConfirmation.at)}. Not independently verified delivery telemetry.` :
+            "Not confirmed. Check the email matching the displayed case ID before confirming receipt. No automatic resend."]);
+      if (workflow.error) rows.push(["Workflow test failure", "Persisted results remain visible; no automatic replay.",
+        workflow.error]);
+    }
     if (expectation) rows.push(["Scenario expectation", "A scenario label does not override actual evidence or force an outcome.",
       `${expectation.status}. ${expectation.reason}`]);
     if (block) rows.push(["Historical readiness block", "This stopped attempt used the former empty-window restriction.",
@@ -186,10 +213,11 @@
       element("p", block ? "Readiness stopped this attempt before data generation. No ingestion or assessment was performed." :
         "Synthetic input, real Azure ingestion and installed assessment. This receipt describes a recorded test, not current plant state."),
       table(["Section", "Meaning", "Data"], rows));
-    if (run.events?.length) {
+    const events = [...(run.events || []), ...(workflow?.events || [])].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    if (events.length) {
       const timeline = element("details");
       timeline.append(element("summary", "Observed progress timeline"),
-        table(["Time (UTC)", "Checkpoint"], run.events.map(event => [utc(event.at),
+        table(["Time (UTC)", "Checkpoint"], events.map(event => [utc(event.at),
           block && event.stage === "failed" ? stageLabel(run) : stages[event.stage] || event.stage])));
       readable.append(timeline);
     }
@@ -212,6 +240,11 @@
     "awaiting-ingestion": "Waiting for records to become queryable",
     "ingestion-verified": "Exact generated records verified in Log Analytics",
     "assessment-submitted": "Actual IQ preparation and installed assessment running",
+    "awaiting-recipient-confirmation": "Case saved; email service succeeded; inbox receipt not confirmed",
+    "workflow-recorded": "Actual Monitoring task/case/outbox state read back",
+    "email-submission-recorded": "Actual email submission result recorded",
+    "email-status-recorded": "Actual email operation status read back",
+    "recipient-confirmed": "Operator reported receipt of the matching case email",
     completed: "Actual assessment completed",
     "failed-expectation": "Assessment completed; expected outcome not met",
     "blocked-readiness": "Historical attempt blocked by the former empty-window rule",
@@ -237,13 +270,14 @@
     return readiness(run) ? stages["blocked-readiness"] : stages[run.stage] || run.stage;
   }
   function terminal(run) {
-    return ["completed", "failed-expectation", "failed", "blocked-readiness"].includes(run.stage);
+    return ["completed", "failed-expectation", "failed", "blocked-readiness", "awaiting-recipient-confirmation"].includes(run.stage);
   }
   function selection() {
     const busy = submitting || uncertain || Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
-    generate.disabled = busy || !["normal", "gap"].includes(scenario.value);
+    generate.disabled = busy || !admittedScenarios.includes(scenario.value);
     scenario.disabled = busy;
     showResult.disabled = submitting;
+    confirmDelivery.disabled = busy;
   }
   function setNode(id, text, state) {
     const node = document.getElementById(id);
@@ -258,6 +292,17 @@
   function visitPath(id) {
     document.getElementById(`e-${id}`).classList.add("visited");
   }
+  function renderInspector(run) {
+    const packets = {
+      records: {synthetic: true, runId: run.runId, records: run.plan?.records || []},
+      knowledge: run.assessment?.iq?.knowledge || {state: "No assessed knowledge recorded"},
+      assessment: {result: run.assessment?.result || null, workflow: run.assessment?.workflow || null},
+      tool: {state: "Tool-call execution trace not collected; this is the returned IQ package",
+        iq: run.assessment?.iq || null}
+    };
+    document.getElementById("inspector").textContent =
+      JSON.stringify(packets[document.getElementById("packet").value || "records"], null, 2);
+  }
   function render(run) {
     const block = readiness(run);
     resetPaths();
@@ -269,11 +314,19 @@
       (run.interrupted ? ". Interrupted run; outcome unconfirmed. Verify the receipt; no automatic replay." : "");
     details.textContent = JSON.stringify(run, null, 2);
     renderSummary(run);
+    renderInspector(run);
+    const workflow = run.assessment?.workflow;
+    const received = workflow?.recipientDelivery === "operator-confirmed";
+    confirmDelivery.hidden = run.stage !== "awaiting-recipient-confirmation" ||
+      workflow?.delivery?.serviceStatus !== "Succeeded" || Boolean(workflow.error);
+    confirmDelivery.textContent = `Confirm I received the test email for case ${workflow?.cases?.[0]?.id || "(not recorded)"}`;
     document.querySelector(".badge").textContent = "ACTUAL ACCELERATOR TEST / SYNTHETIC UTILITY INPUT";
     document.getElementById("run-status").textContent = block ? "Readiness blocked; not assessed" : run.stage;
     document.getElementById("step-title").textContent = stageLabel(run);
     document.getElementById("step-description").textContent =
-      "Observed checkpoints only. No live security all-clear, scheduler test, email or equipment control.";
+      workflow ? "One real workflow tick and recorded case/email results. Background workers remain off. " +
+        "Email service success is not inbox receipt; historical/advisory workflows and equipment control are not exercised." :
+        "Observed checkpoints only. No live security all-clear, scheduler test, email or equipment control.";
     const progress = document.getElementById("progress");
     progress.max = 1;
     progress.value = terminal(run) ? 1 : 0;
@@ -286,7 +339,10 @@
       "Recorded test result. Green: completed steps. Amber: evidence limitations or the selected insufficient-evidence outcome. " +
       "Gray: not exercised or not selected. Highlighted arrows show the recorded route, not a live execution trace. No equipment control.";
     document.getElementById("expected").textContent =
-      run.scenario === "gap" ?
+      run.scenario === "concern" ?
+        "Generate low chlorine with other fresh plant readings and HMI health. Invoke one real Monitoring workflow; " +
+          "verify its case/outbox and one test email. The actual evidence determines the outcome; inbox receipt requires confirmation." :
+        run.scenario === "gap" ?
         "Generate HMI health only. IQ may use existing plant readings. Return insufficient-evidence when required readings " +
           "are missing or unusable; the scenario does not force an outcome or a model call." :
         "Generate in-limit plant readings. The actual assessment may also use existing evidence. Native security coverage is not tested.";
@@ -297,9 +353,19 @@
         "Native security not generated", "Real collector envelope"]).forEach(
       (text, index) => { descriptions[index].textContent = text; });
     document.getElementById("record-count").textContent = run.ingestion?.queryable ?? 0;
-    document.getElementById("case-count").textContent = "Not exercised";
+    document.getElementById("case-count").textContent = workflow ? workflow.cases.length : "Not exercised";
     document.getElementById("tool-count").textContent = "Not traced";
-    document.getElementById("notice-count").textContent = "Disabled";
+    document.getElementById("notice-label").textContent = "Recipient-confirmed test emails";
+    document.getElementById("notice-count").textContent = workflow ? (received ? "1 (operator report)" : "Unconfirmed") : "Not exercised";
+    document.getElementById("notification-heading").textContent = "Actual notification status";
+    document.getElementById("notifications").replaceChildren();
+    document.getElementById("no-notifications").hidden = Boolean(workflow?.notifications.length);
+    if (workflow) workflow.notifications.forEach(entry => {
+      document.getElementById("notifications").append(element("li",
+        `Case ${entry.concernId}; message ${entry.messageId}. Outbox: ${entry.status}; attempts: ${entry.attempts}. ` +
+        `Email service: ${entry.serviceStatus || "not confirmed"}. ` +
+        (received ? "Inbox receipt: operator-reported, not independently verified." : "Inbox receipt: unverified. No automatic resend.")));
+    });
     document.getElementById("finding").textContent = "No assessment result for the current generated run yet.";
     document.getElementById("finding").setAttribute("data-outcome", "pending");
     for (const id of ["case", "historical", "reader", "notice", "finding-node", "saved", "advisory", "human"]) {
@@ -319,7 +385,7 @@
     if (run.assessment) {
       const outcome = run.assessment.result.outcome;
       const gap = outcome === "insufficient-evidence";
-      const state = gap ? "evidence-gap" : outcome === "no-concern" ? "done" : "error";
+      const state = gap ? "evidence-gap" : outcome === "no-concern" ? "done" : "partial";
       const partial = run.assessment.iq?.status === "partial";
       setNode("iq", partial ? "Real IQ returned: partial context" : "Real IQ package returned", partial ? "partial" : "done");
       setNode("monitoring", outcome, state);
@@ -341,11 +407,23 @@
         "Assessment complete; test expectation not met" : completion;
       flowStatus.textContent = completion + (gap ? ". Record evidence gap selected. Not a healthy verdict." : ".") +
         (run.assessment.modelInvocationPerformed === false ? " Evidence gate returned without a model call." : "") +
-        " Case and notification workflows were not exercised." +
+        (workflow ? (workflow.error ? ` Case/email test stopped: ${workflow.error}.` :
+          received ? " Case saved. Matching test email received, as reported by the operator." :
+            " Case saved. Email service succeeded; inbox receipt awaits confirmation. No automatic resend.") :
+          " Case and notification workflows were not exercised.") +
         (run.stage === "failed-expectation" ? " Test expectation was not met." : "");
       flowStatus.setAttribute("data-outcome", outcome);
       document.getElementById("finding").textContent = run.assessment.result.summary;
       document.getElementById("finding").setAttribute("data-outcome", outcome);
+      if (workflow) {
+        setNode("case", workflow.cases.length ? `${workflow.cases.length} actual case saved` : "No case saved",
+          workflow.cases.length ? "done" : "error");
+        setNode("notice", workflow.error ? "Stopped; inspect actual receipt" :
+          received ? "Email received: operator report" : "Service succeeded; receipt pending",
+          received ? "done" : "partial");
+        if (workflow.cases.length) visitPath("case");
+        if (workflow.emailSubmitted) visitPath("initial");
+      }
     }
     if (block) {
       setNode("sources", "Blocked: earlier evidence in lookback", "waiting");
@@ -372,6 +450,7 @@
     pollTimer = null;
   }
   function clearOutput(message) {
+    confirmDelivery.hidden = true;
     resetPaths();
     flowStatus.hidden = false;
     flowStatus.textContent = message;
@@ -379,12 +458,20 @@
     document.getElementById("progress").value = 0;
     document.getElementById("clock").textContent = "Not recorded";
     details.textContent = "";
+    document.getElementById("inspector").textContent = JSON.stringify({state: message}, null, 2);
     readable.replaceChildren(element("p", message));
     status.textContent = message;
     document.getElementById("finding").textContent = message;
     document.getElementById("run-status").textContent = "Awaiting new run";
     document.getElementById("step-title").textContent = "Preparing a fresh test";
     document.getElementById("record-count").textContent = 0;
+    document.getElementById("case-count").textContent = "Not recorded";
+    document.getElementById("notice-count").textContent = "Not recorded";
+    document.getElementById("notifications").replaceChildren();
+    document.getElementById("no-notifications").hidden = false;
+    for (const id of ["case", "historical", "reader", "notice", "finding-node", "saved", "advisory", "human"]) {
+      setNode(id, "Not exercised in this slice", "skipped");
+    }
     for (const id of ["sources", "evidence", "iq", "monitoring", "validation", "decision", "normal", "gap"]) {
       setNode(id, "Awaiting new run", "waiting");
     }
@@ -435,8 +522,33 @@
     simulationButtons.forEach(button => { button.disabled = true; });
   }
   showResult.addEventListener("click", poll);
+  document.getElementById("packet").addEventListener("change", () => {
+    if (currentRun && !submitting && !awaitingNewRun) renderInspector(currentRun);
+  });
+  confirmDelivery.addEventListener("click", async () => {
+    if (confirmDelivery.hidden || confirmDelivery.disabled || submitting) return;
+    const workflow = currentRun?.assessment?.workflow;
+    if (!workflow || currentRun.stage !== "awaiting-recipient-confirmation") return;
+    submitting = true;
+    selection();
+    try {
+      const response = await fetch("/api/run/recipient-confirmation", {
+        method: "POST", headers: {"Content-Type": "application/json", "X-Harness-Token": token},
+        body: JSON.stringify({runId: currentRun.runId, caseId: workflow.cases[0].id, received: true,
+          messageId: workflow.delivery.messageId, operationId: workflow.delivery.operationId})
+      });
+      if (!response.ok) throw new Error(`Receipt confirmation not saved: HTTP ${response.status}`);
+      submitting = false;
+      follow(await response.json());
+    } catch (error) {
+      submitting = false;
+      uncertain = true;
+      status.textContent = error.message + ". Show test result to verify; no automatic retry or resend.";
+      selection();
+    }
+  });
   generate.addEventListener("click", async () => {
-    if (generate.disabled || !["normal", "gap"].includes(scenario.value)) return;
+    if (generate.disabled || !admittedScenarios.includes(scenario.value)) return;
     const selectedScenario = scenario.value;
     submitting = true;
     uncertain = false;
