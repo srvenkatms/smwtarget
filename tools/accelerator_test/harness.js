@@ -58,6 +58,7 @@
     return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().replace("T", " ").replace("Z", " UTC");
   }
   function renderSummary(run) {
+    const block = readiness(run);
     const assessment = run.assessment;
     const result = assessment?.result;
     const iq = assessment?.iq;
@@ -88,7 +89,7 @@
           "No plant process records in the assessment window" :
           value.message || value.reason || value.code || "Detailed gap (see Raw JSON)").join("; ") :
       "none reported") : "not recorded";
-    const terminal = ["completed", "failed-expectation", "failed"].includes(run.stage);
+    const finished = terminal(run);
     const before = assessment?.before;
     const after = assessment?.after;
     const keys = [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])];
@@ -108,20 +109,23 @@
     const rows = [
       ["Run", "The recorded test and its expectation check, not overall utility safety.",
         `${run.scenario === "normal" ? "Normal operation" : run.scenario === "gap" ?
-          "Missing plant readings; HMI health present" : known(run.scenario)}; ${stages[run.stage] || run.stage}. ` +
-        `Expectation: ${terminal ? (run.passed === true ? "passed" : "not met") : "pending"}. Run ID: ${run.runId}`],
+          "Missing plant readings; HMI health present" : known(run.scenario)}; ${stageLabel(run)}. ` +
+        `Expectation: ${block ? "not evaluated (readiness blocked)" :
+          finished ? (run.passed === true ? "passed" : "not met") : "pending"}. Run ID: ${run.runId}`],
       ["Generated inputs", "Synthetic utility-format records prepared by the separate harness.",
         run.plan ? `${run.plan.records.length} records: ${[...counts].map(([kind, count]) => `${count} ${kinds[kind] || kind}`).join("; ")}. ` +
-          `Utility: ${known(run.plan.utilityId)}. Stream: ${known(run.plan.stream)}.` : "Not generated yet."],
+          `Utility: ${known(run.plan.utilityId)}. Stream: ${known(run.plan.stream)}.` :
+          block ? "No records generated; readiness blocked." : "Not generated yet."],
       ["Ingestion", "Records actually confirmed queryable in real Log Analytics, not merely submitted.",
         run.ingestion ? `${known(run.ingestion.queryable)} of ${known(run.ingestion.expected)} records queryable. ` +
-          `Exact-record verification: ${run.ingestion.complete === true ? "complete" : "not complete"}.` : "Not verified."],
+          `Exact-record verification: ${run.ingestion.complete === true ? "complete" : "not complete"}.` :
+          block ? "No upload attempted." : "Not verified."],
       ["Actual assessment", assessment?.modelInvocationPerformed === false ?
         "The installed assessor's production evidence gate returned this decision without calling the model." :
         "The installed Monitoring assessor's returned decision.",
         result ? `${result.summary} Outcome: ${result.outcome}. Severity: ${known(result.severity)}. ` +
           `Agent version: ${known(assessment.agentVersion)}. Assessed at: ${utc(evaluation?.evaluatedAt)}.` :
-          "No assessment result returned."],
+          block ? "Not run: blocked before generation." : "No assessment result returned."],
       ["Measurements", "Values from normalized assessment evidence, ordered by observation time; not current live readings.",
         observations.length ? `${observations.length} metric readings` +
           (processRecords.size ? ` from ${processRecords.size} source process snapshots. ` : ". ") +
@@ -147,19 +151,26 @@
       ["Evidence limitations", "Uncertainty must not be interpreted as a safety or security all-clear.",
         limitations.join(" ") || "No detailed coverage verification returned."],
       ["Test boundaries", "This slice does not exercise scheduler/case workflows or equipment control.",
-        `Security assessment performed: ${yesNo(assessment?.securityAssessmentPerformed)}. ` +
-          `Email sent: ${yesNo(assessment?.emailSent)}. Model invocation performed: ${yesNo(assessment?.modelInvocationPerformed)}. ` +
-          `Mode: ${known(assessment?.assessmentMode || run.scope)}.`]
+        `Security assessment performed: ${yesNo(block ? false : assessment?.securityAssessmentPerformed)}. ` +
+          `Email sent: ${yesNo(block ? false : assessment?.emailSent)}. ` +
+          `Model invocation performed: ${yesNo(block ? false : assessment?.modelInvocationPerformed)}. ` +
+          `Mode: ${block ? "Readiness check only; no generation or assessment" :
+            known(assessment?.assessmentMode || run.scope)}.`]
     ];
-    if (run.error) rows.push(["Failure", "The recorded service or test error; no automatic replay.",
+    if (block) rows.push(["Readiness block", "Earlier evidence must leave the window so tests cannot mix.",
+      `${block.message} ${retryAdvice(block)}` +
+      (block.legacy ? " Original receipt used the generic failed stage; Raw JSON is preserved unchanged." : "")]);
+    if (run.error && !block) rows.push(["Failure", "The recorded service or test error; no automatic replay.",
       `${known(run.error.type)}: ${run.error.message}`]);
     readable.replaceChildren(
-      element("p", "Synthetic input, real Azure ingestion and installed assessment. This receipt describes a recorded test, not current plant state."),
+      element("p", block ? "Readiness stopped this attempt before data generation. No ingestion or assessment was performed." :
+        "Synthetic input, real Azure ingestion and installed assessment. This receipt describes a recorded test, not current plant state."),
       table(["Section", "Meaning", "Data"], rows));
     if (run.events?.length) {
       const timeline = element("details");
       timeline.append(element("summary", "Observed progress timeline"),
-        table(["Time (UTC)", "Checkpoint"], run.events.map(event => [utc(event.at), stages[event.stage] || event.stage])));
+        table(["Time (UTC)", "Checkpoint"], run.events.map(event => [utc(event.at),
+          block && event.stage === "failed" ? stageLabel(run) : stages[event.stage] || event.stage])));
       readable.append(timeline);
     }
   }
@@ -183,10 +194,34 @@
     "assessment-submitted": "Actual IQ preparation and installed assessment running",
     completed: "Actual assessment completed",
     "failed-expectation": "Assessment completed; expected outcome not met",
+    "blocked-readiness": "Blocked before generation; earlier evidence still occupies the assessment window",
     failed: "Test failed; inspect the error. No automatic replay."
   };
+  function readiness(run) {
+    if (run.stage === "blocked-readiness") return run.readiness;
+    if (run.stage === "failed" && !run.plan && !run.ingestion && !run.assessment &&
+        run.error?.type === "RuntimeError" && [
+          "Process assessment window already contains data; wait for it to leave the window before a new isolated run",
+          "Health assessment window already contains data; wait for it to leave the window before a new isolated run"
+        ].includes(run.error.message)) {
+      return {legacy: true, message: run.error.message};
+    }
+    return null;
+  }
+  function retryAdvice(block) {
+    const timing = block.retryAfter ? `Earliest retry based on returned records: ${utc(block.retryAfter)}. ` :
+      "Wait for earlier records to leave the published assessment lookback; no reliable retry time was recorded. ";
+    const sources = block.sources?.map(source => `${source.source}: ${source.returnedRecords} records` +
+      (source.truncated ? " (truncated)" : "")).join("; ");
+    return (sources ? `${sources}. Lookback: ${block.lookbackMinutes} minutes. ` : "") + timing +
+      "Generate test data rechecks readiness and starts a fresh run only if clear. " +
+      "Show test result only reads this receipt. This stopped attempt will not resume automatically.";
+  }
+  function stageLabel(run) {
+    return readiness(run) ? stages["blocked-readiness"] : stages[run.stage] || run.stage;
+  }
   function terminal(run) {
-    return ["completed", "failed-expectation", "failed"].includes(run.stage);
+    return ["completed", "failed-expectation", "failed", "blocked-readiness"].includes(run.stage);
   }
   function selection() {
     const busy = submitting || uncertain || Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
@@ -201,14 +236,15 @@
     node.querySelector("[data-node-status]").textContent = text;
   }
   function render(run) {
-    status.textContent = `Current generated run ${run.runId}: ${stages[run.stage] || run.stage}` +
-      (run.error ? `: ${run.error.message}` : "") +
+    const block = readiness(run);
+    status.textContent = `Current ${block ? "test attempt" : "generated run"} ${run.runId}: ${stageLabel(run)}` +
+      (block ? `. ${retryAdvice(block)}` : run.error ? `: ${run.error.message}` : "") +
       (run.interrupted ? ". Interrupted run; outcome unconfirmed. Verify the receipt; no automatic replay." : "");
     details.textContent = JSON.stringify(run, null, 2);
     renderSummary(run);
     document.querySelector(".badge").textContent = "ACTUAL ACCELERATOR TEST / SYNTHETIC UTILITY INPUT";
-    document.getElementById("run-status").textContent = run.stage;
-    document.getElementById("step-title").textContent = stages[run.stage] || run.stage;
+    document.getElementById("run-status").textContent = block ? "Readiness blocked; not assessed" : run.stage;
+    document.getElementById("step-title").textContent = stageLabel(run);
     document.getElementById("step-description").textContent =
       "Observed checkpoints only. No live security all-clear, scheduler test, email or equipment control.";
     document.getElementById("expected").textContent =
@@ -217,8 +253,9 @@
         "A cited no-concern process assessment within published limits. Native security coverage is not tested.";
     document.querySelector(".hint").hidden = true;
     const descriptions = document.getElementById("sources").querySelectorAll(".description");
-    [run.scenario === "gap" ? "HMI health only; plant readings absent" : "Plant snapshots + HMI health",
-      "Native security not generated", "Real collector envelope"].forEach(
+    (block ? ["No test data generated", "Earlier evidence still in lookback", "Readiness check only"] :
+      [run.scenario === "gap" ? "HMI health only; plant readings absent" : "Plant snapshots + HMI health",
+        "Native security not generated", "Real collector envelope"]).forEach(
       (text, index) => { descriptions[index].textContent = text; });
     document.getElementById("record-count").textContent = run.ingestion?.queryable ?? 0;
     document.getElementById("case-count").textContent = "Not exercised";
@@ -251,7 +288,17 @@
       } else if (run.passed) setNode("normal", "Actual validated no-concern", "done");
       document.getElementById("finding").textContent = run.assessment.result.summary;
     }
-    if (run.error) {
+    if (block) {
+      setNode("sources", "Blocked: earlier evidence in lookback", "waiting");
+      setNode("evidence", "No new records submitted", "waiting");
+      for (const id of ["iq", "monitoring", "validation", "decision", "normal", "gap"]) {
+        setNode(id, "Not run: blocked before generation", "waiting");
+      }
+      document.getElementById("tool-count").textContent = "Not run";
+      document.getElementById("finding").textContent = "Not assessed. " + retryAdvice(block);
+      document.getElementById("step-description").textContent =
+        "Stopped at readiness: no generation, ingestion, IQ assessment or model call. " + retryAdvice(block);
+    } else if (run.error) {
       if (!run.ingestion?.complete) setNode("evidence", "Ingestion not verified; run stopped", "error");
       setNode("monitoring", "Run failed - see receipt", "error");
     }

@@ -19,7 +19,7 @@ from tools.accelerator_test.scenarios import fixture, normal_operation, validate
 from tools.accelerator_test.installed_probe import verify_evidence
 from tools.accelerator_test.server import Runs, create_app
 from tools.accelerator_test import server
-from tools.accelerator_test.cloud import Cloud as AzureCloud
+from tools.accelerator_test.cloud import Cloud as AzureCloud, IsolationWindowOccupied, require_empty_window
 
 NOW = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
@@ -131,6 +131,31 @@ def test_stale_generated_data_is_rejected_before_any_ingestion_connection():
         credential.upload(old)
 
 
+@pytest.mark.parametrize("families", [("process",), ("health",), ("process", "health")])
+def test_occupied_lookback_reports_latest_expiry_without_deleting_or_admitting_records(families):
+    windows = {family: {"records": [], "truncated": False} for family in ("process", "health")}
+    for index, family in enumerate(families):
+        windows[family]["records"] = [{"observedAt": (NOW - timedelta(minutes=5 - index)).isoformat()}]
+    original = deepcopy(windows)
+    with pytest.raises(IsolationWindowOccupied) as caught:
+        require_empty_window(windows, NOW, 15)
+    details = caught.value.details
+    expected = NOW + timedelta(minutes=10 + len(families) - 1, seconds=1)
+    assert details["retryAfter"] == expected.isoformat()
+    assert details["lookbackMinutes"] == 15
+    assert {item["source"] for item in details["sources"]} == set(families)
+    assert details["checkedAt"] == NOW.isoformat() and windows == original
+
+
+def test_empty_window_is_admitted_but_truncated_window_has_no_promised_retry_time():
+    empty = {"records": [], "truncated": False}
+    require_empty_window({"process": empty, "health": empty}, NOW, 15)
+    with pytest.raises(IsolationWindowOccupied) as caught:
+        require_empty_window({"health": {"records": [], "truncated": True}}, NOW, 15)
+    assert caught.value.details["retryAfter"] is None
+    assert caught.value.details["sources"][0]["truncated"] is True
+
+
 class Cloud:
     def __init__(self, *, ingest=True, fail_upload=False, passed=True):
         self.uploads, self.assessments = [], []
@@ -169,6 +194,25 @@ def test_run_uses_observed_results_and_persists_receipt(tmp_path):
     assert json.loads((tmp_path / (RUN + ".json")).read_text()) == value
     stages = [e["stage"] for e in value["events"]]
     assert stages.index("ingestion-verified") < stages.index("assessment-submitted")
+
+
+def test_readiness_block_is_terminal_not_an_assessment_failure_and_never_automatically_retried(tmp_path, monkeypatch):
+    cloud = Cloud()
+    cloud.inspect = lambda: require_empty_window(
+        {"health": {"records": [{"observedAt": NOW.isoformat()}], "truncated": False}}, NOW, 15)
+    runs = run_inline(tmp_path, cloud)
+    result = runs.read()
+    assert result["stage"] == "blocked-readiness" and result["passed"] is None
+    assert "plan" not in result and "assessment" not in result and "error" not in result
+    assert cloud.uploads == cloud.assessments == []
+    restored = Runs(cloud, tmp_path, wait_seconds=0)
+    assert restored.read() == result and not restored.read().get("interrupted")
+    assert cloud.uploads == cloud.assessments == []
+    cloud.inspect = lambda: {"configurationVersion": 2, "policy": configuration(UTILITY)}
+    monkeypatch.setattr(server.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    restored.start(RUN)
+    assert restored.read()["runId"] != RUN and restored.read()["stage"] == "completed"
+    assert len(cloud.uploads) == len(cloud.assessments) == 1
 
 
 @pytest.mark.parametrize("failure", ["upload", "timeout", "wrong-outcome"])

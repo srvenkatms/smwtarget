@@ -130,6 +130,48 @@ test("a rejected upload displays a stopped run, not successful ingestion or an a
   assert.equal(ui.timers.length, 0);
 });
 
+test("occupied-window readiness block shows retry guidance and no pending assessment or automatic retry", async () => {
+  const receipt = {
+    runId: "blocked-run", stage: "blocked-readiness", passed: null,
+    readiness: {
+      message: "Earlier evidence occupies the assessment window.",
+      retryAfter: "2026-12-16T19:52:16+00:00", lookbackMinutes: 15,
+      sources: [{source: "health", returnedRecords: 3, truncated: false}]
+    }
+  };
+  const ui = harness([receipt]);
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-status").textContent, /Blocked before generation/);
+  assert.match(ui.node("actual-status").textContent, /2026-12-16 19:52:16.000 UTC/);
+  assert.match(ui.node("actual-readable-panel").textContent, /not evaluated \(readiness blocked\)/);
+  assert.match(ui.node("actual-readable-panel").textContent, /No upload attempted/);
+  assert.match(ui.node("actual-readable-panel").textContent, /Model invocation performed: No/);
+  for (const id of ["iq", "monitoring", "validation", "decision", "normal", "gap"]) {
+    assert.equal(ui.node(id).label.textContent, "Not run: blocked before generation");
+  }
+  assert.equal(ui.node("sources").label.textContent, "Blocked: earlier evidence in lookback");
+  assert.match(ui.node("finding").textContent, /Generate test data rechecks readiness/);
+  assert.equal(ui.node("generate").disabled, false);
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.timers.length, 0);
+  assert.deepEqual(JSON.parse(ui.node("actual-details").textContent), receipt);
+});
+
+test("legacy occupied-window receipts are explained without rewriting Raw JSON or disguising upload failures", async () => {
+  const message = "Health assessment window already contains data; wait for it to leave the window before a new isolated run";
+  const receipt = {runId: "old-blocked", stage: "failed", passed: false,
+    error: {type: "RuntimeError", message}};
+  const ui = harness([receipt, {...receipt, runId: "not-a-preflight-block", plan: {records: []}}]);
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-readable-panel").textContent, /Original receipt used the generic failed stage/);
+  assert.doesNotMatch(ui.node("actual-readable-panel").textContent, /Expectation: not met/);
+  assert.equal(ui.node("monitoring").label.textContent, "Not run: blocked before generation");
+  assert.deepEqual(JSON.parse(ui.node("actual-details").textContent), receipt);
+  await ui.node("show-result").click();
+  assert.equal(ui.node("monitoring").label.textContent, "Run failed - see receipt");
+  assert.equal(ui.timers.length, 0);
+});
+
 test("Generate after a terminal run starts fresh instead of displaying the old failure", async () => {
   const ui = harness([
     {runId: "existing-run", stage: "failed", passed: false,

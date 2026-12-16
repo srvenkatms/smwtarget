@@ -139,7 +139,25 @@ test data** explicitly starts a fresh run after the current run has finished,
 using a new run UUID, event IDs and current timestamps. Earlier process and health records
 must leave the published lookback window before a new isolated run; preflight
 rejects an overlapping window before uploading, without deleting evidence or
-adjusting timestamps. A new generation clears the previous result immediately.
+adjusting timestamps. This "isolation window" is the assessor's rolling
+published lookback (currently 15 minutes), not an Azure feature or a pause
+required by normal production monitoring. Tests share one utility/workspace,
+so earlier records must age out of the selected time range; they remain stored.
+
+An occupied window ends the attempt as **readiness blocked**, not a failed
+assessment. No data is generated/uploaded and no assessor/model is invoked.
+The receipt records the occupied source families, returned counts, lookback
+and an earliest retry time based on the latest returned source timestamp plus
+the lookback, past the inclusive query boundary. Truncation or missing timing
+prevents a reliable retry estimate. That estimate is not a readiness promise:
+new arrivals can extend the wait, and a fresh preflight must still verify both
+windows. There is no automatic resume or submission. **Generate test data**
+explicitly rechecks readiness for a new attempt; **Show test result** only reads
+the existing receipt. Downstream diagram nodes say **not run**, not awaiting
+an assessment that will never occur. Older pre-generation occupied-window
+receipts are explained the same way without rewriting their original Raw JSON.
+
+A new generation clears the previous result immediately.
 **Show test result** reads the **current generated run's** progress/result,
 including while ingestion or assessment is pending; it never submits records or
 starts another assessment. After a reload, it reads the latest current receipt.

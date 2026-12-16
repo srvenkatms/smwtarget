@@ -13,11 +13,12 @@ import uuid
 
 from flask import Flask, abort, jsonify, request
 
+from .cloud import IsolationWindowOccupied
 from .scenarios import EXPECTED_OUTCOMES, fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger(__name__)
-TERMINAL_STAGES = {"completed", "failed-expectation", "failed"}
+TERMINAL_STAGES = {"completed", "failed-expectation", "failed", "blocked-readiness"}
 
 
 class Runs:
@@ -99,6 +100,9 @@ class Runs:
             result = self.cloud.assess(plan)
             self.update("completed" if result["passed"] else "failed-expectation",
                         assessment=result, passed=result["passed"])
+        except IsolationWindowOccupied as error:
+            LOG.warning("Readiness blocked before generation; no automatic retry: %s", error)
+            self.update("blocked-readiness", readiness=error.details, passed=None)
         except Exception as error:
             LOG.exception("Harness run failed; no automatic replay")
             details = {"type": type(error).__name__, "message": str(error)[:2000]}
