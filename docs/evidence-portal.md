@@ -84,6 +84,98 @@ requests. This is simulation acceptance, not live agent, ingestion or email
 acceptance. The image-only Bicep rollout preserved app settings, identity,
 private networking, scaling, probes and all six deallocated site VM states.
 
+## Separate accelerator test harness
+
+`tools/accelerator_test` is an operator-run, loopback-only harness, not a feature
+of the production Container App. It reuses the canonical visualization without
+adding generator routes, test imports, configuration overrides or trace hooks
+to `site/target`. The existing deployed Setup simulation remains browser-only.
+The harness package is excluded from Docker build context and is not copied by
+the runtime Dockerfile.
+
+Launch from the repository root with the existing development dependencies:
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.accelerator_test `
+  --azure-config-dir .local\azure-admin-auth-ecaea45 `
+  --cli-python "C:\Program Files\Microsoft SDKs\Azure\CLI2\python.exe" `
+  --receipts .local\accelerator-test-runs
+```
+
+Open `http://127.0.0.1:8766/`. **Play simulation** makes no ingestion or assessment
+requests. **Generate test data** is a distinct, same-origin/session-token-protected
+action, currently admitted only for **Normal operation**. It submits three
+10-second plant snapshots and three HMI collection-health records, preserving
+the existing `Custom-TargetEvidence` schema, full register payload, UTC source
+times, stream and unchanged DCR transformation. It does not fabricate Windows,
+firewall, Entra or Microsoft-native Defender findings. All six records retain
+`Simulation=true`; the local synthetic-run manifest maps its run UUID to exact
+event UUIDs without adding demo fields to production payloads.
+
+The harness requires the existing Target tenant/subscription, private VPN/DNS,
+an already-authorized administrator session, all six site VMs deallocated,
+reviewed published context, and an empty process assessment window. It does
+not create identities, grant roles, enable workers, send email, start VMs or
+modify network rules. It writes only the explicit synthetic batch to the
+existing lab workspace; those records incur normal ingestion/retention costs
+and remain subject to the workspace's retention policy. No automatic purge is
+performed.
+
+Progress is based on external receipts, not animation timings: upload submitted,
+exact record content queryable, and installed assessment submitted/completed or
+failed. Ingestion acceptance is not query visibility. The harness verifies all
+submitted IDs/content before assessment, checks that the actual evaluation
+contains exactly this run's process IDs, and refuses partial or stale evidence.
+An uncertain upload or assessment is not automatically repeated. Each server
+session admits one run; inspect its persisted receipt before deliberately
+starting another session. Earlier records must leave the published lookback
+window before a new isolated run. After reloading the page, **Show test result**
+reads the current server session's receipt without submitting another batch.
+
+There is no public on-demand assessment API. For this administrator-only first
+slice, a fixed external probe runs in memory through the existing Container Apps
+diagnostic console. It verifies installed source hashes and invokes the
+unmodified `FoundryAssessor.evaluate` with actual `MonitoringContext` and
+`UnifiedIQReader` results and the app's managed identity. It neither edits
+installed modules nor substitutes a prewritten model response. This is
+**ingestion/IQ/process-assessor acceptance**, not scheduler, persistent
+case/outbox, historical-agent, native-security or email end-to-end acceptance.
+The UI labels those branches as not exercised. Configuration/workflow document
+fingerprints must remain unchanged around assessment.
+
+Detailed internal spans are not added to the main accelerator path. While the
+probe is running, the UI shows one combined IQ/assessment-running state rather
+than claiming to observe internal tool-call progress. The complete result,
+source citations, IQ coverage and before/after fingerprints are stored in the
+local run receipt, not published as approved utility knowledge.
+
+### Live checkpoint: 16 December 2026
+
+The harness's actual SDK request path and browser mode separation are covered
+by offline regression tests. Live read-only checks verified the reviewed
+configuration version 2, installed Monitoring agent version 4, revision 36,
+matching installed source hashes, private endpoints, parked site VMs and an
+empty process assessment window.
+
+The live upload for run `e432c101-6386-4f61-8cfe-a188b0a43595` was rejected:
+the operator token lacks permission to ingest into
+`dcr-6b60c18bddfd4ea290b24e60eb91bd0d`. A subsequent private query found **0 of
+the 6 submitted event IDs**. No actual model assessment was submitted. This is
+an explicit deployment prerequisite, **not a passed accelerator acceptance
+test**.
+
+An authorized administrator must separately approve the operator's
+`Microsoft.Insights/Telemetry/Write` data-plane permission, normally the
+**Monitoring Metrics Publisher** role, scoped to this existing DCR only:
+
+```text
+/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/resourceGroups/rg-swutgt-u001-data/providers/Microsoft.Insights/dataCollectionRules/dcr-target-evidence
+```
+
+The harness does not grant this role or broaden tenant/subscription access.
+After authorization, rerun with fresh timestamps and retain the new receipt;
+the failed receipt is not replayed or relabeled as successful.
+
 ## Workspace navigation and cards
 
 The light workspace uses an icon-and-label left navigation, grouped into

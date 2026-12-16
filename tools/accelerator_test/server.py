@@ -1,0 +1,170 @@
+"""Loopback-only test operator UI, kept outside the production web application."""
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import logging
+from pathlib import Path
+import re
+import secrets
+import threading
+import time
+import uuid
+
+from flask import Flask, abort, jsonify, request
+
+from .scenarios import normal_operation
+
+ROOT = Path(__file__).resolve().parents[2]
+LOG = logging.getLogger(__name__)
+
+
+class Runs:
+    def __init__(self, cloud, directory, *, wait_seconds=300, poll_seconds=10):
+        self.cloud, self.directory = cloud, Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.wait_seconds, self.poll_seconds = wait_seconds, poll_seconds
+        self.lock = threading.Lock()
+        self.current = None
+
+    def read(self):
+        with self.lock:
+            return deepcopy(self.current)
+
+    def update(self, stage, **details):
+        with self.lock:
+            self.current.update(stage=stage, **details)
+            self.current["events"].append({"stage": stage, "at": datetime.now(timezone.utc).isoformat()})
+            path = self.directory / (self.current["runId"] + ".json")
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(self.current, indent=2), encoding="utf-8")
+            temporary.replace(path)
+
+    def start(self):
+        with self.lock:
+            if self.current is not None:
+                raise ValueError("This harness session already owns a run; inspect its receipt before starting another session")
+            self.current = {"runId": str(uuid.uuid4()), "scenario": "normal", "stage": "preflight",
+                            "mode": "actual-test", "events": [], "passed": False}
+        self.update("preflight")
+        thread = threading.Thread(target=self.execute, daemon=True)
+        thread.start()
+        return self.read()
+
+    def execute(self):
+        try:
+            binding = self.cloud.inspect()
+            self.update("context-binding-verified", configurationVersion=binding["configurationVersion"],
+                        scope="Process-only assessment; not a security all-clear")
+            plan = normal_operation(self.current["runId"], datetime.now(timezone.utc) - timedelta(seconds=1),
+                                    binding["policy"])
+            # Persist intent before either irreversible operation; failed/unknown writes are never replayed.
+            self.update("upload-submitted", plan=plan)
+            self.cloud.upload(plan)
+            self.update("awaiting-ingestion", ingestion={"expected": 6, "queryable": 0, "complete": False})
+            deadline = time.monotonic() + self.wait_seconds
+            while True:
+                ingestion = self.cloud.observe(plan)
+                self.update("awaiting-ingestion", ingestion=ingestion)
+                if ingestion["complete"]:
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Ingestion confirmation timed out; no re-upload or substituted result")
+                time.sleep(self.poll_seconds)
+            self.update("ingestion-verified")
+            self.update("assessment-submitted")
+            result = self.cloud.assess(plan)
+            self.update("completed" if result["passed"] else "failed-expectation",
+                        assessment=result, passed=result["passed"])
+        except Exception as error:
+            LOG.exception("Harness run failed; no automatic replay")
+            self.update("failed", error={"type": type(error).__name__, "message": str(error)[:2000]},
+                        passed=False)
+
+
+def page(token):
+    source = (ROOT / "docs" / "simulations" / "data-decision-simulation.html").read_text(encoding="utf-8")
+    # Only the external harness adds write-capable controls. Canonical/deployed simulation stays offline.
+    source = "\n".join(line for line in source.splitlines()
+                       if '<meta http-equiv="Content-Security-Policy"' not in line)
+    addition = (
+        '<button id="generate" type="button">Generate test data</button>'
+        '<button id="show-result" type="button">Show test result</button>'
+        f'<input id="harness-token" type="hidden" value="{token}">'
+    )
+    source = source.replace('<button id="step">', addition + '<button id="step">', 1)
+    panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual accelerator test</h2>'
+             '<div class="inset"><p id="actual-status">Select Normal operation to generate records. '
+             'Play simulation never ingests data.</p><pre id="actual-details"></pre></div></section>')
+    source = source.replace('<div class="metrics"', panel + '<div class="metrics"', 1)
+    source = source.replace("Observed simulation result", "Observed result (see mode)")
+    source = re.sub(
+        r"<footer>.*?</footer>",
+        "<footer>Two separate modes: Play simulation runs the browser-only illustration. "
+        "Generate test data explicitly writes six synthetic collector-format records to the private lab workspace "
+        "and invokes the real installed process assessor. Test receipts are local. "
+        "Native security feeds, scheduler/case workflow, email and equipment control are not exercised. "
+        "An administrator-only loopback harness is not a production application endpoint.</footer>",
+        source, flags=re.S)
+    return source.replace("</body>", '<script src="/harness.js"></script></body>')
+
+
+def create_app(runs, origin):
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 1024
+    token = secrets.token_urlsafe(32)
+    host = origin.removeprefix("http://")
+
+    @app.before_request
+    def boundary():
+        if request.host != host or request.remote_addr not in ("127.0.0.1", "::1"):
+            abort(403)
+        if request.headers.get("Origin") not in (None, origin):
+            abort(403)
+        if request.path.startswith("/api/"):
+            if not secrets.compare_digest(request.headers.get("X-Harness-Token", ""), token):
+                abort(403)
+        if request.method == "POST" and request.headers.get("Origin") != origin:
+            abort(403)
+
+    @app.after_request
+    def headers(response):
+        html = page(token)
+        import base64
+        hashes = {
+            tag: " ".join("'sha256-" + base64.b64encode(hashlib.sha256(block.encode()).digest()).decode() + "'"
+                          for block in re.findall(fr"<{tag}>(.*?)</{tag}>", html, re.S))
+            for tag in ("script", "style")
+        }
+        response.headers.update({
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": f"default-src 'none'; script-src 'self' {hashes['script']}; "
+                f"style-src {hashes['style']}; connect-src 'self'; img-src data:; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        })
+        return response
+
+    @app.get("/")
+    def index():
+        return page(token)
+
+    @app.get("/harness.js")
+    def javascript():
+        return app.response_class(Path(__file__).with_name("harness.js").read_text(), mimetype="text/javascript")
+
+    @app.get("/api/run")
+    def status():
+        return jsonify(runs.read())
+
+    @app.post("/api/run")
+    def generate():
+        if request.get_json() != {"scenario": "normal"}:
+            abort(400, "Only Normal operation is implemented")
+        try:
+            value = runs.start()
+        except ValueError as error:
+            abort(409, str(error))
+        return jsonify(value), 202
+
+    return app
