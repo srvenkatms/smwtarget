@@ -13,7 +13,7 @@ import uuid
 
 from flask import Flask, abort, jsonify, request
 
-from .scenarios import normal_operation
+from .scenarios import EXPECTED_OUTCOMES, fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger(__name__)
@@ -56,14 +56,16 @@ class Runs:
             temporary.replace(path)
             self.current = value
 
-    def start(self, previous_run_id=None):
+    def start(self, previous_run_id=None, scenario="normal"):
+        if scenario not in EXPECTED_OUTCOMES:
+            raise ValueError("Unsupported test scenario")
         with self.lock:
             current_id = self.current["runId"] if self.current else None
             if current_id != previous_run_id:
                 raise ValueError("The current run changed; show its result before requesting a fresh run")
             if self.current and (self.current["stage"] not in TERMINAL_STAGES or self.current.get("interrupted")):
                 raise ValueError("The current run is still active or its outcome is unconfirmed; no new run submitted")
-            self.current = {"runId": str(uuid.uuid4()), "scenario": "normal", "stage": "preflight",
+            self.current = {"runId": str(uuid.uuid4()), "scenario": scenario, "stage": "preflight",
                             "mode": "actual-test", "events": [], "passed": False}
         self.update("preflight")
         value = self.read()
@@ -76,12 +78,13 @@ class Runs:
             binding = self.cloud.inspect()
             self.update("context-binding-verified", configurationVersion=binding["configurationVersion"],
                         scope="Process-only assessment; not a security all-clear")
-            plan = normal_operation(self.current["runId"], datetime.now(timezone.utc) - timedelta(seconds=1),
-                                    binding["policy"])
+            plan = fixture(self.current["scenario"], self.current["runId"],
+                           datetime.now(timezone.utc) - timedelta(seconds=1), binding["policy"])
             # Persist intent before either irreversible operation; failed/unknown writes are never replayed.
             self.update("upload-submitted", plan=plan)
             self.cloud.upload(plan)
-            self.update("awaiting-ingestion", ingestion={"expected": 6, "queryable": 0, "complete": False})
+            self.update("awaiting-ingestion",
+                        ingestion={"expected": len(plan["records"]), "queryable": 0, "complete": False})
             deadline = time.monotonic() + self.wait_seconds
             while True:
                 ingestion = self.cloud.observe(plan)
@@ -119,15 +122,18 @@ def page(token):
     )
     source = source.replace('<button id="step">', addition + '<button id="step">', 1)
     panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual accelerator test</h2>'
-             '<div class="inset"><p id="actual-status">Select Normal operation to generate records. '
+             '<div class="inset"><p id="actual-status">Select Normal operation or Missing plant readings to generate test data. '
              'Play simulation never ingests data.</p><pre id="actual-details"></pre></div></section>')
     source = source.replace('<div class="metrics"', panel + '<div class="metrics"', 1)
     source = source.replace("Observed simulation result", "Observed result (see mode)")
+    source = source.replace('<option value="gap">Missing evidence, no established security concern</option>',
+                            '<option value="gap">Missing plant readings; HMI health present</option>', 1)
     source = re.sub(
         r"<footer>.*?</footer>",
         "<footer>Two separate modes: Play simulation runs the browser-only illustration. "
-        "Generate test data explicitly writes six synthetic collector-format records to the private lab workspace "
-        "and invokes the real installed process assessor. Test receipts are local. "
+        "Generate test data writes six normal-operation records or three HMI health-only records "
+        "to the private lab workspace and invokes the real installed assessor. Missing plant readings "
+        "exercise the production evidence gate without a model call. Test receipts are local. "
         "Native security feeds, scheduler/case workflow, email and equipment control are not exercised. "
         "An administrator-only loopback harness is not a production application endpoint.</footer>",
         source, flags=re.S)
@@ -186,8 +192,8 @@ def create_app(runs, origin):
     def generate():
         body = request.get_json()
         if (not isinstance(body, dict) or set(body) != {"scenario", "previousRunId"}
-                or body["scenario"] != "normal"):
-            abort(400, "Only Normal operation with an explicit previousRunId is implemented")
+                or not isinstance(body["scenario"], str) or body["scenario"] not in EXPECTED_OUTCOMES):
+            abort(400, "Only admitted test scenarios with an explicit previousRunId are implemented")
         previous = body["previousRunId"]
         if previous is not None:
             try:
@@ -197,7 +203,7 @@ def create_app(runs, origin):
             if not canonical:
                 abort(400, "previousRunId must be a canonical UUID or null")
         try:
-            value = runs.start(previous)
+            value = runs.start(previous, body["scenario"])
         except ValueError as error:
             abort(409, str(error))
         return jsonify(value), 202

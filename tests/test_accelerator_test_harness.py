@@ -15,7 +15,8 @@ from target.evidence import normalize
 from target.plant import step
 from test_evidence import WORKSPACE
 from test_utility_configuration import configuration
-from tools.accelerator_test.scenarios import normal_operation, validate_records, UTILITY
+from tools.accelerator_test.scenarios import fixture, normal_operation, validate_records, UTILITY
+from tools.accelerator_test.installed_probe import verify_evidence
 from tools.accelerator_test.server import Runs, create_app
 from tools.accelerator_test import server
 from tools.accelerator_test.cloud import Cloud as AzureCloud
@@ -144,11 +145,13 @@ class Cloud:
             raise RuntimeError("Upload outcome uncertain")
 
     def observe(self, value):
-        return {"expected": 6, "queryable": 6 if self.ingest else 0, "complete": self.ingest}
+        count = len(value["records"])
+        return {"expected": count, "queryable": count if self.ingest else 0, "complete": self.ingest}
 
     def assess(self, value):
         self.assessments.append(value)
-        return {"passed": self.passed, "result": {"outcome": "no-concern" if self.passed else "insufficient-evidence"}}
+        return {"passed": self.passed,
+                "result": {"outcome": value["expectedOutcome"] if self.passed else "potential-concern"}}
 
 
 def run_inline(tmp_path, cloud):
@@ -339,3 +342,153 @@ def test_generation_api_requires_explicit_current_identity_and_rejects_stale_req
     assert second.status_code == 202 and second.json["runId"] != latest["runId"]
     assert client.get("/api/run", headers=headers, **base).json["runId"] == second.json["runId"]
     assert len(cloud.uploads) == len(cloud.assessments) == 2
+
+
+def test_missing_plant_fixture_contains_only_three_real_contract_health_records():
+    value = fixture("gap", RUN, NOW, configuration(UTILITY))
+    records = validate_records(value)
+    assert len(records) == 3 and value["processEventIds"] == []
+    assert value["expectedOutcome"] == "insufficient-evidence"
+    assert len(set(value["healthEventIds"])) == 3
+    for record in records:
+        normalized = normalize([record["EventId"], record["ObservedAt"], NOW.isoformat(),
+                                record["Source"], record["Kind"], record["Payload"], ""], WORKSPACE, NOW)
+        assert normalized["kind"] == "hmi-health"
+        assert normalized["payload"] == {"auditCursor": 0}
+    for damage in ("process-injected", "wrong-expected-answer"):
+        invalid = deepcopy(value)
+        if damage == "process-injected":
+            invalid["records"][0] = plan()["records"][0]
+        else:
+            invalid["expectedOutcome"] = "no-concern"
+        with pytest.raises(ValueError):
+            validate_records(invalid)
+
+
+def gap_context():
+    from test_monitoring_context import sources
+
+    joined = sources()[0].read(UTILITY, 1)
+    joined["evaluation"]["observations"] = []
+    joined["coverage"]["returnedProcessRecords"] = 0
+    value = fixture("gap", RUN, NOW, configuration(UTILITY))
+    request = {"scenario": "gap", "processEventIds": [], "healthEventIds": value["healthEventIds"]}
+    package = {
+        "status": "partial", "sourceErrors": [], "observations": [],
+        "evidence": {"process": [], "health": [
+            {"eventId": event_id, "kind": "hmi-health", "freshness": "fresh", "delivery": "timely"}
+            for event_id in value["healthEventIds"]]},
+        "gaps": [{"source": "process", "code": "no-records-in-window"}],
+        "coverage": [
+            {"source": "process", "status": "no-records-in-window", "returnedRecords": 0, "truncated": False},
+            {"source": "health", "status": "records-returned", "returnedRecords": 3, "truncated": False}],
+    }
+    return request, joined, package
+
+
+def test_health_only_scenario_exercises_real_production_gap_guard_without_model_call():
+    from target.monitoring_foundry import FoundryAssessor
+
+    request, joined, package = gap_context()
+    gaps = verify_evidence(request, joined, package)
+    model = FoundryAssessor("https://ai-swutgt-fixture.services.ai.azure.com/api/projects/target-monitoring",
+                           None, agent_version="4", workspace=WORKSPACE,
+                           iq_reader=SimpleNamespace(utility=UTILITY, workspace=WORKSPACE))
+    model._invoke = lambda raw: pytest.fail("A missing-reading test must not call the model")
+    model._with_iq = lambda *args: pytest.fail("The production guard must precede model/tool exchanges")
+    result = model.evaluate(joined)
+    assert result["outcome"] == "insufficient-evidence" and result["severity"] == "none"
+    assert result["evidenceIds"] == [] and result["gaps"] == gaps
+    assert gaps and all(gap["code"] == "reading-missing" for gap in gaps)
+
+
+@pytest.mark.parametrize("damage", ["unexpected-process", "missing-health", "wrong-health-id", "stale-health",
+                                   "source-error", "truncation", "extra-iq-gap"])
+def test_gap_test_cannot_pass_for_a_different_or_unverified_evidence_failure(damage):
+    request, joined, package = gap_context()
+    if damage == "unexpected-process":
+        joined["evaluation"]["observations"] = [{"provenance": {"recordId": "foreign"}}]
+    elif damage == "missing-health":
+        package["evidence"]["health"] = []
+    elif damage == "wrong-health-id":
+        package["evidence"]["health"][0]["eventId"] = str(uuid.uuid4())
+    elif damage == "stale-health":
+        package["evidence"]["health"][0]["freshness"] = "stale"
+    elif damage == "source-error":
+        package["sourceErrors"] = ["process-unavailable"]
+    elif damage == "truncation":
+        package["coverage"][0]["truncated"] = True
+    else:
+        package["gaps"].append({"source": "health", "code": "collection-error-in-window"})
+    with pytest.raises(RuntimeError):
+        verify_evidence(request, joined, package)
+
+
+def test_normal_probe_still_requires_complete_process_and_health_context():
+    from test_monitoring_context import sources
+
+    request, _, package = gap_context()
+    value = plan()
+    request.update(scenario="normal", processEventIds=value["processEventIds"])
+    joined = sources()[0].read(UTILITY, 1)
+    original = deepcopy(joined["evaluation"]["observations"])
+    joined["evaluation"]["observations"] = []
+    for event_id in value["processEventIds"]:
+        for observation in original:
+            row = deepcopy(observation)
+            row["provenance"]["recordId"] = event_id
+            joined["evaluation"]["observations"].append(row)
+    joined["coverage"]["returnedProcessRecords"] = 3
+    package.update(status="available", gaps=[])
+    package["observations"] = deepcopy(joined["evaluation"]["observations"])
+    package["evidence"]["process"] = [{"eventId": event_id} for event_id in value["processEventIds"]]
+    package["coverage"][0].update(status="records-returned", returnedRecords=3)
+    assert verify_evidence(request, joined, package) == []
+    package["evidence"]["health"].pop()
+    with pytest.raises(RuntimeError, match="HMI health"):
+        verify_evidence(request, joined, package)
+
+
+def test_gap_probe_is_bound_to_scenario_health_ids_and_published_configuration():
+    cloud = AzureCloud.__new__(AzureCloud)
+    cloud.binding = {"configurationVersion": 2, "configurationSha256": "pinned-policy"}
+    calls = []
+    cloud.probe = lambda operation, **values: calls.append((operation, values)) or {"passed": True}
+    value = fixture("gap", RUN, NOW, configuration(UTILITY))
+    assert cloud.assess(value) == {"passed": True}
+    assert calls == [("assess", {"runId": RUN, "scenario": "gap", "processEventIds": [],
+                                "healthEventIds": value["healthEventIds"],
+                                "configurationVersion": 2, "configurationSha256": "pinned-policy"})]
+
+
+def test_gap_run_persists_three_record_manifest_and_expected_guard_result(tmp_path):
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path, wait_seconds=0)
+    runs.current = {"runId": RUN, "scenario": "gap", "events": [], "passed": False}
+    runs.execute()
+    result = runs.read()
+    assert result["stage"] == "completed" and result["passed"] is True
+    assert result["ingestion"] == {"expected": 3, "queryable": 3, "complete": True}
+    assert result["assessment"]["result"]["outcome"] == "insufficient-evidence"
+    assert len(cloud.uploads) == len(cloud.assessments) == 1
+    assert cloud.uploads[0]["processEventIds"] == []
+
+
+def test_generation_api_admits_gap_scenario_but_not_unsupported_or_nonstring_input(tmp_path, monkeypatch):
+    monkeypatch.setattr("tools.accelerator_test.server.threading.Thread",
+                        lambda target, daemon: SimpleNamespace(start=target))
+    cloud = Cloud()
+    runs = Runs(cloud, tmp_path, wait_seconds=0)
+    client = create_app(runs, "http://127.0.0.1:8766").test_client()
+    token = re.search('id="harness-token" type="hidden" value="([^"]+)"',
+                      client.get("/", base_url="http://127.0.0.1:8766").text)[1]
+    headers = {"Origin": "http://127.0.0.1:8766", "X-Harness-Token": token}
+    for scenario in ("impact", ["gap"]):
+        response = client.post("/api/run", json={"scenario": scenario, "previousRunId": None},
+                               base_url="http://127.0.0.1:8766", headers=headers)
+        assert response.status_code == 400
+    response = client.post("/api/run", json={"scenario": "gap", "previousRunId": None},
+                           base_url="http://127.0.0.1:8766", headers=headers)
+    assert response.status_code == 202
+    assert runs.read()["scenario"] == "gap" and runs.read()["passed"] is True
+    assert len(cloud.uploads[0]["records"]) == 3

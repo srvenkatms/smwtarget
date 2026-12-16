@@ -82,7 +82,11 @@
     const known = value => value ?? "Not recorded";
     const yesNo = value => value === true ? "Yes" : value === false ? "No" : "Not recorded";
     const gaps = values => Array.isArray(values) ? (values.length ? values.map(value =>
-      typeof value === "string" ? value : value.message || value.reason || "Detailed gap (see Raw JSON)").join("; ") :
+      typeof value === "string" ? value : value.code === "reading-missing" ?
+        `Missing ${labels[value.tag] || value.tag} reading for ${value.assetId}` :
+        value.source === "process" && value.code === "no-records-in-window" ?
+          "No plant process records in the assessment window" :
+          value.message || value.reason || value.code || "Detailed gap (see Raw JSON)").join("; ") :
       "none reported") : "not recorded";
     const terminal = ["completed", "failed-expectation", "failed"].includes(run.stage);
     const before = assessment?.before;
@@ -103,7 +107,8 @@
     if (evaluation) limitations.push(`Assessment window: ${utc(evaluation.windowStart)} to ${utc(evaluation.windowEnd)}.`);
     const rows = [
       ["Run", "The recorded test and its expectation check, not overall utility safety.",
-        `${run.scenario === "normal" ? "Normal operation" : known(run.scenario)}; ${stages[run.stage] || run.stage}. ` +
+        `${run.scenario === "normal" ? "Normal operation" : run.scenario === "gap" ?
+          "Missing plant readings; HMI health present" : known(run.scenario)}; ${stages[run.stage] || run.stage}. ` +
         `Expectation: ${terminal ? (run.passed === true ? "passed" : "not met") : "pending"}. Run ID: ${run.runId}`],
       ["Generated inputs", "Synthetic utility-format records prepared by the separate harness.",
         run.plan ? `${run.plan.records.length} records: ${[...counts].map(([kind, count]) => `${count} ${kinds[kind] || kind}`).join("; ")}. ` +
@@ -111,7 +116,9 @@
       ["Ingestion", "Records actually confirmed queryable in real Log Analytics, not merely submitted.",
         run.ingestion ? `${known(run.ingestion.queryable)} of ${known(run.ingestion.expected)} records queryable. ` +
           `Exact-record verification: ${run.ingestion.complete === true ? "complete" : "not complete"}.` : "Not verified."],
-      ["Actual assessment", "The installed Monitoring assessor's returned decision.",
+      ["Actual assessment", assessment?.modelInvocationPerformed === false ?
+        "The installed assessor's production evidence gate returned this decision without calling the model." :
+        "The installed Monitoring assessor's returned decision.",
         result ? `${result.summary} Outcome: ${result.outcome}. Severity: ${known(result.severity)}. ` +
           `Agent version: ${known(assessment.agentVersion)}. Assessed at: ${utc(evaluation?.evaluatedAt)}.` :
           "No assessment result returned."],
@@ -141,7 +148,8 @@
         limitations.join(" ") || "No detailed coverage verification returned."],
       ["Test boundaries", "This slice does not exercise scheduler/case workflows or equipment control.",
         `Security assessment performed: ${yesNo(assessment?.securityAssessmentPerformed)}. ` +
-          `Email sent: ${yesNo(assessment?.emailSent)}. Mode: ${known(assessment?.assessmentMode || run.scope)}.`]
+          `Email sent: ${yesNo(assessment?.emailSent)}. Model invocation performed: ${yesNo(assessment?.modelInvocationPerformed)}. ` +
+          `Mode: ${known(assessment?.assessmentMode || run.scope)}.`]
     ];
     if (run.error) rows.push(["Failure", "The recorded service or test error; no automatic replay.",
       `${known(run.error.type)}: ${run.error.message}`]);
@@ -181,8 +189,9 @@
     return ["completed", "failed-expectation", "failed"].includes(run.stage);
   }
   function selection() {
-    generate.disabled = submitting || uncertain || scenario.value !== "normal" ||
-      Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
+    const busy = submitting || uncertain || Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
+    generate.disabled = busy || !["normal", "gap"].includes(scenario.value);
+    scenario.disabled = busy;
     showResult.disabled = submitting;
   }
   function setNode(id, text, state) {
@@ -203,10 +212,13 @@
     document.getElementById("step-description").textContent =
       "Observed checkpoints only. No live security all-clear, scheduler test, email or equipment control.";
     document.getElementById("expected").textContent =
-      "A cited no-concern process assessment within published limits. Native security coverage is not tested.";
+      run.scenario === "gap" ?
+        "Insufficient evidence: HMI health must not substitute for missing plant readings. No model call or security all-clear." :
+        "A cited no-concern process assessment within published limits. Native security coverage is not tested.";
     document.querySelector(".hint").hidden = true;
     const descriptions = document.getElementById("sources").querySelectorAll(".description");
-    ["Plant snapshots + HMI health", "Native security not generated", "Real collector envelope"].forEach(
+    [run.scenario === "gap" ? "HMI health only; plant readings absent" : "Plant snapshots + HMI health",
+      "Native security not generated", "Real collector envelope"].forEach(
       (text, index) => { descriptions[index].textContent = text; });
     document.getElementById("record-count").textContent = run.ingestion?.queryable ?? 0;
     document.getElementById("case-count").textContent = "Not exercised";
@@ -227,11 +239,16 @@
       setNode("monitoring", "Awaiting actual assessment result", "waiting");
     }
     if (run.assessment) {
-      setNode("iq", "Real IQ package returned", "done");
-      setNode("monitoring", run.assessment.result.outcome, run.passed ? "done" : "error");
+      const gap = run.assessment.result.outcome === "insufficient-evidence";
+      const state = run.passed ? (gap ? "waiting" : "done") : "error";
+      setNode("iq", gap ? "Real IQ returned: plant data missing" : "Real IQ package returned", gap ? "waiting" : "done");
+      setNode("monitoring", run.assessment.result.outcome, state);
       setNode("validation", "Production result validation completed", "done");
-      setNode("decision", run.assessment.result.outcome, run.passed ? "done" : "error");
-      if (run.passed) setNode("normal", "Actual validated no-concern", "done");
+      setNode("decision", run.assessment.result.outcome, state);
+      if (gap) {
+        setNode("gap", "Actual insufficient-evidence; not a healthy verdict", state);
+        setNode("normal", "Not selected: plant readings missing", "waiting");
+      } else if (run.passed) setNode("normal", "Actual validated no-concern", "done");
       document.getElementById("finding").textContent = run.assessment.result.summary;
     }
     if (run.error) {
@@ -307,7 +324,8 @@
   }
   showResult.addEventListener("click", poll);
   generate.addEventListener("click", async () => {
-    if (generate.disabled || scenario.value !== "normal") return;
+    if (generate.disabled || !["normal", "gap"].includes(scenario.value)) return;
+    const selectedScenario = scenario.value;
     submitting = true;
     uncertain = false;
     awaitingNewRun = false;
@@ -329,7 +347,7 @@
       const response = await fetch("/api/run", {
         method: "POST",
         headers: {"Content-Type": "application/json", "X-Harness-Token": token},
-        body: JSON.stringify({scenario: "normal", previousRunId})
+        body: JSON.stringify({scenario: selectedScenario, previousRunId})
       });
       if (response.status === 409) {
         submitting = false;
@@ -351,7 +369,13 @@
       status.textContent = error.message + ". No automatic retry.";
     }
   });
-  scenario.addEventListener("change", selection);
+  scenario.addEventListener("change", () => {
+    if (simulationLocked && currentRun) {
+      lockSimulation();
+      render(currentRun);
+    }
+    selection();
+  });
   scenario.value = "normal";
   scenario.dispatchEvent(new Event("change", {bubbles: true}));
   selection();

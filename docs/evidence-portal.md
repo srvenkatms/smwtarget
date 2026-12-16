@@ -104,17 +104,20 @@ Launch from the repository root with the existing development dependencies:
 
 Open `http://127.0.0.1:8766/`. **Play simulation** makes no ingestion or assessment
 requests. **Generate test data** is a distinct, same-origin/session-token-protected
-action, currently admitted only for **Normal operation**. It submits three
-10-second plant snapshots and three HMI collection-health records, preserving
+action, admitted for **Normal operation** and **Missing plant readings; HMI
+health present**. Normal operation submits three 10-second plant snapshots and
+three HMI collection-health records; the missing-readings scenario submits only
+three HMI health records, with no plant records or fabricated missing-reading
+values. Both preserve
 the existing `Custom-TargetEvidence` schema, full register payload, UTC source
 times, stream and unchanged DCR transformation. It does not fabricate Windows,
-firewall, Entra or Microsoft-native Defender findings. All six records retain
+firewall, Entra or Microsoft-native Defender findings. All submitted records retain
 `Simulation=true`; the local synthetic-run manifest maps its run UUID to exact
 event UUIDs without adding demo fields to production payloads.
 
 The harness requires the existing Target tenant/subscription, private VPN/DNS,
 an already-authorized administrator session, all six site VMs deallocated,
-reviewed published context, and an empty process assessment window. It does
+reviewed published context, and empty process and health assessment windows. It does
 not create identities, grant roles, enable workers, send email, start VMs or
 modify network rules. It writes only the explicit synthetic batch to the
 existing lab workspace; those records incur normal ingestion/retention costs
@@ -125,10 +128,15 @@ Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all
 submitted IDs/content before assessment, checks that the actual evaluation
-contains exactly this run's process IDs, and refuses partial or stale evidence.
+contains exactly this run's required process IDs and three fresh HMI health IDs.
+Unexpected gaps, stale evidence, source errors and truncation fail the test.
+The missing-readings scenario admits only the intended process evidence gap:
+zero plant records and observations, three present health records, and one
+`reading-missing` gap per published monitored measurement. Its actual IQ package
+must be partial specifically because process has `no-records-in-window`.
 An uncertain upload or assessment is not automatically repeated. **Generate
 test data** explicitly starts a fresh run after the current run has finished,
-using a new run UUID, event IDs and current timestamps. Earlier process records
+using a new run UUID, event IDs and current timestamps. Earlier process and health records
 must leave the published lookback window before a new isolated run; preflight
 rejects an overlapping window before uploading, without deleting evidence or
 adjusting timestamps. A new generation clears the previous result immediately.
@@ -170,7 +178,16 @@ unmodified `FoundryAssessor.evaluate` with actual `MonitoringContext` and
 installed modules nor substitutes a prewritten model response. This is
 **ingestion/IQ/process-assessor acceptance**, not scheduler, persistent
 case/outbox, historical-agent, native-security or email end-to-end acceptance.
-The UI labels those branches as not exercised. Configuration/workflow document
+For missing plant readings, the existing production assessor returns a validated
+`insufficient-evidence` result **before any Foundry model invocation**. The test
+does not bypass this guard or invent an AI response. A passing test means the
+guard rejected an unsupported healthy verdict, not that the plant is healthy;
+the UI shows the evidence gap rather than a green normal-operation result and
+records `modelInvocationPerformed: false`. HMI health alone cannot establish
+plant measurements, full collection history, equipment connectivity or security
+health.
+
+The UI labels unexercised branches explicitly. Configuration/workflow document
 fingerprints must remain unchanged around assessment.
 
 Detailed internal spans are not added to the main accelerator path. While the
@@ -257,6 +274,36 @@ The full observed result, IQ package, event mapping and fingerprints are in
 The separate local access/acceptance receipts are under
 `.local/accelerator-test-access/`. The open harness visualization displays the
 actual result, not a browser-simulation outcome.
+
+### Actual missing-plant-readings test
+
+Run `3add1a43-2b1a-4079-b840-76121a04e647` **passed** on 16 December 2026:
+
+- The isolated process and health lookbacks were empty before submission.
+  Exactly three collector-format HMI health records, and **no plant records**,
+  were submitted once at `19:37:16Z`. All three exact IDs, payloads and source
+  timestamps were queryable by `19:37:27Z`.
+- Real Unified IQ returned `partial`: health had three fresh, timely records;
+  process had zero records and `no-records-in-window`. No unexpected source
+  errors or truncation were accepted.
+- At `19:37:57Z`, the unchanged installed production assessor returned validated
+  **`insufficient-evidence`**, zero plant observations/reading citations, and
+  three `reading-missing` gaps: `pump-01 / PumpState`,
+  `tank-01 / ClResidual`, and `tank-01 / TankLevelPct`.
+- Configuration version **2** and installed assessor agent version **4** were
+  pinned and source hashes verified. The production missing-evidence gate
+  returned **without invoking the Foundry model**; this is real
+  ingestion/IQ/guard acceptance, not an AI inference test.
+- Before/after configuration and workflow fingerprints matched. Read-only
+  post-checks confirmed revision **36**, the same immutable runtime image and
+  all six site VMs deallocated. No case workflow, native-security assessment,
+  email, equipment control or plant VM operation was exercised.
+
+The durable local receipt is
+`.local/accelerator-test-runs/3add1a43-2b1a-4079-b840-76121a04e647.json`.
+The result proves that present HMI health did not produce a false healthy
+verdict when plant readings were absent. It does not demonstrate a real PLC
+outage or diagnose why readings would be missing at a physical plant.
 
 ## Workspace navigation and cards
 

@@ -59,7 +59,8 @@ class Cloud:
         return value
 
     def probe(self, operation, **values):
-        modules = ("monitoring_foundry", "monitoring_context", "iq_read", "monitoring_iq", "evidence_query")
+        modules = ("monitoring_foundry", "monitoring_contract", "monitoring_context", "iq_read",
+                   "monitoring_iq", "evidence_query")
         request = {
             "operation": operation, "image": self.image,
             "sourceHashes": {name: hashlib.sha256((ROOT / "site" / "target" / (name + ".py"))
@@ -117,11 +118,14 @@ class Cloud:
         # CLI startup must not consume the private query connection's idle deadline.
         self.get_token("https://api.loganalytics.io/.default")
         now = datetime.now(timezone.utc)
+        start = (now - timedelta(minutes=binding["policy"]["monitoring"]["trendMinutes"])).isoformat()
         recent = self.evidence.process_window(
-            UTILITY, (now - timedelta(minutes=binding["policy"]["monitoring"]["trendMinutes"])).isoformat(),
-            now.isoformat())
+            UTILITY, start, now.isoformat())
         if recent["records"] or recent["truncated"]:
             raise RuntimeError("Process assessment window already contains data; wait for it to leave the window before a new isolated run")
+        health = self.evidence.historical_window(UTILITY, "health", start, now.isoformat(), now.isoformat())
+        if health["records"] or health["truncated"]:
+            raise RuntimeError("Health assessment window already contains data; wait for it to leave the window before a new isolated run")
         return binding
 
     def upload(self, plan):
@@ -176,6 +180,8 @@ TargetEvidence_CL
         return {"expected": len(identifiers), "queryable": len(found), "complete": found == set(identifiers)}
 
     def assess(self, plan):
-        return self.probe("assess", runId=plan["runId"], processEventIds=plan["processEventIds"],
+        validate_records(plan)
+        return self.probe("assess", runId=plan["runId"], scenario=plan["scenario"],
+                          processEventIds=plan["processEventIds"], healthEventIds=plan["healthEventIds"],
                           configurationVersion=self.binding["configurationVersion"],
                           configurationSha256=self.binding["configurationSha256"])

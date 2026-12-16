@@ -374,3 +374,35 @@ test("Show with no generated run is read-only and an interrupted run cannot be r
   assert.equal(ui.timers.length, 0);
   assert.equal(ui.requests.every(request => !request.options.method), true);
 });
+
+test("gap scenario submits health-only selection and shows an evidence gate, never a healthy or model verdict", async () => {
+  const missing = {code: "reading-missing", assetId: "tank-01", tag: "TankLevelPct"};
+  const ui = harness([null, {runId: "gap-run", scenario: "gap", stage: "preflight"}, {
+    runId: "gap-run", scenario: "gap", stage: "completed", passed: true,
+    plan: {records: [{Kind: "hmi-health"}, {Kind: "hmi-health"}, {Kind: "hmi-health"}]},
+    ingestion: {expected: 3, queryable: 3, complete: true},
+    assessment: {
+      modelInvocationPerformed: false,
+      result: {outcome: "insufficient-evidence", severity: "none", summary: "Plant readings are required.",
+        evidenceIds: [], gaps: [missing]},
+      iq: {gaps: [{source: "process", code: "no-records-in-window"}], evidence: {process: [], health: []}},
+      evaluation: {observations: []}
+    }
+  }]);
+  ui.node("scenario").value = "gap";
+  ui.node("scenario").dispatchEvent({type: "change"});
+  assert.equal(ui.node("generate").disabled, false);
+  await ui.node("generate").click();
+  assert.equal(ui.requests[1].options.body, '{"scenario":"gap","previousRunId":null}');
+  assert.match(ui.node("actual-readable-panel").textContent, /Missing Tank level reading for tank-01/);
+  assert.match(ui.node("actual-readable-panel").textContent, /No plant process records in the assessment window/);
+  assert.match(ui.node("actual-readable-panel").textContent, /production evidence gate.*without calling the model/);
+  assert.match(ui.node("actual-readable-panel").textContent, /Model invocation performed: No/);
+  assert.equal(ui.node("gap").label.textContent, "Actual insufficient-evidence; not a healthy verdict");
+  assert.equal(ui.node("normal").label.textContent, "Not selected: plant readings missing");
+  assert.equal(ui.node("scenario").disabled, false);
+  ui.node("scenario").value = "normal";
+  ui.node("scenario").dispatchEvent({type: "change"});
+  assert.equal(ui.requests.length, 3);
+  assert.equal(ui.node("finding").textContent, "Plant readings are required.");
+});
