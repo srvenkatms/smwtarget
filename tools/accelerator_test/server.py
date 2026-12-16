@@ -89,7 +89,8 @@ class Runs:
             current_id = self.current["runId"] if self.current else None
             if current_id != previous_run_id:
                 raise ValueError("The current run changed; show its result before requesting a fresh run")
-            if self.current and (self.current["stage"] not in TERMINAL_STAGES or self.current.get("interrupted")):
+            if self.current and (self.current["stage"] not in TERMINAL_STAGES or self.current.get("interrupted")
+                                 or self.current["stage"] == "awaiting-recipient-confirmation"):
                 raise ValueError("The current run is still active or its outcome is unconfirmed; no new run submitted")
             self.current = {"runId": str(uuid.uuid4()), "scenario": scenario, "stage": "preflight",
                             "mode": "actual-test", "events": [], "passed": False}

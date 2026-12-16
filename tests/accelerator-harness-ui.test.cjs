@@ -159,6 +159,8 @@ test("actual case and provider success are rendered without inventing inbox deli
   assert.match(ui.node("actual-readable-panel").textContent, /pending recipient confirmation/);
   assert.doesNotMatch(ui.node("actual-readable-panel").textContent, /fingerprints differ/);
   assert.equal(ui.node("confirm-delivery").hidden, false);
+  assert.equal(ui.node("generate").disabled, true);
+  assert.equal(ui.node("confirm-delivery").disabled, false);
   assert.match(ui.node("confirm-delivery").textContent, /case-one/);
   await ui.node("confirm-delivery").click();
   assert.equal(ui.requests[1].url, "/api/run/recipient-confirmation");

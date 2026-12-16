@@ -353,6 +353,8 @@ def test_recipient_confirmation_is_separate_local_explicit_and_never_resends(tmp
                         "cases": [{"id": case_id}], "error": None, "recipientDelivery": "unverified",
                         "delivery": {"messageId": message_id, "operationId": operation_id, "serviceStatus": "Succeeded"}}}}
     runs.update("awaiting-recipient-confirmation")
+    with pytest.raises(ValueError, match="outcome is unconfirmed"):
+        runs.start(RUN)
     client = create_app(runs, "http://127.0.0.1:8766").test_client()
     base = {"base_url": "http://127.0.0.1:8766"}
     token = re.search(rb'id="harness-token" type="hidden" value="([^"]+)"', client.get("/", **base).data)[1].decode()

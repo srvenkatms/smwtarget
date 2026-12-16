@@ -161,12 +161,17 @@ success, **not recipient delivery**. A successful provider operation leaves
 receipt and completes this end-to-end expectation. That confirmation names the
 current run/case/message/operation, writes only the local receipt, and cannot
 resend email or resolve the incident. It is not independently verified delivery
-telemetry. Showing a receipt remains GET-only and cannot confirm delivery.
+telemetry. New generation is held while this matching recipient confirmation is
+pending, so another run cannot bury the outstanding receipt. Showing a receipt
+remains GET-only and cannot confirm delivery.
 
-The low-chlorine case/email extension has focused offline tests; it is not yet a
-recorded live acceptance. The current published policy remains Monitoring-disabled.
-Its authorized publication and the one approved real test require an authenticated
-administration session; no new policy, case or test email is claimed here.
+On 2026-12-16 at 23:26:38 UTC, the signed-in, assigned administration flow published
+version 3 with only `monitoring.enabled` changed from false to true. Save, approval
+and publication used revisions 8, 9 and 10; version 2 remains immutable. An independent
+installed-runtime read verified unchanged limits, recipients, lookback, freshness
+and included plant context, the same pinned agent v4/runtime revision 36, paused
+workers, and the still-pristine workflow. This configuration publication alone is
+not a recorded case/email delivery acceptance.
 
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or

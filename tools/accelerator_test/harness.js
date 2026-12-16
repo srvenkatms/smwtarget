@@ -274,8 +274,9 @@
   }
   function selection() {
     const busy = submitting || uncertain || Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
-    generate.disabled = busy || !admittedScenarios.includes(scenario.value);
-    scenario.disabled = busy;
+    const receiptPending = currentRun?.stage === "awaiting-recipient-confirmation";
+    generate.disabled = busy || receiptPending || !admittedScenarios.includes(scenario.value);
+    scenario.disabled = busy || receiptPending;
     showResult.disabled = submitting;
     confirmDelivery.disabled = busy;
   }
