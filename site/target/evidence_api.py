@@ -419,8 +419,10 @@ def from_environment():
     knowledge_settings = os.environ.get("EVIDENCE_MONITORING_KNOWLEDGE", "")
     procedure_settings = os.environ.get("EVIDENCE_PROCEDURE_LIBRARY", "")
     runtime_settings = os.environ.get("EVIDENCE_MONITORING_RUNTIME", "")
+    followup_settings = os.environ.get("EVIDENCE_MONITORING_FOLLOWUP", "")
     if (monitoring not in ("true", "false") or monitoring == "true" and not publishing
-            or monitoring != "true" and (review_pins or knowledge_settings or runtime_settings or procedure_settings or native_security)):
+            or monitoring != "true" and (
+                review_pins or knowledge_settings or runtime_settings or procedure_settings or native_security or followup_settings)):
         raise ValueError("Monitoring context reads require explicit enablement and published configurations")
     runtime_settings = json.loads(runtime_settings, parse_constant=invalid_constant,
                                   object_pairs_hook=unique_fields) if runtime_settings else None
@@ -490,6 +492,24 @@ def from_environment():
         app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
             runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"],
             iq_reader=app.config["IQ_READ_PROVIDER"])
+    if followup_settings:
+        from .monitoring_followup import create_followup
+        configured = json.loads(followup_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        if (not assignments or runtime_settings is None or runtime_settings.get("enabled") is not False
+                or not isinstance(configured, dict)
+                or any(configured.get(key) != runtime_settings.get(key) for key in (
+                    "agentEndpoint", "emailEndpoint", "senderAddress", "recipient"))):
+            raise ValueError("Manual follow-up requires paused global Monitoring and the same owned project/email bindings")
+        def workers_paused():
+            monitoring_worker = app.config["MONITORING_RUNTIME"]
+            cyber_worker = app.config.get("CYBER_IMPACT_RUNTIME")
+            return (monitoring_worker is not None and monitoring_worker.enabled is False
+                    and (monitoring_worker.thread is None or not monitoring_worker.thread.is_alive())
+                    and (cyber_worker is None or cyber_worker.enabled is False))
+        followup = create_followup(configured, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"],
+                                   provider, paused=workers_paused, iq_reader=app.config["IQ_READ_PROVIDER"])
+        app.config["MONITORING_FOLLOWUP"] = followup
+        admin.config["MONITORING_FOLLOWUP"] = followup
     cyber_assignments = os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")
     coordinator_settings = os.environ.get("EVIDENCE_RESPONSE_COORDINATOR", "")
     if coordinator_settings and not cyber_assignments:

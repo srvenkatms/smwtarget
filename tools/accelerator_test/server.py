@@ -80,6 +80,27 @@ class Runs:
             self.persist(value)
             return deepcopy(value)
 
+    def record_followup(self, run_id, verified):
+        """Attach a verified installed-runtime readback without replaying the initial run."""
+        with self.lock:
+            value = deepcopy(self.current)
+            workflow = value.get("assessment", {}).get("workflow", {}) if value else {}
+            cases = workflow.get("cases", [])
+            projection = verified.get("projection", {})
+            if (not value or value["runId"] != run_id or value["stage"] != "completed"
+                    or len(cases) != 1 or projection.get("caseId") != cases[0]["id"]
+                    or projection.get("utilityId") != "utility-demo-001"
+                    or verified.get("protectedRecordsUnchanged") is not True
+                    or verified.get("caseAndInitialRecordsUnchanged") is not True
+                    or not isinstance(verified.get("sourceHashes"), dict)
+                    or not verified["sourceHashes"] or not isinstance(verified.get("revision"), str)):
+                raise ValueError("Only a verified matching existing-case readback can extend the original receipt")
+            value["followup"] = deepcopy(verified)
+            value["events"].append({"stage": "followup-readback-recorded",
+                                    "at": datetime.now(timezone.utc).isoformat()})
+            self.persist(value)
+            return deepcopy(value)
+
     def start(self, previous_run_id=None, scenario="normal"):
         if scenario not in EXPECTED_OUTCOMES:
             raise ValueError("Unsupported test scenario")
@@ -191,7 +212,9 @@ def page(token, allow_workflow_test=False):
         "no empty-window restriction is applied. Production evidence gates remain unchanged. Test receipts are local. "
         "Only the explicitly armed low-chlorine scenario runs one real Monitoring workflow tick, saves a case/outbox "
         "and attempts one labeled email to the existing approved recipient. Service success is not inbox delivery. "
-        "Background workers remain off. Native security feeds, historical/advisory workflows and equipment control are not exercised. "
+        "Background workers remain off. Generation does not run later historical/advisory stages; an explicitly attached "
+        "verified existing-case continuation reports those actual calls separately. Human review requires native signed-in "
+        "administration. No equipment control or automatic resolution is performed. "
         "An administrator-only loopback harness is not a production application endpoint.</footer>",
         source, flags=re.S)
     return source.replace("</body>", '<script src="/harness.js"></script></body>')

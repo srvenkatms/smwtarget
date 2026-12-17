@@ -198,6 +198,45 @@ with `passed: true`. No email was resubmitted. This is a recipient's reported
 receipt, not independently verified delivery telemetry or incident resolution.
 Published policy v3 remains unchanged; automatic Monitoring remains paused.
 
+### Existing operational-case continuation
+
+The optional `monitoringFollowup` parameter on `infra/evidence-rollout.bicep`
+adds a separately scoped manual continuation; an empty parameter leaves it off.
+It binds one existing case, its published `configurationVersion`, the existing
+`agentEndpoint`, and immutable `historicalAgentVersion`, `coachAgentVersion`,
+`coordinatorAgentVersion` and `exposureAgentVersion` values. Its `emailEndpoint`,
+`senderAddress` and `recipient` must retain the existing approved sender boundary.
+This setting does not enable either background worker or grant an identity access.
+
+The continuation must invoke all four respective prompt agents, not substitute a
+diagram animation or count a deterministic guard as an agent call:
+`target-plant-assessment` performs bounded, actual `utility_iq_read` calls;
+`target-operator-coach` assesses applicability of the actual approved procedures;
+the Response Coordinator and Exposure Assessor each consume validated, scoped
+results. The historical reader retains its complete-history gates. Missing
+history therefore remains `insufficient-evidence`, and an unrelated approved
+failed-login procedure can legitimately be `not-applicable` to low chlorine.
+Neither result permits invented operating steps or an unsupported healthy verdict.
+The Coach's separate `operational-evidence-review-only` scope does not relax its
+legacy security-case admission rules.
+
+Diagram steps 7 and 10 have different notifications. The original case/outbox
+commit permits the initial concern notice at step 7. A validated, persisted
+assessment update permits one distinct **assessment ready for human review**
+notice after step 10, without requiring the later human decision first. Step 11
+is the authenticated person's review of those exact saved source/findings hashes
+and workflow revision in native administration. An email service receipt is not
+inbox arrival, human approval, remediation, recovery or resolution. The harness
+cannot submit a human decision.
+
+Existing-case execution is separately armed and must never rerun Generate,
+Monitoring, or the initial email. A verified installed-runtime continuation
+readback can be attached to the original local receipt without changing its
+initial assessment or recipient confirmation. Showing that saved receipt remains
+read-only; it is not evidence that the later agents ran until their actual
+persisted invocation and tool-call records are present. Definition reconciliation
+alone is likewise not live end-to-end acceptance.
+
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all

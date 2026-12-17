@@ -37,6 +37,8 @@ param procedureLibrary object = {}
 param responseCoordinator object = {}
 @description('Explicit worker configuration: enabled starts/stops scheduling, pollSeconds controls wake-ups (5-60, default 15), notificationsEnabled separately opts into email (default false). Activation requires a reviewed version, pinned agent and always-on replica. See config/monitoring-worker.example.json.')
 param monitoringRuntime object = {}
+@description('Opt-in bounded manual continuation of one existing Monitoring case. No scheduler; assessment-ready notification follows saved findings, with human review separate.')
+param monitoringFollowup object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
 param cyberReviewAssignments object = {}
 @description('Separate historical cyber-impact runtime. Empty is disabled; notification enablement and reviewed source prerequisites remain independent.')
@@ -112,6 +114,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_PROCEDURE_LIBRARY', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(procedureLibrary) : fail('Procedure management requires reviewed cloud configuration and explicit authority.') }
         ], empty(monitoringRuntime) ? [] : [
           { name: 'EVIDENCE_MONITORING_RUNTIME', value: enableMonitoringContext ? string(monitoringRuntime) : fail('Monitoring runtime requires the scoped IQ reader.') }
+        ], empty(monitoringFollowup) ? [] : [
+          { name: 'EVIDENCE_MONITORING_FOLLOWUP', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(monitoringFollowup) : fail('Monitoring follow-up requires reviewed context and explicit administration grants.') }
         ], empty(cyberReviewAssignments) ? [] : [
           { name: 'EVIDENCE_CYBER_REVIEW_ASSIGNMENTS', value: enableMonitoringContext ? string(cyberReviewAssignments) : fail('Cyber review requires the published and reviewed monitoring-context reader.') }
         ], empty(cyberImpactRuntime) ? [] : [

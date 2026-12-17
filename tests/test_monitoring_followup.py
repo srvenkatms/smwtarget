@@ -1,0 +1,949 @@
+"""Pure fixtures and fake model transports; never production invocation/delivery proof."""
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from datetime import timedelta
+import json
+import os
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
+import uuid
+
+import pytest
+
+from target import monitoring_followup as followup
+from target.evidence import UTILITY, normalize, utc
+from target.exposure_assessor import coverage_gaps, coverage_outcome
+from target.monitoring_state import CosmosWorkflowStore, WorkflowCapacity
+from target.monitoring_state import WorkflowUnavailable
+from target.iq_read import UnifiedIQReader
+from target.monitoring_foundry import FoundryAssessor
+from target.monitoring_followup_agents import PlantIQTool, COACH_SCOPE, PLANT_SOURCE_FAMILIES
+from target.operator_coach import OperatorCoachAssessor
+from target.monitoring_workflow import MonitoringWorkflow, _identity
+from target.utility_admin import create_admin_app
+from target.utility_config import configuration_digest
+from test_cyber_impact import HistoricalEvidence
+from test_evidence import process_row, settings
+from test_monitoring_context import NOW, WORKSPACE, sources
+from test_monitoring_email import ENDPOINT, SENDER, sender as email_sender
+from test_monitoring_workflow import MemoryContainer
+from test_utility_configuration import ACTOR, APPROVER, VIEWER
+
+
+def configuration(case_id=followup.CASE_ID, **changes):
+    return {
+        "enabled": True, "caseId": case_id, "configurationVersion": 3,
+        "agentEndpoint": "https://ai-swutgt-fixture.services.ai.azure.com/api/projects/target-monitoring",
+        "historicalAgentVersion": "1", "coachAgentVersion": "3", "coordinatorAgentVersion": "2",
+        "exposureAgentVersion": "3", "emailEndpoint": ENDPOINT, "senderAddress": SENDER,
+        "recipient": followup.RECIPIENT, **changes,
+    }
+
+
+class Sender:
+    def __init__(self):
+        self.calls, self.hook = [], None
+        self.receipt = {"status": "submitted", "operationId": str(uuid.uuid4()), "serviceStatus": "Succeeded"}
+
+    def send_monitoring_followup(self, entry):
+        self.calls.append(deepcopy(entry))
+        if self.hook:
+            self.hook()
+        return deepcopy(self.receipt)
+
+
+def model_transport(model, kind, calls, controls):
+    def invoke(payload):
+        packet = json.loads(json.loads(payload)["input"][0]["content"])
+        calls.append((kind, deepcopy(packet)))
+        if controls.get("hook"):
+            controls["hook"](kind)
+        if controls.get("failure") == kind:
+            raise TimeoutError("Fixture model outcome unknown")
+        if kind == "responseCoordinator":
+            result = {"outcome": "needs-evidence", "summary": "Fixture advisory: historical coverage needs review.",
+                      "evidenceIds": packet["source"]["evidenceIds"], "followUpMinutes": 30}
+        elif kind == "exposureAssessment":
+            gaps = coverage_gaps(packet)
+            result = {"outcome": coverage_outcome(packet, gaps), "summary": "Fixture historical coverage only.",
+                      "evidenceIds": packet["evidenceIds"], "gaps": gaps}
+        elif kind == "historical":
+            tool_results = [item for item in json.loads(payload)["input"] if item.get("type") == "function_call_output"]
+            if not tool_results:
+                return {"status": "completed", "output": [{
+                    "type": "function_call", "name": "utility_iq_read", "call_id": "call_fixture_plant",
+                    "arguments": json.dumps({"sourceFamilies": ["process"],
+                        "windowStart": packet["windows"]["before"][0],
+                        "windowEnd": packet["windows"]["after"][1]})}]}
+            ids = list(dict.fromkeys(item["eventId"] for item in packet["observations"] + packet["audit"]))
+            partial = packet["gaps"] or json.loads(tool_results[0]["output"])["status"] != "available"
+            result = {"outcome": "insufficient-evidence" if partial else "observed-operational-anomaly", "severity": "medium",
+                      "summary": "Fixture checked historical low-chlorine anomaly.", "evidenceIds": ids}
+        else:
+            result = {"outcome": "not-applicable", "references": []}
+        if controls.get("invalid") == kind:
+            result = {"outcome": "resolved", "summary": "Not an admitted output"}
+        return {"status": "completed", "output": [{
+            "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": json.dumps(result)}]}]}
+    def identified(payload):
+        response = invoke(payload)
+        response["id"] = "resp_fixture_" + uuid.uuid4().hex
+        return response
+    model._fixture_invoke = identified
+    return model
+
+
+@pytest.fixture
+def setup(monkeypatch):
+    context, configurations, policy, control, _ = sources(monitoring=True)
+    policy["assets"][0]["limits"] = [{"tag": "ClResidual", "unit": "mg/L", "minimum": 0.2, "maximum": 4}]
+    policy["monitoring"]["enabled"] = True
+    policy["notifications"]["recipients"] = [followup.RECIPIENT]
+    policy["playbooks"] = [{"documentId": "failed-login-review", "version": "1.0.0"}]
+    context.knowledge = SimpleNamespace(read=lambda utility, document_id, version: {
+        "utilityId": utility, "documentId": document_id, "version": version, "approvalVerified": True,
+        "content": "Fixture approved failed-login applicability reference, not a chlorine response procedure.",
+        "contentSha256": "a" * 64})
+    for revision in (3, 6):
+        configurations.change(UTILITY, ACTOR, "save", revision, policy)
+        configurations.change(UTILITY, APPROVER, "approve", revision + 1)
+        configurations.change(UTILITY, ACTOR, "publish", revision + 2)
+    # Production accepts only CASE_ID. A deterministic fixture policy has its own different case UUID.
+    case_id = _identity("monitoring-concern", UTILITY, 3, configuration_digest(policy),
+                        "tank-01", "ClResidual", "below-minimum")
+    monkeypatch.setattr(followup, "CASE_ID", case_id)
+    evidence = HistoricalEvidence()
+    center = NOW - timedelta(minutes=7)
+    evidence.records["process"] = []
+    for offset in (-10, 0, 10):
+        at = center + timedelta(seconds=offset)
+        row = process_row(at, NOW)
+        payload = json.loads(row[5])
+        payload["ClResidual"] = 0.1
+        row[5] = json.dumps(payload)
+        evidence.records["process"].append(normalize(row, WORKSPACE, NOW))
+    evidence.records["health"] = [
+        evidence.record("hmi-health", "hmi", center + timedelta(seconds=offset), {"auditCursor": 100})
+        for offset in (-10, 0, 10)]
+    evidence.records["audit"] = []
+    container, models, calls, controls = MemoryContainer(), {}, [], {}
+    store = CosmosWorkflowStore(container, [UTILITY])
+    initial_id = _identity("monitoring-initial-notification", case_id)
+    follow_id = _identity("monitoring-follow-up", case_id)
+    refs = [{"id": "reading-" + item["eventId"], "assetId": "tank-01", "tag": "ClResidual",
+             "observedAt": item["observedAt"], "provenance": deepcopy(item["provenance"])}
+            for item in evidence.records["process"]]
+    def seed(document):
+        document["cases"][case_id] = {
+            "id": case_id, "utilityId": UTILITY, "configurationVersion": 3, "assetId": "tank-01",
+            "tag": "ClResidual", "condition": "below-minimum", "kind": "potential-concern",
+            "incidentStatus": "not-confirmed", "operatorResolution": "not-recorded",
+            "firstObservedAt": refs[0]["observedAt"], "lastObservedAt": refs[-1]["observedAt"],
+            "notificationId": initial_id, "summary": "Fixture observed low chlorine.",
+            "severity": "medium", "references": refs,
+        }
+        document["notifications"][initial_id] = {
+            "messageId": initial_id, "concernId": case_id, "utilityId": UTILITY,
+            "kind": "potential-concern", "recipient": followup.RECIPIENT, "severity": "medium",
+            "status": "submitted", "attempts": 1, "serviceStatus": "Succeeded", "lease": None}
+        document["followUps"][follow_id] = {
+            "id": follow_id, "concernId": case_id, "utilityId": UTILITY, "status": "pending-mon07",
+            "createdAt": NOW.isoformat()}
+    store.mutate(UTILITY, seed)
+    configured = configuration(case_id)
+    for kind, cls, pin in (
+            ("operatorCoach", followup.OperationalCoachAssessor, "coachAgentVersion"),
+            ("responseCoordinator", followup.FollowupCoordinatorAssessor, "coordinatorAgentVersion"),
+            ("exposureAssessment", followup.FollowupExposureAssessor, "exposureAgentVersion")):
+        model = cls(configured["agentEndpoint"], None, agent_version=configured[pin], workspace=WORKSPACE)
+        models[kind] = model_transport(model, kind, calls, controls)
+    iq_reader = UnifiedIQReader(context, evidence, clock=lambda: NOW)
+    model = followup.PlantAssessmentAssessor(configured["agentEndpoint"], None,
+                                             agent_version="1", workspace=WORKSPACE, iq_reader=iq_reader)
+    monkeypatch.setattr(FoundryAssessor, "_invoke", lambda self, payload: self._fixture_invoke(payload))
+    models["historical"] = model_transport(model, "historical", calls, controls)
+    sender, clock, paused = Sender(), {"now": NOW}, {"value": True}
+    runtime = followup.MonitoringFollowup(configured, store, context, evidence, models, sender,
+                                         paused=lambda: paused["value"], clock=lambda: clock["now"])
+    return SimpleNamespace(runtime=runtime, store=store, container=container, context=context,
+        configured=configured, evidence=evidence, models=models, calls=calls, controls=controls,
+        sender=sender, clock=clock, paused=paused, case_id=case_id, center=center,
+        initial_id=initial_id, follow_id=follow_id, iq_reader=iq_reader)
+
+
+def run(s):
+    view = s.runtime.snapshot()
+    return s.runtime.run(view["workflowRevision"], view["sourceSha256"])
+
+
+def notify(s, view=None):
+    view = view or s.runtime.snapshot()
+    return s.runtime.notify(view["workflowRevision"], view["sourceSha256"], view["followUp"]["findingsSha256"])
+
+
+def review(s, view=None, **changes):
+    view = view or s.runtime.snapshot()
+    return s.runtime.review(**{
+        "actor": APPROVER, "revision": view["workflowRevision"], "source_hash": view["sourceSha256"],
+        "findings": view["followUp"]["findingsSha256"], "decision": "approve",
+        "content_reviewed": True, "note": "Fixture actual review decision.", **changes})
+
+
+def complete_history(s):
+    source = s.evidence
+    originals = {item["observedAt"]: item for item in source.records["process"]}
+    source.records["process"] = []
+    offsets = (-310, -250, -190, -130, -70, -20, -10, 0, 10, 20, 70, 130, 190, 250, 310)
+    for offset in offsets:
+        at = s.center + timedelta(seconds=offset)
+        if at.isoformat() in originals:
+            source.records["process"].append(originals[at.isoformat()])
+        else:
+            row = process_row(at, NOW)
+            source.records["process"].append(normalize(row, WORKSPACE, NOW))
+    source.records["health"] = [
+        source.record("hmi-health", "hmi", s.center + timedelta(seconds=offset),
+                      {"auditCursor": 100 if offset < 0 else 101})
+        for offset in offsets]
+    historical = HistoricalEvidence()
+    source.records["audit"] = historical.records["audit"]
+    start = s.center - timedelta(seconds=310)
+    end = s.center + timedelta(seconds=310)
+    for family in source.records:
+        source.records[family] = [item for item in source.records[family] if start <= utc(item["observedAt"]) <= end]
+
+
+def test_sparse_original_case_saves_honest_stages_then_separate_notice_then_human_review(setup):
+    s = setup
+    original = s.store.read_existing(UTILITY)
+    ready = run(s)
+    follow = ready["followUp"]
+    assert ready["status"] == "awaiting-human-review"
+    assert follow["stages"]["historical"]["assessmentMethod"] == "pinned-agent"
+    assert follow["stages"]["historical"]["result"]["outcome"] == "insufficient-evidence"
+    assert follow["stages"]["operatorCoach"]["result"]["outcome"] == "not-applicable"
+    assert [kind for kind, _ in s.calls] == [
+        "historical", "historical", "operatorCoach", "responseCoordinator", "exposureAssessment"]
+    assert all(record["agentInvoked"] is True and record["skipped"] is False
+               for record in follow["stages"].values())
+    assert follow["stages"]["historical"]["agentName"] == "target-plant-assessment"
+    assert follow["stages"]["historical"]["agentVersion"] == "1"
+    assert follow["stages"]["operatorCoach"]["agentVersion"] == "3"
+    assert all(record["responseId"].startswith("resp_fixture_") for record in follow["stages"].values())
+    assert all(record["actualModelCalls"] == len(record["responseIds"]) for record in follow["stages"].values())
+    trace = follow["stages"]["historical"]["toolTrace"]
+    assert len(trace) == 1 and trace[0]["toolName"] == "utility_iq_read"
+    assert trace[0]["result"]["request"]["assetIds"] == ["tank-01"]
+    assert trace[0]["result"]["evidence"]["process"]
+    assert all(follow["stages"][key]["status"] == "completed" for key in ("responseCoordinator", "exposureAssessment"))
+    assert follow["review"] is None and follow["draft"]["reviewRequired"] is True
+    assert follow["notification"]["kind"] == followup.KIND and not s.sender.calls
+    assert ready["capabilities"]["canNotify"] and ready["capabilities"]["canReview"]
+    assert not ready["capabilities"]["canRun"]
+    assert len(s.store.read_existing(UTILITY)["notifications"]) == 2
+    sent = notify(s)
+    assert sent["followUp"]["review"] is None and sent["status"] == "awaiting-human-review"
+    assert sent["followUp"]["notification"]["status"] == "submitted"
+    assert sent["followUp"]["notification"]["recipientDeliveryConfirmed"] is False
+    decided = review(s)
+    assert decided["followUp"]["review"]["actorId"] == APPROVER
+    assert decided["followUp"]["review"]["findingsSha256"] == follow["findingsSha256"]
+    assert decided["followUp"]["review"]["adoption"] == "not-executed"
+    current = s.store.read_existing(UTILITY)
+    for key in ("cases", "tasks", "scheduler", "lastEvaluation"):
+        assert current[key] == original[key]
+    assert current["notifications"][s.initial_id] == original["notifications"][s.initial_id]
+    assert len(s.sender.calls) == 1
+    assert not s.runtime.snapshot()["capabilities"]["canReview"]
+
+
+def test_read_only_snapshot_never_creates_workflow_or_mutates_existing_state(setup):
+    s = setup
+    before = len(s.container.operations)
+    s.runtime.snapshot()
+    assert all(item[0] == "GET" for item in s.container.operations[before:])
+    del s.container.documents[UTILITY]
+    before = len(s.container.operations)
+    with pytest.raises(followup.FollowupUnavailable):
+        s.runtime.snapshot()
+    assert all(item[0] == "GET" for item in s.container.operations[before:])
+
+
+def test_absolute_windows_and_legitimate_process_intake_do_not_invent_report_or_review(setup):
+    s = setup
+    view = run(s)
+    packet = view["followUp"]["evidencePacket"]
+    assert packet["sourceKind"] == "monitoring-concern" and packet["reviewStatus"] == "pending-human-review"
+    assert not {"nativeReport", "reportVersion", "packetSha256"} & packet.keys()
+    assert packet["activityStart"] == (s.center - timedelta(seconds=10)).isoformat()
+    assert packet["windows"]["before"][0] == (s.center - timedelta(minutes=5, seconds=10)).isoformat()
+    assert packet["windows"]["after"][1] == (s.center + timedelta(minutes=5, seconds=10)).isoformat()
+    assert {call[2] for call in s.evidence.calls} == {packet["windows"]["before"][0]}
+    assert {call[3] for call in s.evidence.calls} == {packet["windows"]["after"][1]}
+    assert all(call[0] == UTILITY for call in s.evidence.calls)
+
+
+@pytest.mark.parametrize("changes", [
+    {"caseId": str(uuid.uuid4())}, {"configurationVersion": 2}, {"configurationVersion": True},
+    {"recipient": "other@example.test"}, {"enabled": False}, {"coachAgentVersion": "latest"},
+    {"coordinatorAgentVersion": ""}, {"exposureAgentVersion": "0"}, {"historicalAgentVersion": "v1"},
+    {"historicalAgentVersion": ""},
+])
+def test_configuration_cannot_expand_case_policy_recipient_or_use_mutable_pins(changes):
+    with pytest.raises(ValueError):
+        followup.checked_configuration(configuration(**changes))
+
+
+@pytest.mark.parametrize("damage", ["workspace", "policy", "initial-kind", "namespace", "pin", "worker"])
+def test_wrong_binding_never_reserves_or_invokes(setup, damage):
+    s = setup
+    view = s.runtime.snapshot()
+    if damage == "workspace":
+        s.context.workspace = str(uuid.uuid4())
+    elif damage == "policy":
+        s.store.mutate(UTILITY, lambda d: d["cases"][s.case_id].update(configurationVersion=2))
+        view["workflowRevision"] += 1
+    elif damage == "initial-kind":
+        s.store.mutate(UTILITY, lambda d: d["notifications"][s.initial_id].update(kind=followup.KIND))
+        view["workflowRevision"] += 1
+    elif damage == "namespace":
+        s.runtime.store.document_id = "cyber-impact"
+    elif damage == "pin":
+        s.models["responseCoordinator"].agent_version = "99"
+    else:
+        s.paused["value"] = False
+    with pytest.raises(WorkflowUnavailable):
+        s.runtime.run(view["workflowRevision"], view["sourceSha256"])
+    assert not s.calls and not s.sender.calls
+
+
+def test_duplicate_runs_and_sends_do_not_reinvoke_or_consume_initial_outbox(setup):
+    s = setup
+    ready = run(s)
+    with pytest.raises(followup.FollowupConflict):
+        s.runtime.run(ready["workflowRevision"], ready["sourceSha256"])
+    notify(s)
+    with pytest.raises(followup.FollowupConflict):
+        notify(s)
+    assert len(s.calls) == 5 and len(s.sender.calls) == 1
+    assert s.sender.calls[0]["messageId"] != s.initial_id
+
+
+@pytest.mark.parametrize("stage", ["responseCoordinator", "exposureAssessment"])
+def test_unknown_or_invalid_model_result_remains_held_with_no_retry(setup, stage):
+    s = setup
+    s.controls["failure"] = stage
+    with pytest.raises(followup.FollowupUnavailable, match="held"):
+        run(s)
+    held = s.runtime.snapshot()
+    assert held["status"] == "held-unknown"
+    assert held["followUp"]["stages"][stage]["status"] == "held-unknown"
+    assert "draft" not in held["followUp"] and len(s.store.read_existing(UTILITY)["notifications"]) == 1
+    count = len(s.calls)
+    with pytest.raises(followup.FollowupConflict):
+        run(s)
+    assert len(s.calls) == count
+    assert not any(held["capabilities"][key] for key in ("canRun", "canNotify", "canReview"))
+
+
+def test_invalid_model_output_is_not_saved_as_validated_findings(setup):
+    s = setup
+    s.controls["invalid"] = "responseCoordinator"
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    record = s.runtime.snapshot()["followUp"]["stages"]["responseCoordinator"]
+    assert record["status"] == "held-unknown" and record["result"] is None
+
+
+def test_changed_source_after_model_holds_result_and_never_uses_changed_findings(setup):
+    s = setup
+    def hook(kind):
+        s.store.mutate(UTILITY, lambda d: d["cases"][s.case_id].update(summary="Fixture source changed"))
+    s.controls["hook"] = hook
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    held = s.runtime.snapshot()
+    assert held["status"] == "held-stale"
+    assert held["followUp"]["stages"]["historical"]["result"] is None
+    assert len(s.calls) == 1 and not s.sender.calls
+
+
+def test_changed_history_after_model_is_held_without_weakening_coverage(setup):
+    s = setup
+    s.controls["hook"] = lambda _: s.evidence.records["health"].clear()
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    assert s.runtime.snapshot()["status"] == "held-stale"
+    assert len(s.calls) == 1
+
+
+def test_missing_operational_pin_fails_before_invocation_not_cyber_proxy(setup):
+    s = setup
+    complete_history(s)
+    view = s.runtime.snapshot()
+    s.models["historical"] = None
+    with pytest.raises(followup.FollowupUnavailable, match="pin"):
+        s.runtime.run(view["workflowRevision"], view["sourceSha256"])
+    assert not s.calls and not s.sender.calls
+
+
+def test_complete_history_uses_separately_pinned_operational_assessor(setup):
+    s = setup
+    complete_history(s)
+    ready = run(s)
+    assert ready["status"] == "awaiting-human-review"
+    assert [kind for kind, _ in s.calls] == [
+        "historical", "historical", "operatorCoach", "responseCoordinator", "exposureAssessment"]
+    assert ready["followUp"]["stages"]["historical"]["assessmentMethod"] == "pinned-agent"
+    assert ready["followUp"]["stages"]["historical"]["result"]["outcome"] == "observed-operational-anomaly"
+    assert ready["followUp"]["stages"]["operatorCoach"]["result"]["outcome"] == "not-applicable"
+
+
+@pytest.mark.parametrize("change", ["revision", "source", "findings", "draft", "history"])
+def test_stale_review_and_notice_bindings_are_conflicts_without_external_effects(setup, change):
+    s = setup
+    ready = run(s)
+    args = [ready["workflowRevision"], ready["sourceSha256"], ready["followUp"]["findingsSha256"]]
+    if change == "revision":
+        args[0] -= 1
+    elif change == "source":
+        args[1] = "f" * 64
+    elif change == "findings":
+        args[2] = "f" * 64
+    elif change == "history":
+        s.evidence.records["health"].clear()
+    else:
+        s.store.mutate(UTILITY, lambda d: d["followUps"][s.follow_id]["draft"].update(reviewRequired=False))
+        args[0] = s.store.read_existing(UTILITY)["revision"]
+    with pytest.raises(followup.FollowupConflict):
+        s.runtime.notify(*args)
+    with pytest.raises(followup.FollowupConflict):
+        s.runtime.review(APPROVER, *args, "approve", True, "")
+    assert not s.sender.calls
+
+
+@pytest.mark.parametrize("value", [False, 1, "true", None, []])
+def test_review_requires_literal_checkbox_and_records_no_invented_actor(setup, value):
+    s = setup
+    run(s)
+    with pytest.raises(ValueError):
+        review(s, content_reviewed=value)
+    assert s.runtime.snapshot()["followUp"]["review"] is None
+    with pytest.raises(ValueError):
+        review(s, actor="someone@example.test")
+
+
+@pytest.mark.parametrize("decision", ["reject", "request-changes"])
+def test_review_never_sends_or_closes_even_when_notice_is_still_pending(setup, decision):
+    s = setup
+    run(s)
+    decided = review(s, decision=decision)
+    assert decided["status"] == "human-reviewed-" + decision
+    assert decided["followUp"]["notification"]["status"] == "pending"
+    assert decided["case"]["operatorResolution"] == "not-recorded"
+    assert not s.sender.calls and s.paused["value"] is True
+    # The notice says assessment-ready, not approval; no decision gates its delivery.
+    assert decided["capabilities"]["canNotify"] is True
+
+
+@pytest.mark.parametrize("status", ["unknown", "failed", "exception"])
+def test_one_reserved_uncertain_send_is_held_never_retried(setup, status):
+    s = setup
+    run(s)
+    if status == "exception":
+        s.sender.hook = lambda: (_ for _ in ()).throw(TimeoutError("Fixture send outcome unknown"))
+    else:
+        s.sender.receipt.update(status=status, serviceStatus="unknown" if status == "unknown" else "Failed")
+    with pytest.raises(followup.FollowupUnavailable):
+        notify(s)
+    with pytest.raises(followup.FollowupConflict):
+        notify(s)
+    assert len(s.sender.calls) == 1
+    notice = s.runtime.snapshot()["followUp"]["notification"]
+    assert notice["held"] is True and notice["attempts"] == 1
+    assert notice["recipientDeliveryConfirmed"] is False
+
+
+def test_concurrent_runs_reserve_once_before_any_model_call(setup):
+    s = setup
+    started, release = Event(), Event()
+    view = s.runtime.snapshot()
+    def hook(_):
+        started.set()
+        assert release.wait(10)
+    s.controls["hook"] = hook
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(s.runtime.run, view["workflowRevision"], view["sourceSha256"])
+        try:
+            assert started.wait(10)
+            with pytest.raises(followup.FollowupConflict):
+                s.runtime.run(view["workflowRevision"], view["sourceSha256"])
+            state = s.store.read_existing(UTILITY)
+            assert state["followUps"][s.follow_id]["stages"]["historical"]["status"] == "running"
+            assert state["assessmentDays"][NOW.date().isoformat()] == 3
+        finally:
+            release.set()
+        assert first.result()["status"] == "awaiting-human-review"
+    assert len(s.calls) == 5
+
+
+def test_concurrent_notices_reserve_exactly_once_before_send(setup):
+    s = setup
+    ready = run(s)
+    started, release = Event(), Event()
+    def hook():
+        started.set()
+        assert release.wait(10)
+    s.sender.hook = hook
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(notify, s, ready)
+        try:
+            assert started.wait(10)
+            with pytest.raises(followup.FollowupConflict):
+                notify(s, ready)
+            assert s.store.read_existing(UTILITY)["notifications"][s.runtime.message_id]["status"] == "sending"
+        finally:
+            release.set()
+        assert first.result()["followUp"]["notification"]["status"] == "submitted"
+    assert len(s.sender.calls) == 1
+
+
+def test_budget_or_capacity_failure_never_invokes_or_evicts_history(setup, monkeypatch):
+    s = setup
+    s.store.mutate(UTILITY, lambda d: d["assessmentDays"].update({NOW.date().isoformat(): 128}))
+    with pytest.raises(followup.FollowupUnavailable, match="budget"):
+        run(s)
+    assert not s.calls
+    assert not s.runtime.snapshot()["followUp"]["stages"]
+    original = s.store.read_existing(UTILITY)
+    monkeypatch.setattr("target.monitoring_state.MAX_BYTES", 1)
+    with pytest.raises(WorkflowCapacity):
+        s.store.mutate(UTILITY, lambda d: d["followUps"][s.follow_id].update(error="fixture"))
+    monkeypatch.undo()
+    assert s.store.read_existing(UTILITY) == original
+
+
+def test_interrupted_reservation_is_visible_as_unknown_and_not_resumable(setup):
+    s = setup
+    s.store.mutate(UTILITY, lambda d: d["followUps"][s.follow_id].update(
+        status="running", reservation=str(uuid.uuid4()), leaseUntil=(NOW - timedelta(seconds=1)).isoformat()))
+    assert s.runtime.snapshot()["status"] == "held-unknown"
+    with pytest.raises(followup.FollowupConflict):
+        run(s)
+    assert not s.calls
+
+
+def client_for(s):
+    assignments = {
+        ACTOR: {UTILITY: ["view", "edit"]}, APPROVER: {UTILITY: ["view", "approve"]},
+        VIEWER: {UTILITY: ["view"]}}
+    app = create_admin_app(settings(), None, assignments,
+        reader=SimpleNamespace(identity=lambda token, **_: token), monitoring_followup=s.runtime)
+    return app.test_client()
+
+
+def request_api(client, s, action=None, body=None, actor=ACTOR, **kwargs):
+    path = f"/api/configuration/utilities/{UTILITY}/monitoring-followup/{s.case_id}"
+    if action:
+        path += "/" + action
+    return client.open(path, method="POST" if action else "GET", base_url=settings().origin,
+        headers={"Authorization": "Bearer " + actor, "Origin": settings().origin},
+        **({"json": body} if action else {}), **kwargs)
+
+
+def test_administration_http_contract_and_actual_scoped_reviewer_identity(setup):
+    s = setup
+    client = client_for(s)
+    assert client.get("/admin-config", base_url=settings().origin).json["monitoringFollowupEnabled"] is True
+    view = request_api(client, s, actor=VIEWER)
+    assert view.status_code == 200 and view.json["capabilities"]["canRun"]
+    body = {"expectedRevision": view.json["workflowRevision"], "sourceSha256": view.json["sourceSha256"]}
+    assert request_api(client, s, "run", body, actor=VIEWER).status_code == 403
+    assert request_api(client, s, "run", {**body, "caseId": s.case_id}).status_code == 400
+    ready = request_api(client, s, "run", body)
+    assert ready.status_code == 200
+    payload = {"expectedRevision": ready.json["workflowRevision"], "sourceSha256": ready.json["sourceSha256"],
+               "findingsSha256": ready.json["followUp"]["findingsSha256"],
+               "decision": "approve", "contentReviewed": True, "note": "Fixture actual reviewer."}
+    assert request_api(client, s, "review", payload).status_code == 403
+    assert request_api(client, s, "review", {**payload, "actor": ACTOR}, actor=APPROVER).status_code == 400
+    assert request_api(client, s, "review", {**payload, "contentReviewed": 1}, actor=APPROVER).status_code == 400
+    reviewed = request_api(client, s, "review", payload, actor=APPROVER)
+    assert reviewed.status_code == 200 and reviewed.json["followUp"]["review"]["actorId"] == APPROVER
+    assert not s.sender.calls
+
+
+def test_api_wrong_scope_stale_revision_and_unavailable_are_explicit_errors(setup):
+    s = setup
+    client = client_for(s)
+    path = f"/api/configuration/utilities/{UTILITY}/monitoring-followup/{uuid.uuid4()}"
+    assert client.get(path, base_url=settings().origin, headers={"Authorization": "Bearer " + ACTOR}).status_code == 403
+    view = request_api(client, s).json
+    body = {"expectedRevision": view["workflowRevision"] - 1, "sourceSha256": view["sourceSha256"]}
+    assert request_api(client, s, "run", body).status_code == 409
+    s.paused["value"] = False
+    body["expectedRevision"] = view["workflowRevision"]
+    response = request_api(client, s, "run", body)
+    assert response.status_code == 503 and "paused" in response.json["error"]
+    assert not s.calls
+
+
+def test_original_consumer_never_claims_assessment_ready_notice(setup):
+    s = setup
+    run(s)
+    worker = MonitoringWorkflow(s.store, None, None, utility=UTILITY, configuration_version=3,
+                                recipient=followup.RECIPIENT, clock=lambda: NOW)
+    assert worker.deliver(SimpleNamespace(send=lambda _: pytest.fail("Must not send follow-up as initial")))["status"] == "idle"
+    assert worker.poll(SimpleNamespace(status=lambda _: pytest.fail("Must not poll follow-up as initial")))["status"] == "idle"
+
+
+def test_dedicated_email_is_bound_to_step10_not_human_approval_and_never_claims_delivery(setup, monkeypatch):
+    s = setup
+    ready = run(s)
+    client, calls = email_sender(monkeypatch, state="Succeeded")
+    s.runtime.sender = client
+    notice = notify(s)["followUp"]["notification"]
+    assert notice["status"] == "submitted" and notice["recipientDeliveryConfirmed"] is False
+    body = next(item[2] for item in calls if isinstance(item, tuple))
+    assert body["content"]["subject"] == "Target POC: assessment ready - human review required"
+    content = body["content"]["plainText"]
+    assert "saved step-10" in content and "step-11 HUMAN REVIEW" in content
+    assert "historical" in content.lower() and "not human approval" in content
+    assert body["recipients"] == {"to": [{"address": followup.RECIPIENT}]}
+    assert ready["followUp"]["findingsSha256"] in content
+    assert s.runtime.snapshot()["followUp"]["review"] is None
+
+
+def plant_tool(s):
+    _, case, _, joined, binding, digest = s.runtime._source()
+    packet = s.runtime._history(case, binding, digest, joined, NOW)
+    return PlantIQTool(s.iq_reader, joined, packet, lambda: None, lambda: "call_fixture_plant"), packet
+
+
+@pytest.mark.parametrize("damage", ["utility", "caseId", "assetIds", "endpoint", "family", "window"])
+def test_plant_iq_adapter_rejects_source_selected_scope_and_unbounded_windows_before_backend(setup, damage):
+    s = setup
+    tool, packet = plant_tool(s)
+    values = {"sourceFamilies": ["process"], "windowStart": packet["windows"]["before"][0],
+              "windowEnd": packet["windows"]["after"][1]}
+    if damage in ("utility", "caseId", "assetIds", "endpoint"):
+        values[damage] = "untrusted"
+    elif damage == "family":
+        values["sourceFamilies"] = ["sentinel"]
+    else:
+        values["windowEnd"] = NOW.isoformat()
+    count = len(s.evidence.calls)
+    with pytest.raises(ValueError):
+        tool.read(json.dumps(values))
+    assert len(s.evidence.calls) == count and tool.calls == 0
+
+
+def test_plant_iq_adapter_enforces_two_actual_reads_and_retains_exact_trace(setup):
+    s = setup
+    tool, packet = plant_tool(s)
+    values = {"sourceFamilies": ["process"], "windowStart": packet["windows"]["before"][0],
+              "windowEnd": packet["windows"]["after"][1]}
+    output = json.loads(tool.read(json.dumps(values)))
+    tool.read(json.dumps({**values, "sourceFamilies": ["audit", "health"]}))
+    with pytest.raises(ValueError, match="budget"):
+        tool.read(json.dumps(values))
+    assert tool.calls == 2 and len(tool.trace) == 2
+    assert tool.trace[0]["callId"] == "call_fixture_plant"
+    assert tool.trace[0]["result"]["readId"] == output["readId"]
+    assert tool.trace[0]["resultSha256"] == configuration_digest(output)
+    assert output["configuration"]["version"] == 3 and output["workspaceId"] == WORKSPACE
+    assert output["request"]["assetIds"] == ["tank-01"]
+
+
+@pytest.mark.parametrize("damage", ["unauthorized", "unavailable", "context", "hash", "oversized"])
+def test_plant_iq_auth_context_or_invalid_data_never_becomes_usable_model_input(setup, damage):
+    s = setup
+    tool, packet = plant_tool(s)
+    original = s.iq_reader.read
+    def corrupted(*args):
+        body = original(*args)
+        if damage in ("unauthorized", "unavailable"):
+            body["coverage"][0]["status"] = damage
+        elif damage == "context":
+            body["context"]["approvalVerified"] = False
+        elif damage == "oversized":
+            body["knowledge"].append({"content": "x" * 64_000})
+        body["contentSha256"] = configuration_digest({key: value for key, value in body.items() if key != "contentSha256"})
+        if damage == "hash":
+            body["contentSha256"] = "f" * 64
+        return body
+    s.iq_reader.read = corrupted
+    with pytest.raises(ValueError):
+        tool.read(json.dumps({"sourceFamilies": ["process"], "windowStart": packet["windows"]["before"][0],
+                              "windowEnd": packet["windows"]["after"][1]}))
+    assert tool.trace[0]["status"] == "held-unknown" and tool.trace[0]["result"] is None
+
+
+@pytest.mark.parametrize("damage", ["no-read", "unknown-tool", "third-read"])
+def test_real_plant_exchange_requires_iq_and_never_runs_arbitrary_or_extra_tools(setup, damage):
+    s = setup
+    model = s.models["historical"]
+    invoke = model._fixture_invoke
+    def damaged(payload):
+        body = json.loads(payload)
+        result = invoke(payload)
+        if damage == "no-read":
+            return {"id": "resp_fixture_no_read", "status": "completed", "output": [{
+                "type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "{}"}]}]}
+        if damage == "unknown-tool" and result["output"][0]["type"] == "function_call":
+            result["output"][0]["name"] = "operate_equipment"
+        if damage == "third-read":
+            packet = json.loads(body["input"][0]["content"])
+            count = len([item for item in body["input"] if item.get("type") == "function_call_output"])
+            return {"id": f"resp_fixture_third_read_{count}", "status": "completed", "output": [{
+                "type": "function_call", "name": "utility_iq_read", "call_id": f"call_fixture_{count}",
+                "arguments": json.dumps({"sourceFamilies": ["process"],
+                    "windowStart": packet["windows"]["before"][0], "windowEnd": packet["windows"]["after"][1]})}]}
+        return result
+    model._fixture_invoke = damaged
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    record = s.runtime.snapshot()["followUp"]["stages"]["historical"]
+    assert record["status"] == "held-unknown"
+    assert len(record["modelCallTrace"]) <= 3 and len(record["toolTrace"]) <= 2
+    assert record["agentInvoked"] is True and "draft" not in s.runtime.snapshot()["followUp"]
+    assert len(record["toolTrace"]) == (2 if damage == "third-read" else 0)
+
+
+def test_gap_case_cannot_be_promoted_to_positive_plant_verdict_after_real_iq_read(setup):
+    s = setup
+    model = s.models["historical"]
+    invoke = model._fixture_invoke
+    def invalid(payload):
+        result = invoke(payload)
+        if result["output"][0]["type"] == "message":
+            content = result["output"][0]["content"][0]
+            candidate = json.loads(content["text"])
+            candidate["outcome"] = "observed-operational-anomaly"
+            content["text"] = json.dumps(candidate)
+        return result
+    model._fixture_invoke = invalid
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    record = s.runtime.snapshot()["followUp"]["stages"]["historical"]
+    assert record["status"] == "held-unknown" and record["result"] is None
+    assert len(record["toolTrace"]) == 1 and len(record["modelCallTrace"]) == 2
+
+
+def test_operational_coach_mode_does_not_relax_legacy_coach_gaps_or_claim_procedures(setup):
+    s = setup
+    ready = run(s)
+    coach_packet = next(packet for key, packet in s.calls if key == "operatorCoach")
+    assert coach_packet["guidanceScope"] == COACH_SCOPE
+    assert coach_packet["assessment"]["gaps"]
+    legacy = OperatorCoachAssessor(s.configured["agentEndpoint"], None, agent_version="2", workspace=WORKSPACE)
+    with pytest.raises(ValueError):
+        legacy.prepare(coach_packet)
+    without_scope = deepcopy(coach_packet)
+    del without_scope["guidanceScope"]
+    with pytest.raises(ValueError):
+        legacy.prepare(without_scope)
+    result = ready["followUp"]["stages"]["operatorCoach"]["result"]
+    assert result["outcome"] == "not-applicable" and result["checklist"] == []
+    assert result["guidanceScope"] == COACH_SCOPE
+
+
+def test_missing_approved_procedures_is_an_explicit_blocker_not_fake_coach_execution(setup):
+    s = setup
+    s.context.knowledge = None
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    held = s.runtime.snapshot()
+    record = held["followUp"]["stages"]["operatorCoach"]
+    assert record["status"] == "unavailable" and record["agentInvoked"] is False
+    assert record["skipped"] is True and "result" not in record
+    assert all(key == "historical" for key, _ in s.calls)
+    assert "draft" not in held["followUp"] and len(s.store.read_existing(UTILITY)["notifications"]) == 1
+
+
+def test_changed_source_during_send_is_held_even_if_provider_succeeded(setup):
+    s = setup
+    run(s)
+    s.sender.hook = lambda: s.evidence.records["health"].clear()
+    with pytest.raises(followup.FollowupUnavailable):
+        notify(s)
+    notice = s.runtime.snapshot()["followUp"]["notification"]
+    assert notice["status"] == "unknown" and notice["serviceStatus"] == "Succeeded"
+    assert notice["held"] is True and notice["recipientDeliveryConfirmed"] is False
+    with pytest.raises(followup.FollowupConflict):
+        notify(s)
+    assert len(s.sender.calls) == 1
+
+
+def test_tampered_assessment_ready_text_is_not_sent_even_with_valid_draft_hash(setup):
+    s = setup
+    run(s)
+    s.store.mutate(UTILITY, lambda d: d["notifications"][s.runtime.message_id].update(historicalSummary="Tampered text"))
+    with pytest.raises(followup.FollowupConflict):
+        notify(s)
+    assert not s.sender.calls
+
+
+def test_factory_rejects_foreign_endpoints_without_accessing_services(setup):
+    s = setup
+    for changed in (
+            {"agentEndpoint": "https://foreign.services.ai.azure.com/api/projects/target-monitoring"},
+            {"emailEndpoint": "https://foreign.communication.azure.com"},
+            {"senderAddress": "other@example.test"}):
+        with pytest.raises(ValueError):
+            followup.create_followup({**s.configured, **changed}, "https://cosmos-target-fixture.documents.azure.com",
+                None, s.context, s.evidence, paused=lambda: True, iq_reader=s.iq_reader)
+
+
+def test_current_retrieval_timestamps_are_not_backdated_or_mistaken_for_source_changes(setup):
+    s = setup
+    def advance(_):
+        s.clock["now"] += timedelta(seconds=1)
+    s.controls["hook"] = advance
+    ready = run(s)
+    assert ready["status"] == "awaiting-human-review"
+    reads = {utc(call[4]) for call in s.evidence.calls}
+    assert NOW in reads and max(reads) == s.clock["now"] and len(reads) > 1
+    original_retrieval = ready["followUp"]["evidencePacket"]["retrievedAt"]
+    s.clock["now"] += timedelta(minutes=1)
+    assert review(s)["followUp"]["evidencePacket"]["retrievedAt"] == original_retrieval
+    assert max(utc(call[4]) for call in s.evidence.calls) == s.clock["now"]
+
+
+def test_from_environment_wires_opt_in_admin_flag_and_scoped_agents_without_starting_or_connecting(monkeypatch):
+    import socket
+    import sys
+    import verify_evidence_image
+    from target.evidence_api import from_environment, settings_from_environment
+
+    commands = []
+    monkeypatch.setattr(sys, "argv", ["verify", "--image", "fixture"])
+    monkeypatch.setattr(verify_evidence_image.subprocess, "run",
+                        lambda command, **kwargs: commands.append(command))
+    verify_evidence_image.main()
+    for index, value in enumerate(commands[0]):
+        if value == "--env":
+            key, value = commands[0][index + 1].split("=", 1)
+            monkeypatch.setenv(key, value)
+    runtime = json.loads(os.environ["EVIDENCE_MONITORING_RUNTIME"])
+    configured = configuration(**{key: runtime[key] for key in (
+        "agentEndpoint", "emailEndpoint", "senderAddress", "recipient")})
+    monkeypatch.setenv("EVIDENCE_MONITORING_FOLLOWUP", json.dumps(configured))
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Opt-in manual continuation startup/admin metadata must not connect")
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+    app = from_environment()
+    service = app.config["MONITORING_FOLLOWUP"]
+    assert isinstance(service.models["historical"], followup.PlantAssessmentAssessor)
+    assert service.models["historical"].iq_reader is app.config["IQ_READ_PROVIDER"]
+    assert service.models["operatorCoach"].agent_version == configured["coachAgentVersion"]
+    assert service.paused() is True and not hasattr(service, "start")
+    app.config["MONITORING_RUNTIME"].start()
+    assert app.config["MONITORING_RUNTIME"].thread is None
+    client = app.test_client()
+    response = client.get("/administration/admin-config", base_url=settings_from_environment().origin,
+                          headers={"X-Forwarded-Proto": "https"})
+    assert response.status_code == 200 and response.json["monitoringFollowupEnabled"] is True
+    bad = {**configured, "agentEndpoint": "https://ai-swutgt-foreign.services.ai.azure.com/api/projects/target-monitoring"}
+    monkeypatch.setenv("EVIDENCE_MONITORING_FOLLOWUP", json.dumps(bad))
+    with pytest.raises(ValueError, match="same owned"):
+        from_environment()
+
+
+def test_missing_service_response_id_is_unknown_not_invented_and_never_retried(setup):
+    s = setup
+    model = s.models["responseCoordinator"]
+    invoke = model._fixture_invoke
+    def without_id(payload):
+        response = invoke(payload)
+        del response["id"]
+        return response
+    model._fixture_invoke = without_id
+    with pytest.raises(followup.FollowupUnavailable, match="response ID"):
+        run(s)
+    record = s.runtime.read()["followUp"]["stages"]["responseCoordinator"]
+    assert record["status"] == "held-unknown" and record["responseIds"] == []
+    assert record["modelCallTrace"][0]["responseId"] is None
+    assert record["agentInvoked"] is True and "draft" not in s.runtime.read()["followUp"]
+
+
+@pytest.mark.parametrize("family", PLANT_SOURCE_FAMILIES)
+def test_plant_adapter_accepts_each_existing_historical_family_with_reviewed_scope(setup, family):
+    s = setup
+    tool, packet = plant_tool(s)
+    result = json.loads(tool.read(json.dumps({
+        "sourceFamilies": [family], "windowStart": packet["activityStart"], "windowEnd": packet["activityEnd"]})))
+    assert result["request"]["sourceFamilies"] == [family]
+    assert result["request"]["assetIds"] == ["tank-01"]
+    assert result["request"]["configurationVersion"] == 3
+    assert result["utilityId"] == UTILITY and result["workspaceId"] == WORKSPACE
+    assert result["context"]["approvalVerified"] is True
+    assert tool.trace[0]["status"] == "completed"
+
+
+def test_actual_orchestration_accepts_real_plant_manifest_tool_flow_without_schema_mismatch(setup):
+    s = setup
+    manifest = json.loads((Path(__file__).resolve().parents[1]
+                           / "config" / "plant-assessment-agent.json").read_text(encoding="utf-8"))
+    definition = manifest["definition"]
+    tool_schema = definition["tools"][0]
+    parameters = tool_schema["parameters"]
+    assert manifest["name"] == "target-plant-assessment"
+    assert tool_schema["name"] == "utility_iq_read" and tool_schema["strict"] is True
+    assert parameters["additionalProperties"] is False
+    assert set(parameters["required"]) == {"sourceFamilies", "windowStart", "windowEnd"}
+    assert set(parameters["properties"]["sourceFamilies"]["items"]["enum"]) == set(PLANT_SOURCE_FAMILIES)
+    assert "subwindows" in definition["instructions"] and "sourceConcern" in definition["instructions"]
+    model = s.models["historical"]
+    original_invoke, requests = model._fixture_invoke, []
+    selections = [["windows", "linux"], ["process", "audit", "health", "firewall", "vpn"]]
+
+    def invoke(payload):
+        body = json.loads(payload)
+        requests.append(deepcopy(body))
+        packet = json.loads(body["input"][0]["content"])
+        assert packet["sourceConcern"] == packet["concern"]
+        assert packet["sourceConcern"]["id"] == s.case_id
+        assert body["agent_reference"] == {
+            "type": "agent_reference", "name": manifest["name"], "version": "1"}
+        assert body["store"] is False and body["parallel_tool_calls"] is False
+        assert "tools" not in body
+        state = s.store.read_existing(UTILITY)["followUps"][s.follow_id]
+        assert state["status"] == "running" and state["stages"]["historical"]["reservedModelCalls"] == 3
+        count = len([item for item in body["input"] if item.get("type") == "function_call_output"])
+        if count == 2:
+            return original_invoke(payload)
+        arguments = {
+            "sourceFamilies": selections[count],
+            "windowStart": packet["activityStart"] if count == 0 else packet["windows"]["before"][0],
+            "windowEnd": packet["activityEnd"] if count == 0 else packet["windows"]["after"][1],
+        }
+        assert set(arguments) == set(parameters["required"])
+        assert set(arguments["sourceFamilies"]) <= set(parameters["properties"]["sourceFamilies"]["items"]["enum"])
+        return {"id": f"resp_fixture_manifest_{count}", "status": "completed", "output": [{
+            "type": "function_call", "name": tool_schema["name"], "call_id": f"call_fixture_manifest_{count}",
+            "arguments": json.dumps(arguments)}]}
+
+    model._fixture_invoke = invoke
+    ready = run(s)
+    stage = ready["followUp"]["stages"]["historical"]
+    assert ready["status"] == "awaiting-human-review"
+    assert stage["actualModelCalls"] == 3 and len(stage["toolTrace"]) == 2
+    assert stage["result"]["outcome"] == "insufficient-evidence"
+    assert stage["iqPartial"] is True
+    assert all(record["agentInvoked"] is True and record["status"] == "completed"
+               for record in ready["followUp"]["stages"].values())
+    assert requests[0]["tool_choice"] == {"type": "function", "name": tool_schema["name"]}
+    assert requests[2]["tool_choice"] == "none"
+    for index, trace in enumerate(stage["toolTrace"]):
+        assert trace["callId"] == f"call_fixture_manifest_{index}"
+        package = trace["result"]
+        assert package["request"]["sourceFamilies"] == sorted(selections[index])
+        assert set(package["evidence"]) == set(selections[index])
+        assert package["request"]["assetIds"] == ["tank-01"]
+        assert package["context"]["approvalVerified"] is True
+        echoed = requests[index + 1]["input"][-1]
+        assert echoed["type"] == "function_call_output" and echoed["call_id"] == trace["callId"]
+        assert json.loads(echoed["output"]) == package
+    assert len(s.store.read_existing(UTILITY)["notifications"]) == 2 and not s.sender.calls

@@ -154,19 +154,121 @@ def outcome_expectation(scenario, evaluation, result):
             "reason": "Compared the actual validated outcome with the generated scenario's expectation."}
 
 
-def execute(request):
-    import importlib
+def execute_existing_followup(app, store, request, installed):
+    """Call the installed continuation; never replay Monitoring or impersonate a reviewer."""
     import os
+    import json
+    import re
+    from target.evidence import UTILITY
+    from target.monitoring_state import PrivateWorkflowContainer
+    from target.utility_config import configuration_digest
+
+    case_id = request.get("caseId")
+    if case_id != "e9b29284-9750-5e46-8af0-ae1f841fc9d9":
+        raise ValueError("Only the existing low-chlorine case is admitted")
+    service = app.config.get("MONITORING_FOLLOWUP")
+    if service is None:
+        raise RuntimeError("The bounded installed continuation is not configured")
+
+    def protected():
+        reader = app.config["IQ_READ_PROVIDER"]
+        credential = reader.evidence.credential
+        result = {"configuration": configuration_digest(reader.context.configurations.container.operation("GET", UTILITY))}
+        for name in ("cyber-impact", "cyber-review", "response-coordinator", "procedure-library"):
+            container = PrivateWorkflowContainer(os.environ["EVIDENCE_IQ_COSMOS_ENDPOINT"],
+                                                 credential, document_id=name)
+            try:
+                document = container.operation("GET", UTILITY)
+            except KeyError:
+                document = None
+            result[name] = configuration_digest(document)
+        return result
+
+    def followup_keys(state, projection):
+        explicit = projection.get("followUp") or {}
+        return {key for key, value in state["followUps"].items()
+                if key == explicit.get("id") or value.get("caseId") == case_id or value.get("concernId") == case_id}
+
+    before_protected = protected()
+    before = store.read_existing(UTILITY)
+    projection = service.read()
+    if projection["caseId"] != case_id or projection["utilityId"] != UTILITY:
+        raise ValueError("Installed continuation differs from the original case")
+    selected_before = followup_keys(before, projection)
+    operation = request["operation"]
+    if operation != "followup-read":
+        if not selected_before and before["followUps"]:
+            raise RuntimeError("The original pending follow-up is not unambiguously associated; no call submitted")
+        if (projection["workflowRevision"] != request["expectedRevision"]
+                or projection["sourceSha256"] != request["sourceSha256"]):
+            raise RuntimeError("Case changed after preflight; no continuation submitted")
+        if operation == "followup-run":
+            service.run(request["expectedRevision"], request["sourceSha256"])
+        elif operation == "followup-notify":
+            service.notify(request["expectedRevision"], request["sourceSha256"], request["findingsSha256"])
+        else:
+            raise ValueError("No machine review or arbitrary continuation operation is admitted")
+        projection = service.read()
+    after = store.read_existing(UTILITY)
+    after_protected = protected()
+    followup = projection.get("followUp") or {}
+    selected = selected_before | followup_keys(after, projection)
+    notification_id = (followup.get("notification") or {}).get("messageId")
+    preserved = (
+        all(before[key] == after[key] for key in ("tasks", "cases", "scheduler"))
+        and all(after["notifications"].get(key) == value for key, value in before["notifications"].items()
+                if key != notification_id)
+        and all(after["followUps"].get(key) == value for key, value in before["followUps"].items()
+                if key not in selected)
+        and set(after["followUps"]) - set(before["followUps"]) <= selected
+        and set(after["notifications"]) - set(before["notifications"]) <= {notification_id}
+    )
+    if before_protected != after_protected or not preserved:
+        raise RuntimeError("A protected record changed; inspect durable state without replay or notification")
+    calls = []
+    pins = json.loads(os.environ["EVIDENCE_MONITORING_FOLLOWUP"])
+    roles = {
+        "historical": ("target-plant-assessment", "historicalAgentVersion"),
+        "operatorCoach": ("target-operator-coach", "coachAgentVersion"),
+        "responseCoordinator": ("target-response-coordinator", "coordinatorAgentVersion"),
+        "exposureAssessment": ("target-exposure-assessor", "exposureAgentVersion"),
+    }
+    for name, (agent, version_key) in roles.items():
+        stage = followup.get("stages", {}).get(name, {})
+        model_calls = stage.get("actualModelCalls", 0)
+        iq_reads = len(stage.get("toolTrace", []))
+        invoked = (stage.get("status") == "completed" and stage.get("agentInvoked") is True
+                   and stage.get("skipped") is False and type(model_calls) is int
+                   and (2 <= model_calls <= 3 and 1 <= iq_reads <= 2 if name == "historical" else model_calls == 1)
+                   and stage.get("agentName") == agent and stage.get("agentVersion") == pins[version_key]
+                   and bool(stage.get("responseId")) and stage["responseId"] in stage.get("responseIds", [])
+                   and bool(stage.get("modelCallTrace")) and bool(stage.get("responseIds"))
+                   and re.fullmatch(r"[a-f0-9]{64}", stage.get("resultSha256", "")) is not None)
+        calls.append({"stage": name, "verifiedInvocation": bool(invoked),
+                      **{key: stage.get(key) for key in ("agentName", "agentVersion", "responseId",
+                                                       "actualModelCalls", "assessmentMethod")},
+                      "iqReadCount": iq_reads})
+    return {"projection": projection, "calls": calls, "sourceHashes": installed,
+            "before": before_protected, "after": after_protected,
+            "protectedRecordsUnchanged": True, "caseAndInitialRecordsUnchanged": True,
+            "allContinuationAgentsInvoked": all(item["verifiedInvocation"] for item in calls),
+            "humanReviewSubmittedByProbe": False}
+
+
+def execute(request):
+    import os
+    import re
+    import target
     from target.evidence import UTILITY
     from target.evidence_api import from_environment
     from target.monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
     from target.utility_config import configuration_digest
 
-    installed = {
-        name: hashlib.sha256(Path(importlib.import_module("target." + name).__file__)
-                             .read_text().encode()).hexdigest()
-        for name in request["sourceHashes"]
-    }
+    files = {path.stem: path for path in Path(target.__file__).parent.glob("*.py")}
+    if (set(request["sourceHashes"]) != set(files)
+            or any(not re.fullmatch(r"[a-z_][a-z0-9_]*", name) for name in request["sourceHashes"])):
+        raise RuntimeError("The complete installed production Python source set must match the tested source")
+    installed = {name: hashlib.sha256(files[name].read_text().encode()).hexdigest() for name in files}
     if installed != request["sourceHashes"]:
         raise RuntimeError("Installed production modules differ from the tested source")
     app = from_environment()
@@ -185,6 +287,8 @@ def execute(request):
         raise RuntimeError("Published context is not reviewed")
     store = CosmosWorkflowStore(PrivateWorkflowContainer(
         os.environ["EVIDENCE_IQ_COSMOS_ENDPOINT"], reader.evidence.credential), [UTILITY])
+    if request["operation"].startswith("followup-"):
+        return execute_existing_followup(app, store, request, installed)
     workflow = store.read_existing(UTILITY)
     readiness = {
             "configurationVersion": selected, "policy": binding["configuration"]["configuration"],

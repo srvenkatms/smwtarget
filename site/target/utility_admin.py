@@ -18,6 +18,7 @@ from .configuration_cosmos import ConfigurationUnavailable
 from .authorization import assignment_principal
 from .monitoring_state import WorkflowCapacity, WorkflowConflict, WorkflowUnavailable
 from .monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
+from .monitoring_followup import FollowupUnavailable
 
 LOG = logging.getLogger(__name__)
 PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc", "approve-own",
@@ -50,7 +51,8 @@ def checked_assignments(assignments):
 
 
 def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=False,
-                     cloud_publication=False, base_path="", cyber_review_enabled=False, procedures=None):
+                     cloud_publication=False, base_path="", cyber_review_enabled=False, procedures=None,
+                     monitoring_followup=None):
     """Opt-in administration; publication is explicit and never activates runtime."""
     if cloud_publication and (not cloud_drafts or not getattr(store, "publication_enabled", False)):
         raise ValueError("Cloud publication requires an explicitly enabled cloud store")
@@ -59,6 +61,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     grants = checked_assignments(assignments)
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
+    app.config["MONITORING_FOLLOWUP"] = monitoring_followup
     app.config["MAX_CONTENT_LENGTH"] = 65536
     publication_scope = ("cloud-configuration" if cloud_publication else
                          "cloud-draft" if cloud_drafts else "local-development")
@@ -125,6 +128,10 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         LOG.exception("Configuration storage failure")
         return jsonify(error="Configuration storage unavailable; reload before retrying"), 503
 
+    @app.errorhandler(FollowupUnavailable)
+    def followup_unavailable(error):
+        return jsonify(error=str(error)), 503
+
     @app.errorhandler(ConfigurationConflict)
     def procedure_conflict(error):
         LOG.warning("Procedure revision/publication conflict; reload required")
@@ -152,6 +159,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                                cloud_publication=cloud_publication,
                                monitoring_supported=getattr(store, "monitoring_supported", False),
                                cyber_review_enabled=cyber_review_enabled,
+                               monitoring_followup_enabled=app.config["MONITORING_FOLLOWUP"] is not None,
                                procedures_enabled=procedures is not None,
                                poc_self_approval=cloud_publication and any(
                                    "approve-own-poc" in permissions
@@ -185,6 +193,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                        scope=f"api://{settings.audience}/Configuration.Manage",
                        publicationScope=publication_scope, runtimeActivation="not-connected",
                        cyberReviewEnabled=cyber_review_enabled,
+                       monitoringFollowupEnabled=app.config["MONITORING_FOLLOWUP"] is not None,
                        procedureLibraryEnabled=procedures is not None,
                        combinedContextPublication=cloud_publication,
                        basePath=base_path, redirectUri=settings.origin + base_path + "/",
@@ -232,6 +241,54 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
 
     def procedure_response(utility):
         return jsonify(actorId=g.actor, permissions=list(g.grants[utility]), library=procedures.snapshot())
+
+    def followup_source(utility, case_id, permission):
+        from .monitoring_followup import CASE_ID
+        assigned(utility, permission)
+        if utility != "utility-demo-001" or case_id != CASE_ID:
+            abort(403, "Monitoring follow-up is restricted to the configured original process case")
+        if request.args:
+            abort(400, "Monitoring follow-up does not accept query parameters")
+        source = app.config["MONITORING_FOLLOWUP"]
+        if source is None:
+            abort(503, "Manual Monitoring follow-up is not enabled; no workflow is started")
+        return source
+
+    @app.get("/api/configuration/utilities/<utility>/monitoring-followup/<case_id>")
+    def monitoring_followup_status(utility, case_id):
+        source = followup_source(utility, case_id, "view")
+        result = source.snapshot()
+        if result["sourceSha256"] is None:
+            return jsonify(**result, error=result["capabilities"]["restriction"]), 503
+        return jsonify(result)
+
+    @app.post("/api/configuration/utilities/<utility>/monitoring-followup/<case_id>/<action>")
+    def monitoring_followup_change(utility, case_id, action):
+        if action not in ("run", "notify", "review"):
+            abort(404, "Unsupported Monitoring follow-up action")
+        source = followup_source(utility, case_id, "approve" if action == "review" else "edit")
+        if request.mimetype != "application/json":
+            abort(415, "JSON Monitoring follow-up input required")
+        try:
+            value = json.loads(request.get_data().decode("utf-8"),
+                               object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+            expected = "expectedRevision sourceSha256"
+            if action != "run":
+                expected += " findingsSha256"
+            if action == "review":
+                expected += " decision contentReviewed note"
+            fields(value, expected)
+            if action == "run":
+                result = source.run(value["expectedRevision"], value["sourceSha256"])
+            elif action == "notify":
+                result = source.notify(value["expectedRevision"], value["sourceSha256"], value["findingsSha256"])
+            else:
+                result = source.review(g.actor, value["expectedRevision"], value["sourceSha256"],
+                                       value["findingsSha256"], value["decision"], value["contentReviewed"],
+                                       value["note"])
+        except (ValueError, TypeError, UnicodeError):
+            abort(400, "Exact bounded Monitoring follow-up fields, hashes and literal review acknowledgement required")
+        return jsonify(result)
 
     @app.post("/api/configuration/utilities/<utility>/procedures/<document_id>/<edition>/<action>")
     def procedure_change(utility, document_id, edition, action):

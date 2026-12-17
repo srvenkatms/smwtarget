@@ -118,6 +118,36 @@ test("showing an existing receipt after reload cannot generate another batch", a
   assert.equal(ui.node("generate").disabled, false);
 });
 
+for (const complete of [true, false]) test(`existing-case follow-up displays actual calls without inventing human approval (${complete})`, async () => {
+  const stages = {historical: {result: {outcome: "insufficient-evidence", summary: "Real history is incomplete."}},
+    operatorCoach: {result: {outcome: "not-applicable", summary: "Approved procedure does not fit."}}};
+  const calls = ["historical", "operatorCoach", "responseCoordinator", "exposureAssessment"].map(stage => ({
+    stage, verifiedInvocation: complete || stage !== "operatorCoach",
+    agentName: "target-" + stage, agentVersion: "1", responseId: "actual-" + stage,
+    actualModelCalls: stage === "historical" ? 2 : 1, iqReadCount: stage === "historical" ? 1 : 0}));
+  const run = {runId: "existing", stage: "completed", passed: true,
+    assessment: {result: {outcome: "potential-concern", summary: "Original case finding"},
+      workflow: {cases: [{id: "original-case"}], notifications: [{messageId: "initial", attempts: 1}],
+        recipientDelivery: "operator-confirmed", delivery: {serviceStatus: "Succeeded"}}},
+    followup: {calls, allContinuationAgentsInvoked: complete,
+      projection: {status: "awaiting-human-review", followUp: {stages, findingsSha256: "a".repeat(64), review: null,
+        notification: {messageId: "followup", status: "submitted", attempts: 1}}}}};
+  const ui = harness([run]);
+  await ui.node("show-result").click();
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.requests[0].options.method, undefined);
+  assert.match(ui.node("historical").label.textContent, /actually called/);
+  assert.match(ui.node("reader").label.textContent, /1 actual bounded IQ read/);
+  assert.match(ui.node("advisory").label.textContent, complete ? /3\/3/ : /2\/3/);
+  assert.match(ui.node("human").label.textContent, /Awaiting authenticated human review/);
+  assert.match(ui.node("run-status").textContent, /human review pending/);
+  assert.match(ui.node("notice-count").textContent, /1 operator-reported; follow-up unverified/);
+  assert.equal(ui.node("notifications").children.length, 2);
+  assert.match(ui.node("finding").textContent, /Real history is incomplete/);
+  assert.match(ui.node("actual-flow-status").textContent, complete ?
+    /All four continuation agents actually ran/ : /Not all continuation agent calls are verified/);
+});
+
 test("real case/email selection remains disabled without explicit server authorization", () => {
   const ui = harness();
   ui.node("scenario").value = "concern";

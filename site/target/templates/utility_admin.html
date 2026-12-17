@@ -6,6 +6,7 @@
   <title>Target - utility settings</title>
   <link rel="stylesheet" href="{{ admin_base }}/static/utility_admin.css">
   {% if procedures_enabled %}<script src="{{ admin_base }}/static/procedure_library.js" defer></script>{% endif %}
+  {% if monitoring_followup_enabled %}<script src="{{ admin_base }}/static/monitoring_followup.js" defer></script>{% endif %}
   <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
 <body data-admin-base="{{ admin_base }}">
@@ -228,6 +229,36 @@
       <p>After confirmed publication, explicitly link this exact reference in utility settings,
         then review and publish those settings. No existing case, worker or equipment is changed here.</p>
       <pre id="procedure-reference" class="cyber-text"></pre>
+    </section>
+    {% endif %}
+    {% if monitoring_followup_enabled %}
+    <section id="monitoring-followup" class="card publication-panel">
+      <h2>Monitoring case: investigation and human review</h2>
+      <p>Notification 1 follows step 7: the initial concern is saved. Notification 2 follows step 10:
+        validated findings and gaps are saved and ready for review. Neither message means the case
+        is resolved. Step 11 is the authorized human decision; no equipment action or automatic closure occurs.</p>
+      <div id="followup-panel" hidden>
+        <label>Existing case UUID <input id="followup-case-id" maxlength="36" disabled></label>
+        <button id="followup-load" type="button" class="secondary" disabled>Read saved case state</button>
+        <p id="followup-status" role="status" aria-live="polite"></p>
+        <p id="followup-summary"></p>
+        <ol id="followup-stages"></ol>
+        <button id="followup-run" type="button" disabled>Run bounded investigation (steps 8-10)</button>
+        <button id="followup-notify" type="button" disabled>Send assessment-ready notice after step 10</button>
+        <p id="followup-notification"></p>
+        <p id="followup-review"></p>
+        <details><summary>Saved findings, evidence gaps, procedures and provenance</summary>
+          <pre id="followup-record" class="cyber-text"></pre>
+        </details>
+        <label><input id="followup-confirmed" type="checkbox" disabled> I reviewed this exact saved
+          version, including its citations, gaps, limitations and any complete referenced procedures.</label>
+        <label>Human review note <textarea id="followup-note" maxlength="1000" disabled></textarea></label>
+        <button id="followup-approve" type="button" disabled>Approve these findings for human follow-up</button>
+        <button id="followup-reject" type="button" class="secondary" disabled>Reject these findings</button>
+        <button id="followup-request-changes" type="button" class="secondary" disabled>Request changes</button>
+        <p>Approval records your decision only. It does not release operating commands, verify a remedy,
+          publish plant knowledge, send another email, enable continuous monitoring or resolve the concern.</p>
+      </div>
     </section>
     {% endif %}
     {% if cyber_review_enabled %}

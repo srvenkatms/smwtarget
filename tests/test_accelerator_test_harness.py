@@ -16,13 +16,119 @@ from target.plant import step
 from test_evidence import WORKSPACE
 from test_utility_configuration import configuration
 from tools.accelerator_test.scenarios import fixture, normal_operation, validate_records, UTILITY
-from tools.accelerator_test.installed_probe import execute_workflow, outcome_expectation, verify_evidence, workflow_readiness
+from tools.accelerator_test.installed_probe import execute_existing_followup, execute_workflow, outcome_expectation, verify_evidence, workflow_readiness
 from tools.accelerator_test.server import Runs, create_app
 from tools.accelerator_test import server
-from tools.accelerator_test.cloud import Cloud as AzureCloud
+from tools.accelerator_test.cloud import Cloud as AzureCloud, FOLLOWUP_CASE
 
 NOW = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
+
+
+def test_existing_case_probe_has_a_separate_arm_and_cannot_machine_submit_review(monkeypatch):
+    cloud = object.__new__(AzureCloud)
+    cloud.allow_followup_test = False
+    with pytest.raises(ValueError, match="explicitly armed"):
+        cloud.probe("followup-run", caseId=FOLLOWUP_CASE)
+    with pytest.raises(ValueError, match="previously created"):
+        cloud.probe("followup-read", caseId=str(uuid.uuid4()))
+    with pytest.raises(ValueError, match="fixed production"):
+        cloud.probe("followup-review", caseId=FOLLOWUP_CASE)
+
+
+def test_recording_actual_followup_preserves_initial_case_email_and_confirmation(tmp_path):
+    runs = Runs(None, tmp_path)
+    original = {"runId": RUN, "stage": "completed", "passed": True, "events": [],
+                "assessment": {"workflow": {"cases": [{"id": FOLLOWUP_CASE}],
+                    "recipientDelivery": "operator-confirmed", "delivery": {"operationId": "original"}}}}
+    runs.persist(deepcopy(original))
+    verified = {"projection": {"caseId": FOLLOWUP_CASE, "utilityId": UTILITY,
+                              "followUp": {"review": None}},
+                "protectedRecordsUnchanged": True, "caseAndInitialRecordsUnchanged": True,
+                "sourceHashes": {"monitoring_followup": "a" * 64}, "revision": "actual-ready-revision"}
+    result = runs.record_followup(RUN, verified)
+    assert result["assessment"] == original["assessment"]
+    assert result["stage"] == original["stage"]
+    assert result["followup"]["projection"]["followUp"]["review"] is None
+    for changed in (
+        {**verified, "protectedRecordsUnchanged": False},
+        {**verified, "projection": {**verified["projection"], "caseId": str(uuid.uuid4())}},
+    ):
+        with pytest.raises(ValueError):
+            runs.record_followup(RUN, changed)
+        assert runs.read() == result
+
+
+@pytest.mark.parametrize("damage", [None, "initial-notice", "protected-document"])
+def test_installed_followup_probe_calls_only_the_continuation_and_checks_protected_records(monkeypatch, damage):
+    protected = {"value": "original"}
+    calls = []
+    initial = {"messageId": "initial-notice", "status": "submitted", "attempts": 1}
+    state = {"revision": 1, "tasks": {"original": {"status": "completed"}},
+             "cases": {FOLLOWUP_CASE: {"id": FOLLOWUP_CASE}}, "scheduler": {"3": {}},
+             "notifications": {"initial-notice": deepcopy(initial)},
+             "followUps": {"pending": {"id": "pending", "concernId": FOLLOWUP_CASE}}}
+
+    class Container:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def operation(self, method, utility):
+            assert method == "GET" and utility == UTILITY
+            return deepcopy(protected)
+
+    monkeypatch.setattr("target.monitoring_state.PrivateWorkflowContainer", Container)
+
+    class Service:
+        def read(self):
+            return {"caseId": FOLLOWUP_CASE, "utilityId": UTILITY,
+                    "workflowRevision": state["revision"], "sourceSha256": "a" * 64,
+                    "followUp": deepcopy(state["followUps"]["pending"])}
+
+        def run(self, revision, source):
+            calls.append((revision, source))
+            stage = {"status": "completed", "agentInvoked": True, "skipped": False,
+                     "actualModelCalls": 1, "responseId": "actual-response",
+                     "responseIds": ["actual-response"], "modelCallTrace": [{"responseId": "actual-response"}],
+                     "resultSha256": "b" * 64}
+            state["revision"] += 1
+            state["followUps"]["pending"].update(
+                stages={name: deepcopy(stage) for name in
+                        ("historical", "operatorCoach", "responseCoordinator", "exposureAssessment")},
+                notification={"messageId": "followup-notice", "status": "pending"})
+            for name, entry in state["followUps"]["pending"]["stages"].items():
+                entry.update(agentVersion="1", agentName={
+                    "historical": "target-plant-assessment", "operatorCoach": "target-operator-coach",
+                    "responseCoordinator": "target-response-coordinator",
+                    "exposureAssessment": "target-exposure-assessor"}[name])
+                if name == "historical":
+                    entry.update(actualModelCalls=2, toolTrace=[{"callId": "actual-tool-call"}])
+            state["notifications"]["followup-notice"] = {"messageId": "followup-notice", "status": "pending"}
+            if damage == "initial-notice":
+                state["notifications"]["initial-notice"]["attempts"] += 1
+            elif damage == "protected-document":
+                protected["value"] = "changed"
+
+    reader = SimpleNamespace(evidence=SimpleNamespace(credential=None),
+                             context=SimpleNamespace(configurations=SimpleNamespace(container=Container())))
+    app = SimpleNamespace(config={"MONITORING_FOLLOWUP": Service(), "IQ_READ_PROVIDER": reader})
+    store = SimpleNamespace(read_existing=lambda utility: deepcopy(state))
+    monkeypatch.setenv("EVIDENCE_IQ_COSMOS_ENDPOINT", "https://owned.invalid")
+    monkeypatch.setenv("EVIDENCE_MONITORING_FOLLOWUP", json.dumps({
+        key: "1" for key in ("historicalAgentVersion", "coachAgentVersion",
+                             "coordinatorAgentVersion", "exposureAgentVersion")}))
+    request = {"caseId": FOLLOWUP_CASE, "operation": "followup-run",
+               "expectedRevision": 1, "sourceSha256": "a" * 64}
+    if damage:
+        with pytest.raises(RuntimeError, match="protected record changed"):
+            execute_existing_followup(app, store, request, {})
+    else:
+        result = execute_existing_followup(app, store, request, {})
+        assert result["allContinuationAgentsInvoked"] is True
+        assert result["humanReviewSubmittedByProbe"] is False
+        assert result["caseAndInitialRecordsUnchanged"] is True
+        assert state["notifications"]["initial-notice"] == initial
+    assert calls == [(1, "a" * 64)]
 
 
 def plan():

@@ -43,8 +43,11 @@ def guidance_gaps(packet):
 
 class OperatorCoachAssessor(FoundryAssessor):
     def prepare(self, packet):
+        return self._prepare(packet)
+
+    def _prepare(self, packet, *, operational_review=False):
         iq, binding = packet["utilityIQ"], packet["assessment"]["binding"]
-        if "guidanceScope" in packet and (
+        if not operational_review and "guidanceScope" in packet and (
                 packet["guidanceScope"] != "local-failed-login-review-only"
                 or packet["assessment"]["assessmentMethod"] != "monitoring-security-triage-only"):
             raise ValueError("Only explicit Monitoring-based local failed-login review is supported")
@@ -57,10 +60,11 @@ class OperatorCoachAssessor(FoundryAssessor):
                 or iq["context"]["version"] != binding["contextVersion"]
                 or iq["contentSha256"] != binding["contextSha256"]
                 or configuration_digest(iq["context"]) != binding["contextSha256"]
-                or utc(iq["context"]["validFrom"]) > utc(packet["assessment"]["windows"]["before"][0])
+                or not operational_review and (
+                    utc(iq["context"]["validFrom"]) > utc(packet["assessment"]["windows"]["before"][0]))
                 or not packet["assetIds"]
                 or not set(packet["assetIds"]) <= {item["id"] for item in iq["context"]["entities"]}
-                or guidance_gaps(packet)):
+                or (iq["knowledgeStatus"] != "complete" if operational_review else guidance_gaps(packet))):
             raise ValueError("Coach requires owned, complete historical assessment and reviewed Utility IQ")
         documents = iq["knowledge"]
         if not documents or len(documents) > 32:

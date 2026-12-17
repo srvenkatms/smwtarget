@@ -77,6 +77,7 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   const grantedPermissions = options.permissions || ["view", "edit", "approve", "publish"];
   const cyberDenied = options.cyberDenied;
   const procedureEnabled = options.procedures === true;
+  const followupEnabled = options.followup === true;
   const state = {pending: false, failure: false, resolve: null, calls: [], discard: true,
     record: options.record || {}, nextResponse: {}};
   const packet = utility => ({
@@ -93,12 +94,14 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
     publicationScope, runtimeActivation: "not-connected",
     cyberReviewEnabled: options.cyber || false,
     procedureLibraryEnabled: options.procedures || false,
+    monitoringFollowupEnabled: options.followup || false,
     combinedContextPublication: options.publishing || false,
     basePath, redirectUri: origin + basePath + "/",
     actions: cloud && !options.publishing ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
   const context = vm.createContext({
     CyberReviewPanel: require("../site/target/static/cyber_review.js"),
     ProcedureManagement: options.procedures ? require("../site/target/static/procedure_library.js") : undefined,
+    MonitoringFollowup: options.followup ? require("../site/target/static/monitoring_followup.js") : undefined,
     document: {...document, body: {dataset: {adminBase: basePath}}},
     window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin},
       addEventListener() {}, confirm: () => state.discard},
@@ -112,9 +115,17 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
       if (path.startsWith("https://login.microsoftonline.com/"))
         return response({access_token: "fixture-not-a-token", token_type: "Bearer", expires_in: 3600});
       if (path === "/api/configuration/utilities")
-        return response({utilities: [procedureEnabled ? draft.utilityId : "utility-01", "utility-02"].map(utilityId => ({
+        return response({utilities: (followupEnabled ? ["utility-01", draft.utilityId] :
+          [procedureEnabled ? draft.utilityId : "utility-01", "utility-02"]).map(utilityId => ({
           utilityId, permissions: grantedPermissions,
         }))});
+      if (followupEnabled && /\/monitoring-followup\/[a-f0-9-]+$/.test(path)) {
+        const caseId = path.split("/").at(-1);
+        return response({utilityId: draft.utilityId, caseId, workflowRevision: 7,
+          sourceSha256: "a".repeat(64), status: "pending",
+          case: {id: caseId, utilityId: draft.utilityId}, followUp: null,
+          capabilities: {canRun: true, canNotify: false, canReview: false}, limitations: []});
+      }
       if (procedureEnabled && path.endsWith("/procedures"))
         return response({actorId: "11111111-2222-4333-8444-555555555555", permissions: grantedPermissions,
           library: {id: "procedure-library", schemaVersion: "1", utilityId: "utility-demo-001",
@@ -148,6 +159,28 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   await settle(); await settle();
   return {element, state, location: context.window.location};
 }
+
+test("follow-up sign-in target selects its authorized utility and reuses delegated admin authentication", async () => {
+  const caseId = "e9b29284-9750-5e46-8af0-ae1f841fc9d9";
+  const fragment = `#monitoring-followup/utility-demo-001/${caseId}`;
+  const b = await browser(true, initial("utility-demo-001"), {publishing: true, followup: true,
+    returnTo: fragment});
+  assert.equal(b.element("utility").value, "utility-demo-001");
+  assert.equal(b.location.hash, fragment);
+  assert.equal(b.element("followup-panel").hidden, false);
+  assert.equal(b.element("followup-case-id").value, caseId);
+  await b.element("followup-load").events.click();
+  const calls = b.state.calls.filter(call => call.path.includes("/monitoring-followup/"));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.body, undefined);
+  assert.equal(calls[0].options.headers.Authorization, "Bearer fixture-not-a-token");
+  assert.match(b.element("followup-summary").textContent, /pending/);
+  b.element("utility").value = "utility-01"; await b.element("utility").events.change();
+  assert.equal(b.element("followup-panel").hidden, true);
+  b.element("sign-out").events.click();
+  assert.equal(b.element("followup-case-id").value, "");
+  assert.equal(b.element("followup-run").disabled, true);
+});
 
 test("enabled procedure management reuses mounted admin authentication and clears on logout or utility switch", async () => {
   const b = await browser(true, initial("utility-demo-001"), {publishing: true, procedures: true,

@@ -15,6 +15,17 @@ def validate_packet(packet):
            + (" admission" if automatic else ""))
     canonical_guid(packet["caseId"])
     source, coordination = packet["source"], packet["coordination"]
+    monitoring = source.get("sourceKind") == "monitoring-concern"
+    if monitoring:
+        fields(source, "utilityId caseId sourceKind reviewStatus sourceSha256 case evidenceIds historical")
+        concern = source["case"]
+        if (not automatic or source["reviewStatus"] != "pending-human-review"
+                or source["sourceSha256"] != configuration_digest(concern)
+                or concern["id"] != packet["caseId"] or concern["utilityId"] != UTILITY
+                or concern["kind"] != "potential-concern" or concern["incidentStatus"] != "not-confirmed"
+                or source["evidenceIds"] != list(dict.fromkeys(
+                    item["provenance"]["recordId"] for item in concern["references"]))):
+            raise ValueError("Monitoring briefs require the exact unreviewed process concern and original citations")
     fields(coordination, "owner stage acknowledged followUp draftSha256")
     if automatic:
         if coordination != {"owner": None, "stage": "triage", "acknowledged": False,
@@ -25,8 +36,8 @@ def validate_packet(packet):
     if (packet["schemaVersion"] != "1" or packet["utilityId"] != UTILITY
             or source["utilityId"] != UTILITY or source["caseId"] != packet["caseId"]
             or configuration_digest(source) != packet["sourceSha256"]
-            or source["sourceKind"] not in ("native-report", "hmi-failed-signins")
-            or source["reviewStatus"] not in ("approve", "audit-derived-not-native")
+            or not monitoring and source["sourceKind"] not in ("native-report", "hmi-failed-signins")
+            or not monitoring and source["reviewStatus"] not in ("approve", "audit-derived-not-native")
             or not automatic and (coordination["stage"] != "investigating"
                                   or coordination["acknowledged"] is not True)):
         raise ValueError("Owned acknowledged investigation and current reviewed/native or audit source required")

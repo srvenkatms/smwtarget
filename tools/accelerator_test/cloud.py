@@ -16,10 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SUB = "cdc3a3af-3639-47eb-89d6-31497f8b169f"
 TENANT = "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
 GROUP = "rg-swutgt-u001-data"
+FOLLOWUP_CASE = "e9b29284-9750-5e46-8af0-ae1f841fc9d9"
 
 
 class Cloud:
-    def __init__(self, cli_python, azure_config, *, allow_workflow_test=False):
+    def __init__(self, cli_python, azure_config, *, allow_workflow_test=False, allow_followup_test=False):
         self.cli_python = str(Path(cli_python).resolve(strict=True))
         self.env = {**os.environ, "AZURE_CONFIG_DIR": str(Path(azure_config).resolve(strict=True))}
         self.image = None
@@ -28,6 +29,7 @@ class Cloud:
         self.endpoint = None
         self.tokens = {}
         self.allow_workflow_test = allow_workflow_test
+        self.allow_followup_test = allow_followup_test
 
     def az(self, *args):
         reply = subprocess.run(
@@ -60,9 +62,14 @@ class Cloud:
         return value
 
     def probe(self, operation, **values):
-        modules = ("monitoring_foundry", "monitoring_contract", "monitoring_context", "iq_read",
-                   "monitoring_iq", "evidence_query", "monitoring_workflow", "monitoring_state",
-                   "monitoring_runtime", "monitoring_email")
+        if operation not in ("inspect", "assess", "followup-read", "followup-run", "followup-notify"):
+            raise ValueError("Only fixed production assessment/follow-up operations are admitted")
+        if operation.startswith("followup-"):
+            if values.get("caseId") != FOLLOWUP_CASE:
+                raise ValueError("Only the previously created low-chlorine case is admitted")
+            if operation != "followup-read" and not self.allow_followup_test:
+                raise ValueError("Existing-case continuation has not been explicitly armed")
+        modules = sorted(path.stem for path in (ROOT / "site" / "target").glob("*.py"))
         request = {
             "operation": operation, "image": self.image,
             "sourceHashes": {name: hashlib.sha256((ROOT / "site" / "target" / (name + ".py"))
@@ -71,8 +78,9 @@ class Cloud:
         }
         bridge = Path(__file__).with_name("console_bridge.py")
         # Fixed source and validated JSON arguments only; no uploaded scripts or arbitrary console commands.
+        timeout = 1050 if operation == "followup-run" else 660 if values.get("scenario") == "concern" else 420
         reply = subprocess.run([self.cli_python, str(bridge)], input=json.dumps(request), env=self.env,
-                               capture_output=True, text=True, timeout=660 if values.get("scenario") == "concern" else 420)
+                               capture_output=True, text=True, timeout=timeout)
         if reply.returncode:
             raise RuntimeError("Installed runtime probe failed; no automatic replay: " + reply.stderr[-2000:])
         response = json.loads(reply.stdout)

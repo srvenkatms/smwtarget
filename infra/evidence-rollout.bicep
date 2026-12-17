@@ -23,6 +23,7 @@ param nativeSecurity object = {}
 param procedureLibrary object = {}
 param responseCoordinator object = {}
 param monitoringRuntime object = {}
+param monitoringFollowup object = {}
 param cyberReviewAssignments object = {}
 param cyberImpactRuntime object = {}
 
@@ -57,6 +58,7 @@ module app 'evidence-app.bicep' = {
     procedureLibrary: procedureLibrary
     responseCoordinator: responseCoordinator
     monitoringRuntime: monitoringRuntime
+    monitoringFollowup: monitoringFollowup
     cyberReviewAssignments: cyberReviewAssignments
     cyberImpactRuntime: cyberImpactRuntime
   }

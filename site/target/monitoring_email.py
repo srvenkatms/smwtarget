@@ -133,6 +133,77 @@ class AcsEmailSender:
         result = self._request("POST", "/emails:send?api-version=2023-03-31", operation, body)
         return {key: result[key] for key in ("status", "operationId", "serviceStatus") if key in result}
 
+    def send_monitoring_followup(self, entry):
+        from .monitoring_followup import CASE_ID, KIND
+        from .monitoring_workflow import _identity
+        if (not isinstance(entry, dict) or entry.get("kind") != KIND or entry.get("status") != "sending"
+                or entry.get("caseId") != CASE_ID or entry.get("concernId") != CASE_ID
+                or entry.get("utilityId") != UTILITY or entry.get("recipient") != self.recipient
+                or self.recipient != RECIPIENT or entry.get("reviewRequired") is not True
+                or entry.get("messageId") != _identity("monitoring-assessment-ready", CASE_ID)
+                or entry.get("attempts") != 1 or not isinstance(entry.get("lease"), dict)):
+            raise ValueError("An exact durably reserved assessment-ready notice for the selected case is required")
+        for key in ("findingsSha256", "sourceSha256"):
+            if not isinstance(entry.get(key), str) or not re.fullmatch(r"[a-f0-9]{64}", entry[key]):
+                raise ValueError("Saved source and immutable findings hashes required")
+        canonical_guid(entry["lease"]["token"])
+        historical = text(entry["historicalSummary"], 2000)
+        if (entry.get("historicalOutcome") not in ("insufficient-evidence", "observed-operational-anomaly",
+                "no-impact-observed-in-available-evidence")
+                or entry.get("operatorCoachOutcome") not in ("guidance", "not-applicable")):
+            raise ValueError("Actual validated plant and Coach applicability outcomes required")
+        gaps = entry["historicalGaps"]
+        if (not isinstance(gaps, list) or len(gaps) > 64
+                or any(not isinstance(item, str) or not 1 <= len(item) <= 200 for item in gaps)):
+            raise ValueError("Bounded actual historical gaps required")
+        summaries = entry["advisorySummaries"]
+        if not isinstance(summaries, dict) or set(summaries) != {"responseCoordinator", "exposureAssessment"}:
+            raise ValueError("Only eligible Coordinator/Exposure advisory summaries may be notified")
+        for summary in summaries.values():
+            text(summary, 1500)
+        references = entry["references"]
+        if not isinstance(references, list) or not 1 <= len(references) <= 64:
+            raise ValueError("Original bounded process citations required")
+        citations = []
+        for item in references:
+            reference = item["provenance"]
+            canonical_guid(reference["recordId"])
+            if (item["assetId"] != "tank-01" or item["tag"] != "ClResidual"
+                    or reference["table"] != "TargetEvidence_CL" or reference["service"] != "AzureMonitor"):
+                raise ValueError("Only original low-chlorine process citations may be notified")
+            citations.append(f"tank-01 / ClResidual at {item['observedAt']}; record {reference['recordId']}")
+        operation = str(uuid.uuid5(uuid.NAMESPACE_URL, f"smwtarget/{UTILITY}/{entry['messageId']}"))
+        body = {
+            "senderAddress": self.sender_address, "recipients": {"to": [{"address": self.recipient}]},
+            "userEngagementTrackingDisabled": True,
+            "content": {
+                "subject": "Target POC: assessment ready - human review required",
+                "plainText": (
+                    f"Simulated water utility: {UTILITY}\nMonitoring concern: {CASE_ID}\n"
+                    f"Findings SHA256: {entry['findingsSha256']}\nSource SHA256: {entry['sourceSha256']}\n\n"
+                    "Observed low chlorine: tank-01 / ClResidual was below the configured minimum. "
+                    "This assessment-ready notice follows saved step-10 findings, not human approval. "
+                    "The initial potential-concern email is not being replayed.\n\n"
+                    f"Plant Assessment outcome: {entry['historicalOutcome']}\n"
+                    f"Coach procedure-applicability outcome: {entry['operatorCoachOutcome']}\n"
+                    "All four continuation roles completed actual pinned agent assessments. "
+                    "Insufficient evidence and not-applicable remain legitimate findings, not resolution.\n\n"
+                    f"Historical assessment:\n{historical}\n"
+                    f"Historical coverage gaps:\n{chr(10).join(gaps) if gaps else 'None reported in the bounded checked history.'}\n\n"
+                    f"Coordinator advisory summary (not operating steps):\n{summaries['responseCoordinator']}\n\n"
+                    f"Exposure coverage advisory summary (not a security verdict):\n{summaries['exposureAssessment']}\n\n"
+                    f"Original observations:\n{chr(10).join(citations)}\n\n"
+                    "The saved draft requires step-11 HUMAN REVIEW before adopting any recommendations, actions "
+                    "or closure. Advisory text is not an authorized procedure or equipment instruction. "
+                    "No equipment action has been taken; no resolution, approval, cyber-causation or water-safety "
+                    "conclusion is claimed. Receipt of this email is not human review.\n"
+                    "Open the Monitoring follow-up panel in the private administration portal and review "
+                    "the full saved stages, evidence and draft hashes."
+                ),
+            },
+        }
+        return self._request("POST", "/emails:send?api-version=2023-03-31", operation, body)
+
     def status(self, operation_id):
         if str(uuid.UUID(operation_id)) != operation_id:
             raise ValueError("An exact service operation UUID is required")

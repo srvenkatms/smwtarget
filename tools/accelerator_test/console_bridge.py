@@ -30,8 +30,10 @@ def main():
     import websocket
 
     request = json.load(sys.stdin)
-    if request["operation"] not in ("inspect", "assess"):
-        raise ValueError("Only fixed inspection or assessment operations are admitted")
+    if request["operation"] not in ("inspect", "assess", "followup-read", "followup-run", "followup-notify"):
+        raise ValueError("Only fixed inspection, assessment or existing-case follow-up operations are admitted")
+    if request["operation"].startswith("followup-") and request.get("caseId") != "e9b29284-9750-5e46-8af0-ae1f841fc9d9":
+        raise ValueError("Only the previously created low-chlorine case is admitted; never machine-submit human review")
     account = Profile(cli_ctx=get_default_cli()).get_subscription(SUB)
     if account["id"] != SUB or account["tenantId"] != TENANT:
         raise ValueError("Exact Target tenant/subscription required")
@@ -109,7 +111,8 @@ def main():
         for offset in range(0, len(payload), 128):
             channel.send(b"\x00\x00" + payload[offset:offset + 128])
             time.sleep(.02)
-        deadline = time.monotonic() + (480 if request.get("scenario") == "concern" else 240)
+        deadline = time.monotonic() + (900 if request["operation"] == "followup-run"
+                                      else 480 if request.get("scenario") == "concern" else 240)
         match = None
         while match is None:
             if time.monotonic() > deadline:

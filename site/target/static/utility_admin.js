@@ -270,6 +270,7 @@ if (typeof document !== "undefined") (() => {
   let config, token = "", expiry = 0, assignments = [], current = null, dirty = false, busy = false, loaded = false;
   let selectedController;
   const procedurePanel = typeof ProcedureManagement === "undefined" ? null : ProcedureManagement.create(document, api, basePath);
+  const followupPanel = typeof MonitoringFollowup === "undefined" ? null : MonitoringFollowup.create(document, api, basePath);
   const note = message => { el("status").textContent = message; };
   const saveError = error => {
     const message = error.status === 409 && /changed[.;]?\s+reload/i.test(error.message)
@@ -322,6 +323,7 @@ if (typeof document !== "undefined") (() => {
   }
   function clearFields() {
     procedurePanel?.clear();
+    followupPanel?.clear();
     current = null; dirty = false; loaded = false;
     el("configuration").reset();
     el("include-plant-context").checked = false;
@@ -484,6 +486,10 @@ if (typeof document !== "undefined") (() => {
     }
     if (loaded && selection.accepts(ticket) && config?.procedureLibraryEnabled)
       await procedurePanel?.connect(ticket.utility, permissions());
+    if (loaded && selection.accepts(ticket) && config?.monitoringFollowupEnabled && followupPanel) {
+      const target = MonitoringFollowup.target(window.location.hash);
+      followupPanel?.connect(ticket.utility, permissions(), target?.utility === ticket.utility ? target.caseId : "");
+    }
   }
   async function mutate(action, configuration) {
     if (busy) return;
@@ -521,8 +527,9 @@ if (typeof document !== "undefined") (() => {
       const verifier = base64(crypto.getRandomValues(new Uint8Array(32)));
       const state = base64(crypto.getRandomValues(new Uint8Array(32)));
       const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+      const fragment = typeof returnTo === "string" && returnTo ? returnTo : window.location.hash;
       sessionStorage.setItem("target-admin-pkce", JSON.stringify({verifier, state, createdAt: Date.now(),
-        returnTo: returnTo === "#security-review" ? "#security-review" : ""}));
+        returnTo: fragment === "#security-review" || followupPanel && MonitoringFollowup.target(fragment) ? fragment : ""}));
       const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
         redirect_uri: config.redirectUri, response_mode: "query", scope: config.scope,
         code_challenge: challenge, code_challenge_method: "S256", state});
@@ -570,8 +577,11 @@ if (typeof document !== "undefined") (() => {
         const option = document.createElement("option"); option.value = item.utilityId;
         option.textContent = item.utilityId.replace(/^utility-/, "Utility "); return option;
       }));
-      el("utility").value = assignments[0]?.utilityId || "";
+      const followupTarget = followupPanel && MonitoringFollowup.target(pending.returnTo);
+      el("utility").value = followupTarget && assignments.some(item => item.utilityId === followupTarget.utility)
+        ? followupTarget.utility : assignments[0]?.utilityId || "";
       el("utility").disabled = false; el("sign-in").hidden = true; el("sign-out").hidden = false;
+      if (followupTarget) window.location.hash = pending.returnTo;
       await load();
       if (config.cyberReviewEnabled && pending.returnTo === "#security-review")
         window.location.hash = "#security-review";

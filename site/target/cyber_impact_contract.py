@@ -36,7 +36,25 @@ def in_phase(at, left, right, phase):
     return left <= at < right if phase == "before" else left < at <= right if phase == "after" else left <= at <= right
 
 
+def monitoring_historical_packet(case, binding, source_sha256, joined, evidence, now):
+    """A process-concern intake, not a native report or a security review."""
+    if (case["utilityId"] != UTILITY or case["kind"] != "potential-concern"
+            or case["configurationVersion"] != binding["configurationVersion"]
+            or case["assetId"] not in {asset["id"] for asset in joined["configuration"]["configuration"]["assets"]}):
+        raise ValueError("An owned Monitoring concern and reviewed binding are required")
+    canonical_guid(case["id"])
+    packet = {"activityStart": case["firstObservedAt"], "activityEnd": case["lastObservedAt"],
+              "binding": deepcopy(binding), "assetIds": [case["assetId"]]}
+    return _historical_packet(
+        {"caseId": case["id"], "packet": packet, "sourceSha256": source_sha256},
+        joined, evidence, now, monitoring=True)
+
+
 def historical_packet(handoff, joined, evidence, now):
+    return _historical_packet(handoff, joined, evidence, now)
+
+
+def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
     packet = handoff["packet"]
     first, last = utc(packet["activityStart"]), utc(packet["activityEnd"])
     start, end = first - timedelta(minutes=5), last + timedelta(minutes=5)
@@ -44,14 +62,22 @@ def historical_packet(handoff, joined, evidence, now):
               "during": [first.isoformat(), last.isoformat()],
               "after": [last.isoformat(), end.isoformat()]}
     request = {"schemaVersion": "1", "utilityId": UTILITY, "caseId": handoff["caseId"],
-               "reportVersion": handoff["reportVersion"], "packetSha256": handoff["handoff"]["packetSha256"],
                "binding": deepcopy(packet["binding"]), "retrievedAt": now.isoformat(),
                "activityStart": packet["activityStart"], "activityEnd": packet["activityEnd"],
                "windows": window, "coverage": [], "gaps": [], "observations": [], "audit": [],
                "health": [], "security": [],
                "securityAssociation": {"basis": "owned-utility-resources-and-time-window-only",
                                        "physicalAssetMapping": "unverified", "causation": "not-established"},
-               "nativeReport": packet.get("reportMarkdown"), "limitations": LIMITATIONS}
+               "limitations": deepcopy(LIMITATIONS)}
+    if monitoring:
+        request.update(sourceKind="monitoring-concern", sourceSha256=handoff["sourceSha256"],
+                       reviewStatus="pending-human-review")
+        request["limitations"][1] = "A process concern is not a cybersecurity report or a causal finding."
+        request["utilityIQ"] = deepcopy(joined["utilityIQ"])
+    else:
+        request.update(reportVersion=handoff["reportVersion"],
+                       packetSha256=handoff["handoff"]["packetSha256"],
+                       nativeReport=packet.get("reportMarkdown"))
     if "sourceFinding" in packet:
         request["sourceFinding"] = deepcopy(packet["sourceFinding"])
         if "utilityIQ" in joined:
@@ -229,6 +255,8 @@ def historical_packet(handoff, joined, evidence, now):
             request["coverage"].append({"family": family, "status": status})
             gaps.append(f"{family}-unavailable-or-invalid")
     if len(encoded(request).encode()) > 180_000:
+        if monitoring:
+            raise ValueError("Monitoring historical input exceeds its byte budget; nothing truncated")
         for family in EVIDENCE_FAMILIES:
             request[family] = []
         for coverage in request["coverage"]:

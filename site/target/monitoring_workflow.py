@@ -401,7 +401,7 @@ class MonitoringWorkflow:
         }
 
     def notification_allowed(self, document, entry):
-        return True
+        return entry.get("kind") == "potential-concern"
 
     def deliver(self, sender=None):
         """Send returns a dict with status and optional canonical UUID operationId.

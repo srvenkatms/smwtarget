@@ -73,6 +73,7 @@
     const context = assessment?.evidenceContext;
     const expectation = assessment?.expectation;
     const workflow = assessment?.workflow;
+    const continuation = run.followup;
     const observations = [...(evaluation?.observations || [])].sort(
       (a, b) => String(a.observedAt).localeCompare(String(b.observedAt)));
     const labels = {TankLevelPct: "Tank level", ClResidual: "Chlorine residual", PumpState: "Pump"};
@@ -177,6 +178,7 @@
       ["Evidence limitations", "Uncertainty must not be interpreted as a safety or security all-clear.",
         limitations.join(" ") || "No detailed coverage verification returned."],
       ["Test boundaries", workflow ?
+        continuation ? "Original Monitoring run plus a separately recorded existing-case continuation. Workers and equipment control remain off." :
         "One manually invoked Monitoring workflow; background workers, historical/advisory stages and equipment control remain off." :
         "This slice does not exercise scheduler/case workflows or equipment control.",
         `Security assessment performed: ${yesNo(block ? false : assessment?.securityAssessmentPerformed)}. ` +
@@ -201,6 +203,24 @@
             "Not confirmed. Check the email matching the displayed case ID before confirming receipt. No automatic resend."]);
       if (workflow.error) rows.push(["Workflow test failure", "Persisted results remain visible; no automatic replay.",
         workflow.error]);
+    }
+    if (continuation) {
+      const saved = continuation.projection?.followUp;
+      for (const call of continuation.calls || []) {
+        const stage = saved?.stages?.[call.stage];
+        rows.push([call.stage, call.verifiedInvocation ? "Actual pinned agent invocation recorded." : "Actual invocation not verified.",
+          `${known(call.agentName)} v${known(call.agentVersion)}; response: ${known(call.responseId)}; ` +
+          `model calls: ${known(call.actualModelCalls)}; IQ reads: ${known(call.iqReadCount)}. ` +
+          `Outcome: ${known(stage?.result?.outcome)}. ${stage?.result?.summary || stage?.reason || ""}`]);
+      }
+      rows.push(
+        ["Step-10 notice", "Assessment ready for human review, never a resolution or approved operating instruction.",
+          saved?.notification ? `Outbox: ${saved.notification.status}; attempts: ${saved.notification.attempts}; ` +
+            `service: ${known(saved.notification.serviceStatus)}. Inbox arrival is not independently verified.` :
+            "No assessment-ready notice recorded."],
+        ["Step-11 human review", "Only the native signed-in application can record the bound human decision.",
+          saved?.review ? `Decision: ${saved.review.decision}. No equipment action, verified recovery or case closure follows automatically.` :
+            "Awaiting human review. Neither agent completion nor email submission is approval."]);
     }
     if (expectation) rows.push(["Scenario expectation", "A scenario label does not override actual evidence or force an outcome.",
       `${expectation.status}. ${expectation.reason}`]);
@@ -298,11 +318,61 @@
       records: {synthetic: true, runId: run.runId, records: run.plan?.records || []},
       knowledge: run.assessment?.iq?.knowledge || {state: "No assessed knowledge recorded"},
       assessment: {result: run.assessment?.result || null, workflow: run.assessment?.workflow || null},
+      continuation: run.followup || null,
       tool: {state: "Tool-call execution trace not collected; this is the returned IQ package",
         iq: run.assessment?.iq || null}
     };
     document.getElementById("inspector").textContent =
       JSON.stringify(packets[document.getElementById("packet").value || "records"], null, 2);
+  }
+  function renderFollowup(run) {
+    const verified = run.followup, projection = verified?.projection, saved = projection?.followUp;
+    if (!saved) return;
+    const calls = verified.calls || [];
+    const historical = calls.find(call => call.stage === "historical");
+    const finding = saved.stages?.historical?.result;
+    if (historical?.verifiedInvocation) {
+      const partial = finding?.outcome === "insufficient-evidence";
+      setNode("historical", `${historical.agentName} v${historical.agentVersion}: actually called`,
+        partial ? "evidence-gap" : "done");
+      setNode("reader", `${historical.iqReadCount} actual bounded IQ read(s)`,
+        historical.iqReadCount > 0 ? "done" : "error");
+      setNode("finding-node", finding?.outcome || "Inspect saved result", partial ? "evidence-gap" : "done");
+      ["historical", "request", "response", "read", "finding"].forEach(visitPath);
+      document.getElementById("finding").textContent = finding?.summary || "Inspect the saved historical result.";
+      document.getElementById("finding").setAttribute("data-outcome", finding?.outcome || "pending");
+    }
+    const advisory = calls.filter(call => ["operatorCoach", "responseCoordinator", "exposureAssessment"].includes(call.stage));
+    const invoked = advisory.filter(call => call.verifiedInvocation).length;
+    setNode("advisory", `${invoked}/3 advisory agents actually called; inspect individual outcomes`,
+      invoked === 3 ? "partial" : "waiting");
+    if (invoked === 3) ["advice", "advice-return"].forEach(visitPath);
+    if (/^[a-f0-9]{64}$/.test(saved.findingsSha256 || "")) {
+      setNode("saved", "Validated update persisted; advisory, not resolution", "partial");
+      visitPath("save");
+    }
+    const notice = saved.notification;
+    if (notice) {
+      setNode("notice", `Step 7: original receipt retained. Step 10: ${notice.status}; arrival unverified`, "partial");
+      if (notice.attempts === 1 && notice.status === "submitted") visitPath("update");
+      document.getElementById("notifications").append(element("li",
+        `Assessment-ready notice: message ${notice.messageId}; attempts ${notice.attempts}; outbox ${notice.status}. ` +
+        `Email service ${notice.serviceStatus || "not confirmed"}. Arrival unverified; not a resolution.`));
+      document.getElementById("no-notifications").hidden = true;
+      document.getElementById("notice-count").textContent =
+        run.assessment?.workflow?.recipientDelivery === "operator-confirmed"
+          ? "1 operator-reported; follow-up unverified" : "Unverified";
+    }
+    const review = saved.review;
+    setNode("human", review ? `Human decision saved: ${review.decision}; case not automatically closed` :
+      "Awaiting authenticated human review", review ? "partial" : "waiting");
+    if (review) visitPath("review");
+    document.getElementById("step-title").textContent = `Existing-case continuation: ${projection.status}`;
+    document.getElementById("run-status").textContent = review ? "Human decision recorded; no automatic resolution" :
+      "Assessment saved; human review pending";
+    flowStatus.textContent += verified.allContinuationAgentsInvoked
+      ? " All four continuation agents actually ran. Findings remain advisory; human review is separate."
+      : " Not all continuation agent calls are verified; inspect their saved states.";
   }
   function render(run) {
     const block = readiness(run);
@@ -425,6 +495,7 @@
         if (workflow.cases.length) visitPath("case");
         if (workflow.emailSubmitted) visitPath("initial");
       }
+      renderFollowup(run);
     }
     if (block) {
       setNode("sources", "Blocked: earlier evidence in lookback", "waiting");
