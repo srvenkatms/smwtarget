@@ -416,6 +416,29 @@ zero IQ-tool calls. Active execution, missing/changed results, existing
 findings/notice/review, concurrent updates and repeat finalization are rejected.
 It cannot send an email or submit a human decision.
 
+**Review-ready checkpoint.** Exact source
+`12b213cc3ff5b23af4f15930d2b63656da67d083` passed complete export validation
+`50012085315` and was deployed as ready revision 45, preserving all existing
+environment values, identity, ingress and disabled workers. After the expired
+lease, workflow revision 34 atomically saved the four unchanged actual results,
+review draft and pending outbox, with zero new model requests or IQ-tool calls.
+The findings SHA256 matches the independently checked actual-stage draft:
+`685b90b4ecefd37a88cf7b9f38a81f272b4bdf9d3472a5c3bf52d1a70c11c0e2`.
+
+Workflow revision 36 records one submitted assessment-ready notification,
+message `e4582f6d-f927-5c37-ba14-6dd53dbf0f7f`, ACS operation
+`17f9358e-c9d2-53d2-849f-b68e236d7aff`. Its submission receipt reports
+service status `Running`; inbox delivery is not confirmed, and there is no
+automatic resend. This is the distinct step-10 notice, not the initial alert.
+The actual receipt is attached to the original test run. All four respective
+agent invocations are verified; the case, initial email and protected records
+are unchanged. Native status is `awaiting-human-review`, `canReview=true`,
+`canRun=false`, `canNotify=false`, with no human decision submitted.
+The signed-in authorized person must review the exact saved findings in
+[native administration](https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/administration/#monitoring-followup/utility-demo-001/e9b29284-9750-5e46-8af0-ae1f841fc9d9).
+Neither successful agent execution nor the notice is approval, an equipment
+action, confirmation of current water safety, or case resolution.
+
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all
