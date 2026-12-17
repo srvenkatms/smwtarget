@@ -1,4 +1,4 @@
-"""Manual process-concern continuation with one audited recovery; no worker or equipment authority."""
+"""Manual continuation with one audited recovery/correction; no worker or equipment authority."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
@@ -29,6 +29,7 @@ KIND = "monitoring-assessment-ready"
 # Cosmos's stored number representation and the separately verified original model transcript.
 KNOWN_REJECTED_ATTEMPT_SHA256 = "cbf6d471c632fb608931172b53ac7078b4fd2cd5c2f7e873af254909754f7bc6"
 KNOWN_REJECTED_TRANSCRIPT_SHA256 = "c17bddf0308bd9eb395fba71eda11b789f8a6e4bbb0c06719e92a112b69e14f4"
+KNOWN_CORRECTION_ATTEMPT_SHA256 = "74ec56cb4a13e8e6cff9c748e6b69eba6ce19225a6cbd15ddaf71c89ae73be8b"
 RECOVERY_REQUEST = "can you finsih end to end"
 STAGES = ("historical", "operatorCoach", "responseCoordinator", "exposureAssessment")
 AGENTS = dict(zip(STAGES, (PLANT_AGENT, "target-operator-coach", "target-response-coordinator",
@@ -42,6 +43,7 @@ LIMITATIONS = [
     "Service acceptance or Succeeded is not confirmed recipient delivery.",
     "Reservations are one-shot. Interrupted or ambiguous external operations are held without retry.",
     "Only the hash-pinned, fully returned/rejected original attempt admits one audited management-plane recovery.",
+    "One audited correction can use only the reserved third Plant request; no additional IQ or assessment.",
 ]
 
 
@@ -195,7 +197,8 @@ class MonitoringFollowup:
                    "workspaceId": self.context.workspace}
         digest = configuration_digest({"case": case, "joined": joined, "settings": self.configuration})
         self._recovery_integrity(follow, digest)
-        if follow["status"] == "recovery-authorized":
+        self._correction_integrity(follow, digest)
+        if follow["status"] in ("recovery-authorized", "correction-authorized"):
             self._recovery_quiescent(document, case, self._now())
         return document, case, follow, joined, binding, digest
 
@@ -345,7 +348,7 @@ class MonitoringFollowup:
                 "followUpSha256": configuration_digest(follow), "status": status,
                 "case": deepcopy(case), "followUp": projected,
                 "capabilities": {
-                    "canRun": eligible and status in ("pending-mon07", "recovery-authorized"),
+                    "canRun": eligible and status in ("pending-mon07", "recovery-authorized", "correction-authorized"),
                     "canNotify": eligible and ready and notice is not None and notice["status"] == "pending",
                     "canReview": eligible and ready and follow.get("review") is None,
                     "restriction": restriction,
@@ -405,6 +408,101 @@ class MonitoringFollowup:
                 lease = entry.get(key)
                 if lease and utc(lease["until"]) > now:
                     raise FollowupConflict("An active workflow or notification lease prevents recovery")
+
+    def _correction_material(self, follow, source_hash):
+        if (configuration_digest(follow) != KNOWN_CORRECTION_ATTEMPT_SHA256
+                or follow["status"] != "held-unknown" or "historicalCorrection" in follow
+                or follow["sourceSha256"] != source_hash or "recoveryExecution" not in follow
+                or set(follow["stages"]) != {"historical"}
+                or any(follow.get(key) is not None for key in ("draft", "findingsSha256", "notificationId", "review"))):
+            raise FollowupConflict("Only the exact returned/rejected Historical reply in the existing recovery is correctable")
+        stage, packet = follow["stages"]["historical"], _saved_packet(follow)
+        if (stage["status"] != "held-unknown" or stage["assessmentMethod"] != "pinned-agent"
+                or stage["agentInvoked"] is not True or stage["skipped"] is not False
+                or configuration_digest(packet) != follow["evidencePacketSha256"]
+                or _history_source_hash(packet) != follow["evidenceSourceSha256"]
+                or packet["sourceSha256"] != source_hash):
+            raise FollowupConflict("Exact held stage and immutable evidence packet required for correction")
+        return packet, self.models["historical"].prepare_correction(packet, stage)
+
+    def _correction_integrity(self, follow, source_hash):
+        correction = follow.get("historicalCorrection")
+        if correction is None:
+            return
+        fields(correction, "heldAttempt heldAttemptSha256 authorization authorizationSha256 requestJson execution")
+        held = correction["heldAttempt"]
+        _, payload = self._correction_material(held, source_hash)
+        authorization = correction["authorization"]
+        if (configuration_digest(held) != correction["heldAttemptSha256"]
+                or correction["requestJson"] != payload.decode()
+                or configuration_digest(authorization) != correction["authorizationSha256"]
+                or authorization["kind"] != "explicit-task-request" or authorization["requestText"] != "go ahead"
+                or authorization["sourceSha256"] != source_hash
+                or authorization["heldAttemptSha256"] != correction["heldAttemptSha256"]
+                or authorization["inputSha256"] != configuration_digest(json.loads(payload))
+                or authorization["modelCallOrdinal"] != 3 or authorization["freshRequestLimit"] != 6
+                or authorization["additionalIQCalls"] != 0
+                or authorization["actorId"] is not None or authorization["humanFindingsApproval"] is not False
+                or follow["recovery"] != held["recovery"] or follow["recoveryExecution"] != held["recoveryExecution"]
+                or follow["reservation"] != held["reservation"] or follow["admittedAt"] != held["admittedAt"]
+                or any(follow[key] != held[key] for key in (
+                    "evidencePacketJson", "evidencePacketSha256", "evidenceSourceSha256"))
+                or configuration_digest(_saved_packet(follow)) != held["evidencePacketSha256"]):
+            raise FollowupConflict("Correction authorization, original execution or immutable input changed")
+        stage, prior = follow["stages"]["historical"], held["stages"]["historical"]
+        if (stage["modelCallTrace"][:2] != prior["modelCallTrace"] or len(stage["modelCallTrace"]) > 3
+                or stage["toolTrace"] != prior["toolTrace"]
+                or stage["untrustedRejectedResponse"] != prior["untrustedRejectedResponse"]
+                or any(stage[key] != prior[key] for key in (
+                    "agentName", "agentVersion", "assessmentMethod", "inputSha256", "reservedAt", "reservedModelCalls"))):
+            raise FollowupConflict("Existing calls, scoped IQ or rejected reply changed; correction cannot reset the counter")
+        execution = correction["execution"]
+        if execution is None:
+            if follow["status"] != "correction-authorized" or stage != prior:
+                raise FollowupConflict("Correction execution is not durably reserved")
+        elif (follow["status"] == "correction-authorized"
+              or execution["token"] != stage.get("correctionReservation")
+              or execution["inputSha256"] != authorization["inputSha256"] or execution["modelCallOrdinal"] != 3
+              or execution["status"] not in ("reserved", "returned-valid", "held-without-retry")
+              or len(stage["modelCallTrace"]) == 3 and (
+                  stage["modelCallTrace"][2]["inputSha256"] != authorization["inputSha256"]
+                  or stage["modelCallTrace"][2]["attempted"] is not True)):
+            raise FollowupConflict("Third-call correction reservation changed")
+
+    def authorize_historical_correction(self, revision, source_hash, attempt_hash, *, authorization_reference, reason):
+        """One management-plane authorization for slot three; never a new assessment or review."""
+        _sha(attempt_hash)
+        for value, maximum in ((authorization_reference, 512), (reason, 1000)):
+            if not isinstance(value, str) or not value.strip() or len(value.encode()) > maximum:
+                raise ValueError("A bounded actual task-request reference and correction reason are required")
+        document = self.store.read_existing(UTILITY)
+        _, case, follow, _, _, _ = self._expected(document, revision, source_hash)
+        if configuration_digest(follow) != attempt_hash:
+            raise FollowupConflict("Held attempt changed")
+        _, payload = self._correction_material(follow, source_hash)
+        self._current_history(self._source(document))
+        now = self._now()
+        if utc(follow["leaseUntil"]) > now:
+            raise FollowupConflict("The prior execution lease must expire before correction authorization")
+        authorization = {
+            "kind": "explicit-task-request", "requestText": "go ahead", "reference": authorization_reference,
+            "reason": reason, "authorizedAt": now.isoformat(), "sourceWorkflowRevision": revision,
+            "sourceSha256": source_hash, "heldAttemptSha256": attempt_hash,
+            "inputSha256": configuration_digest(json.loads(payload)), "modelCallOrdinal": 3,
+            "freshRequestLimit": 6, "additionalIQCalls": 0, "actorId": None, "humanFindingsApproval": False}
+        original, original_case = deepcopy(follow), deepcopy(case)
+        def reserve(current):
+            saved_case, selected = self._selected(current)
+            if current["revision"] != revision or selected != original or saved_case != original_case:
+                raise FollowupConflict("Concurrent change or correction authorization already exists")
+            self._recovery_quiescent(current, saved_case, now)
+            selected["historicalCorrection"] = {
+                "heldAttempt": deepcopy(original), "heldAttemptSha256": attempt_hash,
+                "authorization": deepcopy(authorization), "authorizationSha256": configuration_digest(authorization),
+                "requestJson": payload.decode(), "execution": None}
+            selected["status"] = "correction-authorized"
+        self.store.mutate(UTILITY, reserve)
+        return self.snapshot()
 
     def _selected_snapshot(self):
         document = self.store.read_existing(UTILITY)
@@ -545,19 +643,78 @@ class MonitoringFollowup:
             self.store.mutate(UTILITY, hold)
             raise
 
+    def _correct_historical(self, token, correction_token, packet, held_stage, source_hash, history_hash):
+        model = self.models["historical"]
+        model.invocation_budget, model.model_trace = 3, deepcopy(held_stage["modelCallTrace"])
+        model.last_tool_trace, model.rejected_response = deepcopy(held_stage["toolTrace"]), None
+        model.current_guard = lambda: self._unchanged(token, source_hash, history_hash)
+        try:
+            self._unchanged(token, source_hash, history_hash)
+            result = model.evaluate_correction(deepcopy(packet), deepcopy(held_stage))
+            self._unchanged(token, source_hash, history_hash)
+            result = historical_result(result, packet)
+            if (len(model.model_trace) != 3 or any(call["status"] != "returned" for call in model.model_trace)
+                    or not model.model_trace[-1]["responseId"]):
+                raise FollowupUnavailable("One actual identified third Plant response is required")
+            def finish(document):
+                _, follow = self._selected(document)
+                stage = follow["stages"]["historical"]
+                if (follow["status"] != "running" or follow["reservation"] != token
+                        or stage.get("correctionReservation") != correction_token or stage["status"] != "running"):
+                    raise FollowupConflict("Correction reservation changed after inference")
+                stage.update(status="completed", result=deepcopy(result), resultSha256=configuration_digest(result),
+                             completedAt=self._now().isoformat(), agentInvoked=True, actualModelCalls=3,
+                             modelCallTrace=deepcopy(model.model_trace), iqPartial=True,
+                             responseIds=[call["responseId"] for call in model.model_trace],
+                             responseId=model.model_trace[-1]["responseId"], error=None)
+                follow["historicalCorrection"]["execution"].update(
+                    status="returned-valid", completedAt=self._now().isoformat(),
+                    responseId=model.model_trace[-1]["responseId"],
+                    responseSha256=model.model_trace[-1]["responseSha256"])
+            self.store.mutate(UTILITY, finish)
+            return result
+        except EXPECTED_FAILURES as error:
+            def hold(document):
+                _, follow = self._selected(document)
+                stage = follow["stages"]["historical"]
+                if (follow["status"] == "running" and follow["reservation"] == token
+                        and stage.get("correctionReservation") == correction_token and stage["status"] == "running"):
+                    stage.update(status="held-stale" if isinstance(error, FollowupConflict) else "held-unknown",
+                                 result=None, error=str(error), modelCallTrace=deepcopy(model.model_trace),
+                                 actualModelCalls=len(model.model_trace),
+                                 responseIds=[call["responseId"] for call in model.model_trace if call.get("responseId")])
+                    follow["historicalCorrection"]["execution"]["status"] = "held-without-retry"
+                    if model.rejected_response is not None:
+                        stage["untrustedCorrectionRejectedResponse"] = deepcopy(model.rejected_response)
+            self.store.mutate(UTILITY, hold)
+            raise
+
     def run(self, revision, source_hash):
         document = self.store.read_existing(UTILITY)
         _, case, follow, joined, binding, _ = self._expected(document, revision, source_hash)
-        if follow["status"] not in ("pending-mon07", "recovery-authorized"):
+        if follow["status"] not in ("pending-mon07", "recovery-authorized", "correction-authorized"):
             raise FollowupConflict("This follow-up was already reserved; no model replay")
         admitted_status = follow["status"]
-        token, now = str(uuid.uuid4()), self._now()
+        correcting = admitted_status == "correction-authorized"
+        token, now = (follow["reservation"] if correcting else str(uuid.uuid4())), self._now()
+        correction_token = str(uuid.uuid4()) if correcting else None
         original = deepcopy(case)
         def reserve(current):
             saved_case, selected = self._selected(current)
             if (current["revision"] != revision or saved_case != original
                     or selected["status"] != admitted_status):
                 raise FollowupConflict("Concurrent follow-up reservation; reload")
+            if correcting:
+                if selected != follow or selected["historicalCorrection"]["execution"] is not None:
+                    raise FollowupConflict("Correction already reserved or changed")
+                self._recovery_quiescent(current, saved_case, now)
+                selected["historicalCorrection"]["execution"] = {
+                    "token": correction_token, "status": "reserved", "modelCallOrdinal": 3,
+                    "inputSha256": selected["historicalCorrection"]["authorization"]["inputSha256"],
+                    "startedAt": now.isoformat()}
+                selected["stages"]["historical"].update(status="running", correctionReservation=correction_token)
+                selected.update(status="running", leaseUntil=(now + timedelta(minutes=15)).isoformat())
+                return
             if admitted_status == "recovery-authorized":
                 if selected != follow or selected.get("recoveryExecution") is not None:
                     raise FollowupConflict("Recovery execution already reserved or changed")
@@ -571,7 +728,8 @@ class MonitoringFollowup:
         self.store.mutate(UTILITY, reserve)
         try:
             self._unchanged(token, source_hash)
-            packet = self._history(case, binding, source_hash, joined, self._now())
+            packet = (_saved_packet(follow) if correcting
+                      else self._history(case, binding, source_hash, joined, self._now()))
             packet_hash = configuration_digest(packet)
             history_hash = _history_source_hash(packet)
             def retain(current):
@@ -581,8 +739,14 @@ class MonitoringFollowup:
                 selected.update(evidencePacket=deepcopy(packet), evidencePacketJson=encoded(packet),
                                 evidencePacketSha256=packet_hash,
                                 evidenceSourceSha256=history_hash)
-            self.store.mutate(UTILITY, retain)
-            historical = self._model(token, "historical", packet, source_hash, history_hash)
+            if correcting:
+                historical = self._correct_historical(
+                    token, correction_token, packet,
+                    follow["historicalCorrection"]["heldAttempt"]["stages"]["historical"],
+                    source_hash, history_hash)
+            else:
+                self.store.mutate(UTILITY, retain)
+                historical = self._model(token, "historical", packet, source_hash, history_hash)
             historical = historical_result(historical, packet)
             historical_record = self.store.read_existing(UTILITY)["followUps"][self.follow_id]["stages"]["historical"]
             assessment = {**historical, "binding": binding, "windows": packet["windows"],
@@ -622,6 +786,8 @@ class MonitoringFollowup:
                 findings = configuration_digest(draft)
                 selected.update(status="awaiting-human-review", draft=draft, findingsSha256=findings,
                                 completedAt=self._now().isoformat(), notificationId=self.message_id)
+                if correcting:
+                    selected["error"] = None
                 current["notifications"][self.message_id] = {
                     **self._notice_content(case, selected), "status": "pending", "attempts": 0, "lease": None}
             self.store.mutate(UTILITY, complete)

@@ -62,7 +62,7 @@ class Cloud:
         return value
 
     def probe(self, operation, **values):
-        if operation not in ("inspect", "assess", "followup-read", "followup-recover",
+        if operation not in ("inspect", "assess", "followup-read", "followup-recover", "followup-correct",
                              "followup-run", "followup-notify"):
             raise ValueError("Only fixed production assessment/follow-up operations are admitted")
         if operation.startswith("followup-"):

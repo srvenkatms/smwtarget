@@ -355,7 +355,8 @@
     }
     const advisory = calls.filter(call => ["operatorCoach", "responseCoordinator", "exposureAssessment"].includes(call.stage));
     const invoked = advisory.filter(call => call.verifiedInvocation).length;
-    setNode("advisory", `${invoked}/3 advisory agents actually called; inspect individual outcomes`,
+    const called = advisory.filter(call => call.agentCalled || call.verifiedInvocation).length;
+    setNode("advisory", `${called}/3 advisory agents actually called; ${invoked}/3 validated; inspect individual outcomes`,
       invoked === 3 ? "partial" : "waiting");
     if (invoked === 3) ["advice", "advice-return"].forEach(visitPath);
     if (/^[a-f0-9]{64}$/.test(saved.findingsSha256 || "")) {

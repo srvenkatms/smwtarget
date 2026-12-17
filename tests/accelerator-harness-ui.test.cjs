@@ -148,7 +148,7 @@ for (const complete of [true, false]) test(`existing-case follow-up displays act
     /All four continuation agents actually ran/ : /Not all continuation agent calls are verified/);
 });
 
-test("a real historical call with rejected output is displayed as held, never complete or not exercised", async () => {
+for (const advisoryCalled of [false, true]) test(`a held trace distinguishes actual calls from validated completion (${advisoryCalled})`, async () => {
   const run = {runId: "held", stage: "completed", passed: true,
     assessment: {result: {outcome: "potential-concern", summary: "Original case"},
       workflow: {cases: [{id: "original"}], notifications: [{messageId: "initial", attempts: 1}],
@@ -156,14 +156,18 @@ test("a real historical call with rejected output is displayed as held, never co
     followup: {allContinuationAgentsInvoked: false,
       calls: [{stage: "historical", agentCalled: true, verifiedInvocation: false,
         agentName: "target-plant-assessment", agentVersion: "1", actualModelCalls: 2,
-        responseId: "real-final-response", iqReadCount: 1, error: "Coverage gate rejected output"}],
+        responseId: "real-final-response", iqReadCount: 1, error: "Coverage gate rejected output"},
+        ...(advisoryCalled ? [{stage: "operatorCoach", agentCalled: true, verifiedInvocation: false,
+          actualModelCalls: 1, iqReadCount: 0}] : [])],
       projection: {status: "held-unknown", followUp: {stages: {historical: {result: null}},
         review: null, notification: null, error: "Coverage gate rejected output"}}}};
   const ui = harness([run]);
   await ui.node("show-result").click();
   assert.match(ui.node("historical").label.textContent, /actually called; result held/);
   assert.match(ui.node("reader").label.textContent, /1 actual bounded IQ read/);
-  assert.match(ui.node("advisory").label.textContent, /0\/3/);
+  assert.match(ui.node("advisory").label.textContent,
+    advisoryCalled ? /1\/3 advisory agents actually called; 0\/3 validated/ :
+      /0\/3 advisory agents actually called; 0\/3 validated/);
   assert.match(ui.node("run-status").textContent, /Continuation held/);
   assert.match(ui.node("human").label.textContent, /Held before completed assessment review/);
   assert.match(ui.node("finding").textContent, /Coverage gate rejected output/);

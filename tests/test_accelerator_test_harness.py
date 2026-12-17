@@ -28,7 +28,7 @@ RUN = "22222222-2222-4222-8222-222222222222"
 def test_existing_case_probe_has_a_separate_arm_and_cannot_machine_submit_review(monkeypatch):
     cloud = object.__new__(AzureCloud)
     cloud.allow_followup_test = False
-    for operation in ("followup-run", "followup-recover", "followup-notify"):
+    for operation in ("followup-run", "followup-recover", "followup-correct", "followup-notify"):
         with pytest.raises(ValueError, match="explicitly armed"):
             cloud.probe(operation, caseId=FOLLOWUP_CASE)
     with pytest.raises(ValueError, match="previously created"):
@@ -155,7 +155,8 @@ def plan():
 
 
 @pytest.mark.parametrize("damage", [None, "hash", "actor"])
-def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_impersonating_review(monkeypatch, damage):
+@pytest.mark.parametrize("operation", ["followup-recover", "followup-correct"])
+def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_impersonating_review(monkeypatch, damage, operation):
     calls = []
     initial = {"messageId": "initial", "attempts": 1}
     original = {"id": "pending", "concernId": FOLLOWUP_CASE, "status": "held-unknown"}
@@ -178,7 +179,13 @@ def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_imp
                     "followUpSha256": "b" * 64, "followUp": deepcopy(state["followUps"]["pending"])}
 
         def authorize_recovery(self, revision, source, attempt, **authorization):
-            calls.append((revision, source, attempt, authorization))
+            self.authorize("followup-recover", revision, source, attempt, authorization)
+
+        def authorize_historical_correction(self, revision, source, attempt, **authorization):
+            self.authorize("followup-correct", revision, source, attempt, authorization)
+
+        def authorize(self, action, revision, source, attempt, authorization):
+            calls.append((action, revision, source, attempt, authorization))
             state["revision"] += 1
             state["followUps"]["pending"]["recovery"] = {"originalAttempt": deepcopy(original)}
 
@@ -190,7 +197,7 @@ def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_imp
     reader = SimpleNamespace(evidence=SimpleNamespace(credential=None),
                              context=SimpleNamespace(configurations=SimpleNamespace(container=Container())))
     app = SimpleNamespace(config={"MONITORING_FOLLOWUP": Service(), "IQ_READ_PROVIDER": reader})
-    request = {"caseId": FOLLOWUP_CASE, "operation": "followup-recover", "expectedRevision": 14,
+    request = {"caseId": FOLLOWUP_CASE, "operation": operation, "expectedRevision": 14,
                "sourceSha256": "a" * 64, "followUpSha256": ("c" if damage == "hash" else "b") * 64,
                "authorization": {"reference": "Actual task request", "reason": "Correct point-event admission"}}
     if damage == "actor":
@@ -202,7 +209,7 @@ def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_imp
     else:
         result = execute_existing_followup(
             app, SimpleNamespace(read_existing=lambda _: deepcopy(state)), request, {})
-        assert calls == [(14, "a" * 64, "b" * 64, {
+        assert calls == [(operation, 14, "a" * 64, "b" * 64, {
             "authorization_reference": "Actual task request", "reason": "Correct point-event admission"})]
         assert result["allContinuationAgentsCalled"] is False
         assert result["humanReviewSubmittedByProbe"] is False
