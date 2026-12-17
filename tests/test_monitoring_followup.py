@@ -1,8 +1,10 @@
 """Pure fixtures and fake model transports; never production invocation/delivery proof."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 from copy import deepcopy
 from datetime import timedelta
 import json
+import gzip
 import os
 from pathlib import Path
 from threading import Event
@@ -1152,6 +1154,7 @@ def known_rejected_fixture(s, monkeypatch):
             for item in s.evidence.records[family]]
     original = deepcopy(s.store.read_existing(UTILITY)["followUps"][s.follow_id])
     monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256", configuration_digest(original))
+    monkeypatch.setattr(followup, "KNOWN_REJECTED_TRANSCRIPT_SHA256", configuration_digest(original))
     return original
 
 
@@ -1371,6 +1374,8 @@ def test_recovery_independently_verifies_original_request_and_tool_transcript(se
     before = s.store.read_existing(UTILITY)
     monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256",
                         configuration_digest(before["followUps"][s.follow_id]))
+    monkeypatch.setattr(followup, "KNOWN_REJECTED_TRANSCRIPT_SHA256",
+                        configuration_digest(before["followUps"][s.follow_id]))
     with pytest.raises(followup.FollowupConflict):
         authorize_recovery(s)
     assert s.store.read_existing(UTILITY) == before and len(s.calls) == 2
@@ -1459,3 +1464,141 @@ def test_oversized_rejected_diagnostic_is_explicitly_not_retained_or_truncated(s
     assert rejected["retentionReason"] == "response-exceeds-64000-byte-audit-bound"
     assert rejected["responseSha256"] == stage["modelCallTrace"][-1]["responseSha256"]
     assert stage["result"] is None and not s.sender.calls
+
+
+def native_production_attempt():
+    # Exact revision-14 existingFollowUpsCanonical, compressed as inert JSON test data.
+    path = Path(__file__).parent / "fixtures" / "monitoring-followup-native.json.gz.b64"
+    records = json.loads(gzip.decompress(base64.b64decode(path.read_bytes())))
+    return records["20729de4-cfc0-5f0b-85c9-ca987f68591b"]
+
+
+def test_exact_native_cosmos_record_admits_and_verifies_original_transcript_without_mutation():
+    native = native_production_attempt()
+    before = deepcopy(native)
+    assert configuration_digest(native) == followup.KNOWN_REJECTED_ATTEMPT_SHA256
+    tool = native["stages"]["historical"]["toolTrace"][0]
+    assert configuration_digest(tool["result"]) != tool["resultSha256"]
+    assert type(tool["result"]["evidence"]["process"][0]["payload"]["TankLevelPct"]) is int
+    verified = followup.MonitoringFollowup._rejected_attempt(native, native["sourceSha256"])
+    assert verified == followup.KNOWN_REJECTED_TRANSCRIPT_SHA256
+    assert verified != configuration_digest(native)
+    assert native == before
+
+
+@pytest.mark.parametrize("damage", ["native-hash", "transcript-hash", "iq-hash", "request-hash", "value"])
+def test_exact_native_reconstruction_is_not_a_hash_or_value_bypass(monkeypatch, damage):
+    native = native_production_attempt()
+    if damage == "native-hash":
+        monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256", followup.KNOWN_REJECTED_TRANSCRIPT_SHA256)
+    elif damage == "transcript-hash":
+        monkeypatch.setattr(followup, "KNOWN_REJECTED_TRANSCRIPT_SHA256", "0" * 64)
+    else:
+        stage = native["stages"]["historical"]
+        if damage == "iq-hash":
+            stage["toolTrace"][0]["resultSha256"] = "0" * 64
+        elif damage == "request-hash":
+            stage["modelCallTrace"][-1]["inputSha256"] = "0" * 64
+        else:
+            stage["toolTrace"][0]["result"]["evidence"]["process"][0]["payload"]["TankLevelPct"] += 1
+        monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256", configuration_digest(native))
+    with pytest.raises(followup.FollowupConflict):
+        followup.MonitoringFollowup._rejected_attempt(native, native["sourceSha256"])
+
+
+def cosmos_native_container(s, monkeypatch):
+    original = s.container.operation
+    def numeric_projection(value):
+        return json.loads(json.dumps(value), parse_float=lambda value: (
+            int(float(value)) if float(value).is_integer() else float(value)))
+    def operation(method, utility, body=None, etag=None):
+        # Cosmos preserves numeric values but drops integral float representations.
+        return numeric_projection(original(method, utility, numeric_projection(body), etag))
+    monkeypatch.setattr(s.container, "operation", operation)
+
+
+def test_native_recovery_archives_exact_stored_numbers_not_reconstructed_transcript_numbers(setup, monkeypatch):
+    s = setup
+    for index, item in enumerate(s.evidence.records["process"]):
+        payload = {
+            "ClDoseSetpoint": 1.0, "ClResidual": 0.1, "DoseRate": 1.0, "FlowPctPerMin": 3.6,
+            "Mode": 0, "PumpHighSetpoint": 70, "PumpLowSetpoint": 30, "PumpOverride": 0,
+            "PumpState": 1, "TankLevelPct": (50.0, 50.6, 51.2)[index]}
+        at = utc(item["observedAt"]) + timedelta(microseconds=267205)
+        s.evidence.records["process"][index] = normalize([
+            item["eventId"], at.isoformat(), item["ingestedAt"], "plant", "process", json.dumps(payload), ""],
+            WORKSPACE, NOW)
+    def update_times(document):
+        case = document["cases"][s.case_id]
+        for ref, item in zip(case["references"], s.evidence.records["process"]):
+            ref["observedAt"] = item["observedAt"]
+        case["firstObservedAt"] = case["references"][0]["observedAt"]
+        case["lastObservedAt"] = case["references"][-1]["observedAt"]
+    s.store.mutate(UTILITY, update_times)
+    original = known_rejected_fixture(s, monkeypatch)
+    native = json.loads(json.dumps(original), parse_float=lambda value: (
+        int(float(value)) if float(value).is_integer() else float(value)))
+    assert configuration_digest(native) != configuration_digest(original)
+    s.store.mutate(UTILITY, lambda d: d["followUps"].update({s.follow_id: native}))
+    monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256", configuration_digest(native))
+    cosmos_native_container(s, monkeypatch)
+    view = s.runtime.read()
+    assert view["followUpSha256"] == configuration_digest(native)
+    authorized = authorize_recovery(s, view)
+    audit = authorized["followUp"]["recovery"]
+    assert audit["originalAttempt"] == native
+    assert type(audit["originalAttempt"]["stages"]["historical"]["toolTrace"][0]
+                ["result"]["evidence"]["process"][0]["payload"]["ClDoseSetpoint"]) is int
+    assert audit["originalAttemptSha256"] == configuration_digest(native)
+    assert audit["authorization"]["verifiedTranscriptSha256"] == configuration_digest(original)
+    ready = run(s)
+    assert ready["capabilities"]["canNotify"] and ready["followUp"]["recovery"] == audit
+    assert len(s.calls) == 7 and not s.sender.calls
+
+
+def test_exact_packet_and_iq_json_survive_native_number_normalization_through_notice_and_review(setup, monkeypatch):
+    s = setup
+    for item in s.evidence.records["process"]:
+        item["payload"]["ClResidual"] = 0.0
+    cosmos_native_container(s, monkeypatch)
+    ready = run(s)
+    assert ready["capabilities"]["canNotify"] and ready["capabilities"]["canReview"]
+    follow = ready["followUp"]
+    exact = json.loads(follow["evidencePacketJson"])
+    assert type(exact["observations"][0]["value"]) is float
+    assert type(follow["evidencePacket"]["observations"][0]["value"]) is int
+    assert configuration_digest(exact) == follow["evidencePacketSha256"]
+    assert configuration_digest(follow["evidencePacket"]) != follow["evidencePacketSha256"]
+    tool = follow["stages"]["historical"]["toolTrace"][0]
+    assert configuration_digest(json.loads(tool["resultJson"])) == tool["resultSha256"]
+    assert configuration_digest(tool["result"]) != tool["resultSha256"]
+    assert notify(s)["followUp"]["review"] is None
+    assert review(s)["followUp"]["review"]["actorId"] == APPROVER
+    assert len(s.calls) == 5 and len(s.sender.calls) == 1
+
+
+@pytest.mark.parametrize("damage", ["value", "boolean", "wire-json"])
+def test_native_packet_projection_must_match_exact_hashed_evidence_not_just_number_equality(setup, monkeypatch, damage):
+    s = setup
+    for item in s.evidence.records["process"]:
+        item["payload"]["ClResidual"] = 0.0
+    cosmos_native_container(s, monkeypatch)
+    run(s)
+    def tamper(document):
+        follow = document["followUps"][s.follow_id]
+        if damage == "wire-json":
+            packet = json.loads(follow["evidencePacketJson"])
+            packet["observations"][0]["value"] = 1
+            follow["evidencePacketJson"] = followup.encoded(packet)
+        else:
+            follow["evidencePacket"]["observations"][0]["value"] = False if damage == "boolean" else 1
+    if damage == "boolean":
+        with s.container.lock:
+            tamper(s.container.documents[UTILITY])
+            s.container.documents[UTILITY]["_etag"] = '"etag-tampered"'
+    else:
+        s.store.mutate(UTILITY, tamper)
+    assert not s.runtime.read()["capabilities"]["canNotify"]
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+        notify(s)
+    assert not s.sender.calls

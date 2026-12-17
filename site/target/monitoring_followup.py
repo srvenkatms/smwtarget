@@ -5,9 +5,9 @@ import json
 import re
 import uuid
 
-from .case_handoff import canonical_guid, selection_key
+from .case_handoff import canonical_guid, selection_key, unique_fields
 from .cyber_impact_contract import monitoring_historical_packet, validate_result as historical_result
-from .evidence import UTILITY, utc
+from .evidence import UTILITY, invalid_constant, utc
 from .exposure_assessor import validate_result as exposure_result
 from .monitoring_email import AcsEmailSender, RECIPIENT
 from .monitoring_followup_agents import (
@@ -26,8 +26,9 @@ from .utility_config import ConfigurationConflict, configuration_digest, encoded
 CASE_ID = "e9b29284-9750-5e46-8af0-ae1f841fc9d9"
 POLICY_VERSION = 3
 KIND = "monitoring-assessment-ready"
-# Original packet and both request/IQ transcript hashes independently verify this exact attempt.
-KNOWN_REJECTED_ATTEMPT_SHA256 = "c17bddf0308bd9eb395fba71eda11b789f8a6e4bbb0c06719e92a112b69e14f4"
+# Cosmos's stored number representation and the separately verified original model transcript.
+KNOWN_REJECTED_ATTEMPT_SHA256 = "cbf6d471c632fb608931172b53ac7078b4fd2cd5c2f7e873af254909754f7bc6"
+KNOWN_REJECTED_TRANSCRIPT_SHA256 = "c17bddf0308bd9eb395fba71eda11b789f8a6e4bbb0c06719e92a112b69e14f4"
 RECOVERY_REQUEST = "can you finsih end to end"
 STAGES = ("historical", "operatorCoach", "responseCoordinator", "exposureAssessment")
 AGENTS = dict(zip(STAGES, (PLANT_AGENT, "target-operator-coach", "target-response-coordinator",
@@ -61,6 +62,25 @@ def _sha(value):
 def _history_source_hash(packet):
     # Retrieval time is factual metadata, not a change to the checked source records.
     return configuration_digest({key: value for key, value in packet.items() if key != "retrievedAt"})
+
+
+def _cosmos_numbers(value):
+    if isinstance(value, dict):
+        return {key: _cosmos_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_cosmos_numbers(item) for item in value]
+    return int(value) if type(value) is float and value.is_integer() else value
+
+
+def _saved_packet(follow):
+    packet = (json.loads(follow["evidencePacketJson"], parse_constant=invalid_constant,
+                         object_pairs_hook=unique_fields)
+              if "evidencePacketJson" in follow else follow["evidencePacket"])
+    if "evidencePacketJson" in follow and encoded(packet) != follow["evidencePacketJson"]:
+        raise FollowupConflict("Saved serialized evidence is not its original canonical JSON")
+    if encoded(_cosmos_numbers(packet)) != encoded(_cosmos_numbers(follow["evidencePacket"])):
+        raise FollowupConflict("Saved packet projection differs from its exact serialized evidence")
+    return packet
 
 
 def checked_configuration(value):
@@ -198,13 +218,33 @@ class MonitoringFollowup:
                 or any(call["status"] != "returned" or call["attempted"] is not True
                        or not call["responseId"] for call in stage["modelCallTrace"])
                 or any(call["status"] != "completed" or call["result"] is None
-                       or configuration_digest(call["result"]) != call["resultSha256"]
                        for call in stage["toolTrace"])
                 or configuration_digest(packet) != attempt["evidencePacketSha256"]
                 or stage["inputSha256"] != attempt["evidencePacketSha256"]
                 or _history_source_hash(packet) != attempt["evidenceSourceSha256"]
                 or packet["sourceSha256"] != source_hash):
             raise FollowupConflict("A fully returned, rejected Plant result and intact checked IQ transcript are required")
+        verified = deepcopy(attempt)
+        tool = verified["stages"]["historical"]["toolTrace"][0]
+        if configuration_digest(tool["result"]) != tool["resultSha256"]:
+            result = tool["result"]
+            for coverage in result["coverage"]:
+                for key in ("latestAgeAtRetrievalSeconds", "latestAgeAtWindowEndSeconds"):
+                    if type(coverage.get(key)) is int:
+                        coverage[key] = float(coverage[key])
+            for item in result["evidence"]["process"]:
+                for key in ("ClDoseSetpoint", "DoseRate", "TankLevelPct"):
+                    if type(item["payload"][key]) is int:
+                        item["payload"][key] = float(item["payload"][key])
+            records = {item["eventId"]: item for item in result["evidence"]["process"]}
+            for item in result["observations"]:
+                value = records[item["eventId"]]["payload"][item["tag"]]
+                if type(item["value"]) is int and type(value) is float and item["value"] == value:
+                    item["value"] = value
+        if (configuration_digest(verified) != KNOWN_REJECTED_TRANSCRIPT_SHA256
+                or configuration_digest(tool["result"]) != tool["resultSha256"]):
+            raise FollowupConflict("Exact original transcript cannot be verified from the stored number representation")
+        stage = verified["stages"]["historical"]
         first, final = stage["modelCallTrace"]
         call, tool = first["functionCall"], stage["toolTrace"][0]
         body = {
@@ -227,24 +267,26 @@ class MonitoringFollowup:
         body["tool_choice"] = "auto"
         if configuration_digest(body) != final["inputSha256"]:
             raise FollowupConflict("Original final Plant input/tool transcript hash differs")
+        return configuration_digest(verified)
 
     def _recovery_integrity(self, follow, source_hash):
         recovery = follow.get("recovery")
         if recovery is None:
             return
         fields(recovery, "originalAttempt originalAttemptSha256 authorization authorizationSha256")
-        self._rejected_attempt(recovery["originalAttempt"], source_hash)
+        transcript_hash = self._rejected_attempt(recovery["originalAttempt"], source_hash)
         if configuration_digest(recovery["originalAttempt"]) != recovery["originalAttemptSha256"]:
             raise FollowupConflict("Archived original attempt changed")
         authorization = recovery["authorization"]
         fields(authorization, "kind requestText reference reason authorizedAt sourceWorkflowRevision "
-               "sourceSha256 originalAttemptSha256 humanFindingsApproval actorId")
+               "sourceSha256 originalAttemptSha256 verifiedTranscriptSha256 humanFindingsApproval actorId")
         if (configuration_digest(authorization) != recovery["authorizationSha256"]
                 or authorization["kind"] != "explicit-task-request"
                 or authorization["requestText"] != RECOVERY_REQUEST
                 or authorization["actorId"] is not None or authorization["humanFindingsApproval"] is not False
                 or authorization["sourceSha256"] != source_hash
-                or authorization["originalAttemptSha256"] != recovery["originalAttemptSha256"]):
+                or authorization["originalAttemptSha256"] != recovery["originalAttemptSha256"]
+                or authorization["verifiedTranscriptSha256"] != transcript_hash):
             raise FollowupConflict("Recovery authorization or its immutable source binding changed")
         execution = follow.get("recoveryExecution")
         if execution is None:
@@ -263,9 +305,10 @@ class MonitoringFollowup:
         draft = follow.get("draft")
         if not isinstance(draft, dict) or configuration_digest(draft) != follow.get("findingsSha256"):
             raise FollowupConflict("Saved immutable findings/draft hash differs; no review or notification allowed")
+        packet = _saved_packet(follow)
         if (draft["stages"] != follow["stages"] or draft["sourceSha256"] != follow["sourceSha256"]
-                or configuration_digest(follow["evidencePacket"]) != follow["evidencePacketSha256"]
-                or _history_source_hash(follow["evidencePacket"]) != follow["evidenceSourceSha256"]
+                or configuration_digest(packet) != follow["evidencePacketSha256"]
+                or _history_source_hash(packet) != follow["evidenceSourceSha256"]
                 or draft["evidencePacketSha256"] != follow["evidencePacketSha256"]):
             raise FollowupConflict("Saved staged outputs differ from the immutable draft")
         return follow["findingsSha256"]
@@ -321,7 +364,7 @@ class MonitoringFollowup:
         _, case, attempt, _, _, _ = self._expected(document, revision, source_hash)
         if configuration_digest(attempt) != attempt_hash or "recovery" in attempt:
             raise FollowupConflict("Rejected attempt changed or the single recovery was already authorized")
-        self._rejected_attempt(attempt, source_hash)
+        transcript_hash = self._rejected_attempt(attempt, source_hash)
         now = self._now()
         if utc(attempt["leaseUntil"]) > now:
             raise FollowupConflict("The original attempt lease must expire before recovery authorization")
@@ -330,6 +373,7 @@ class MonitoringFollowup:
             "reference": authorization_reference, "reason": reason, "authorizedAt": now.isoformat(),
             "sourceWorkflowRevision": revision, "sourceSha256": source_hash,
             "originalAttemptSha256": attempt_hash, "humanFindingsApproval": False, "actorId": None,
+            "verifiedTranscriptSha256": transcript_hash,
         }
         original, original_case = deepcopy(attempt), deepcopy(case)
         def reserve(current):
@@ -534,7 +578,8 @@ class MonitoringFollowup:
                 _, selected = self._selected(current)
                 if selected.get("reservation") != token or selected["status"] != "running":
                     raise FollowupConflict("Historical reservation changed")
-                selected.update(evidencePacket=deepcopy(packet), evidencePacketSha256=packet_hash,
+                selected.update(evidencePacket=deepcopy(packet), evidencePacketJson=encoded(packet),
+                                evidencePacketSha256=packet_hash,
                                 evidenceSourceSha256=history_hash)
             self.store.mutate(UTILITY, retain)
             historical = self._model(token, "historical", packet, source_hash, history_hash)

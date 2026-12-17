@@ -55,7 +55,8 @@ class PlantIQTool(MonitoringIQTool):
                    for item in result["coverage"]):
                 raise ValueError("Unauthorized or unavailable IQ sources cannot be supplied as usable plant evidence")
             self.guard()
-            record.update(status="completed", result=result, resultSha256=configuration_digest(result),
+            record.update(status="completed", result=result, resultJson=output,
+                          resultSha256=configuration_digest(result),
                           outputBytes=len(output.encode()))
             return output
         except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:

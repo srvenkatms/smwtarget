@@ -278,6 +278,7 @@ def execute_existing_followup(app, store, request, installed):
 def execute(request):
     import os
     import re
+    import json
     import target
     from target.evidence import UTILITY
     from target.evidence_api import from_environment
@@ -334,6 +335,9 @@ def execute(request):
             readiness["existingFollowUps"] = workflow["followUps"]
             readiness["existingInitialNotification"] = workflow["notifications"].get(
                 (readiness["existingCase"] or {}).get("notificationId"))
+            if request.get("includeCanonicalFollowUps") is True:
+                readiness["existingFollowUpsCanonical"] = json.dumps(
+                    workflow["followUps"], sort_keys=True, separators=(",", ":"), allow_nan=False)
         return readiness
     if request["operation"] != "assess" or selected != request["configurationVersion"]:
         raise ValueError("Known operation and unchanged published selection required")

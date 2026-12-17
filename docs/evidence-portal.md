@@ -273,6 +273,11 @@ the separately reserved `run` performs the one new bounded attempt. Uncertain
 external outcomes, later stages, existing notices/review, concurrent changes and
 a second recovery are rejected. Future rejected Plant replies are retained
 bounded and explicitly untrusted, never substituted as accepted findings.
+Cosmos can normalize integral floating-point values to integers. Recovery binds
+the exact native stored-record hash and independently verifies the reconstructed
+original transcript against its saved request/IQ hashes; it never replaces the
+archived native record. Fresh packet and IQ canonical JSON strings are retained
+alongside their hashes so numeric serialization cannot invalidate later checks.
 
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
