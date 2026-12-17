@@ -24,7 +24,7 @@ def reconcile(endpoint, manifest, token, *, request=None):
     name = manifest["name"]
     tools = expected["tools"]
     monitoring_read = (
-        name == "target-monitoring" and isinstance(tools, list) and len(tools) == 1
+        name in ("target-monitoring", "target-plant-assessment") and isinstance(tools, list) and len(tools) == 1
         and isinstance(tools[0], dict)
         and set(tools[0]) == {"type", "name", "description", "strict", "parameters"}
         and tools[0]["type"] == "function" and tools[0]["name"] == "utility_iq_read"
@@ -35,9 +35,9 @@ def reconcile(endpoint, manifest, token, *, request=None):
         == {"sourceFamilies", "windowStart", "windowEnd"}
         and tools[0]["parameters"].get("required") == ["sourceFamilies", "windowStart", "windowEnd"]
     )
-    if name not in ("target-monitoring", "target-cyber-impact", "target-operator-coach",
+    if name not in ("target-monitoring", "target-plant-assessment", "target-cyber-impact", "target-operator-coach",
                     "target-response-coordinator", "target-exposure-assessor") or expected["kind"] != "prompt" or not (tools == [] or monitoring_read):
-        raise ValueError("Only Target prompt agents with no tools or Monitoring's bounded IQ function are managed")
+        raise ValueError("Only Target prompt agents with no tools or the bounded read-only IQ function are managed")
     try:
         existing = invoke("GET", f"/agents/{name}/versions?api-version=v1&limit=100")
     except HTTPError as error:
