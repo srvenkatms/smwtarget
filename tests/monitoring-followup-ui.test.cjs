@@ -75,6 +75,16 @@ test("service success never supplies human approval or claimed recipient deliver
   assert.match(f.el("review").textContent, /no human decision/);
   assert.equal(f.el("approve").disabled, true);
 });
+test("recovery keeps the rejected attempt visible without supplying findings approval", async () => {
+  const f = fixture(), value = response();
+  value.followUp.recovery = {originalAttempt: {status: "held-unknown"}};
+  f.set(value);
+  await f.el("load").events.click();
+  assert.match(f.el("summary").textContent, /rejected prior attempt is retained/);
+  assert.match(f.el("summary").textContent, /not approval of findings/);
+  assert.match(f.el("review").textContent, /no human decision/);
+  assert.equal(f.el("approve").disabled, true);
+});
 test("a real attempted but rejected agent reply stays held, with returned responses and IQ reads visible", async () => {
   const f = fixture(), value = response();
   value.status = "held-unknown";

@@ -28,8 +28,9 @@ RUN = "22222222-2222-4222-8222-222222222222"
 def test_existing_case_probe_has_a_separate_arm_and_cannot_machine_submit_review(monkeypatch):
     cloud = object.__new__(AzureCloud)
     cloud.allow_followup_test = False
-    with pytest.raises(ValueError, match="explicitly armed"):
-        cloud.probe("followup-run", caseId=FOLLOWUP_CASE)
+    for operation in ("followup-run", "followup-recover", "followup-notify"):
+        with pytest.raises(ValueError, match="explicitly armed"):
+            cloud.probe(operation, caseId=FOLLOWUP_CASE)
     with pytest.raises(ValueError, match="previously created"):
         cloud.probe("followup-read", caseId=str(uuid.uuid4()))
     with pytest.raises(ValueError, match="fixed production"):
@@ -59,7 +60,7 @@ def test_recording_actual_followup_preserves_initial_case_email_and_confirmation
         assert runs.read() == result
 
 
-@pytest.mark.parametrize("damage", [None, "initial-notice", "protected-document"])
+@pytest.mark.parametrize("damage", [None, "initial-notice", "protected-document", "held-response"])
 def test_installed_followup_probe_calls_only_the_continuation_and_checks_protected_records(monkeypatch, damage):
     protected = {"value": "original"}
     calls = []
@@ -104,6 +105,14 @@ def test_installed_followup_probe_calls_only_the_continuation_and_checks_protect
                     "exposureAssessment": "target-exposure-assessor"}[name])
                 if name == "historical":
                     entry.update(actualModelCalls=2, toolTrace=[{"callId": "actual-tool-call"}])
+            if damage == "held-response":
+                historical = state["followUps"]["pending"]["stages"]["historical"]
+                historical.update(status="held-unknown", actualModelCalls=None, responseId=None,
+                                  resultSha256=None, error="Historical output rejected")
+                historical["modelCallTrace"].append(
+                    {"status": "returned", "attempted": True, "responseId": "actual-second-response"})
+                historical["responseIds"].append("actual-second-response")
+                state["followUps"]["pending"]["stages"] = {"historical": historical}
             state["notifications"]["followup-notice"] = {"messageId": "followup-notice", "status": "pending"}
             if damage == "initial-notice":
                 state["notifications"]["initial-notice"]["attempts"] += 1
@@ -120,12 +129,21 @@ def test_installed_followup_probe_calls_only_the_continuation_and_checks_protect
                              "coordinatorAgentVersion", "exposureAgentVersion")}))
     request = {"caseId": FOLLOWUP_CASE, "operation": "followup-run",
                "expectedRevision": 1, "sourceSha256": "a" * 64}
-    if damage:
+    if damage in ("initial-notice", "protected-document"):
         with pytest.raises(RuntimeError, match="protected record changed"):
             execute_existing_followup(app, store, request, {})
     else:
         result = execute_existing_followup(app, store, request, {})
-        assert result["allContinuationAgentsInvoked"] is True
+        assert result["allContinuationAgentsInvoked"] is (damage != "held-response")
+        if damage == "held-response":
+            assert result["allContinuationAgentsCalled"] is False
+            historical = result["calls"][0]
+            assert historical["agentCalled"] is True
+            assert historical["verifiedInvocation"] is False
+            assert historical["actualModelCalls"] == 2
+            assert historical["responseId"] == "actual-second-response"
+            assert historical["iqReadCount"] == 1
+            assert all(not call["agentCalled"] for call in result["calls"][1:])
         assert result["humanReviewSubmittedByProbe"] is False
         assert result["caseAndInitialRecordsUnchanged"] is True
         assert state["notifications"]["initial-notice"] == initial
@@ -134,6 +152,62 @@ def test_installed_followup_probe_calls_only_the_continuation_and_checks_protect
 
 def plan():
     return normal_operation(RUN, NOW, configuration(UTILITY))
+
+
+@pytest.mark.parametrize("damage", [None, "hash", "actor"])
+def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_impersonating_review(monkeypatch, damage):
+    calls = []
+    initial = {"messageId": "initial", "attempts": 1}
+    original = {"id": "pending", "concernId": FOLLOWUP_CASE, "status": "held-unknown"}
+    state = {"revision": 14, "tasks": {}, "cases": {FOLLOWUP_CASE: {"id": FOLLOWUP_CASE}},
+             "scheduler": {}, "notifications": {"initial": initial},
+             "followUps": {"pending": deepcopy(original)}}
+
+    class Container:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def operation(self, method, utility):
+            assert method == "GET" and utility == UTILITY
+            return {}
+
+    class Service:
+        def read(self):
+            return {"caseId": FOLLOWUP_CASE, "utilityId": UTILITY,
+                    "workflowRevision": state["revision"], "sourceSha256": "a" * 64,
+                    "followUpSha256": "b" * 64, "followUp": deepcopy(state["followUps"]["pending"])}
+
+        def authorize_recovery(self, revision, source, attempt, **authorization):
+            calls.append((revision, source, attempt, authorization))
+            state["revision"] += 1
+            state["followUps"]["pending"]["recovery"] = {"originalAttempt": deepcopy(original)}
+
+    monkeypatch.setattr("target.monitoring_state.PrivateWorkflowContainer", Container)
+    monkeypatch.setenv("EVIDENCE_IQ_COSMOS_ENDPOINT", "https://owned.invalid")
+    monkeypatch.setenv("EVIDENCE_MONITORING_FOLLOWUP", json.dumps({
+        key: "1" for key in ("historicalAgentVersion", "coachAgentVersion",
+                             "coordinatorAgentVersion", "exposureAgentVersion")}))
+    reader = SimpleNamespace(evidence=SimpleNamespace(credential=None),
+                             context=SimpleNamespace(configurations=SimpleNamespace(container=Container())))
+    app = SimpleNamespace(config={"MONITORING_FOLLOWUP": Service(), "IQ_READ_PROVIDER": reader})
+    request = {"caseId": FOLLOWUP_CASE, "operation": "followup-recover", "expectedRevision": 14,
+               "sourceSha256": "a" * 64, "followUpSha256": ("c" if damage == "hash" else "b") * 64,
+               "authorization": {"reference": "Actual task request", "reason": "Correct point-event admission"}}
+    if damage == "actor":
+        request["authorization"]["actor"] = "fabricated-human"
+    if damage:
+        with pytest.raises(ValueError, match="original-attempt hash and explicit task"):
+            execute_existing_followup(app, SimpleNamespace(read_existing=lambda _: deepcopy(state)), request, {})
+        assert calls == []
+    else:
+        result = execute_existing_followup(
+            app, SimpleNamespace(read_existing=lambda _: deepcopy(state)), request, {})
+        assert calls == [(14, "a" * 64, "b" * 64, {
+            "authorization_reference": "Actual task request", "reason": "Correct point-event admission"})]
+        assert result["allContinuationAgentsCalled"] is False
+        assert result["humanReviewSubmittedByProbe"] is False
+        assert result["projection"]["followUp"]["recovery"]["originalAttempt"] == original
+    assert state["notifications"] == {"initial": initial}
 
 
 def test_normal_fixture_matches_real_collector_and_reader_without_demo_fields():

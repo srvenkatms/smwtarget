@@ -61,7 +61,8 @@ const MonitoringFollowup = (() => {
       uncertain = false;
       el("confirmed").checked = false; el("note").value = "";
       el("summary").textContent = `Case ${current.caseId}: ${current.status}. ` +
-        "AI findings and procedure references remain advisory; no equipment action or resolution is recorded here.";
+        "AI findings and procedure references remain advisory; no equipment action or resolution is recorded here." +
+        (current.followUp?.recovery ? " The rejected prior attempt is retained. Recovery authorization is not approval of findings." : "");
       el("stages").replaceChildren();
       for (const [name, record] of Object.entries(current.followUp?.stages || {})) {
         const row = document.createElement("li");

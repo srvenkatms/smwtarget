@@ -204,6 +204,15 @@ def execute_existing_followup(app, store, request, installed):
             raise RuntimeError("Case changed after preflight; no continuation submitted")
         if operation == "followup-run":
             service.run(request["expectedRevision"], request["sourceSha256"])
+        elif operation == "followup-recover":
+            authorization = request.get("authorization")
+            if (request.get("followUpSha256") != projection.get("followUpSha256")
+                    or not isinstance(authorization, dict)
+                    or set(authorization) != {"reference", "reason"}):
+                raise ValueError("Exact original-attempt hash and explicit task authorization required")
+            service.authorize_recovery(
+                request["expectedRevision"], request["sourceSha256"], request["followUpSha256"],
+                authorization_reference=authorization["reference"], reason=authorization["reason"])
         elif operation == "followup-notify":
             service.notify(request["expectedRevision"], request["sourceSha256"], request["findingsSha256"])
         else:

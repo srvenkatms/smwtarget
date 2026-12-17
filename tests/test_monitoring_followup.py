@@ -1132,3 +1132,330 @@ def test_held_plant_response_is_not_replayed_or_repaired_by_reading_fixed_code(s
         s.runtime.notify(held["workflowRevision"], held["sourceSha256"], "a" * 64)
     assert s.store.read_existing(UTILITY) == retained
     assert len(s.calls) == count and not s.sender.calls
+
+
+def known_rejected_fixture(s, monkeypatch):
+    s.controls["invalid"] = "historical"
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    del s.controls["invalid"]
+    # The original production attempt predates rejected-output retention.
+    s.store.mutate(UTILITY, lambda d: d["followUps"][s.follow_id]["stages"]["historical"].pop(
+        "untrustedRejectedResponse"))
+    s.clock["now"] += timedelta(minutes=16)
+    s.iq_reader.clock = lambda: s.clock["now"]
+    for family in ("process", "audit", "health"):
+        s.evidence.records[family] = [
+            normalize([item["eventId"], item["observedAt"], item["ingestedAt"],
+                       "plant" if family == "process" else "hmi", item["kind"],
+                       json.dumps(item["payload"]), ""], WORKSPACE, s.clock["now"])
+            for item in s.evidence.records[family]]
+    original = deepcopy(s.store.read_existing(UTILITY)["followUps"][s.follow_id])
+    monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256", configuration_digest(original))
+    return original
+
+
+def authorize_recovery(s, view=None, **changes):
+    view = view or s.runtime.read()
+    return s.runtime.authorize_recovery(**{
+        "revision": view["workflowRevision"], "source_hash": view["sourceSha256"],
+        "attempt_hash": view["followUpSha256"],
+        "authorization_reference": "Fixture parent task message explicitly authorizing one fresh attempt",
+        "reason": "Fixture known point-event history defect fixed; rejected final output unavailable.",
+        **changes})
+
+
+def test_authorized_single_recovery_preserves_original_attempt_budget_and_human_review_gate(setup, monkeypatch):
+    s = setup
+    original = known_rejected_fixture(s, monkeypatch)
+    before = s.store.read_existing(UTILITY)
+    view = s.runtime.read()
+    assert view["followUpSha256"] == configuration_digest(original)
+    count = len(s.calls)
+    authorized = authorize_recovery(s, view)
+    assert authorized["status"] == "recovery-authorized" and authorized["capabilities"]["canRun"]
+    assert not authorized["capabilities"]["canNotify"] and not authorized["capabilities"]["canReview"]
+    archive = authorized["followUp"]["recovery"]
+    assert archive["originalAttempt"] == original
+    assert archive["originalAttemptSha256"] == configuration_digest(original)
+    assert "untrustedRejectedResponse" not in archive["originalAttempt"]["stages"]["historical"]
+    audit = archive["authorization"]
+    assert audit["kind"] == "explicit-task-request" and audit["requestText"] == followup.RECOVERY_REQUEST
+    assert audit["actorId"] is None and audit["humanFindingsApproval"] is False
+    assert audit["sourceWorkflowRevision"] == before["revision"]
+    assert audit["sourceSha256"] == view["sourceSha256"] and audit["reason"]
+    after_authorization = s.store.read_existing(UTILITY)
+    for key in before.keys() - {"revision", "followUps"}:
+        assert after_authorization[key] == before[key]
+    assert len(s.calls) == count and not s.sender.calls
+    ready = run(s)
+    assert ready["status"] == "awaiting-human-review"
+    assert ready["followUp"]["review"] is None and ready["followUp"]["draft"]["reviewRequired"] is True
+    assert ready["followUp"]["recovery"] == archive
+    assert ready["followUp"]["recoveryExecution"]["reservation"] != original["reservation"]
+    assert all(ready["followUp"]["stages"][key]["agentInvoked"] is True for key in followup.STAGES)
+    assert [kind for kind, _ in s.calls[count:]] == [
+        "historical", "historical", "operatorCoach", "responseCoordinator", "exposureAssessment"]
+    assert sum(s.store.read_existing(UTILITY)["assessmentDays"].values()) == (
+        sum(before["assessmentDays"].values()) + 6)
+    assert not s.sender.calls
+    with pytest.raises(followup.FollowupConflict):
+        authorize_recovery(s)
+    sent = notify(s)
+    assert sent["followUp"]["review"] is None and sent["status"] == "awaiting-human-review"
+    assert len(s.sender.calls) == 1 and s.sender.calls[0]["messageId"] != s.initial_id
+    decided = review(s)
+    assert decided["followUp"]["recovery"] == archive
+    for key in ("cases", "tasks", "scheduler"):
+        assert s.store.read_existing(UTILITY)[key] == before[key]
+    assert s.store.read_existing(UTILITY)["notifications"][s.initial_id] == before["notifications"][s.initial_id]
+
+
+@pytest.mark.parametrize("damage", [
+    "attempt-hash", "revision", "source", "lease", "worker", "pin", "context",
+    "later-stage", "notice", "alternate-notice", "review", "draft", "uncertain", "tool-uncertain", "packet",
+    "workflow-lease", "notification-lease", "request-reference", "reason",
+])
+def test_recovery_authorization_rejects_stale_unsafe_or_unbound_attempts_without_effects(
+        setup, monkeypatch, damage):
+    s = setup
+    known_rejected_fixture(s, monkeypatch)
+    view = s.runtime.read()
+    changes = {}
+    if damage in ("attempt-hash", "source"):
+        changes["attempt_hash" if damage == "attempt-hash" else "source_hash"] = "a" * 64
+    elif damage == "revision":
+        changes["revision"] = view["workflowRevision"] - 1
+    elif damage == "lease":
+        s.clock["now"] -= timedelta(minutes=16)
+    elif damage == "worker":
+        s.paused["value"] = False
+    elif damage == "pin":
+        s.runtime.configuration["coachAgentVersion"] = "4"
+        s.models["operatorCoach"].agent_version = "4"
+    elif damage == "context":
+        s.context_control["context"]["relationships"][0]["relationship"] = "fixture changed"
+    elif damage in ("request-reference", "reason"):
+        changes["authorization_reference" if damage == "request-reference" else "reason"] = " " * 1025
+    else:
+        def mutate(document):
+            f = document["followUps"][s.follow_id]
+            if damage == "later-stage":
+                f["stages"]["operatorCoach"] = {"status": "running", "agentInvoked": True}
+            elif damage in ("notice", "alternate-notice"):
+                message_id = s.runtime.message_id if damage == "notice" else str(uuid.uuid4())
+                document["notifications"][message_id] = {
+                    **document["notifications"][s.initial_id], "messageId": message_id}
+            elif damage in ("review", "draft"):
+                f[damage] = {"fixture": "must not be discarded"}
+            elif damage == "uncertain":
+                f["stages"]["historical"]["modelCallTrace"][-1]["status"] = "held-unknown"
+            elif damage == "tool-uncertain":
+                f["stages"]["historical"]["toolTrace"][0]["status"] = "held-unknown"
+            elif damage == "packet":
+                f["evidencePacket"]["gaps"].append("fixture changed")
+            elif damage == "workflow-lease":
+                document["lease"] = {"until": (s.clock["now"] + timedelta(minutes=1)).isoformat()}
+            elif damage == "notification-lease":
+                document["notifications"][s.initial_id]["pollLease"] = {
+                    "until": (s.clock["now"] + timedelta(minutes=1)).isoformat()}
+        s.store.mutate(UTILITY, mutate)
+        view = s.runtime.read()
+    before, calls = s.store.read_existing(UTILITY), len(s.calls)
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable, ValueError)):
+        authorize_recovery(s, view, **changes)
+    assert s.store.read_existing(UTILITY) == before
+    assert len(s.calls) == calls and not s.sender.calls
+
+
+def test_only_the_production_pinned_rejected_attempt_can_be_authorized(setup, monkeypatch):
+    s = setup
+    production_hash = followup.KNOWN_REJECTED_ATTEMPT_SHA256
+    known_rejected_fixture(s, monkeypatch)
+    monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256", production_hash)
+    before = s.store.read_existing(UTILITY)
+    with pytest.raises(followup.FollowupConflict, match="exact retained"):
+        authorize_recovery(s)
+    assert s.store.read_existing(UTILITY) == before
+
+
+def test_concurrent_recovery_authorizations_only_archive_once(setup, monkeypatch):
+    s = setup
+    original = known_rejected_fixture(s, monkeypatch)
+    view = s.runtime.read()
+    def authorize():
+        try:
+            return authorize_recovery(s, view)["status"]
+        except followup.FollowupConflict:
+            return "conflict"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: authorize(), range(2)))
+    assert sorted(outcomes) == ["conflict", "recovery-authorized"]
+    assert s.runtime.read()["followUp"]["recovery"]["originalAttempt"] == original
+    assert len(s.calls) == 2 and not s.sender.calls
+
+
+@pytest.mark.parametrize("damage", ["archive", "authorization", "pin"])
+def test_changed_recovery_archive_or_authorization_cannot_start_a_model(setup, monkeypatch, damage):
+    s = setup
+    known_rejected_fixture(s, monkeypatch)
+    authorize_recovery(s)
+    if damage == "pin":
+        s.runtime.configuration["coachAgentVersion"] = "4"
+        s.models["operatorCoach"].agent_version = "4"
+    else:
+        def tamper(document):
+            recovery = document["followUps"][s.follow_id]["recovery"]
+            if damage == "archive":
+                recovery["originalAttempt"]["error"] = "fixture tampering"
+            else:
+                recovery["authorization"]["humanFindingsApproval"] = True
+        s.store.mutate(UTILITY, tamper)
+    before, calls = s.store.read_existing(UTILITY), len(s.calls)
+    assert not s.runtime.read()["capabilities"]["canRun"]
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+        run(s)
+    assert s.store.read_existing(UTILITY) == before and len(s.calls) == calls
+
+
+@pytest.mark.parametrize("failure", ["historical", "operatorCoach", "responseCoordinator", "exposureAssessment"])
+def test_recovery_failure_never_authorizes_a_second_attempt_or_creates_a_notice(setup, monkeypatch, failure):
+    s = setup
+    original = known_rejected_fixture(s, monkeypatch)
+    authorize_recovery(s)
+    s.controls["failure"] = failure
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    held = s.store.read_existing(UTILITY)
+    assert held["followUps"][s.follow_id]["recovery"]["originalAttempt"] == original
+    calls = len(s.calls)
+    with pytest.raises(followup.FollowupConflict):
+        authorize_recovery(s)
+    with pytest.raises(followup.FollowupConflict):
+        run(s)
+    assert s.store.read_existing(UTILITY) == held and len(s.calls) == calls
+    assert len(held["notifications"]) == 1 and not s.sender.calls
+
+
+def test_rejected_future_plant_response_is_retained_as_untrusted_not_validated_findings(setup):
+    s = setup
+    s.controls["invalid"] = "historical"
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    stage = s.runtime.read()["followUp"]["stages"]["historical"]
+    rejected = stage["untrustedRejectedResponse"]
+    assert rejected["classification"] == "untrusted-rejected-agent-response" and rejected["retained"] is True
+    assert rejected["responseSha256"] == configuration_digest(rejected["response"])
+    assert rejected["responseSha256"] == stage["modelCallTrace"][-1]["responseSha256"]
+    assert rejected["validationError"] and stage["result"] is None
+    assert not s.runtime.read()["capabilities"]["canNotify"] and not s.sender.calls
+
+
+@pytest.mark.parametrize("damage", ["first-input", "final-input", "tool-content", "tool-call", "uncertain"])
+def test_recovery_independently_verifies_original_request_and_tool_transcript(setup, monkeypatch, damage):
+    s = setup
+    known_rejected_fixture(s, monkeypatch)
+    def damage_transcript(document):
+        stage = document["followUps"][s.follow_id]["stages"]["historical"]
+        if damage in ("first-input", "final-input"):
+            stage["modelCallTrace"][0 if damage == "first-input" else -1]["inputSha256"] = "0" * 64
+        elif damage == "tool-call":
+            stage["toolTrace"][0]["callId"] = "call_fixture_foreign"
+        elif damage == "tool-content":
+            tool = stage["toolTrace"][0]
+            tool["result"]["contentSha256"] = "0" * 64
+            tool["resultSha256"] = configuration_digest(tool["result"])
+        else:
+            stage["modelCallTrace"][-1]["status"] = "held-unknown"
+    s.store.mutate(UTILITY, damage_transcript)
+    before = s.store.read_existing(UTILITY)
+    monkeypatch.setattr(followup, "KNOWN_REJECTED_ATTEMPT_SHA256",
+                        configuration_digest(before["followUps"][s.follow_id]))
+    with pytest.raises(followup.FollowupConflict):
+        authorize_recovery(s)
+    assert s.store.read_existing(UTILITY) == before and len(s.calls) == 2
+
+
+def test_recovery_archive_capacity_failure_does_not_evict_or_partially_reset_attempt(setup, monkeypatch):
+    s = setup
+    known_rejected_fixture(s, monkeypatch)
+    before = s.store.read_existing(UTILITY)
+    monkeypatch.setattr("target.monitoring_state.MAX_BYTES", len(followup.encoded(before).encode()) + 10)
+    with pytest.raises(WorkflowCapacity):
+        authorize_recovery(s)
+    assert s.store.read_existing(UTILITY) == before and len(s.calls) == 2
+
+
+def test_authorized_recovery_run_is_reserved_once_under_concurrency(setup, monkeypatch):
+    s = setup
+    original = known_rejected_fixture(s, monkeypatch)
+    view = authorize_recovery(s)
+    entered, release = Event(), Event()
+    def hook(kind):
+        if kind == "historical":
+            entered.set()
+            assert release.wait(5)
+    s.controls["hook"] = hook
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(s.runtime.run, view["workflowRevision"], view["sourceSha256"])
+        try:
+            assert entered.wait(5)
+            with pytest.raises(followup.FollowupConflict):
+                s.runtime.run(view["workflowRevision"], view["sourceSha256"])
+        finally:
+            release.set()
+        ready = future.result(timeout=10)
+    assert ready["status"] == "awaiting-human-review"
+    assert ready["followUp"]["recovery"]["originalAttempt"] == original
+    assert len(s.calls) == 7 and not s.sender.calls
+
+
+def test_recovery_maintenance_is_not_exposed_as_a_browser_actor_spoofing_route(setup, monkeypatch):
+    s = setup
+    known_rejected_fixture(s, monkeypatch)
+    client, before = client_for(s), s.store.read_existing(UTILITY)
+    for action in ("recover", "authorize-recovery", "followup-recover"):
+        response = request_api(client, s, action, {"actor": APPROVER, "authorization": "approved"})
+        assert response.status_code == 404
+    assert s.store.read_existing(UTILITY) == before and len(s.calls) == 2
+
+
+@pytest.mark.parametrize("damage", ["review", "notice", "lease"])
+def test_new_review_or_outbox_after_authorization_blocks_recovery_before_external_calls(setup, monkeypatch, damage):
+    s = setup
+    known_rejected_fixture(s, monkeypatch)
+    authorize_recovery(s)
+    def tamper(document):
+        if damage == "review":
+            document["followUps"][s.follow_id]["review"] = {"fixture": "must not be discarded"}
+        elif damage == "lease":
+            document["lease"] = {"until": (s.clock["now"] + timedelta(minutes=1)).isoformat()}
+        else:
+            message_id = str(uuid.uuid4())
+            document["notifications"][message_id] = {
+                **document["notifications"][s.initial_id], "messageId": message_id}
+    s.store.mutate(UTILITY, tamper)
+    before = s.store.read_existing(UTILITY)
+    assert not s.runtime.read()["capabilities"]["canRun"]
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+        run(s)
+    assert s.store.read_existing(UTILITY) == before and len(s.calls) == 2
+
+
+def test_oversized_rejected_diagnostic_is_explicitly_not_retained_or_truncated(setup):
+    s = setup
+    original = s.models["historical"]._fixture_invoke
+    def oversized(payload):
+        reply = original(payload)
+        if reply["output"][0]["type"] == "message":
+            reply["output"][0]["content"][0]["text"] = "x" * 64_001
+        return reply
+    s.models["historical"]._fixture_invoke = oversized
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    stage = s.runtime.read()["followUp"]["stages"]["historical"]
+    rejected = stage["untrustedRejectedResponse"]
+    assert rejected["retained"] is False and rejected["response"] is None
+    assert rejected["retentionReason"] == "response-exceeds-64000-byte-audit-bound"
+    assert rejected["responseSha256"] == stage["modelCallTrace"][-1]["responseSha256"]
+    assert stage["result"] is None and not s.sender.calls

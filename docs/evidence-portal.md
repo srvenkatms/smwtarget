@@ -258,6 +258,21 @@ An explicitly authorized, audited recovery must preserve this failed attempt
 and cannot silently replace its inputs or manufacture an accepted result.
 The operator subsequently chose **Keep the case held**. No retry or further
 rollout was authorized; this decision is not a review or approval of findings.
+The later explicit request to finish end to end superseded that hold decision
+for one bounded, audited recovery attempt. Recovery authorization is separate
+from the final authenticated human review: it cannot approve findings, replay
+the initial alert or discard the rejected attempt.
+
+Maintenance-only `authorize_recovery(revision, sourceSha256, followUpSha256,
+authorization_reference=..., reason=...)` binds the server-produced hash of
+the exact rejected attempt. There is no public recovery route. The fixed-case
+administrator probe requires separate explicit arming and records the actual
+task-request reference, not a fabricated reviewer identity. Authorization
+preserves the original attempt and its charges and makes no model call or send;
+the separately reserved `run` performs the one new bounded attempt. Uncertain
+external outcomes, later stages, existing notices/review, concurrent changes and
+a second recovery are rejected. Future rejected Plant replies are retained
+bounded and explicitly untrusted, never substituted as accepted findings.
 
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or

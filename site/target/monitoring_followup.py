@@ -1,6 +1,7 @@
-"""Manual, one-shot process-concern continuation. No worker or equipment authority."""
+"""Manual process-concern continuation with one audited recovery; no worker or equipment authority."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import json
 import re
 import uuid
 
@@ -20,11 +21,14 @@ from .monitoring_state import (
 )
 from .monitoring_workflow import EXPECTED_FAILURES, _identity
 from .response_coordinator_foundry import validate_result as coordinator_result
-from .utility_config import ConfigurationConflict, configuration_digest, fields, integer
+from .utility_config import ConfigurationConflict, configuration_digest, encoded, fields, integer
 
 CASE_ID = "e9b29284-9750-5e46-8af0-ae1f841fc9d9"
 POLICY_VERSION = 3
 KIND = "monitoring-assessment-ready"
+# Original packet and both request/IQ transcript hashes independently verify this exact attempt.
+KNOWN_REJECTED_ATTEMPT_SHA256 = "c17bddf0308bd9eb395fba71eda11b789f8a6e4bbb0c06719e92a112b69e14f4"
+RECOVERY_REQUEST = "can you finsih end to end"
 STAGES = ("historical", "operatorCoach", "responseCoordinator", "exposureAssessment")
 AGENTS = dict(zip(STAGES, (PLANT_AGENT, "target-operator-coach", "target-response-coordinator",
                           "target-exposure-assessor")))
@@ -36,6 +40,7 @@ LIMITATIONS = [
     "Historical simulated observations do not establish current water safety or cyber causation.",
     "Service acceptance or Succeeded is not confirmed recipient delivery.",
     "Reservations are one-shot. Interrupted or ambiguous external operations are held without retry.",
+    "Only the hash-pinned, fully returned/rejected original attempt admits one audited management-plane recovery.",
 ]
 
 
@@ -169,7 +174,89 @@ class MonitoringFollowup:
                    "contextVersion": policy["contextVersion"], "contextSha256": iq["contentSha256"],
                    "workspaceId": self.context.workspace}
         digest = configuration_digest({"case": case, "joined": joined, "settings": self.configuration})
+        self._recovery_integrity(follow, digest)
+        if follow["status"] == "recovery-authorized":
+            self._recovery_quiescent(document, case, self._now())
         return document, case, follow, joined, binding, digest
+
+    @staticmethod
+    def _rejected_attempt(attempt, source_hash):
+        if (configuration_digest(attempt) != KNOWN_REJECTED_ATTEMPT_SHA256
+                or "recovery" in attempt or attempt["status"] != "held-unknown"
+                or attempt["sourceSha256"] != source_hash
+                or set(attempt["stages"]) != {"historical"}
+                or attempt.get("draft") is not None or attempt.get("findingsSha256") is not None
+                or attempt.get("notificationId") is not None or attempt.get("review") is not None):
+            raise FollowupConflict("Only the exact retained, known rejected original Plant attempt is recoverable")
+        stage, packet = attempt["stages"]["historical"], attempt["evidencePacket"]
+        if (stage["status"] != "held-unknown" or stage["result"] is not None
+                or stage["error"] != "Plant output violates historical coverage/citation gates"
+                or attempt["error"] != stage["error"] or stage["agentInvoked"] is not True
+                or stage["assessmentMethod"] != "pinned-agent" or stage["agentName"] != PLANT_AGENT
+                or len(stage["modelCallTrace"]) != 2 or len(stage["toolTrace"]) != 1
+                or [call["outputKind"] for call in stage["modelCallTrace"]] != ["function_call", "message"]
+                or any(call["status"] != "returned" or call["attempted"] is not True
+                       or not call["responseId"] for call in stage["modelCallTrace"])
+                or any(call["status"] != "completed" or call["result"] is None
+                       or configuration_digest(call["result"]) != call["resultSha256"]
+                       for call in stage["toolTrace"])
+                or configuration_digest(packet) != attempt["evidencePacketSha256"]
+                or stage["inputSha256"] != attempt["evidencePacketSha256"]
+                or _history_source_hash(packet) != attempt["evidenceSourceSha256"]
+                or packet["sourceSha256"] != source_hash):
+            raise FollowupConflict("A fully returned, rejected Plant result and intact checked IQ transcript are required")
+        first, final = stage["modelCallTrace"]
+        call, tool = first["functionCall"], stage["toolTrace"][0]
+        body = {
+            "agent_reference": {"type": "agent_reference", "name": PLANT_AGENT, "version": stage["agentVersion"]},
+            "input": [{"role": "user", "content": encoded(packet)}], "store": False,
+            "max_output_tokens": 2000, "parallel_tool_calls": False,
+            "tool_choice": {"type": "function", "name": "utility_iq_read"},
+        }
+        if (configuration_digest(body) != first["inputSha256"]
+                or call["name"] != tool["toolName"] or call["call_id"] != tool["callId"]
+                or json.loads(call["arguments"]) != tool["arguments"]
+                or configuration_digest(tool["arguments"]) != tool["inputSha256"]
+                or configuration_digest({key: value for key, value in tool["result"].items()
+                                         if key != "contentSha256"}) != tool["result"]["contentSha256"]):
+            raise FollowupConflict("Original Plant request or checked IQ content hash differs")
+        body["input"].extend([
+            {"type": "function_call", **call},
+            {"type": "function_call_output", "call_id": call["call_id"], "output": encoded(tool["result"])},
+        ])
+        body["tool_choice"] = "auto"
+        if configuration_digest(body) != final["inputSha256"]:
+            raise FollowupConflict("Original final Plant input/tool transcript hash differs")
+
+    def _recovery_integrity(self, follow, source_hash):
+        recovery = follow.get("recovery")
+        if recovery is None:
+            return
+        fields(recovery, "originalAttempt originalAttemptSha256 authorization authorizationSha256")
+        self._rejected_attempt(recovery["originalAttempt"], source_hash)
+        if configuration_digest(recovery["originalAttempt"]) != recovery["originalAttemptSha256"]:
+            raise FollowupConflict("Archived original attempt changed")
+        authorization = recovery["authorization"]
+        fields(authorization, "kind requestText reference reason authorizedAt sourceWorkflowRevision "
+               "sourceSha256 originalAttemptSha256 humanFindingsApproval actorId")
+        if (configuration_digest(authorization) != recovery["authorizationSha256"]
+                or authorization["kind"] != "explicit-task-request"
+                or authorization["requestText"] != RECOVERY_REQUEST
+                or authorization["actorId"] is not None or authorization["humanFindingsApproval"] is not False
+                or authorization["sourceSha256"] != source_hash
+                or authorization["originalAttemptSha256"] != recovery["originalAttemptSha256"]):
+            raise FollowupConflict("Recovery authorization or its immutable source binding changed")
+        execution = follow.get("recoveryExecution")
+        if execution is None:
+            if (follow["status"] != "recovery-authorized" or follow.get("stages")
+                    or any(follow.get(key) is not None
+                           for key in ("review", "draft", "findingsSha256", "notificationId"))):
+                raise FollowupConflict("Fresh recovery has no execution reservation")
+        elif (follow["status"] == "recovery-authorized"
+              or execution["authorizationSha256"] != recovery["authorizationSha256"]
+              or execution["reservation"] != follow.get("reservation")
+              or execution["startedAt"] != follow.get("admittedAt")):
+            raise FollowupConflict("Recovery execution reservation changed")
 
     @staticmethod
     def _draft_hash(follow):
@@ -211,10 +298,11 @@ class MonitoringFollowup:
             "awaiting-human-review", "human-reviewed-approve", "human-reviewed-reject",
             "human-reviewed-request-changes")
         return {"utilityId": UTILITY, "caseId": CASE_ID, "workflowRevision": document["revision"],
-                "sourceSha256": current_hash or follow.get("sourceSha256"), "status": status,
+                "sourceSha256": current_hash or follow.get("sourceSha256"),
+                "followUpSha256": configuration_digest(follow), "status": status,
                 "case": deepcopy(case), "followUp": projected,
                 "capabilities": {
-                    "canRun": eligible and status == "pending-mon07",
+                    "canRun": eligible and status in ("pending-mon07", "recovery-authorized"),
                     "canNotify": eligible and ready and notice is not None and notice["status"] == "pending",
                     "canReview": eligible and ready and follow.get("review") is None,
                     "restriction": restriction,
@@ -222,6 +310,57 @@ class MonitoringFollowup:
 
     def read(self):
         return self.snapshot()
+
+    def authorize_recovery(self, revision, source_hash, attempt_hash, *, authorization_reference, reason):
+        """Trusted management-plane maintenance only; not an HTTP or findings-approval operation."""
+        _sha(attempt_hash)
+        for value, maximum in ((authorization_reference, 512), (reason, 1000)):
+            if not isinstance(value, str) or not value.strip() or len(value.encode()) > maximum:
+                raise ValueError("An explicit bounded task-request reference and recovery reason are required")
+        document = self.store.read_existing(UTILITY)
+        _, case, attempt, _, _, _ = self._expected(document, revision, source_hash)
+        if configuration_digest(attempt) != attempt_hash or "recovery" in attempt:
+            raise FollowupConflict("Rejected attempt changed or the single recovery was already authorized")
+        self._rejected_attempt(attempt, source_hash)
+        now = self._now()
+        if utc(attempt["leaseUntil"]) > now:
+            raise FollowupConflict("The original attempt lease must expire before recovery authorization")
+        authorization = {
+            "kind": "explicit-task-request", "requestText": RECOVERY_REQUEST,
+            "reference": authorization_reference, "reason": reason, "authorizedAt": now.isoformat(),
+            "sourceWorkflowRevision": revision, "sourceSha256": source_hash,
+            "originalAttemptSha256": attempt_hash, "humanFindingsApproval": False, "actorId": None,
+        }
+        original, original_case = deepcopy(attempt), deepcopy(case)
+        def reserve(current):
+            saved_case, selected = self._selected(current)
+            if current["revision"] != revision or selected != original or saved_case != original_case:
+                raise FollowupConflict("Concurrent change, notification or recovery already exists")
+            self._recovery_quiescent(current, saved_case, now)
+            replacement = {key: deepcopy(original[key]) for key in ("id", "concernId", "utilityId", "createdAt")}
+            replacement.update(
+                status="recovery-authorized", sourceSha256=source_hash, stages={}, review=None, notificationId=None,
+                recovery={"originalAttempt": deepcopy(original), "originalAttemptSha256": attempt_hash,
+                          "authorization": deepcopy(authorization),
+                          "authorizationSha256": configuration_digest(authorization)})
+            current["followUps"][self.follow_id] = replacement
+        self.store.mutate(UTILITY, reserve)
+        return self.snapshot()
+
+    def _recovery_notice_exists(self, document, case):
+        return (self.message_id in document["notifications"]
+                or any(key != case["notificationId"]
+                       and (entry.get("concernId") == CASE_ID or entry.get("caseId") == CASE_ID)
+                       for key, entry in document["notifications"].items()))
+
+    def _recovery_quiescent(self, document, case, now):
+        if self._recovery_notice_exists(document, case):
+            raise FollowupConflict("An existing follow-up outbox prevents recovery")
+        for entry in [document, *document["tasks"].values(), *document["notifications"].values()]:
+            for key in ("lease", "pollLease"):
+                lease = entry.get(key)
+                if lease and utc(lease["until"]) > now:
+                    raise FollowupConflict("An active workflow or notification lease prevents recovery")
 
     def _selected_snapshot(self):
         document = self.store.read_existing(UTILITY)
@@ -315,6 +454,8 @@ class MonitoringFollowup:
             self._unchanged(token, source_hash, history_hash)
             model.current_guard = lambda: self._unchanged(token, source_hash, history_hash)
             model.invocation_budget, model.model_trace = budget, []
+            if key == "historical":
+                model.rejected_response = None
             result = model.evaluate(deepcopy(packet))
             self._unchanged(token, source_hash, history_hash)
             if not isinstance(result, dict):
@@ -355,20 +496,31 @@ class MonitoringFollowup:
                                    invocationStatus="attempted-outcome-held" if trace else "not-started")
                     if key == "historical":
                         current["toolTrace"] = deepcopy(getattr(model, "last_tool_trace", []))
+                        if getattr(model, "rejected_response", None) is not None:
+                            current["untrustedRejectedResponse"] = deepcopy(model.rejected_response)
             self.store.mutate(UTILITY, hold)
             raise
 
     def run(self, revision, source_hash):
         document = self.store.read_existing(UTILITY)
         _, case, follow, joined, binding, _ = self._expected(document, revision, source_hash)
-        if follow["status"] != "pending-mon07":
+        if follow["status"] not in ("pending-mon07", "recovery-authorized"):
             raise FollowupConflict("This follow-up was already reserved; no model replay")
+        admitted_status = follow["status"]
         token, now = str(uuid.uuid4()), self._now()
         original = deepcopy(case)
         def reserve(current):
             saved_case, selected = self._selected(current)
-            if current["revision"] != revision or saved_case != original or selected["status"] != "pending-mon07":
+            if (current["revision"] != revision or saved_case != original
+                    or selected["status"] != admitted_status):
                 raise FollowupConflict("Concurrent follow-up reservation; reload")
+            if admitted_status == "recovery-authorized":
+                if selected != follow or selected.get("recoveryExecution") is not None:
+                    raise FollowupConflict("Recovery execution already reserved or changed")
+                self._recovery_quiescent(current, saved_case, now)
+                selected["recoveryExecution"] = {
+                    "authorizationSha256": selected["recovery"]["authorizationSha256"],
+                    "reservation": token, "startedAt": now.isoformat()}
             selected.update(status="running", reservation=token, admittedAt=now.isoformat(),
                             leaseUntil=(now + timedelta(minutes=15)).isoformat(), sourceSha256=source_hash,
                             stages={}, review=None, notificationId=None)

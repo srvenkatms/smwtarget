@@ -206,6 +206,12 @@
     }
     if (continuation) {
       const saved = continuation.projection?.followUp;
+      if (saved?.recovery) {
+        const prior = saved.recovery.originalAttempt?.stages?.historical;
+        rows.push(["Recovery audit", "The rejected prior attempt is retained; recovery authorization is not approval of findings.",
+          `Prior historical responses: ${prior?.modelCallTrace?.filter(item => item.status === "returned").length ?? "not recorded"}; ` +
+          `prior IQ reads: ${prior?.toolTrace?.length ?? "not recorded"}. The current attempt is reported separately below.`]);
+      }
       for (const call of continuation.calls || []) {
         const stage = saved?.stages?.[call.stage];
         rows.push([call.stage, call.verifiedInvocation ? "Actual pinned agent invocation and validated result recorded." :

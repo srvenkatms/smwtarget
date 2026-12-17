@@ -1,4 +1,5 @@
 """Narrow operational review agents; no changes to cyber/failed-login admission."""
+from copy import deepcopy
 import json
 import re
 
@@ -114,7 +115,7 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
     def evaluate(self, packet):
         if not callable(getattr(self, "current_guard", None)):
             raise AssessmentUnavailable("A durable reserved plant attempt and current-source guard are required")
-        self.model_trace, self.last_tool_trace = [], []
+        self.model_trace, self.last_tool_trace, self.rejected_response = [], [], None
         self.iq_partial = None
         iq = packet["utilityIQ"]
         joined = {
@@ -143,6 +144,14 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                 raise ValueError("Partial scoped IQ can support only insufficient-evidence")
             return validate_result(candidate, packet)
         except (ValueError, KeyError, TypeError) as error:
+            retained = len(encoded(response).encode()) <= 64_000
+            self.rejected_response = {
+                "classification": "untrusted-rejected-agent-response",
+                "responseSha256": configuration_digest(response),
+                "retained": retained, "response": deepcopy(response) if retained else None,
+                "retentionReason": None if retained else "response-exceeds-64000-byte-audit-bound",
+                "validationError": str(error),
+            }
             raise AssessmentUnavailable("Plant output violates historical coverage/citation gates") from error
 
 
