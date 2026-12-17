@@ -785,6 +785,9 @@ def test_demo_adoption_records_only_known_cloud_only_changes(monkeypatch):
                "infra/entra/target-role-groups.bicep", "infra/entra/target-role-group-owners.bicep",
                "infra/target-role-groups.bicep", "infra/evidence-environment.bicep",
                "infra/evidence-email-egress.bicep", "infra/evidence-foundry-egress.bicep",
+               "config/monitoring-worker.example.json", "config/plant-assessment-agent.json",
+               "infra/evidence-portal.bicep", "infra/evidence-native-security-egress.bicep",
+               "infra/native-security-read-access.bicep", "infra/native-security-role.bicep",
                "infra/monitoring-agent-update.bicep", "infra/monitoring-invocation-access.bicep",
                "infra/procedure-library-access.bicep", "infra/procedure-library-role.bicep"]
     monkeypatch.setattr(recovery.subprocess, "run",

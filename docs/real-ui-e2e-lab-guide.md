@@ -115,6 +115,11 @@ The legacy process-limit monitoring worker can remain paused: it is not the
 failed-sign-in triage path. Do not equate any single "enabled" label with complete
 end-to-end readiness.
 
+The restart-only lifecycle admits explicitly listed cloud-agent, portal and
+native-security configuration changes without upgrading the retained site
+images. Changes to replacement templates, bootstrap, firewall service or
+environment configuration still require a separate upgrade review.
+
 **Do not create failed sign-ins until the administrator says this gate passed.**
 
 - [ ] **Acknowledgment:** "Done 2 - the administrator confirmed real-test readiness."
