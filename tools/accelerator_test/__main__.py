@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .cloud import Cloud
 from .server import Runs, create_app
+from .hmi_receipts import HmiReceipts
 
 
 def main():
@@ -13,6 +14,8 @@ def main():
     parser.add_argument("--cli-python", required=True, type=Path)
     parser.add_argument("--receipts", required=True, type=Path)
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--hmi-receipts", action="append", type=Path,
+                        help="Observe an existing named .local HMI run; read-only, no generation, models or emails")
     parser.add_argument("--allow-workflow-test", action="store_true",
                         help="Authorize the bounded low-chlorine case and single approved-recipient email test")
     args = parser.parse_args()
@@ -20,7 +23,8 @@ def main():
         parser.error("Use an unprivileged loopback port")
     logging.basicConfig(level=logging.INFO)
     cloud = Cloud(args.cli_python, args.azure_config_dir, allow_workflow_test=args.allow_workflow_test)
-    app = create_app(Runs(cloud, args.receipts), f"http://127.0.0.1:{args.port}")
+    hmi = HmiReceipts(args.hmi_receipts) if args.hmi_receipts else None
+    app = create_app(Runs(cloud, args.receipts), f"http://127.0.0.1:{args.port}", hmi_receipts=hmi)
     app.run(host="127.0.0.1", port=args.port, debug=False, use_reloader=False)
 
 

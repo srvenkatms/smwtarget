@@ -1018,3 +1018,87 @@ def test_generation_api_admits_gap_scenario_but_not_unsupported_or_nonstring_inp
     assert response.status_code == 202
     assert runs.read()["scenario"] == "gap" and runs.read()["passed"] is True
     assert len(cloud.uploads[0]["records"]) == 3
+
+
+def test_hmi_receipt_projection_preserves_held_http_request_and_never_mutates_sources(tmp_path):
+    from tools.accelerator_test.hmi_receipts import HmiReceipts
+    directory = tmp_path / ".local" / "hmi-test"
+    directory.mkdir(parents=True)
+    records = [{"EventId": str(uuid.uuid4()), "Source": "hmi", "Kind": "hmi-audit", "Simulation": True}
+               for _ in range(5)]
+    case_id = str(uuid.uuid4())
+    values = {
+        "request": {"runId": RUN, "caseId": case_id, "syntheticData": True, "actualHmiRequestsAuthorized": False},
+        "seed-intent": {"runId": RUN, "records": records},
+        "seed-submitted": {"runId": RUN, "submittedAt": NOW.isoformat()},
+        "seed-verified": {"runId": RUN, "recordsQueryable": 5, "actualHmiRequests": 0,
+                          "eventIds": [row["EventId"] for row in records]},
+        "100-read": {"ok": True, "value": {"operation": "read", "observedAt": NOW.isoformat(),
+            "unrelatedRecordsUnchanged": True,
+            "case": {"id": case_id, "monitoringAssessment": {"status": "completed",
+                "result": {"outcome": "potential-concern", "summary": "Fixture concern"}}},
+            "task": {"status": "unknown", "error": "AssessmentUnavailable"},
+            "calls": [{"role": "monitoring", "agentVersion": "4", "inputSha256": "a" * 64,
+                       "responseStatus": "completed", "responseId": "resp_" + "b" * 32}]}}
+    }
+    for name, value in values.items():
+        (directory / (name + ".json")).write_text(json.dumps(value))
+    (directory / "101-historical-console.txt").write_text(
+        "Foundry assessment failed: HTTP 400; code=invalid_payload; requestId=" + RUN)
+    before = {path.name: path.read_bytes() for path in directory.iterdir()}
+    reader = HmiReceipts([directory], root=tmp_path)
+    result = reader.read()
+    steps = {step["id"]: step for step in result["steps"]}
+    assert result["readOnly"] and result["stage"] == "held" and not result["passed"]
+    assert steps["monitoring"]["status"] == "completed"
+    assert steps["historical"]["status"] == "held" and "HTTP 400" in steps["historical"]["summary"]
+    assert steps["responseCoordination"]["status"] == steps["utility-impact-final"]["status"] == "pending"
+    assert {path.name: path.read_bytes() for path in directory.iterdir()} == before
+    values["100-read"]["value"]["case"]["monitoringAssessment"]["status"] = "daily-assessment-cap-reached"
+    (directory / "100-read.json").write_text(json.dumps(values["100-read"]))
+    capped = next(step for step in reader.read()["steps"] if step["id"] == "monitoring")
+    assert capped["status"] == "held" and capped["summary"] == "daily-assessment-cap-reached"
+    value = values["100-read"]["value"]
+    value["task"]["responseCoordination"] = {"status": "unavailable", "error": "ValueError"}
+    value["notifications"] = [{"kind": "cybersecurity-initial", "status": "submitted",
+                              "operationId": RUN, "attempts": 1, "serviceStatus": "Running"}]
+    value["syntheticEmailTransports"] = [{"operationId": RUN, "subject": "[SYNTHETIC TEST] Fixture",
+                                         "wireSha256": "c" * 64}]
+    (directory / "100-read.json").write_text(json.dumps(values["100-read"]))
+    steps = {step["id"]: step for step in reader.read()["steps"]}
+    assert steps["responseCoordination"]["status"] == "held"
+    assert steps["cybersecurity-initial"]["status"] == "submitted"
+    value["notifications"][0]["serviceStatus"] = "Succeeded"
+    (directory / "100-read.json").write_text(json.dumps(values["100-read"]))
+    assert next(step for step in reader.read()["steps"]
+                if step["id"] == "cybersecurity-initial")["status"] == "completed"
+    value["syntheticEmailTransports"] = []
+    (directory / "100-read.json").write_text(json.dumps(values["100-read"]))
+    unlabelled = reader.read()
+    assert not unlabelled["notifications"][0]["syntheticLabelVerified"]
+    assert next(step for step in unlabelled["steps"]
+                if step["id"] == "cybersecurity-initial")["status"] != "completed"
+    values["request"]["actualHmiRequestsAuthorized"] = True
+    (directory / "request.json").write_text(json.dumps(values["request"]))
+    with pytest.raises(ValueError, match="explicitly synthetic"):
+        reader.read()
+    with pytest.raises(ValueError, match="directly inside"):
+        HmiReceipts([tmp_path], root=tmp_path)
+
+
+def test_hmi_progress_endpoint_is_authenticated_read_only_and_cannot_generate(tmp_path):
+    cloud = Cloud()
+    calls = []
+    reader = SimpleNamespace(read=lambda: calls.append("read") or {"scenario": "hmi", "stage": "held"})
+    client = create_app(Runs(cloud, tmp_path), "http://127.0.0.1:8766", hmi_receipts=reader).test_client()
+    base = {"base_url": "http://127.0.0.1:8766"}
+    html = client.get("/", **base).text
+    token = re.search('id="harness-token" type="hidden" value="([^"]+)"', html)[1]
+    headers = {"Origin": base["base_url"], "X-Harness-Token": token}
+    assert "Repeated failed HMI logins" in html
+    assert client.get("/api/hmi-run", **base).status_code == 403
+    assert client.get("/api/hmi-run", headers=headers, **base).json["stage"] == "held"
+    assert client.post("/api/hmi-run", headers=headers, **base).status_code == 405
+    assert client.post("/api/run", json={"scenario": "hmi", "previousRunId": None},
+                       headers=headers, **base).status_code == 400
+    assert calls == ["read"] and not cloud.uploads and not cloud.assessments

@@ -119,6 +119,24 @@ def test_complete_agentic_pipeline_uses_real_classes_and_no_human_attestation(mo
     assert len(sent) == 2 and len(calls) == 3
 
 
+@pytest.mark.parametrize("family", ["firewall", "vpn"])
+def test_automatic_advice_preserves_owned_security_hash_citations(monkeypatch, family):
+    rt, calls, impact_calls, monitoring_calls, sent, native, _ = runtime(
+        monkeypatch, missing=True, review_incomplete=True)
+    record = rt.workflow.evidence.add_security(family)
+    result = rt.tick_once()
+    assert result["status"] == "completed"
+    assert all(item["status"] == "completed" for item in result["agenticFollowup"].values())
+    case = rt.workflow.failed_signins.status()["cases"][0]
+    source = rt.workflow.agentic_agents.sources.read(case["id"])
+    assert record["eventId"] in source["evidenceIds"]
+    assert case["assessment"]["result"]["outcome"] == "insufficient-evidence"
+    assert calls == ["target-operator-coach", "target-response-coordinator", "target-exposure-assessor"]
+    assert len(impact_calls) == len(monitoring_calls) == 1
+    assert [item["kind"] for item in sent] == ["cybersecurity-initial", "utility-impact-final"]
+    assert rt.workflow.review.read(native["id"]) == native
+
+
 @pytest.mark.parametrize("name", ["target-response-coordinator", "target-exposure-assessor"])
 def test_unknown_automatic_inference_is_reserved_once_and_does_not_starve_other_agent(monkeypatch, name):
     rt, calls, *_ = runtime(monkeypatch, failure=name)

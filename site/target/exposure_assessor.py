@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 import re
 
-from .case_handoff import canonical_guid, unique_fields
+from .case_handoff import canonical_evidence_id, canonical_guid, unique_fields
 from .cyber_impact_contract import SECURITY_FAMILIES, SOURCE_CADENCE_SECONDS, SHORT_WINDOW_MAX_GAP_SECONDS
 from .evidence import UTILITY, invalid_constant
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
@@ -20,12 +20,13 @@ REASONS = ("missing-coverage", "unavailable", "unauthorized", "records-not-retai
            "truncated", "no-records-in-window", "continuity-unverified", "late-ingestion")
 
 
-def _ids(value, maximum=64):
+def _ids(value, maximum=64, *, collector_only=False):
     items(value, maximum)
+    validate = canonical_guid if collector_only else canonical_evidence_id
     for item in value:
-        canonical_guid(item)
+        validate(item)
     if len(value) != len(set(value)):
-        raise ValueError("Distinct actual case evidence UUIDs required")
+        raise ValueError("Distinct actual case evidence identifiers required")
     return set(value)
 
 
@@ -84,7 +85,7 @@ def validate_packet(packet, *, workspace):
                         raise ValueError("Actual bounded bracketing coverage required")
                     integer(during["maximumGapSeconds"], 1, SHORT_WINDOW_MAX_GAP_SECONDS)
                     integer(during["inPhaseSampleCount"], 0, record["count"])
-                    bracket = _ids(during["bracketingEventIds"], 2)
+                    bracket = _ids(during["bracketingEventIds"], 2, collector_only=True)
                     if len(bracket) not in (0, 2) or during["complete"] and len(bracket) != 2:
                         raise ValueError("Complete coverage requires two actual bracketing events")
             if "recordsRetained" in record and type(record["recordsRetained"]) is not bool:

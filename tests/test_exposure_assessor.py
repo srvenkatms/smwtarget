@@ -68,6 +68,37 @@ def test_exact_followup_packet_pinned_tool_free_and_nonmutating():
     assert definition["definition"]["text"]["format"]["strict"] is True
 
 
+def test_owned_network_hash_citation_is_preserved_in_packet_and_result():
+    value = packet()
+    value["evidenceIds"].append("a" * 64)
+    result = candidate(value)
+    result["evidenceIds"] = ["a" * 64]
+    assessor, calls = model(result)
+    assert assessor.evaluate(value) == result
+    assert json.loads(calls[0]["input"][0]["content"])["evidenceIds"] == value["evidenceIds"]
+
+
+@pytest.mark.parametrize("damage", ["uppercase-hash", "short-hash", "case-hash", "process-bracket-hash"])
+def test_security_identifiers_do_not_relax_other_identifier_contracts(damage):
+    value = packet()
+    if damage == "uppercase-hash":
+        value["evidenceIds"] = ["A" * 64]
+    elif damage == "short-hash":
+        value["evidenceIds"] = ["a" * 63]
+    elif damage == "case-hash":
+        value["caseId"] = "a" * 64
+    else:
+        value["coverage"][0]["during"] = {
+            "method": "cadence-bounded-bracketing", "complete": True,
+            "nominalCadenceSeconds": 10, "maximumGapSeconds": 30,
+            "inPhaseSampleCount": 1, "bracketingEventIds": ["a" * 64, EVENT],
+            "interpolated": False}
+    assessor, calls = model({})
+    with pytest.raises(ValueError):
+        assessor.evaluate(value)
+    assert calls == []
+
+
 def test_server_supplies_exact_mixed_gaps_and_missing_evidence_conclusion():
     value = packet()
     value["coverage"][0]["during"] = {
@@ -188,7 +219,7 @@ def test_bad_packets_fail_before_invocation(damage):
     assert calls == []
 
 
-@pytest.mark.parametrize("damage", ["foreign-citation", "duplicate-citation",
+@pytest.mark.parametrize("damage", ["foreign-citation", "foreign-hash-citation", "duplicate-citation",
                                    "vulnerability", "invented-gap", "omitted-gap",
                                    "foreign-gap-citation", "strong-outcome", "empty-citation"])
 def test_unsupported_model_claims_and_citations_fail_closed(damage):
@@ -197,6 +228,8 @@ def test_unsupported_model_claims_and_citations_fail_closed(damage):
     result = candidate(value)
     if damage == "foreign-citation":
         result["evidenceIds"] = [FOREIGN]
+    elif damage == "foreign-hash-citation":
+        result["evidenceIds"] = ["a" * 64]
     elif damage == "duplicate-citation":
         result["evidenceIds"] *= 2
     elif damage == "vulnerability":

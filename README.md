@@ -226,8 +226,24 @@ Coach, but Historical returned HTTP 400: a pinned Foundry agent cannot receive
 the request-level output-format override used by that hardening. The correction
 defines a separate immutable gap-only Historical version in IaC, pins it
 explicitly for incomplete requests and leaves complete-history assessment on
-its original version. The failed attempt stays held; deployment and a new
-five-agent acceptance run are not yet claimed.
+its original version. This correction was deployed as revision 49/source
+`0941556`. A separate synthetic case completed actual Monitoring 4, Coach 2
+and Historical 2 (`insufficient-evidence`); the initial test email returned ACS
+`Succeeded`. Coordinator and Exposure stopped before inference because their
+validators incorrectly required UUIDs for Azure network diagnostic SHA-256
+record IDs. The source correction preserves both canonical identifier forms,
+exact source bindings, citation membership and UUID-only case/workspace and
+process-bracketing checks. Deployment of that further correction and five-agent
+acceptance are pending; the final email has not been sent. Earlier held attempts
+are not reset or replayed.
+
+The local simulation harness also has an explicitly configured, receipt-backed
+**Repeated failed HMI logins** view. It shows actual synthetic generation,
+verified Azure ingestion, each agent and both test-email states in the diagram,
+timeline and result inspector. Its HMI Generate control is disabled because
+the selected batch is already generated; refresh never replays uploads, models
+or mail and never requests recipient acknowledgement.
+See [harness modes and boundaries](docs/evidence-portal.md#separate-accelerator-test-harness).
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.

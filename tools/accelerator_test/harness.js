@@ -7,6 +7,7 @@
   const details = document.getElementById("actual-details");
   const flowStatus = document.getElementById("actual-flow-status");
   const confirmDelivery = document.getElementById("confirm-delivery");
+  const hmiEnabled = document.getElementById("hmi-receipts-enabled").value === "true";
   const admittedScenarios = ["normal", "gap"];
   if (document.getElementById("workflow-test-enabled").value === "true") admittedScenarios.push("concern");
   const flowEdges = ["ingest", "context", "monitor", "validate", "decide", "case", "historical",
@@ -297,12 +298,14 @@
     return readiness(run) ? stages["blocked-readiness"] : stages[run.stage] || run.stage;
   }
   function terminal(run) {
-    return ["completed", "failed-expectation", "failed", "blocked-readiness", "awaiting-recipient-confirmation"].includes(run.stage);
+    return ["completed", "failed-expectation", "failed", "held", "blocked-readiness", "awaiting-recipient-confirmation"].includes(run.stage);
   }
   function selection() {
     const busy = submitting || uncertain || Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
     const receiptPending = currentRun?.stage === "awaiting-recipient-confirmation";
     generate.disabled = busy || receiptPending || !admittedScenarios.includes(scenario.value);
+    generate.textContent = scenario.value === "hmi" ? "HMI data already generated - observing only" : "Generate test data";
+    showResult.textContent = scenario.value === "hmi" ? "Refresh actual HMI progress" : "Show test result";
     scenario.disabled = busy || receiptPending;
     showResult.disabled = submitting;
     confirmDelivery.disabled = busy;
@@ -321,6 +324,15 @@
     document.getElementById(`e-${id}`).classList.add("visited");
   }
   function renderInspector(run) {
+    if (run.scenario === "hmi") {
+      const packets = {records: {synthetic: true, runId: run.runId, records: run.plan.records},
+        knowledge: run.procedure, assessment: {caseId: run.caseId, steps: run.steps, calls: run.calls},
+        continuation: run.steps,
+        tool: {agentInitiatedToolCalls: 0, note: "The application prepares the HMI history packet; no agent tool calls are claimed."}};
+      document.getElementById("inspector").textContent =
+        JSON.stringify(packets[document.getElementById("packet").value || "records"], null, 2);
+      return;
+    }
     const packets = {
       records: {synthetic: true, runId: run.runId, records: run.plan?.records || []},
       knowledge: run.assessment?.iq?.knowledge || {state: "No assessed knowledge recorded"},
@@ -399,7 +411,106 @@
       ? " All four continuation agents actually ran. Findings remain advisory; human review is separate."
       : " Not all continuation agent calls are verified; inspect their saved states.";
   }
+  function renderHmi(run) {
+    resetPaths();
+    const steps = new Map(run.steps.map(step => [step.id, step]));
+    const completed = id => steps.get(id)?.status === "completed";
+    const historical = steps.get("historical");
+    const held = run.steps.find(step => step.status === "held");
+    const models = ["monitoring", "coach", "historical", "responseCoordination", "exposureAssessment"];
+    const processed = ["cybersecurity-initial", "utility-impact-final"].filter(completed).length;
+    const validated = models.filter(completed).length;
+    const headline = run.passed ? "Synthetic HMI chain completed: five validated agents and two processed test emails" :
+      held ? `Synthetic HMI test held at ${held.name}: ${held.summary}` :
+      `Synthetic HMI test in progress: ${validated}/5 agents validated`;
+    flowStatus.hidden = false;
+    flowStatus.textContent = headline;
+    flowStatus.setAttribute("data-outcome", historical?.outcome || "pending");
+    status.textContent = `Saved actual run ${run.runId}; case ${run.caseId || "not admitted yet"}. ` +
+      `Last native read: ${utc(run.observedAt)}. Auto-refresh reads receipts only; it never repeats a model, upload or email.`;
+    details.textContent = JSON.stringify(run, null, 2);
+    readable.replaceChildren(element("p",
+      "Five synthetic audit inputs, real Azure ingestion and actual pinned agents. No HMI login requests or equipment actions. " +
+      "This view observes the administrator's bounded run; the data is already generated, not generated again by refresh."),
+    table(["Step", "Actual saved state", "Evidence"], run.steps.map(step => [
+      step.name, step.status + (step.outcome ? `: ${step.outcome}` : ""),
+      `${step.summary || ""}${step.agentVersion ? ` Agent version: ${step.agentVersion}.` : ""}` +
+        `${step.responseId ? ` Response: ${step.responseId}.` : ""}`])));
+    renderInspector(run);
+    document.querySelector(".badge").textContent = "ACTUAL HMI TEST / SYNTHETIC AUDIT INPUT / READ-ONLY PROGRESS";
+    document.getElementById("record-count").textContent = run.ingestion.queryable;
+    document.getElementById("case-count").textContent = run.caseId ? "1" : "0";
+    document.getElementById("tool-count").textContent = "0 agent-initiated";
+    document.getElementById("notice-label").textContent = "ACS-processed test emails";
+    document.getElementById("notice-count").textContent = `${processed}/2; inbox unverified`;
+    document.getElementById("run-status").textContent = held ? "Held; no automatic replay" :
+      run.passed ? "Completed; advisory findings only" : "Actual run in progress";
+    document.getElementById("step-title").textContent = headline;
+    document.getElementById("step-description").textContent =
+      "Observed receipt-backed stages, not Play simulation. Missing history stays missing. " +
+      "No recipient acknowledgement, human approval, physical procedure or automatic resolution is claimed.";
+    document.getElementById("expected").textContent =
+      "Five generated failed-login audit rows, five real validated agents, initial and final labelled test emails. " +
+      "Incomplete plant history must return insufficient-evidence, never an impact or safety all-clear.";
+    document.getElementById("finding").textContent = held?.summary || historical?.summary ||
+      "Awaiting a validated Historical result; no final plant-impact verdict is claimed.";
+    document.getElementById("finding").setAttribute("data-outcome", historical?.outcome || "pending");
+    document.getElementById("progress").max = run.steps.length;
+    document.getElementById("progress").value = run.steps.filter(step => step.status === "completed").length;
+    document.getElementById("progress").setAttribute("aria-label", "Completed actual HMI test checkpoints");
+    document.getElementById("clock").textContent = utc(run.observedAt);
+    document.getElementById("timeline").replaceChildren(...run.steps.map(step =>
+      element("li", `${step.name}: ${step.status}. ${step.summary ||
+        (step.status === "completed" ? "Validated native result persisted." : "Native stage is not completed.")}`)));
+    document.getElementById("review").hidden = true;
+    document.querySelector(".hint").hidden = true;
+    document.querySelector(".map-note").textContent =
+      "Receipt-backed progress. Green: validated and saved. Amber/red: pending or held, not success. " +
+      "HTTP request rejection is not a completed model invocation. Refresh never submits test data.";
+    ["sources", "evidence", "iq", "monitoring", "validation", "decision", "case", "historical",
+      "reader", "notice", "finding-node", "saved", "advisory", "human", "normal", "gap"].forEach(
+      id => setNode(id, "Not completed", "waiting"));
+    setNode("sources", "5 synthetic failed-login audit rows", "done");
+    setNode("evidence", completed("ingestion") ? "5 exact Azure rows verified" : "Awaiting ingestion",
+      completed("ingestion") ? "done" : "waiting");
+    if (completed("ingestion")) visitPath("ingest");
+    if (completed("monitoring")) {
+      ["context", "monitor", "validate", "decide"].forEach(visitPath);
+      setNode("iq", "Actual approved context + procedure", "done");
+      setNode("monitoring", steps.get("monitoring").outcome, "done");
+      setNode("validation", "Monitoring result validated", "done");
+      setNode("decision", "Potential concern; not compromise", "partial");
+    }
+    if (run.caseId) { setNode("case", `Actual case ${run.caseId}`, "done"); visitPath("case"); }
+    setNode("historical", `${historical.status}${historical.outcome ? ": " + historical.outcome : ""}`,
+      historical.status === "held" ? "error" : completed("historical") ? "evidence-gap" : "waiting");
+    if (completed("historical")) {
+      ["historical", "response", "finding", "save"].forEach(visitPath);
+      setNode("finding-node", historical.outcome, "evidence-gap");
+      setNode("saved", "Validated Historical result persisted", "done");
+    }
+    setNode("reader", "Application-prepared history; no agent tool call claimed", "partial");
+    setNode("advisory", ["coach", "responseCoordination", "exposureAssessment"].map(
+      id => `${steps.get(id).name}: ${steps.get(id).status}`).join("; "), validated === 5 ? "done" : "partial");
+    if (completed("responseCoordination") && completed("exposureAssessment")) ["advice", "advice-return"].forEach(visitPath);
+    setNode("notice", `Initial: ${steps.get("cybersecurity-initial").status}; final: ${steps.get("utility-impact-final").status}`,
+      processed === 2 ? "done" : "partial");
+    if (completed("cybersecurity-initial")) visitPath("initial");
+    if (completed("utility-impact-final")) visitPath("update");
+    setNode("human", "No acknowledgement or human approval requested by this test", "skipped");
+    setNode("normal", "Not the selected HMI scenario", "skipped");
+    setNode("gap", historical.outcome === "insufficient-evidence" ? "Actual missing-history verdict" : "No final verdict yet",
+      historical.outcome === "insufficient-evidence" ? "evidence-gap" : "waiting");
+    confirmDelivery.hidden = true;
+    document.getElementById("notification-heading").textContent = "Actual synthetic-test notification status";
+    document.getElementById("notifications").replaceChildren(...run.notifications.filter(item => item.operationId).map(
+      item => element("li", `${item.kind}: operation ${item.operationId}; service ${item.serviceStatus}; ` +
+        `attempts ${item.attempts}. ${item.syntheticLabelVerified ? "Labelled SYNTHETIC TEST" :
+          "Synthetic label proof unavailable"}; inbox receipt unverified.`)));
+    document.getElementById("no-notifications").hidden = run.notifications.some(item => item.operationId);
+  }
   function render(run) {
+    if (run.scenario === "hmi") { renderHmi(run); return; }
     const block = readiness(run);
     resetPaths();
     flowStatus.hidden = false;
@@ -538,7 +649,8 @@
     }
   }
   async function readRun() {
-    const response = await fetch("/api/run", {headers: {"X-Harness-Token": token}});
+    const response = await fetch(scenario.value === "hmi" ? "/api/hmi-run" : "/api/run",
+      {headers: {"X-Harness-Token": token}});
     if (!response.ok) throw new Error(`Progress read failed: HTTP ${response.status}`);
     return response.json();
   }
@@ -581,7 +693,7 @@
     render(run);
     selection();
     stopPolling();
-    if (!terminal(run) && !run.interrupted) {
+    if (run.scenario === "hmi" || !terminal(run) && !run.interrupted) {
       pollTimer = setTimeout(() => { pollTimer = null; poll(); }, 2000);
     }
   }
@@ -603,7 +715,10 @@
       follow(run);
     } catch (error) {
       if (version !== readVersion) return;
-      status.textContent = error.message + ". Submission may still be running; do not regenerate.";
+      status.textContent = error.message + (scenario.value === "hmi" ?
+        ". Saved progress is temporarily unavailable; no result is invented and no operation is replayed." :
+        ". Submission may still be running; do not regenerate.");
+      if (scenario.value === "hmi") pollTimer = setTimeout(poll, 3000);
     }
   }
   function lockSimulation(reset = false) {
@@ -691,13 +806,29 @@
     }
   });
   scenario.addEventListener("change", () => {
+    if (scenario.value === "hmi") {
+      ++readVersion;
+      stopPolling();
+      currentRun = null;
+      selection();
+      poll();
+      return;
+    }
+    if (currentRun?.scenario === "hmi") {
+      ++readVersion;
+      stopPolling();
+      currentRun = null;
+      selection();
+      poll();
+      return;
+    }
     if (simulationLocked && currentRun) {
       lockSimulation();
       render(currentRun);
     }
     selection();
   });
-  scenario.value = "normal";
+  scenario.value = hmiEnabled ? "hmi" : "normal";
   scenario.dispatchEvent(new Event("change", {bubbles: true}));
   selection();
 })();

@@ -76,6 +76,45 @@ test("simulation selection and playback cannot initiate ingestion", () => {
   assert.equal(ui.requests.length, 0);
 });
 
+test("HMI progress reads real receipts, exposes held stages and never regenerates on refresh", async () => {
+  const steps = [
+    ["generation", "Generate test data", "completed"],
+    ["ingestion", "Verify Azure ingestion", "completed"],
+    ["monitoring", "Monitoring", "completed"],
+    ["cybersecurity-initial", "Initial test email", "completed"],
+    ["coach", "Operator Coach", "completed"],
+    ["historical", "Historical", "held"],
+    ["responseCoordination", "Coordinator", "pending"],
+    ["exposureAssessment", "Exposure Assessor", "pending"],
+    ["utility-impact-final", "Final test email", "pending"]
+  ].map(([id, name, status]) => ({id, name, status, summary: id === "historical" ? "HTTP 400; attempt held" : ""}));
+  const run = {scenario: "hmi", runId: "actual-synthetic-run", caseId: "actual-case", stage: "held",
+    passed: false, observedAt: "2026-12-17T18:26:00Z", readOnly: true,
+    steps, plan: {records: []}, ingestion: {queryable: 5, complete: true},
+    notifications: [{kind: "cybersecurity-initial", operationId: "actual-operation",
+      serviceStatus: "Succeeded", attempts: 1, syntheticLabelVerified: true}], calls: []};
+  const ui = harness([run, run]);
+  ui.node("scenario").value = "hmi";
+  await ui.node("show-result").click();
+  assert.equal(ui.requests[0].url, "/api/hmi-run");
+  assert.equal(ui.requests[0].options.method, undefined);
+  assert.match(ui.node("historical").label.textContent, /held/);
+  assert.match(ui.node("advisory").label.textContent, /Coordinator: pending/);
+  assert.match(ui.node("finding").textContent, /HTTP 400/);
+  assert.match(ui.node("actual-readable-panel").textContent, /Five synthetic audit inputs/);
+  assert.match(ui.node("timeline").textContent, /Historical: held\. HTTP 400/);
+  assert.doesNotMatch(ui.node("timeline").textContent, /Operator Coach: completed\. Native stage is not completed/);
+  assert.match(ui.node("notice-count").textContent, /1\/2; inbox unverified/);
+  assert.equal(ui.node("confirm-delivery").hidden, true);
+  assert.equal(ui.node("no-notifications").hidden, true);
+  assert.equal(ui.node("generate").disabled, true);
+  await ui.node("generate").click();
+  await ui.node("show-result").click();
+  assert.equal(ui.requests.length, 2);
+  assert.ok(ui.requests.every(request => request.options.method === undefined));
+  assert.equal(ui.timers.length, 1);
+});
+
 test("explicit generation submits once and renders the actual result, not a simulated case", async () => {
   const ui = harness([
     null,

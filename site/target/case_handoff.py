@@ -83,6 +83,13 @@ def canonical_guid(value):
     return value
 
 
+def canonical_evidence_id(value):
+    """Collector UUID or Azure Monitor diagnostic SHA-256; not authorization."""
+    if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value):
+        return value
+    return canonical_guid(value)
+
+
 def bounded_text(value, limit):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise ValueError("Nonempty bounded case title/summary required")

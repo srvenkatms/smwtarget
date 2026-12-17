@@ -162,7 +162,7 @@ class Runs:
             self.update("failed", error=details, passed=False)
 
 
-def page(token, allow_workflow_test=False):
+def page(token, allow_workflow_test=False, hmi_receipts_enabled=False):
     source = (ROOT / "docs" / "simulations" / "data-decision-simulation.html").read_text(encoding="utf-8")
     # Only the external harness adds write-capable controls. Canonical/deployed simulation stays offline.
     source = "\n".join(line for line in source.splitlines()
@@ -186,6 +186,7 @@ def page(token, allow_workflow_test=False):
         '<button id="show-result" type="button">Show test result</button>'
         f'<input id="harness-token" type="hidden" value="{token}">'
         f'<input id="workflow-test-enabled" type="hidden" value="{str(allow_workflow_test).lower()}">'
+        f'<input id="hmi-receipts-enabled" type="hidden" value="{str(hmi_receipts_enabled).lower()}">'
     )
     source = source.replace('<button id="step">', addition + '<button id="step">', 1)
     panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual accelerator test</h2>'
@@ -204,6 +205,8 @@ def page(token, allow_workflow_test=False):
     source = source.replace('</select>', '<option value="concern"' +
                             ('' if allow_workflow_test else ' disabled') +
                             '>Low chlorine: real case and one test email</option></select>', 1)
+    if hmi_receipts_enabled:
+        source = source.replace('</select>', '<option value="hmi">Repeated failed HMI logins: actual synthetic test progress</option></select>', 1)
     source = re.sub(
         r"<footer>.*?</footer>",
         "<footer>Two separate modes: Play simulation runs the browser-only illustration. "
@@ -215,12 +218,14 @@ def page(token, allow_workflow_test=False):
         "Background workers remain off. Generation does not run later historical/advisory stages; an explicitly attached "
         "verified existing-case continuation reports those actual calls separately. Human review requires native signed-in "
         "administration. No equipment control or automatic resolution is performed. "
+        "When configured, Repeated failed HMI logins is a separate read-only view of its actual synthetic-run receipts: "
+        "generation, ingestion, five agent stages and two test-email states. Viewing it never generates or replays operations. "
         "An administrator-only loopback harness is not a production application endpoint.</footer>",
         source, flags=re.S)
     return source.replace("</body>", '<script src="/harness.js"></script></body>')
 
 
-def create_app(runs, origin):
+def create_app(runs, origin, *, hmi_receipts=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1024
     token = secrets.token_urlsafe(32)
@@ -241,7 +246,7 @@ def create_app(runs, origin):
 
     @app.after_request
     def headers(response):
-        html = page(token, allow_workflow_test)
+        html = page(token, allow_workflow_test, hmi_receipts is not None)
         import base64
         hashes = {
             tag: " ".join("'sha256-" + base64.b64encode(hashlib.sha256(block.encode()).digest()).decode() + "'"
@@ -259,15 +264,25 @@ def create_app(runs, origin):
 
     @app.get("/")
     def index():
-        return page(token, allow_workflow_test)
+        return page(token, allow_workflow_test, hmi_receipts is not None)
 
     @app.get("/harness.js")
     def javascript():
-        return app.response_class(Path(__file__).with_name("harness.js").read_text(), mimetype="text/javascript")
+        return app.response_class(Path(__file__).with_name("harness.js").read_text(encoding="utf-8"), mimetype="text/javascript")
 
     @app.get("/api/run")
     def status():
         return jsonify(runs.read())
+
+    @app.get("/api/hmi-run")
+    def hmi_status():
+        if hmi_receipts is None:
+            abort(404)
+        try:
+            return jsonify(hmi_receipts.read())
+        except (ValueError, KeyError, OSError) as error:
+            LOG.warning("HMI receipt read failed: %s", type(error).__name__)
+            return jsonify({"error": str(error)[:500]}), 409
 
     @app.post("/api/run")
     def generate():

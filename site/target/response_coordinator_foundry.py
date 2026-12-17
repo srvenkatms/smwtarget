@@ -1,7 +1,7 @@
 """A separate pinned Coordinator prompt agent; proposed briefs, never actions."""
 import json
 
-from .case_handoff import canonical_guid, unique_fields
+from .case_handoff import canonical_evidence_id, canonical_guid, unique_fields
 from .evidence import UTILITY, invalid_constant
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from .utility_config import configuration_digest, encoded, fields, integer, text
@@ -46,7 +46,7 @@ def validate_packet(packet):
             or any(not isinstance(item, str) for item in ids) or len(ids) != len(set(ids))):
         raise ValueError("Coordinator requires bounded actual source citations; no invented evidence")
     for item in ids:
-        canonical_guid(item)
+        canonical_evidence_id(item)
     if len(encoded(packet).encode()) > 32_000:
         raise ValueError("Coordinator input exceeds its budget; no truncation")
 

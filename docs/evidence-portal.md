@@ -123,6 +123,34 @@ existing lab workspace; those records incur normal ingestion/retention costs
 and remain subject to the workspace's retention policy. No automatic purge is
 performed.
 
+**Receipt-backed failed-HMI-login progress:** optionally pass one or more
+`--hmi-receipts .local\<named-hmi-run>` arguments to observe explicitly selected
+synthetic HMI runs. Each path must be a named directory directly inside this
+worktree's ignored `.local` directory. The latest actually submitted run is
+selected; a prepared but unsubmitted directory does not replace the previous
+run. The run's five distinct synthetic audit IDs and matched ingestion receipt
+must agree before ingestion can appear complete.
+
+This mode defaults to **Repeated failed HMI logins: actual synthetic test
+progress** and reads saved receipts automatically. The diagram, readable
+summary, execution timeline and raw inspector show generation, ingestion,
+Monitoring, initial test email, Coach, Historical, Coordinator, Exposure and
+final test email separately. A completed agent stage requires both its saved
+native result and the actual completed provider response ID. An HTTP rejection
+is a held request, not a completed model invocation. Missing history and
+unexecuted downstream stages remain explicit. This HMI path uses
+application-prepared history, not an agent-initiated IQ tool call.
+
+The HMI Generate control is deliberately disabled and labelled **HMI data
+already generated - observing only**. **Refresh actual HMI progress** and
+automatic refresh perform only authenticated loopback reads; they cannot
+generate a batch, restart equipment, invoke a model, send/retry mail or record
+recipient acknowledgement. They follow separately authorized administrator
+operations as their receipts arrive. ACS `Succeeded` means service processing,
+not inbox delivery or reading. This observer is separate from the mutation-
+capable Normal/health-only/explicitly armed low-chlorine generator and never
+replaces those runs' receipts.
+
 The additional **Low chlorine: real case and one test email** scenario is
 disabled by default. Launching with `--allow-workflow-test` explicitly arms this
 mutation-capable path; it is not permission to enable background workers or
@@ -2458,7 +2486,44 @@ Admission binds both Historical pins; changing the gap pin suppresses that
 task. Completed results record the version actually invoked. Complete-history
 requests retain the original version and no request sends a `text` override.
 No validator, evidence bound, missing-history flag or no-replay guard is relaxed.
-Deployment and corrected five-agent acceptance are still pending.
+The entire [exact-source `0941556` workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50127803551)
+succeeded. Its authentic image export and disconnected constrained listener
+were verified before private publication and app-only Bicep deployment as
+`ca-swutgt-evidence--0000049`, digest
+`sha256:1b76c8bda4959c6b12ca8a2a5730036eaeef4136747209cf1e3652c8da88f00f`.
+The actual separate gap-only Historical definition is version 2, SHA-256
+`ca74b277c67d2831c3f2147747a24c36c1b434ecdee964dd4b4418816a3742f9`.
+Only its explicit runtime pin and the image changed; identity, ingress, other
+settings and globally disabled workers/email were preserved.
+
+A separately recorded five-row synthetic run
+`81ffc970-75b2-4232-adee-8c329e8f2bc8`, case
+`ccca0453-4ca6-5a8d-aa2a-80cb3aa026cf`, completed actual Monitoring 4, Coach 2
+and Historical 2. Historical response
+`resp_0c3b4563e7ccb16e016b243333474087d19f8873f5db632db6` was provider-completed
+and natively validated as `insufficient-evidence`; all seven missing-history
+and continuity gaps were preserved. Its pinned request contains no `text`
+override. This verifies the HTTP 400 correction, not five-agent completion.
+Initial test-email operation `588ad563-3b04-585c-9693-4e9433f604e1` returned
+ACS `Succeeded` on its second status poll at `19:17:33Z`, send attempt 1.
+Individual inbox delivery or reading is not established.
+
+Both automatic advisory admissions subsequently stopped **before provider
+calls**, retaining `unavailable / ValueError`. Read-only native tracebacks
+identified their UUID-only citation validation: the exact Historical evidence
+also includes eight real owned VPN diagnostic IDs, represented by 64-character
+lowercase SHA-256 values rather than collector UUIDs. Focused integration
+reproduction fails for both normalized firewall and VPN records without the
+correction. The source fix admits these two canonical evidence-ID forms only;
+case/workspace IDs and process/health bracketing remain UUID-only, and model
+citations still must belong to the exact source packet. Unknown, malformed,
+duplicate and out-of-scope citations are not permitted.
+
+That further runtime correction is not yet deployed at this checkpoint.
+The existing held admissions are preserved and ordinary ticks cannot replay
+them. Coordinator/Exposure completion and the final email remain unverified;
+no final email was sent for this held case. The receipt-backed HMI simulation
+view shows those actual states, not simulated success.
 
 ##### Case-based Operator Coach
 
