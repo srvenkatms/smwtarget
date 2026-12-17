@@ -233,16 +233,28 @@ and Historical 2 (`insufficient-evidence`); the initial test email returned ACS
 validators incorrectly required UUIDs for Azure network diagnostic SHA-256
 record IDs. The source correction preserves both canonical identifier forms,
 exact source bindings, citation membership and UUID-only case/workspace and
-process-bracketing checks. Deployment of that further correction and five-agent
-acceptance are pending; the final email has not been sent. Earlier held attempts
-are not reset or replayed.
+process-bracketing checks. That correction is deployed as revision 50/source
+`53a46c3`. A new synthetic-input Azure run, case
+`a3d35caf-064c-503d-b3dd-647f05ee4eff`, completed actual Monitoring, Coach,
+Historical (`insufficient-evidence`), Coordinator (`needs-evidence`) and Exposure
+(`reviewed-gaps`). Both labelled test emails returned ACS `Succeeded`, each
+with one send attempt. This establishes service processing, not individual
+inbox receipt; existing ACS delivery diagnostics are not configured and the
+bounded delivery metric query had no data. Revision 51 restores expired,
+paused normal-backend readback of that completed case, without new model calls
+or record changes. Global workers/email remain disabled; all six managed VMs
+and the site firewall remain parked. Earlier held attempts are not reset or
+replayed. This is synthetic-input cloud-workflow acceptance, not actual HMI
+login, human procedure execution or plant-safety acceptance.
 
 The local simulation harness also has an explicitly configured, receipt-backed
 **Repeated failed HMI logins** view. It shows actual synthetic generation,
 verified Azure ingestion, each agent and both test-email states in the diagram,
 timeline and result inspector. Its HMI Generate control is disabled because
 the selected batch is already generated; refresh never replays uploads, models
-or mail and never requests recipient acknowledgement.
+or mail and never requests recipient acknowledgement. The latest run shows
+all nine actual checkpoints completed and both emails processed, with inbox
+receipt explicitly unverified.
 See [harness modes and boundaries](docs/evidence-portal.md#separate-accelerator-test-harness).
 
 **Earlier agent deployment (2026-12-13):** private application revision

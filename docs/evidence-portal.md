@@ -2519,11 +2519,71 @@ case/workspace IDs and process/health bracketing remain UUID-only, and model
 citations still must belong to the exact source packet. Unknown, malformed,
 duplicate and out-of-scope citations are not permitted.
 
-That further runtime correction is not yet deployed at this checkpoint.
 The existing held admissions are preserved and ordinary ticks cannot replay
-them. Coordinator/Exposure completion and the final email remain unverified;
-no final email was sent for this held case. The receipt-backed HMI simulation
-view shows those actual states, not simulated success.
+them. No final email was sent for this held case. The receipt-backed HMI
+simulation view retains its actual held states; the separate completed run
+below does not rewrite it.
+
+##### Completed synthetic-input Azure acceptance (December 17)
+
+The citation correction was committed as
+`53a46c3dd83775b16cfb04232b85bd08807cc433`. All four jobs in its
+[exact-source workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50137218273)
+succeeded. The authentic export and disconnected constrained listener were
+verified before private publication and guarded, app-only Bicep deployment as
+`ca-swutgt-evidence--0000050`, image
+`sha256:6c75aabb0ec382363ea47e9b9ebeeba370e591b297fa758175ef23a62d520f58`.
+Every environment value, managed identity and ingress configuration was
+preserved. No agent definition, role assignment or service was added.
+
+Fresh run `e3da30c4-a47d-4368-a9a9-0acc0a570412`, case
+`a3d35caf-064c-503d-b3dd-647f05ee4eff`, task
+`d3f0e67c-3dd5-5791-a930-84b029f2da63`, used five synthetic failed-sign-in
+audit records, generated between `19:32:56.863425Z` and
+`19:33:36.863425Z`. Azure ingestion and exact source payloads were independently
+verified before actual production-class inference. There were exactly five
+provider calls, each completed, natively validated and durably saved:
+
+| Actual agent/version | Validated outcome | Actual provider response |
+|---|---|---|
+| Monitoring 4 | `potential-concern`, low | `resp_0cf558d2f4c5b4f1016b243a364dec87d1ba8ab7acba6834dc` |
+| Operator Coach 2 | `guidance` | `resp_0f4bfccc2b6192b1016b243a7c60c487d18ea82504584c9c05` |
+| Historical 2 | `insufficient-evidence` | `resp_0e269eb30d7a4ed1016b243b055cf487d1b33c6b2cc335f469` |
+| Coordinator 2 | `needs-evidence` | `resp_065b8548b1fed599016b243b42454887d1933d6ec9fc461f46` |
+| Exposure Assessor 2 | `reviewed-gaps` | `resp_09a36602790fc692016b243b6a89a487d1bc5086a23e2ca850` |
+
+Historical retained all seven actual missing-history/continuity gaps. Its
+valid insufficient-evidence outcome did not prevent Coordinator or Exposure
+from running; their completed results do not clear compromise, plant impact
+or safety. The previous failure and focused normalized firewall/VPN regression
+tests establish the citation-format correction; this new run does not claim
+every possible network citation was selected by the model.
+
+Both outgoing messages carried the actual `[SYNTHETIC TEST]` label. Initial
+operation `4d2624f7-72f8-5909-afe0-104110979a63` and final operation
+`a2e9614e-7331-5313-add3-d782efd7ed4e` each used exactly one send attempt and
+returned ACS `Succeeded`, independently read at `19:45:34Z`. This proves
+service processing, not individual mailbox delivery or reading. The bounded
+ACS delivery-metric query through `19:51:12Z` returned no timeseries; a
+read-only management check found no existing ACS diagnostic settings.
+No recipient acknowledgement was requested or awaited.
+
+After completion, guarded revision `ca-swutgt-evidence--0000051` selected
+only the expired `19:32:54.863425Z`-`19:33:51.863425Z` saved-results window.
+At `19:48:56Z`, the ordinary backend independently reread the same completed
+case and both successful operations, with no model calls and no native record
+changes. Global workers and notification sending remain disabled. The
+independent final management read confirmed all six managed VMs deallocated
+and the owned site firewall successfully unallocated; no site was started.
+
+The simulation UI independently displayed all nine receipt-backed steps as
+completed, five validated agents and `2/2; inbox unverified`. Generation stays
+disabled and refresh remains read-only. Saved input/provider-response hashes,
+immutable agent pins, actual labelled transport receipts, normal paused
+readback and parking evidence passed the final saved-evidence verifier.
+This acceptance covers synthetic audit inputs through the real Azure cloud
+workflow only. It does not establish actual HMI authentication collection,
+human execution/approval, physical plant safety or native Defender routing.
 
 ##### Case-based Operator Coach
 
