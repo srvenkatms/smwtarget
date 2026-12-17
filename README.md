@@ -257,6 +257,16 @@ all nine actual checkpoints completed and both emails processed, with inbox
 receipt explicitly unverified.
 See [harness modes and boundaries](docs/evidence-portal.md#separate-accelerator-test-harness).
 
+The full-context HMI fixture additionally generates 31 complete plant register
+snapshots and 31 HMI collection-health records at 30-second sampling intervals.
+Its five failed logins span five minutes, with five minutes of plant history
+before and after: 67 explicitly synthetic records over exactly 15 minutes.
+It reuses the plant process model and reviewed operating limits; audit cursors
+track the generated failures. The observer requires actual Historical coverage
+of all three source families, not merely a generated fixture, before showing
+the plant-context assessment as completed. This does not start the site or
+turn synthetic readings into actual PLC observations.
+
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
 Coordinator, Operator Coach and historical-impact definitions were reconciled

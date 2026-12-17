@@ -20,6 +20,102 @@ def normal_operation(run_id, end, policy):
     return fixture("normal", run_id, end, policy)
 
 
+def hmi_failed_logins_with_plant(run_id, end, policy):
+    """Five synthetic failures with fifteen minutes of sampled plant/health history."""
+    from target.plant import step
+
+    template = json.loads(normal_operation(run_id, end, policy)["records"][0]["Payload"])
+    namespace = uuid.UUID(run_id)
+    start = end - timedelta(minutes=15)
+    activity_start = start + timedelta(minutes=5)
+    audit_times = [activity_start + timedelta(seconds=index * 75) for index in range(5)]
+    records = []
+
+    def append(kind, index, at, payload):
+        records.append({
+            "TimeGenerated": at.isoformat(), "ObservedAt": at.isoformat(),
+            "EventId": str(uuid.uuid5(namespace, f"hmi-plant:{kind}:{index}")),
+            "UtilityId": UTILITY, "Source": "plant" if kind == "process" else "hmi",
+            "Kind": kind, "Payload": json.dumps(payload, allow_nan=False, sort_keys=True),
+            "Simulation": True, "SchemaVersion": "1",
+        })
+
+    for index, at in enumerate(audit_times):
+        append("hmi-audit", index, at, _failed_login_payload(run_id, index))
+    level, chlorine, pump = 50.0, 1.0, 1
+    for second in range(901):
+        if level >= template["PumpHighSetpoint"]:
+            pump = 0
+        elif level <= template["PumpLowSetpoint"]:
+            pump = 1
+        if second % 30 == 0:
+            at = start + timedelta(seconds=second)
+            payload = {**template, "TankLevelPct": round(level, 2), "ClResidual": round(chlorine, 2),
+                       "PumpState": pump}
+            for asset in policy["assets"]:
+                for limit in asset["limits"]:
+                    if not limit["minimum"] <= payload[limit["tag"]] <= limit["maximum"]:
+                        raise ValueError("Synthetic baseline exceeds an approved plant limit")
+            append("process", second // 30, at, payload)
+            append("hmi-health", second // 30, at,
+                   {"auditCursor": sum(instant <= at for instant in audit_times)})
+        level, chlorine, _ = step(level, chlorine, {"PumpState": pump, "DoseRate": template["DoseRate"]})
+    records.sort(key=lambda row: (row["ObservedAt"], row["Kind"]))
+    return {"runId": run_id, "scenario": "hmi", "synthetic": True,
+            "utilityId": UTILITY, "stream": STREAM, "records": records,
+            "plantContext": validate_hmi_plant_records(records, run_id)}
+
+
+def _failed_login_payload(run_id, index):
+    namespace = uuid.UUID(run_id)
+    return {"actor": "", "session": "", "path": "/login", "method": "POST", "result": 401,
+            "source": "synthetic-test-" + run_id,
+            "requestId": str(uuid.uuid5(namespace, f"hmi-plant:request:{index}")),
+            "action": {"attemptedUser": "synthetic-hmi-" + run_id}}
+
+
+def validate_hmi_plant_records(records, run_id):
+    """Reject partial, relabelled or temporally inconsistent plant-context fixtures."""
+    from target.evidence import METRICS
+
+    namespace = uuid.UUID(run_id)
+    if str(namespace) != run_id or len(records) != 67:
+        raise ValueError("One canonical HMI run with 67 synthetic records is required")
+    families = {kind: sorted((row for row in records if row["Kind"] == kind),
+                             key=lambda row: row["ObservedAt"])
+                for kind in ("process", "hmi-health", "hmi-audit")}
+    if [len(families[kind]) for kind in families] != [31, 31, 5]:
+        raise ValueError("Exactly 31 plant, 31 health and five failed-login records are required")
+    start = datetime.fromisoformat(families["process"][0]["ObservedAt"])
+    if start.utcoffset() != timedelta(0):
+        raise ValueError("Synthetic history must use explicit UTC timestamps")
+    audit_times = [start + timedelta(seconds=300 + index * 75) for index in range(5)]
+    for kind, rows in families.items():
+        for index, row in enumerate(rows):
+            at = audit_times[index] if kind == "hmi-audit" else start + timedelta(seconds=index * 30)
+            if (set(row) != FIELDS or row["Simulation"] is not True or row["SchemaVersion"] != "1"
+                    or row["UtilityId"] != UTILITY
+                    or row["Source"] != ("plant" if kind == "process" else "hmi")
+                    or row["TimeGenerated"] != at.isoformat() or row["ObservedAt"] != at.isoformat()
+                    or row["EventId"] != str(uuid.uuid5(namespace, f"hmi-plant:{kind}:{index}"))):
+                raise ValueError("Synthetic HMI/plant envelope, identity or cadence differs")
+            payload = json.loads(row["Payload"])
+            if kind == "process":
+                if (set(payload) != set(METRICS)
+                        or any(type(value) not in (int, float) or not math.isfinite(value)
+                               or not METRICS[tag][1] <= value <= METRICS[tag][2]
+                               or tag in ("PumpOverride", "PumpState", "Mode") and value not in (0, 1)
+                               for tag, value in payload.items())):
+                    raise ValueError("Complete finite plant register snapshots are required")
+            elif payload != ({"auditCursor": sum(instant <= at for instant in audit_times)}
+                             if kind == "hmi-health" else _failed_login_payload(run_id, index)):
+                raise ValueError("Synthetic audit or collection-health continuity differs")
+    return {"windowStart": start.isoformat(), "windowEnd": (start + timedelta(minutes=15)).isoformat(),
+            "activityStart": audit_times[0].isoformat(), "activityEnd": audit_times[-1].isoformat(),
+            "durationSeconds": 900, "sampleCadenceSeconds": 30,
+            "processRecords": 31, "healthRecords": 31, "auditRecords": 5}
+
+
 def fixture(scenario, run_id, end, policy):
     """Generate only the bounded source families required by an admitted test."""
     if scenario not in EXPECTED_OUTCOMES:

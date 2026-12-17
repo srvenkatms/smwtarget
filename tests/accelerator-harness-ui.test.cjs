@@ -113,6 +113,11 @@ test("HMI progress reads real receipts, exposes held stages and never regenerate
   assert.equal(ui.requests.length, 2);
   assert.ok(ui.requests.every(request => request.options.method === undefined));
   assert.equal(ui.timers.length, 1);
+  run.plantContext = {processRecords: 31, healthRecords: 31, durationSeconds: 900};
+  const plant = harness([run]);
+  plant.node("scenario").value = "hmi";
+  await plant.node("show-result").click();
+  assert.match(plant.node("actual-readable-panel").textContent, /31 plant snapshots and 31 health records across 15 minutes/);
 });
 
 test("explicit generation submits once and renders the actual result, not a simulated case", async () => {

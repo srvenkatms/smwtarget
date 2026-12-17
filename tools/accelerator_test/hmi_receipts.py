@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import uuid
 
+from .scenarios import STREAM, UTILITY, validate_hmi_plant_records
+
 ROOT = Path(__file__).resolve().parents[2]
 OPERATIONS = re.compile(r"[0-9]+-(admit|monitor|initial-notice|coach|historical-ready|historical|advice|final-notice|poll|read|public-readback)\.json")
 ROLES = (
@@ -48,20 +50,27 @@ class HmiReceipts:
         run_id = request["runId"]
         if (str(uuid.UUID(run_id)) != run_id or submitted["runId"] != run_id or seed["runId"] != run_id
                 or request.get("syntheticData") is not True
-                or request.get("actualHmiRequestsAuthorized") is not False
-                or len(seed["records"]) != 5
-                or any(row["Simulation"] is not True or row["Source"] != "hmi"
-                       or row["Kind"] != "hmi-audit" for row in seed["records"])):
+                or request.get("actualHmiRequestsAuthorized") is not False):
             raise ValueError("Only the explicitly synthetic five-record HMI run is admitted")
+        plant_context = None
+        if "plantContext" in seed:
+            plant_context = validate_hmi_plant_records(seed["records"], run_id)
+            if plant_context != seed["plantContext"]:
+                raise ValueError("Synthetic plant-context manifest differs from its source records")
+        elif (len(seed["records"]) != 5
+              or any(row["Simulation"] is not True or row["Source"] != "hmi"
+                     or row["Kind"] != "hmi-audit" for row in seed["records"])):
+            raise ValueError("Only five synthetic HMI failures or their complete plant-context fixture is admitted")
         ids = {row["EventId"] for row in seed["records"]}
-        if len(ids) != 5:
-            raise ValueError("Five distinct generated HMI audit IDs are required")
+        expected = 67 if plant_context else 5
+        if len(ids) != expected:
+            raise ValueError("Distinct generated HMI/plant evidence IDs are required")
         verified_path = directory / "seed-verified.json"
         verified = load(verified_path) if verified_path.exists() else None
         if verified and (set(verified["eventIds"]) != ids or verified["runId"] != run_id
-                         or verified["recordsQueryable"] != 5 or verified["actualHmiRequests"] != 0):
+                         or verified["recordsQueryable"] != expected or verified["actualHmiRequests"] != 0):
             raise ValueError("Synthetic ingestion receipt does not match the submitted batch")
-        latest, calls, wire, events, proofs = {}, {}, {}, [], []
+        latest, calls, wire, events, proofs, historical = {}, {}, {}, [], [], None
         for path in sorted(directory.iterdir()):
             if not OPERATIONS.fullmatch(path.name):
                 continue
@@ -77,6 +86,8 @@ class HmiReceipts:
                 raise ValueError("HMI receipt belongs to a different case")
             if case:
                 latest = value
+            if "historicalReadiness" in value:
+                historical = value["historicalReadiness"]
             events.append({"stage": value["operation"], "at": value["observedAt"]})
             for call in value.get("calls", []):
                 role = call["role"]
@@ -93,9 +104,11 @@ class HmiReceipts:
         case, task = latest.get("case") or {}, latest.get("task") or {}
         steps = [
             {"id": "generation", "name": "Generate test data", "status": "completed",
-             "summary": "Five synthetic HMI audit rows; zero actual login requests or equipment actions."},
+             "summary": ("Five failed-login audit rows, 31 plant snapshots and 31 health records across 15 minutes; "
+                         "zero actual login requests or equipment actions." if plant_context else
+                         "Five synthetic HMI audit rows; zero actual login requests or equipment actions.")},
             {"id": "ingestion", "name": "Verify Azure ingestion", "status": "completed" if verified else "pending",
-             "summary": "Five exact event IDs independently queryable." if verified else "Upload submitted; verification pending."},
+             "summary": f"{expected} exact event IDs independently queryable." if verified else "Upload submitted; verification pending."},
         ]
         for role, name, key in ROLES:
             state = case.get(key, {}) if role == "monitoring" else task if key is None else task.get(key, {})
@@ -104,15 +117,32 @@ class HmiReceipts:
             complete = (state.get("status") == "completed" and call.get("responseStatus") == "completed"
                         and isinstance(result.get("outcome"), str) and bool(result["outcome"])
                         and bool(re.fullmatch(r"resp_[a-f0-9]+", call.get("responseId") or "")))
+            coverage_verified = True
+            if role == "historical" and plant_context:
+                coverage = {item["family"]: item for item in (historical or {}).get("coverage", [])}
+                coverage_verified = bool(
+                    historical and not historical["gaps"]
+                    and all(coverage.get(family, {}).get("count") == count
+                            and coverage[family].get("truncated") is False
+                            for family, count in (("process", 31), ("health", 31), ("audit", 5))))
+                complete = complete and coverage_verified
             held = state.get("status") in (
                 "unknown", "failed", "stale", "held", "blocked", "unavailable", "context-unavailable", "capacity-held",
-                "daily-assessment-cap-reached", "daily-limit-reached")
+                "daily-assessment-cap-reached", "daily-limit-reached") or (
+                    state.get("status") == "completed" and not coverage_verified)
             steps.append({"id": role, "name": name,
                           "status": "completed" if complete else "held" if held else "pending",
                           "outcome": result.get("outcome") if complete else None,
                           "summary": result.get("summary") or "Validated native result persisted."
                                      if complete else state.get("error") or state.get("status") or "Not completed",
                           "agentVersion": call.get("agentVersion"), "responseId": call.get("responseId")})
+            if role == "historical" and plant_context:
+                if complete:
+                    steps[-1]["summary"] = (
+                        "Historical verified 31 plant snapshots, 31 health records and five audit records "
+                        "across the full 15-minute window. " + steps[-1]["summary"])
+                elif held and not coverage_verified:
+                    steps[-1]["summary"] = "Complete before/during/after plant-context coverage was not verified."
             activity_end = (case.get("sourceFinding") or {}).get("activityEnd")
             if role == "historical" and steps[-1]["status"] == "pending" and activity_end:
                 ready_at = (datetime.fromisoformat(activity_end) + timedelta(minutes=5)).isoformat()
@@ -154,8 +184,10 @@ class HmiReceipts:
         return {"runId": run_id, "scenario": "hmi", "mode": "actual-test", "passed": passed,
                 "stage": "completed" if passed else "held" if any(step["status"] == "held" for step in steps) else "running",
                 "observedAt": latest.get("observedAt", submitted["submittedAt"]), "caseId": case.get("id"),
-                "plan": {"records": seed["records"]}, "ingestion": {"expected": 5, "queryable": 5 if verified else 0,
-                                                                   "complete": bool(verified)},
+                "plan": {"records": seed["records"], "utilityId": UTILITY, "stream": STREAM},
+                "plantContext": plant_context, "historicalCoverage": historical,
+                "ingestion": {"expected": expected, "queryable": expected if verified else 0,
+                              "complete": bool(verified)},
                 "steps": steps, "calls": list(calls.values()), "notifications": notices,
                 "procedure": latest.get("procedure"),
                 "events": events, "receiptFiles": proofs, "readOnly": True,

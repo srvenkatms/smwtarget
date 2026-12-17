@@ -11,11 +11,13 @@ from azure.core.pipeline.transport import HttpResponse, HttpTransport
 from azure.monitor.ingestion import LogsIngestionClient
 
 from target.collector import event
-from target.evidence import normalize
+from target.evidence import normalize, utc
 from target.plant import step
 from test_evidence import WORKSPACE
 from test_utility_configuration import configuration
-from tools.accelerator_test.scenarios import fixture, normal_operation, validate_records, UTILITY
+from tools.accelerator_test.scenarios import (
+    fixture, hmi_failed_logins_with_plant, normal_operation, validate_hmi_plant_records, validate_records, UTILITY,
+)
 from tools.accelerator_test.installed_probe import execute_existing_followup, execute_workflow, outcome_expectation, verify_evidence, workflow_readiness
 from tools.accelerator_test.server import Runs, create_app
 from tools.accelerator_test import server
@@ -23,6 +25,91 @@ from tools.accelerator_test.cloud import Cloud as AzureCloud, FOLLOWUP_CASE
 
 NOW = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
+
+
+def test_hmi_plant_fixture_reaches_real_historical_contract_with_complete_fifteen_minute_coverage():
+    from target.cyber_impact_contract import historical_packet
+    from test_failed_signins import setup
+    impact, source, review, _ = setup()
+    policy = review.configuration(2)
+    plan = hmi_failed_logins_with_plant(RUN, impact.clock() - timedelta(seconds=30), policy)
+    assert validate_hmi_plant_records(plan["records"], RUN) == plan["plantContext"]
+    for family in source.records:
+        source.records[family] = []
+    for row in plan["records"]:
+        record = normalize([row["EventId"], row["ObservedAt"], impact.clock().isoformat(),
+                            row["Source"], row["Kind"], row["Payload"], ""], WORKSPACE, impact.clock())
+        family = {"process": "process", "hmi-health": "health", "hmi-audit": "audit"}[row["Kind"]]
+        source.records[family].append(record)
+    left = utc(plan["plantContext"]["activityStart"]) - timedelta(seconds=1)
+    right = utc(plan["plantContext"]["activityEnd"]) + timedelta(seconds=1)
+    impact.failed_signins.admit(left.isoformat(), right.isoformat())
+    impact.failed_signins.enqueue_assessments()
+    task, = impact.store.read(UTILITY)["tasks"].values()
+    request = historical_packet(impact._current(task), review.context.read_followup_context(UTILITY, 2),
+                                source, impact.clock())
+    assert not request["gaps"]
+    assert (utc(request["windows"]["after"][1]) - utc(request["windows"]["before"][0])).total_seconds() == 900
+    assert {item["family"]: item["count"] for item in request["coverage"] if item["family"] in (
+        "process", "audit", "health")} == {"process": 31, "audit": 5, "health": 31}
+    for phase in ("before", "during", "after"):
+        first, last = map(utc, request["windows"][phase])
+        assert any(first <= utc(item["observedAt"]) <= last for item in request["observations"])
+    assert len({item["eventId"] for item in request["observations"]}) == 31
+
+
+@pytest.mark.parametrize("damage", ["missing-process", "missing-health", "cursor", "timestamp", "nonsynthetic"])
+def test_hmi_plant_fixture_rejects_missing_or_misrepresented_context(damage):
+    policy = configuration(UTILITY)
+    plan = hmi_failed_logins_with_plant(RUN, NOW, policy)
+    kind = "hmi-health" if damage in ("missing-health", "cursor") else "process"
+    record = next(row for row in plan["records"] if row["Kind"] == kind)
+    if damage.startswith("missing"):
+        plan["records"].remove(record)
+    elif damage == "cursor":
+        record["Payload"] = '{"auditCursor":100}'
+    elif damage == "timestamp":
+        record["ObservedAt"] = NOW.isoformat()
+    else:
+        record["Simulation"] = False
+    with pytest.raises(ValueError):
+        validate_hmi_plant_records(plan["records"], RUN)
+
+
+def test_hmi_receipt_requires_actual_historical_plant_coverage_not_only_a_generated_fixture(tmp_path):
+    from tools.accelerator_test.hmi_receipts import HmiReceipts
+    directory = tmp_path / ".local" / "hmi-plant-test"
+    directory.mkdir(parents=True)
+    plan = hmi_failed_logins_with_plant(RUN, NOW, configuration(UTILITY))
+    case_id = str(uuid.uuid4())
+    readiness = {"gaps": [], "coverage": [
+        {"family": family, "count": count, "truncated": False}
+        for family, count in (("process", 31), ("health", 31), ("audit", 5))]}
+    values = {
+        "request": {"runId": RUN, "caseId": case_id, "syntheticData": True, "actualHmiRequestsAuthorized": False},
+        "seed-intent": plan,
+        "seed-submitted": {"runId": RUN, "submittedAt": NOW.isoformat()},
+        "seed-verified": {"runId": RUN, "recordsQueryable": 67, "actualHmiRequests": 0,
+                          "eventIds": [row["EventId"] for row in plan["records"]]},
+        "100-historical": {"ok": True, "value": {
+            "operation": "historical", "observedAt": NOW.isoformat(), "unrelatedRecordsUnchanged": True,
+            "case": {"id": case_id}, "task": {"status": "completed", "result": {
+                "outcome": "no-impact-observed-in-available-evidence", "summary": "Fixture-only result"}},
+            "historicalReadiness": readiness, "calls": [{"role": "historical", "agentVersion": "1",
+                "responseStatus": "completed", "responseId": "resp_" + "b" * 32}]}}
+    }
+    for name, value in values.items():
+        (directory / (name + ".json")).write_text(json.dumps(value))
+    reader = HmiReceipts([directory], root=tmp_path)
+    result = reader.read()
+    assert result["ingestion"] == {"expected": 67, "queryable": 67, "complete": True}
+    assert result["plantContext"]["durationSeconds"] == 900
+    step = next(item for item in result["steps"] if item["id"] == "historical")
+    assert step["status"] == "completed" and "31 plant snapshots" in step["summary"]
+    readiness["coverage"][1]["count"] = 0
+    (directory / "100-historical.json").write_text(json.dumps(values["100-historical"]))
+    held = next(item for item in reader.read()["steps"] if item["id"] == "historical")
+    assert held["status"] == "held" and "not verified" in held["summary"]
 
 
 def test_existing_case_probe_has_a_separate_arm_and_cannot_machine_submit_review(monkeypatch):

@@ -2585,6 +2585,20 @@ This acceptance covers synthetic audit inputs through the real Azure cloud
 workflow only. It does not establish actual HMI authentication collection,
 human execution/approval, physical plant safety or native Defender routing.
 
+The audit-only run above has no generated plant readings and
+therefore is not plant-context acceptance. The full-context fixture
+`hmi_failed_logins_with_plant` corrects that test-data omission: 31 complete
+plant snapshots and 31 cursor-consistent HMI health rows sampled every 30
+seconds, plus five failed logins spanning five minutes. Five minutes before
+and after the login activity make exactly 15 minutes. All 67 records retain
+the existing collector schema and explicit simulation marker. Plant values
+reuse the process model with automatic pump hysteresis and are checked
+against the selected reviewed configuration's limits. Synthetic historical
+timestamps and late ingestion remain visible; neither live collection nor
+real OpenPLC execution is claimed. The observer rejects partial fixtures and
+does not mark Historical completed without its actual non-truncated
+31-process/31-health/5-audit coverage and a gap-free production history gate.
+
 ##### Case-based Operator Coach
 
 ###### Approved procedure management

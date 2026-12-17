@@ -429,15 +429,21 @@
     status.textContent = `Saved actual run ${run.runId}; case ${run.caseId || "not admitted yet"}. ` +
       `Last native read: ${utc(run.observedAt)}. Auto-refresh reads receipts only; it never repeats a model, upload or email.`;
     details.textContent = JSON.stringify(run, null, 2);
+    const inputDescription = run.plantContext ?
+      `Five synthetic failed-login audit inputs, ${run.plantContext.processRecords} plant snapshots and ` +
+      `${run.plantContext.healthRecords} health records across 15 minutes. ` :
+      "Five synthetic audit inputs. ";
     readable.replaceChildren(element("p",
-      "Five synthetic audit inputs, real Azure ingestion and actual pinned agents. No HMI login requests or equipment actions. " +
+      inputDescription + "Real Azure ingestion and actual pinned agents. No HMI login requests or equipment actions. " +
       "This view observes the administrator's bounded run; the data is already generated, not generated again by refresh."),
     table(["Step", "Actual saved state", "Evidence"], run.steps.map(step => [
       step.name, step.status + (step.outcome ? `: ${step.outcome}` : ""),
       `${step.summary || ""}${step.agentVersion ? ` Agent version: ${step.agentVersion}.` : ""}` +
         `${step.responseId ? ` Response: ${step.responseId}.` : ""}`])));
     renderInspector(run);
-    document.querySelector(".badge").textContent = "ACTUAL HMI TEST / SYNTHETIC AUDIT INPUT / READ-ONLY PROGRESS";
+    document.querySelector(".badge").textContent = run.plantContext ?
+      "ACTUAL HMI TEST / SYNTHETIC PLANT + AUDIT INPUTS / READ-ONLY PROGRESS" :
+      "ACTUAL HMI TEST / SYNTHETIC AUDIT INPUT / READ-ONLY PROGRESS";
     document.getElementById("record-count").textContent = run.ingestion.queryable;
     document.getElementById("case-count").textContent = run.caseId ? "1" : "0";
     document.getElementById("tool-count").textContent = "0 agent-initiated";
