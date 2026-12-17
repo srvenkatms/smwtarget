@@ -26,7 +26,7 @@ class CyberImpactRuntime:
                 or set(configuration) - expected - {
                     "failedSignInConfigurationVersion", "failedSignInWindow", "failedSignInAssessmentMode",
                     "operatorCoachEnabled", "operatorCoachAgentVersion", "agenticFollowup",
-                    "reviewIncompleteHistory", "savedResultsReadback"}
+                    "reviewIncompleteHistory", "incompleteHistoryAgentVersion", "savedResultsReadback"}
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["notificationsEnabled"]) is not bool
                 or configuration["recipient"] != RECIPIENT
@@ -59,9 +59,15 @@ class CyberImpactRuntime:
                 or readback and (not selected_version or assessment_mode != "pinned-foundry-agent")):
             raise ValueError("Saved-result readback requires explicit published policy and pinned agent configuration")
         review_incomplete = configuration.get("reviewIncompleteHistory", False)
+        incomplete_version = configuration.get("incompleteHistoryAgentVersion", "")
         if (type(review_incomplete) is not bool
                 or review_incomplete and not (automatic and automatic.get("enabled") is True)):
             raise ValueError("Incomplete-history review requires explicitly bounded automatic follow-up")
+        if (not isinstance(incomplete_version, str)
+                or incomplete_version and (not re.fullmatch(r"[1-9][0-9]{0,8}", incomplete_version)
+                                           or incomplete_version == configuration["agentVersion"])
+                or review_incomplete and not incomplete_version):
+            raise ValueError("Incomplete-history review requires its own immutable gap-only agent version")
         if automatic is not None:
             fields(automatic, "enabled coordinatorAgentVersion exposureAgentVersion dailyLimit activationWindow")
             integer(automatic["dailyLimit"], 1, 128)
@@ -91,7 +97,8 @@ class CyberImpactRuntime:
         if self.enabled or readback:
             if configuration["agentVersion"] or not selected_version:
                 assessor = CyberImpactAssessor(configuration["agentEndpoint"], credential,
-                                               agent_version=configuration["agentVersion"], workspace=review.workspace)
+                                               agent_version=configuration["agentVersion"], workspace=review.workspace,
+                                               incomplete_history_agent_version=incomplete_version)
         if self.enabled:
             if configuration["notificationsEnabled"]:
                 sender = AcsEmailSender(configuration["emailEndpoint"], credential,

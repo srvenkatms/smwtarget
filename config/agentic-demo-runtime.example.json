@@ -11,6 +11,7 @@
   "operatorCoachEnabled": false,
   "operatorCoachAgentVersion": "",
   "reviewIncompleteHistory": false,
+  "incompleteHistoryAgentVersion": "",
   "savedResultsReadback": false,
   "agenticFollowup": {
     "enabled": false,

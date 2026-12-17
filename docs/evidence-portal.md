@@ -2423,8 +2423,42 @@ definition or permission changed. Installed source hashes and normal paused
 readback of both actual cases were verified at `17:18:47Z` and `17:19:29Z`,
 with no model calls, native-record changes or new notification. This verifies
 deployment and retained history, not acceptance of the new schema by a live
-inference call. No post-fix live inference or third source exercise ran, and
-there is no successful all-five-agent rerun or final email to claim.
+inference call. At that verification time no post-fix inference had run.
+
+###### December 17 synthetic-input rerun
+
+The user clarified that the rerun should use synthetic data, not actual HMI
+activity. The initially resumed source window was cancelled before a failed
+login, case admission, model call or notification. Its guarded lifecycle and
+independent watchdog confirmed parking at `18:16:45Z`; the six site VMs were
+checked deallocated before synthetic ingestion, and the owned firewall was
+independently read as `Succeeded` with no IP configurations.
+
+Exactly five generated `Simulation: true` HMI audit rows were ingested through
+the existing private DCR. Their IDs, source, kind, timestamps, payloads and
+actual workspace provenance were independently matched before case admission.
+No actual HMI request, equipment action, synthetic native-security finding or
+human approval was performed. Actual model requests carry an explicit synthetic
+notice; outgoing mail is prefixed `[SYNTHETIC TEST]`.
+
+Case `8299daf0-ad73-5720-b05f-b8d55ae59415` completed actual Monitoring 4
+(`potential-concern`) and Coach 2 (`guidance`). The initial ACS operation
+`43642e2e-c21b-5c49-9681-9c8b9be84f74` returned `Succeeded`, attempt 1.
+Historical's request returned HTTP 400 / `invalid_payload`, request ID
+`5e29cc62-435f-4a64-93ed-ff7eba16cc2f`; no completed Historical response exists.
+The native attempt remains `unknown / AssessmentUnavailable`. Coordinator,
+Exposure and final mail were not run for that held case.
+
+The request-level `text.format` override is incompatible with pinned-agent
+invocation. The correction moves the insufficient-only schema into a separate
+immutable version of `target-cyber-impact`, reconciled declaratively with
+`incompleteHistoryOnly=true`. Runtime configuration requires its explicit
+`incompleteHistoryAgentVersion` pin before enabling incomplete review.
+Admission binds both Historical pins; changing the gap pin suppresses that
+task. Completed results record the version actually invoked. Complete-history
+requests retain the original version and no request sends a `text` override.
+No validator, evidence bound, missing-history flag or no-replay guard is relaxed.
+Deployment and corrected five-agent acceptance are still pending.
 
 ##### Case-based Operator Coach
 

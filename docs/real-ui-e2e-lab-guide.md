@@ -47,8 +47,8 @@ attempt was reset, replayed or replaced by a fabricated successful assessment.
 The response-contract hardening is deployed in revision 48/source `c27cc16`.
 It permits only `insufficient-evidence` when an explicit incomplete-history
 review is requested. Installed source and normal paused backend history were
-verified, without inference or writes; no post-fix live inference or successful
-five-agent rerun is claimed.
+verified, without inference or writes. A later synthetic-input check is recorded
+separately below; it does not change either retained actual-HMI result.
 
 ACS delivery metrics report one `Delivered / Success` event in each initial
 notification's bounded interval. These are aggregate provider SMTP metrics,
@@ -61,6 +61,23 @@ the site at `16:59:39Z`; its independent watchdog confirmed parking at
 `16:59:53Z`. Global workers and notification sending remain disabled.
 Human UI acceptance, findings approval and procedure execution remain unperformed.
 See the [detailed evidence record](evidence-portal.md#december-17-unattended-actual-hmi-test).
+
+## Separately requested synthetic-input test
+
+The user subsequently requested synthetic data rather than another actual-HMI
+exercise. The resumed site was parked without submitting failed logins.
+Five labelled generated audit rows, not real HMI requests, produced new case
+`8299daf0-ad73-5720-b05f-b8d55ae59415`. Actual Monitoring and Coach completed;
+one `[SYNTHETIC TEST]` initial email was processed by ACS. Historical returned
+HTTP 400 because of an unsupported request-level format override. That attempt
+is held, not replayed; Coordinator, Exposure and final mail did not run.
+
+The fix uses an independently pinned immutable gap-only Historical version
+instead of overriding a pinned agent's response format. Corrected deployment
+and a new synthetic acceptance run remain pending. See the
+[synthetic evidence record](evidence-portal.md#december-17-synthetic-input-rerun).
+Synthetic inputs with real model/notification calls still do not constitute
+manual-human UI acceptance, an actual intrusion or a plant-safety assessment.
 
 ## How to use this guide
 

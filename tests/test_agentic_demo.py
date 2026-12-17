@@ -75,7 +75,10 @@ def runtime(monkeypatch, *, missing=False, limit=4, failure=None, during=None, r
     container = impact.store.container
     container.document_id = "cyber-impact"
     monkeypatch.setattr(module, "PrivateWorkflowContainer", lambda *args, **kwargs: container)
-    monkeypatch.setattr(module, "CyberImpactAssessor", lambda *args, **kwargs: impact_model)
+    def historical_model(*args, **kwargs):
+        impact_model.incomplete_history_agent_version = kwargs["incomplete_history_agent_version"]
+        return impact_model
+    monkeypatch.setattr(module, "CyberImpactAssessor", historical_model)
     monkeypatch.setattr(module, "OperatorCoachAssessor", lambda *args, **kwargs: coach)
     monkeypatch.setattr("target.response_coordinator_foundry.ResponseCoordinatorAssessor",
                         lambda *args, **kwargs: coordinator)
@@ -84,6 +87,8 @@ def runtime(monkeypatch, *, missing=False, limit=4, failure=None, during=None, r
     settings = configuration()
     settings["agenticFollowup"]["dailyLimit"] = limit
     settings["reviewIncompleteHistory"] = review_incomplete
+    if review_incomplete:
+        settings["incompleteHistoryAgentVersion"] = "2"
     result = CyberImpactRuntime(settings, "fixture", None, review, evidence,
                                monitoring_assessor=impact.monitoring_assessor, clock=lambda: NOW)
     return result, calls, impact_calls, monitoring_calls, sent, native, procedure
@@ -91,6 +96,7 @@ def runtime(monkeypatch, *, missing=False, limit=4, failure=None, during=None, r
 
 def test_complete_agentic_pipeline_uses_real_classes_and_no_human_attestation(monkeypatch):
     rt, calls, impact_calls, monitoring_calls, sent, native, procedure = runtime(monkeypatch)
+    rt.workflow.assessor.incomplete_history_agent_version = "2"
     assert rt.thread is None
     rt.workflow.store.container.conflicts = 1
     result = rt.tick_once()
@@ -99,6 +105,7 @@ def test_complete_agentic_pipeline_uses_real_classes_and_no_human_attestation(mo
     assert calls == ["target-operator-coach", "target-response-coordinator", "target-exposure-assessor"]
     assert len(impact_calls) == len(monitoring_calls) == 1
     assert "text" not in impact_calls[0]
+    assert impact_calls[0]["agent_reference"]["version"] == "4"
     assert [item["kind"] for item in sent] == ["cybersecurity-initial", "utility-impact-final"]
     case = rt.workflow.failed_signins.status()["cases"][0]
     assert case["responseCoordination"]["result"]["followUpMinutes"] == 15
@@ -278,7 +285,8 @@ def test_window_end_during_monitoring_prevents_later_inference_and_sends(monkeyp
 
 @pytest.mark.parametrize("damage", [
     "disabled", "deterministic", "coach", "version", "window", "fixed-window",
-    "unbounded-incomplete-review", "invalid-readback",
+    "unbounded-incomplete-review", "invalid-readback", "missing-gap-version", "invalid-gap-version",
+    "same-gap-version",
 ])
 def test_automatic_runtime_rejects_incomplete_configuration_before_any_cloud_call(monkeypatch, damage):
     value = configuration()
@@ -298,6 +306,12 @@ def test_automatic_runtime_rejects_incomplete_configuration_before_any_cloud_cal
         value["reviewIncompleteHistory"] = True
     elif damage == "invalid-readback":
         value["savedResultsReadback"] = "true"
+    elif damage in ("missing-gap-version", "invalid-gap-version", "same-gap-version"):
+        value["reviewIncompleteHistory"] = True
+        if damage == "invalid-gap-version":
+            value["incompleteHistoryAgentVersion"] = "latest"
+        elif damage == "same-gap-version":
+            value["incompleteHistoryAgentVersion"] = value["agentVersion"]
     else:
         value["failedSignInWindow"] = {
             "start": (NOW - timedelta(minutes=10)).isoformat(), "end": NOW.isoformat()}
@@ -331,18 +345,35 @@ def test_explicit_incomplete_review_calls_every_agent_but_preserves_missing_hist
     assert calls == ["target-operator-coach", "target-response-coordinator", "target-exposure-assessor"]
     assert historical["outcome"] == "insufficient-evidence"
     assert historical["assessmentMethod"] == "pinned-foundry-agent-incomplete-history-review"
+    assert historical["agentVersion"] == "2"
     assert "process-during-no-actual-observation" in historical["gaps"]
     assert json.loads(impact_calls[0]["input"][0]["content"])["gaps"] == historical["gaps"]
-    response_format = impact_calls[0]["text"]["format"]
-    assert response_format["type"] == "json_schema" and response_format["strict"] is True
-    schema = response_format["schema"]
-    assert schema["properties"]["outcome"]["enum"] == ["insufficient-evidence"]
-    assert set(schema["required"]) == set(schema["properties"]) == {
-        "outcome", "severity", "summary", "evidenceIds"}
-    assert schema["additionalProperties"] is False
+    assert impact_calls[0]["agent_reference"] == {
+        "type": "agent_reference", "name": "target-cyber-impact", "version": "2"}
+    assert "text" not in impact_calls[0]
     assert [entry["kind"] for entry in sent] == ["cybersecurity-initial", "utility-impact-final"]
     rt.tick_once()
     assert len(impact_calls) == 1 and len(calls) == 3 and len(sent) == 2
+
+
+def test_missing_gap_only_pin_fails_before_the_paid_historical_request(monkeypatch):
+    rt, _, impact_calls, *_ = runtime(monkeypatch, missing=True, review_incomplete=True)
+    rt.workflow.assessor.incomplete_history_agent_version = ""
+    assert rt.tick_once()["status"] == "unknown"
+    assert not impact_calls
+
+
+def test_changed_gap_only_pin_cannot_execute_an_already_admitted_task(monkeypatch):
+    rt, _, impact_calls, *_ = runtime(monkeypatch, missing=True, review_incomplete=True)
+    flow = rt.workflow.failed_signins
+    flow.admit((NOW - timedelta(minutes=10)).isoformat(), NOW.isoformat())
+    flow.monitor()
+    flow.enqueue_assessments()
+    task, = rt.workflow.store.read(UTILITY)["tasks"].values()
+    assert task["incompleteHistoryAgentVersion"] == "2"
+    rt.workflow.assessor.incomplete_history_agent_version = "3"
+    assert rt.workflow.tick()["status"] != "completed"
+    assert not impact_calls
 
 
 @pytest.mark.parametrize("outcome", [

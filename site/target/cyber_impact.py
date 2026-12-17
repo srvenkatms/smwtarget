@@ -227,6 +227,9 @@ class CyberImpact:
             self._current(task)
             review_incomplete = bool(request["gaps"] and agentic_followup
                                      and self.review_incomplete_history)
+            if (review_incomplete and task.get("incompleteHistoryAgentVersion")
+                    != self.assessor.incomplete_history_agent_version):
+                raise CyberReviewDenied("Gap-only agent pin differs from the admitted historical task")
             if request["gaps"] and not review_incomplete:
                 result = {"outcome": "insufficient-evidence", "severity": "low", "evidenceIds": [],
                           "summary": "Historical assessment is insufficient: " + "; ".join(request["gaps"])}
@@ -273,7 +276,10 @@ class CyberImpact:
                                result={**result, "retrievedAt": request["retrievedAt"],
                                        "assessmentMethod": method,
                                        "agentName": "target-cyber-impact" if used_agent else None,
-                                       "agentVersion": getattr(self.assessor, "agent_version", None) if used_agent else None,
+                                       "agentVersion": (self.assessor.incomplete_history_agent_version
+                                                        if review_incomplete else
+                                                        getattr(self.assessor, "agent_version", None))
+                                                       if used_agent else None,
                                        "windows": request["windows"], "coverage": request["coverage"],
                                        "gaps": request["gaps"], "limitations": LIMITATIONS,
                                        "binding": request["binding"],

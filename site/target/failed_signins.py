@@ -264,6 +264,8 @@ class FailedSignInFlow:
                         raise CyberReviewDenied("Pinned signal and follow-up agents are both required")
                     followup.update(agentVersion=owner.assessor.agent_version,
                                     followupContextSha256=configuration_digest(joined))
+                    if owner.review_incomplete_history:
+                        followup["incompleteHistoryAgentVersion"] = owner.assessor.incomplete_history_agent_version
                 binding = {key: value for key, value in offer.items() if key not in ("utilityId", "assets")}
                 packet = {"activityStart": case["sourceFinding"]["activityStart"],
                           "activityEnd": case["sourceFinding"]["activityEnd"],
@@ -328,6 +330,8 @@ class FailedSignInFlow:
                 raise CyberReviewDenied("Follow-up context/procedures cannot be revalidated") from error
             if (owner.failed_signin_assessment_mode != "pinned-foundry-agent"
                     or owner.assessor is None or owner.assessor.agent_version != task["agentVersion"]
+                    or "incompleteHistoryAgentVersion" in task
+                    and owner.assessor.incomplete_history_agent_version != task["incompleteHistoryAgentVersion"]
                     or context_hash != task["followupContextSha256"]):
                 raise CyberReviewDenied("Pinned follow-up agent or reviewed context/procedures changed")
         return {"caseId": case["id"], "reportVersion": None, "packet": deepcopy(packet),

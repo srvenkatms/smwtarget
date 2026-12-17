@@ -1,6 +1,7 @@
 """Separate immutable cyber-impact prompt agent; no scheduled-monitoring schema reuse."""
 import json
 import logging
+import re
 
 from .case_handoff import unique_fields
 from .cyber_impact_contract import validate_result
@@ -13,6 +14,16 @@ LOG = logging.getLogger(__name__)
 
 
 class CyberImpactAssessor(FoundryAssessor):
+    def __init__(self, endpoint, credential, *, agent_version, workspace,
+                 incomplete_history_agent_version=""):
+        super().__init__(endpoint, credential, agent_version=agent_version, workspace=workspace)
+        if (not isinstance(incomplete_history_agent_version, str)
+                or incomplete_history_agent_version
+                and (not re.fullmatch(r"[1-9][0-9]{0,8}", incomplete_history_agent_version)
+                     or incomplete_history_agent_version == agent_version)):
+            raise ValueError("An immutable incomplete-history agent version is required")
+        self.incomplete_history_agent_version = incomplete_history_agent_version
+
     def prepare(self, request, *, review_incomplete=False):
         if (type(review_incomplete) is not bool
                 or request["utilityId"] != UTILITY or request["binding"]["workspaceId"] != self.workspace
@@ -50,19 +61,9 @@ class CyberImpactAssessor(FoundryAssessor):
                 "input": [{"role": "user", "content": encoded(request)}],
                 "store": False, "max_output_tokens": 1600}
         if review_incomplete and request["gaps"]:
-            body["text"] = {"format": {
-                "type": "json_schema", "name": "historical_gap_review", "strict": True,
-                "schema": {
-                    "type": "object", "additionalProperties": False,
-                    "properties": {
-                        "outcome": {"type": "string", "enum": ["insufficient-evidence"]},
-                        "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
-                        "summary": {"type": "string"},
-                        "evidenceIds": {"type": "array", "items": {"type": "string"}},
-                    },
-                    "required": ["outcome", "severity", "summary", "evidenceIds"],
-                },
-            }}
+            if not self.incomplete_history_agent_version:
+                raise ValueError("Incomplete history requires a separately pinned gap-only agent version")
+            body["agent_reference"]["version"] = self.incomplete_history_agent_version
         payload = encoded(body).encode()
         if len(payload) > 180_000:
             raise AssessmentUnavailable("Historical packet exceeds the input budget; no truncation fallback")

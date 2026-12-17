@@ -221,7 +221,13 @@ an expired, paused readback window for both actual test cases. The December 17
 test did not complete all five agents. Follow-up hardening is deployed in
 revision 48/source `c27cc16`: incomplete-history requests constrain model outcomes
 to `insufficient-evidence`, without weakening validation or resetting rejected
-attempts. No post-fix live inference or successful five-agent rerun is claimed.
+attempts. A subsequent synthetic-input test completed actual Monitoring and
+Coach, but Historical returned HTTP 400: a pinned Foundry agent cannot receive
+the request-level output-format override used by that hardening. The correction
+defines a separate immutable gap-only Historical version in IaC, pins it
+explicitly for incomplete requests and leaves complete-history assessment on
+its original version. The failed attempt stays held; deployment and a new
+five-agent acceptance run are not yet claimed.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
