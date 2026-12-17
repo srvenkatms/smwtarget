@@ -256,6 +256,8 @@ retained locally, and a read-only retrieval of the exact response returned HTTP
 404 (`store:false`); response IDs/hashes and the actual IQ transcript remain.
 An explicitly authorized, audited recovery must preserve this failed attempt
 and cannot silently replace its inputs or manufacture an accepted result.
+The operator subsequently chose **Keep the case held**. No retry or further
+rollout was authorized; this decision is not a review or approval of findings.
 
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
