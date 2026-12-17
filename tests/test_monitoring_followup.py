@@ -33,6 +33,8 @@ from test_monitoring_email import ENDPOINT, SENDER, sender as email_sender
 from test_monitoring_workflow import MemoryContainer
 from test_utility_configuration import ACTOR, APPROVER, VIEWER
 
+FOUNDRY_HTTP_INVOKE = FoundryAssessor._invoke
+
 
 def configuration(case_id=followup.CASE_ID, **changes):
     return {
@@ -1871,3 +1873,60 @@ def test_concurrent_correction_authorizations_preserve_exactly_one_audit_without
         assert sorted(pool.map(lambda _: authorize(), range(2))) == ["conflict", "correction-authorized"]
     assert s.runtime.read()["followUp"]["historicalCorrection"]["heldAttempt"] == held
     assert len(s.calls) == 4 and not s.sender.calls
+
+
+def test_corrective_http_400_preserves_safe_transport_diagnostics_without_replay(setup, monkeypatch, caplog):
+    from test_monitoring_foundry import failed_transport
+    s = setup
+    held = correctable_recovery_fixture(s, monkeypatch)
+    authorize_correction(s)
+    before = s.store.read_existing(UTILITY)
+    request_id = "req_" + "a" * 32
+    client, reads, requests, closed = failed_transport(monkeypatch, status=400,
+        headers={"x-request-id": request_id},
+        body=b'{"error":{"code":"invalid_request_error","param":"PRIVATE","message":"PRIVATE provider detail"}}')
+    monkeypatch.setattr(s.models["historical"], "_fixture_invoke",
+                        lambda payload: FOUNDRY_HTTP_INVOKE(client, payload))
+    with pytest.raises(followup.FollowupUnavailable, match="HTTP 400"):
+        run(s)
+    document = s.store.read_existing(UTILITY)
+    follow = document["followUps"][s.follow_id]
+    stage = follow["stages"]["historical"]
+    call = stage["modelCallTrace"][-1]
+    assert call["httpFailure"] == {
+        "httpStatus": 400, "errorCode": "invalid_request_error",
+        "requestId": request_id, "diagnosticStatus": "captured"}
+    assert call["status"] == "held-unknown" and call["responseId"] is None
+    assert stage["actualModelCalls"] == len(stage["modelCallTrace"]) == 3
+    assert len(stage["toolTrace"]) == 1 and set(follow["stages"]) == {"historical"}
+    assert follow["historicalCorrection"]["heldAttempt"] == held
+    assert follow["historicalCorrection"]["execution"]["status"] == "held-without-retry"
+    assert stage["untrustedRejectedResponse"] == held["stages"]["historical"]["untrustedRejectedResponse"]
+    assert document["assessmentDays"] == before["assessmentDays"]
+    assert document["cases"] == before["cases"] and document["notifications"] == before["notifications"]
+    assert reads == [4097] and len(requests) == 1 and closed == [True]
+    assert "PRIVATE" not in followup.encoded(document) + caplog.text
+    view = s.runtime.read()
+    assert not any(view["capabilities"][key] for key in ("canRun", "canNotify", "canReview"))
+    for action in (run, authorize_correction, authorize_recovery):
+        with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+            action(s)
+    assert s.store.read_existing(UTILITY) == document and len(requests) == 1 and not s.sender.calls
+
+
+def test_unrecognized_exception_metadata_is_not_persisted_as_trusted_http_diagnostics(setup, monkeypatch):
+    from target.monitoring_foundry import AssessmentUnavailable
+    s = setup
+    correctable_recovery_fixture(s, monkeypatch)
+    authorize_correction(s)
+    def fail(payload):
+        raise AssessmentUnavailable("Foundry assessment returned HTTP 400", http_status=400,
+            error_code="PRIVATE unrecognized code", request_id="PRIVATE\r\nforged",
+            diagnostic_status="PRIVATE unrecognized status")
+    monkeypatch.setattr(s.models["historical"], "_fixture_invoke", fail)
+    with pytest.raises(followup.FollowupUnavailable, match="HTTP 400"):
+        run(s)
+    document = s.store.read_existing(UTILITY)
+    diagnostics = document["followUps"][s.follow_id]["stages"]["historical"]["modelCallTrace"][-1]["httpFailure"]
+    assert diagnostics == {"httpStatus": 400, "errorCode": None, "requestId": None, "diagnosticStatus": None}
+    assert "PRIVATE" not in followup.encoded(document)

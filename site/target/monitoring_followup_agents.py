@@ -6,7 +6,7 @@ import re
 from .case_handoff import canonical_guid, unique_fields
 from .cyber_impact_contract import SECURITY_FAMILIES, validate_result
 from .evidence import UTILITY, invalid_constant
-from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
+from .monitoring_foundry import AssessmentUnavailable, ERROR_CODES, FoundryAssessor, REQUEST_ID
 from .monitoring_iq import MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQTool, TOOL_NAME
 from .operator_coach import OperatorCoachAssessor
 from .response_coordinator_foundry import ResponseCoordinatorAssessor
@@ -101,6 +101,18 @@ class FollowupInvocation:
             return result
         except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
             record.update(status="held-unknown", error=str(error))
+            if (isinstance(error, AssessmentUnavailable) and type(error.http_status) is int
+                    and 100 <= error.http_status <= 599):
+                record["httpFailure"] = {
+                    "httpStatus": error.http_status,
+                    "errorCode": error.error_code if isinstance(error.error_code, str)
+                    and error.error_code in ERROR_CODES else None,
+                    "requestId": error.request_id if isinstance(error.request_id, str)
+                    and REQUEST_ID.fullmatch(error.request_id) else None,
+                    "diagnosticStatus": error.diagnostic_status if error.diagnostic_status in (
+                        "captured", "no-recognized-service-code", "error-body-over-budget",
+                        "error-body-unreadable", "error-body-invalid") else None,
+                }
             raise
 
 

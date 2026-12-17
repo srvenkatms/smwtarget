@@ -301,6 +301,36 @@ the pinned agent and must pass normal validation. Neither the prior reply nor
 its input is rewritten. The three remaining role requests share the original
 six-request cap. This adds no browser route, new recovery or human approval.
 
+**Corrective-request checkpoint.** Exact source
+`af958d3fd0d3737e96a60c00a2716fce5810c641` passed full validation run
+`49974397282` and was deployed as ready revision
+`ca-swutgt-evidence--0000041`, preserving existing configuration, identity,
+ingress and disabled workers. Third-slot authorization was saved at workflow
+revision 21. Its single execution received an explicit Foundry HTTP 400;
+read-only production verification found workflow revision 24 `held-unknown`.
+The recovery has three submitted Historical requests, but only its two earlier
+response receipts, and still exactly one IQ read. No accepted Historical
+finding, downstream role invocation, assessment-ready notice or human decision
+exists. The original case and initial notification remain unchanged; both
+rejected attempts and the correction audit are retained. The actual held
+receipt is attached to the original test run. The third slot is consumed
+conservatively: an HTTP error does not permit replay, a fourth Historical
+request, a larger budget or automatic human approval.
+
+The HTTP 400's specific cause remains **undetermined**. The transport captured
+sanitized failure metadata, but the follow-up trace discarded it; there is no
+response ID for the failed third request. A source-only correction now preserves
+HTTP status, an allowlisted error code, a validated request ID and diagnostic
+status for future failures, never raw provider text. It does not change the
+corrective request, release the held attempt or refund its charge.
+Read-only checks found only network events in the Target workspace at the failure
+time. The account's existing policy-managed provider diagnostics target a
+governance workspace, whose query was denied by the current private-link scope.
+No logging, network permissions or governance configuration was changed.
+An authorized operator must obtain the existing provider error/correlation
+details for 17 December 2026, 04:29:27-04:30:00 UTC before a request-shape fix can
+be justified. The end-to-end use case remains blocked, not resolved.
+
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all
