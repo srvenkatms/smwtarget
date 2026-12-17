@@ -1663,10 +1663,18 @@ def test_one_third_slot_correction_preserves_attempts_and_completes_all_four_act
     assert len(s.calls) == 4 and not s.sender.calls
     payload = json.loads(audit["requestJson"])
     assert payload["tool_choice"] == "none"
-    assert payload["text"]["format"]["schema"]["properties"]["outcome"]["enum"] == ["insufficient-evidence"]
+    assert "text" not in payload
+    assert "Only insufficient-evidence is allowed" in payload["input"][-1]["content"]
     assert payload["input"][-2]["content"] == (
         held["stages"]["historical"]["untrustedRejectedResponse"]["response"]["output"][0]["content"][0]["text"])
     assert "unsupported causal exclusions" in payload["input"][-1]["content"]
+    for model in s.models.values():
+        invoke = model._fixture_invoke
+        def provider_contract(payload, invoke=invoke):
+            body = json.loads(payload)
+            assert "agent_reference" in body and "text" not in body
+            return invoke(payload)
+        model._fixture_invoke = provider_contract
     monkeypatch.setattr(s.iq_reader, "read", lambda *args, **kwargs: pytest.fail("No new IQ read is authorized"))
     ready = run(s)
     follow = ready["followUp"]

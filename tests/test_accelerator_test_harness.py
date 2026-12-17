@@ -28,13 +28,112 @@ RUN = "22222222-2222-4222-8222-222222222222"
 def test_existing_case_probe_has_a_separate_arm_and_cannot_machine_submit_review(monkeypatch):
     cloud = object.__new__(AzureCloud)
     cloud.allow_followup_test = False
-    for operation in ("followup-run", "followup-recover", "followup-correct", "followup-notify"):
+    for operation in ("followup-run", "followup-diagnose", "followup-recover", "followup-correct", "followup-notify"):
         with pytest.raises(ValueError, match="explicitly armed"):
             cloud.probe(operation, caseId=FOLLOWUP_CASE)
     with pytest.raises(ValueError, match="previously created"):
         cloud.probe("followup-read", caseId=str(uuid.uuid4()))
     with pytest.raises(ValueError, match="fixed production"):
         cloud.probe("followup-review", caseId=FOLLOWUP_CASE)
+
+
+def diagnostic_fixture():
+    from target.monitoring_foundry import FoundryAssessor
+    from target.utility_config import configuration_digest, encoded
+    model = object.__new__(FoundryAssessor)
+    model.host, model.path, model.agent_version = "ai-swutgt-owned.services.ai.azure.com", "/api/projects/target-monitoring", "1"
+    model.credential = SimpleNamespace(get_token=lambda scope: SimpleNamespace(token="PRIVATE_TOKEN"))
+    body = {"agent_reference": {"type": "agent_reference", "name": "target-plant-assessment", "version": "1"},
+            "store": False, "tool_choice": "none", "text": {"format": {"type": "json_schema"}},
+            "input": [{"role": "developer", "content": "PRIVATE_INPUT"}]}
+    digest = configuration_digest(body)
+    projection = {"status": "held-unknown", "followUpSha256": "a" * 64, "followUp": {
+        "historicalCorrection": {"requestJson": encoded(body), "execution": {"inputSha256": digest}},
+        "stages": {"historical": {"actualModelCalls": 3, "modelCallTrace": [{}, {}, {
+            "inputSha256": digest, "error": "Foundry assessment returned HTTP 400", "responseId": None}]}}}}
+    request = {"diagnosticId": RUN, "followUpSha256": "a" * 64,
+               "authorization": {"reference": "Actual user instruction", "reason": "Fix HTTP400 with one diagnostic request"}}
+    return SimpleNamespace(models={"historical": model}), projection, request
+
+
+@pytest.mark.parametrize("damage", ["authorization", "hash", "payload", "budget", "response", "later-stage"])
+def test_provider_diagnostic_rejects_changed_or_unbound_requests_before_network(monkeypatch, damage):
+    from tools.accelerator_test.installed_probe import diagnose_failed_historical_request
+    service, projection, request = diagnostic_fixture()
+    stage = projection["followUp"]["stages"]["historical"]
+    if damage == "authorization":
+        request["authorization"]["actorId"] = "forged"
+    elif damage == "hash":
+        request["followUpSha256"] = "b" * 64
+    elif damage == "payload":
+        projection["followUp"]["historicalCorrection"]["requestJson"] += " "
+        projection["followUp"]["historicalCorrection"]["execution"]["inputSha256"] = "b" * 64
+    elif damage == "budget":
+        stage["actualModelCalls"] = 4
+    elif damage == "response":
+        stage["modelCallTrace"][-1]["responseId"] = "unexpected"
+    else:
+        projection["followUp"]["stages"]["operatorCoach"] = {}
+    monkeypatch.setattr("http.client.HTTPSConnection", lambda *a, **k: pytest.fail("No network permitted"))
+    with pytest.raises(ValueError):
+        diagnose_failed_historical_request(service, projection, request)
+
+
+@pytest.mark.parametrize("status", [200, 400])
+def test_one_provider_diagnostic_preserves_held_state_and_never_accepts_findings(monkeypatch, status):
+    from tools.accelerator_test.installed_probe import diagnose_failed_historical_request
+    service, projection, request = diagnostic_fixture()
+    before = deepcopy(projection)
+    calls, closed = [], []
+    document = ({"id": "actual-diagnostic-response", "output": ["PRIVATE_OUTPUT"]} if status == 200 else {
+        "error": {"code": "invalid_request_error", "param": "input.role",
+                  "message": "Unsupported role 'developer'; supplied value 'PRIVATE_INPUT'."}})
+    response = json.dumps(document).encode()
+
+    class Connection:
+        def connect(self):
+            pass
+
+        def request(self, method, path, **kwargs):
+            calls.append((method, path, kwargs["body"]))
+            assert kwargs["headers"]["Authorization"] == "Bearer PRIVATE_TOKEN"
+
+        def getresponse(self):
+            return SimpleNamespace(status=status, getheader=lambda name: "req_" + "a" * 32,
+                                   read=lambda maximum: response[:maximum])
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr("http.client.HTTPSConnection", lambda *a, **k: Connection())
+    result = diagnose_failed_historical_request(service, projection, request)
+    assert projection == before and len(calls) == 1 and closed == [True]
+    assert result["submittedRequests"] == 1 and result["caseMutation"] is False
+    assert result["resultAccepted"] is False and result["httpStatus"] == status
+    assert "PRIVATE" not in json.dumps(result)
+    if status == 400:
+        assert result["parameter"] == "input.role"
+        assert "'developer'" in result["diagnosticMessage"]
+        assert "'[redacted]'" in result["diagnosticMessage"]
+    else:
+        assert result["responseId"] == "actual-diagnostic-response"
+
+
+def test_repair_diagnostic_rejects_any_change_beyond_the_proven_forbidden_parameter(monkeypatch):
+    from tools.accelerator_test.installed_probe import diagnose_failed_historical_request
+    from target.utility_config import encoded
+    service, projection, request = diagnostic_fixture()
+    request["repairOutputFormat"] = True
+    follow = projection["followUp"]
+    follow["evidencePacketJson"] = "{}"
+    follow["historicalCorrection"]["heldAttempt"] = {"stages": {"historical": {}}}
+    body = json.loads(follow["historicalCorrection"]["requestJson"])
+    del body["text"]
+    body["store"] = True
+    service.models["historical"].prepare_correction = lambda *args: encoded(body).encode()
+    monkeypatch.setattr("http.client.HTTPSConnection", lambda *a, **k: pytest.fail("No network permitted"))
+    with pytest.raises(ValueError, match="remove only"):
+        diagnose_failed_historical_request(service, projection, request)
 
 
 def test_recording_actual_followup_preserves_initial_case_email_and_confirmation(tmp_path):

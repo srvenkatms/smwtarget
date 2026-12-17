@@ -10,19 +10,13 @@ from .monitoring_foundry import AssessmentUnavailable, ERROR_CODES, FoundryAsses
 from .monitoring_iq import MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQTool, TOOL_NAME
 from .operator_coach import OperatorCoachAssessor
 from .response_coordinator_foundry import ResponseCoordinatorAssessor
-from .exposure_assessor import ExposureAssessor, FAMILIES, REASONS, coverage_gaps, coverage_outcome
+from .exposure_assessor import ExposureAssessor
 from .utility_config import configuration_digest, encoded
 
 PLANT_AGENT = "target-plant-assessment"
 PLANT_SOURCE_FAMILIES = ("process", "audit", "health", *SECURITY_FAMILIES)
 COACH_SCOPE = "operational-evidence-review-only"
 PARTIAL_REJECTION = "Partial scoped IQ can support only insufficient-evidence"
-
-
-def _format(name, properties):
-    return {"format": {"type": "json_schema", "name": name, "strict": True,
-                       "schema": {"type": "object", "properties": properties,
-                                  "required": list(properties), "additionalProperties": False}}}
 
 
 def _native_json(value):
@@ -250,11 +244,6 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                     "cyber-causation or equipment-action conclusion. Cite only original packet event UUIDs. "
                     "No additional tool call is authorized; genuine human review remains required."})}])
         body["tool_choice"] = "none"
-        body["text"] = _format("monitoring_plant_correction", {
-            "outcome": {"type": "string", "enum": ["insufficient-evidence"]},
-            "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
-            "summary": {"type": "string"},
-            "evidenceIds": {"type": "array", "items": {"type": "string", "enum": ids}}})
         payload = encoded(body).encode()
         if len(payload) > MAX_TRANSCRIPT_BYTES:
             raise AssessmentUnavailable("Correction transcript exceeds its original byte budget; no truncation")
@@ -291,18 +280,4 @@ class FollowupCoordinatorAssessor(FollowupInvocation, ResponseCoordinatorAssesso
 
 
 class FollowupExposureAssessor(FollowupInvocation, ExposureAssessor):
-    def prepare(self, packet):
-        body = json.loads(super().prepare(packet))
-        ids = {"type": "array", "items": {"type": "string", "enum": packet["evidenceIds"]}}
-        body["text"] = _format("monitoring_coverage_review", {
-            "outcome": {"type": "string", "enum": [coverage_outcome(packet, coverage_gaps(packet))]},
-            "summary": {"type": "string"}, "evidenceIds": ids,
-            "gaps": {"type": "array", "items": {
-                "type": "object", "properties": {
-                    "family": {"type": "string", "enum": list(FAMILIES)},
-                    "reason": {"type": "string", "enum": list(REASONS)}, "evidenceIds": ids},
-                "required": ["family", "reason", "evidenceIds"], "additionalProperties": False}}})
-        payload = encoded(body).encode()
-        if len(payload) > 64_000:
-            raise AssessmentUnavailable("Exposure request schema exceeds its byte budget; no truncation")
-        return payload
+    pass

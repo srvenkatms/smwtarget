@@ -154,6 +154,119 @@ def outcome_expectation(scenario, evaluation, result):
             "reason": "Compared the actual validated outcome with the generated scenario's expectation."}
 
 
+def diagnose_failed_historical_request(service, projection, request):
+    """One separately authorized provider diagnostic; never reopen or accept case findings."""
+    import http.client
+    import json
+    import re
+    import ssl
+    import uuid
+    from target.case_handoff import unique_fields
+    from target.evidence import invalid_constant
+    from target.monitoring_foundry import ERROR_CODES, FoundryAssessor, REQUEST_ID
+    from target.monitoring_iq import MAX_TRANSCRIPT_BYTES
+    from target.utility_config import configuration_digest
+
+    authorization = request.get("authorization")
+    if (str(uuid.UUID(request["diagnosticId"])) != request["diagnosticId"]
+            or not isinstance(authorization, dict) or set(authorization) != {"reference", "reason"}
+            or any(not isinstance(authorization[key], str) or not authorization[key].strip()
+                   or len(authorization[key].encode()) > limit
+                   for key, limit in (("reference", 512), ("reason", 1000)))
+            or projection["status"] != "held-unknown"
+            or projection["followUpSha256"] != request.get("followUpSha256")):
+        raise ValueError("A separate bounded diagnostic authorization and exact held record are required")
+    follow = projection["followUp"]
+    stage, correction = follow["stages"]["historical"], follow["historicalCorrection"]
+    raw = correction["requestJson"]
+    body = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+    digest = configuration_digest(body)
+    model = service.models["historical"]
+    if (not isinstance(model, FoundryAssessor) or len(raw.encode()) > MAX_TRANSCRIPT_BYTES
+            or hashlib.sha256(raw.encode()).hexdigest() != digest
+            or digest != correction["execution"]["inputSha256"]
+            or digest != stage["modelCallTrace"][-1]["inputSha256"]
+            or stage["actualModelCalls"] != 3 or len(stage["modelCallTrace"]) != 3
+            or stage["modelCallTrace"][-1]["error"] != "Foundry assessment returned HTTP 400"
+            or stage["modelCallTrace"][-1]["responseId"] is not None
+            or set(follow["stages"]) != {"historical"}
+            or body["store"] is not False or body["tool_choice"] != "none"
+            or body["agent_reference"] != {"type": "agent_reference",
+                "name": "target-plant-assessment", "version": model.agent_version}):
+        raise ValueError("Only the exact persisted failed corrective request is admitted")
+    repaired = request.get("repairOutputFormat", False)
+    if type(repaired) is not bool:
+        raise ValueError("Explicit diagnostic mode required")
+    if repaired:
+        from copy import deepcopy
+        packet = json.loads(follow["evidencePacketJson"], parse_constant=invalid_constant,
+                            object_pairs_hook=unique_fields)
+        fixed = model.prepare_correction(packet, correction["heldAttempt"]["stages"]["historical"])
+        expected = deepcopy(body)
+        del expected["text"]
+        if json.loads(fixed) != expected:
+            raise ValueError("The installed repair must remove only the proven forbidden text override")
+        raw = fixed.decode()
+        digest = configuration_digest(expected)
+    connection = http.client.HTTPSConnection(model.host, timeout=60, context=ssl.create_default_context())
+    try:
+        connection.connect()
+        token = model.credential.get_token("https://ai.azure.com/.default").token
+        connection.request("POST", model.path + "/openai/v1/responses", body=raw.encode(),
+                           headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        reply = connection.getresponse()
+        result = {"diagnosticId": request["diagnosticId"], "inputSha256": digest,
+                  "httpStatus": reply.status, "requestId": None,
+                  "caseMutation": False, "resultAccepted": False, "submittedRequests": 1,
+                  "repairOutputFormat": repaired}
+        for header in ("x-ms-request-id", "apim-request-id", "x-request-id"):
+            candidate = reply.getheader(header)
+            if isinstance(candidate, str) and REQUEST_ID.fullmatch(candidate):
+                result["requestId"] = candidate
+                break
+        response = reply.read(64001 if reply.status == 200 else 4097)
+        if len(response) > (64000 if reply.status == 200 else 4096):
+            raise RuntimeError("Provider diagnostic exceeded its response bound; do not repeat")
+        document = json.loads(response, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        if reply.status == 200:
+            result.update(responseId=document["id"], responseSha256=configuration_digest(document))
+            if repaired:
+                candidate = model._validated_response(document, packet, True)
+                result.update(candidateValidation="passed", candidateOutcome=candidate["outcome"])
+        else:
+            error = document.get("error", {})
+            message = error.get("message", "")
+            if not isinstance(message, str) or len(message) > 2000:
+                raise ValueError("Provider diagnostic message exceeds its private diagnostic bound")
+            safe = {"user", "assistant", "developer", "system", "none", "auto", "function",
+                    "json_schema", "monitoring_plant_correction", "target-plant-assessment"}
+
+            def fields(value):
+                if isinstance(value, dict):
+                    safe.update(value)
+                    for child in value.values():
+                        fields(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        fields(child)
+
+            fields(body)
+            message = re.sub(r"""(['"])(.*?)\1""",
+                             lambda match: match[0] if match[2] in safe else "'[redacted]'", message)
+            message = re.sub(r"[A-Za-z0-9_=-]{64,}|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+", "[redacted]", message)
+            parameter = error.get("param")
+            if (not isinstance(parameter, str) or len(parameter) > 160
+                    or not re.fullmatch(r"[A-Za-z0-9_.\[\]]+", parameter)
+                    or not set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", parameter)) <= safe):
+                parameter = None
+            result.update(errorCode=error.get("code") if error.get("code") in ERROR_CODES else None,
+                          parameter=parameter,
+                          diagnosticMessage=message)
+        return result
+    finally:
+        connection.close()
+
+
 def execute_existing_followup(app, store, request, installed):
     """Call the installed continuation; never replay Monitoring or impersonate a reviewer."""
     import os
@@ -196,13 +309,16 @@ def execute_existing_followup(app, store, request, installed):
         raise ValueError("Installed continuation differs from the original case")
     selected_before = followup_keys(before, projection)
     operation = request["operation"]
+    diagnostic = None
     if operation != "followup-read":
         if not selected_before and before["followUps"]:
             raise RuntimeError("The original pending follow-up is not unambiguously associated; no call submitted")
         if (projection["workflowRevision"] != request["expectedRevision"]
                 or projection["sourceSha256"] != request["sourceSha256"]):
             raise RuntimeError("Case changed after preflight; no continuation submitted")
-        if operation == "followup-run":
+        if operation == "followup-diagnose":
+            diagnostic = diagnose_failed_historical_request(service, projection, request)
+        elif operation == "followup-run":
             service.run(request["expectedRevision"], request["sourceSha256"])
         elif operation in ("followup-recover", "followup-correct"):
             authorization = request.get("authorization")
@@ -222,6 +338,8 @@ def execute_existing_followup(app, store, request, installed):
         projection = service.read()
     after = store.read_existing(UTILITY)
     after_protected = protected()
+    if diagnostic is not None and before != after:
+        raise RuntimeError("Workflow changed during the diagnostic; do not repeat or accept its response")
     followup = projection.get("followUp") or {}
     selected = selected_before | followup_keys(after, projection)
     notification_id = (followup.get("notification") or {}).get("messageId")
@@ -270,6 +388,7 @@ def execute_existing_followup(app, store, request, installed):
                       "actualModelCalls": model_calls,
                       "iqReadCount": iq_reads})
     return {"projection": projection, "calls": calls, "sourceHashes": installed,
+            **({"diagnostic": diagnostic} if diagnostic is not None else {}),
             "before": before_protected, "after": after_protected,
             "protectedRecordsUnchanged": True, "caseAndInitialRecordsUnchanged": True,
             "allContinuationAgentsInvoked": all(item["verifiedInvocation"] for item in calls),
