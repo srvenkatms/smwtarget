@@ -10,6 +10,8 @@
   "failedSignInAssessmentMode": "deterministic-configured-limits",
   "operatorCoachEnabled": false,
   "operatorCoachAgentVersion": "",
+  "reviewIncompleteHistory": false,
+  "savedResultsReadback": false,
   "agenticFollowup": {
     "enabled": false,
     "coordinatorAgentVersion": "",

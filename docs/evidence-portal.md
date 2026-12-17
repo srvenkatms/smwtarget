@@ -2246,14 +2246,29 @@ Outside the activation interval no new intake, inference or send is started.
 Existing submitted receipts may still receive their bounded read-only checks;
 no service success is relabelled as an inbox receipt.
 
-Flow: distinct failed local HMI sign-ins → initial email → pinned Monitoring
-security triage → approved-procedure Coach selection. Security-only Coach does
+Flow: distinct failed local HMI sign-ins → pinned Monitoring security triage
+and persisted case → initial email → approved-procedure Coach selection. The
+final email waits for saved Historical, Coach, Coordinator and Exposure results;
+outbox admission also checks these prerequisites independently of worker order.
+Security-only Coach does
 not wait for a plant-impact verdict and is explicitly labelled
 `local-failed-login-review-only`; its exact completed triage, context and
 procedure bindings remain mandatory. Plant assessment waits until five minutes
 after the last failed login so the requested after-window can actually exist.
 Missing observations still produce insufficient evidence, never interpolation
 or a safe-plant verdict.
+
+By default, incomplete history still completes through the deterministic
+evidence gate without a paid Historical request. A separately explicit
+`reviewIncompleteHistory: true` is available only with bounded automatic
+follow-up. It permits one reserved, pinned Historical agent to review the
+unchanged gaps, coverage, original failed-login finding and reviewed Utility IQ.
+It does not raise row/input limits, narrow queries, remove gaps or make cleared
+over-budget evidence available. Its result is labelled
+`pinned-foundry-agent-incomplete-history-review`; server validation rejects
+every impact/no-impact claim when any historical gap remains. This verifies an
+agent's insufficient-evidence review, not a complete plant-impact assessment.
+The existing daily limit, activation, lease and no-retry protections still apply.
 
 After the bounded historical task completes, separate tool-free Coordinator
 and Exposure models run automatically. Their state lives under
@@ -2278,6 +2293,13 @@ is explicit, not a fallback. Source/context/pin changes suppress stale results.
 The case screen shows advice and gaps literally, separate from human ownership,
 acknowledgement, approvals and independently verified manual follow-up.
 No model output blocks accounts, changes equipment or sends external reports.
+
+`savedResultsReadback: true` separately constructs configured, pinned result
+validators even while `enabled: false` and `notificationsEnabled: false`.
+It does not start a worker, instantiate a sender, invoke a model or extend an
+activation window. Matching saved results can remain visible after parking and
+activation expiry; changed source/context/procedure/pin bindings are still
+suppressed. Default paused settings continue to construct no model adapters.
 
 The draft lab procedure must undergo actual authorized human review, publication
 and version-pinned configuration linking before a live demo. Unit fixtures

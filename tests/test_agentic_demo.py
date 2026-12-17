@@ -34,11 +34,13 @@ def configuration():
     }
 
 
-def runtime(monkeypatch, *, missing=False, limit=4, failure=None, during=None):
+def runtime(monkeypatch, *, missing=False, limit=4, failure=None, during=None, review_incomplete=False):
     from target import cyber_impact_runtime as module
     impact, evidence, review, native = setup(missing_process=missing)
     procedure = published_followup_procedure(impact)
-    impact_model, impact_calls, monitoring_calls = followup_agent(impact)
+    impact_model, impact_calls, monitoring_calls = followup_agent(
+        impact, outcome="insufficient-evidence" if review_incomplete else
+        "no-impact-observed-in-available-evidence")
     calls, sent = [], []
     coach = OperatorCoachAssessor(ENDPOINT, None, agent_version="2", workspace=WORKSPACE)
     coordinator = ResponseCoordinatorAssessor(ENDPOINT, None, agent_version="1", workspace=WORKSPACE)
@@ -81,6 +83,7 @@ def runtime(monkeypatch, *, missing=False, limit=4, failure=None, during=None):
     monkeypatch.setattr(module, "AcsEmailSender", lambda *args, **kwargs: sender(sent))
     settings = configuration()
     settings["agenticFollowup"]["dailyLimit"] = limit
+    settings["reviewIncompleteHistory"] = review_incomplete
     result = CyberImpactRuntime(settings, "fixture", None, review, evidence,
                                monitoring_assessor=impact.monitoring_assessor, clock=lambda: NOW)
     return result, calls, impact_calls, monitoring_calls, sent, native, procedure
@@ -269,10 +272,13 @@ def test_window_end_during_monitoring_prevents_later_inference_and_sends(monkeyp
     result = rt.tick_once()
     assert result["status"] == result["operatorCoach"]["status"] == "outside-activation-window"
     assert not calls and not impact_calls and len(monitoring_calls) == 1
-    assert [entry["kind"] for entry in sent] == ["cybersecurity-initial"]
+    assert not sent
 
 
-@pytest.mark.parametrize("damage", ["disabled", "deterministic", "coach", "version", "window", "fixed-window"])
+@pytest.mark.parametrize("damage", [
+    "disabled", "deterministic", "coach", "version", "window", "fixed-window",
+    "unbounded-incomplete-review", "invalid-readback",
+])
 def test_automatic_runtime_rejects_incomplete_configuration_before_any_cloud_call(monkeypatch, damage):
     value = configuration()
     if damage == "disabled":
@@ -286,6 +292,11 @@ def test_automatic_runtime_rejects_incomplete_configuration_before_any_cloud_cal
         value["agenticFollowup"]["exposureAgentVersion"] = "latest"
     elif damage == "window":
         value["agenticFollowup"]["activationWindow"]["end"] = (NOW + timedelta(hours=3)).isoformat()
+    elif damage == "unbounded-incomplete-review":
+        value.pop("agenticFollowup")
+        value["reviewIncompleteHistory"] = True
+    elif damage == "invalid-readback":
+        value["savedResultsReadback"] = "true"
     else:
         value["failedSignInWindow"] = {
             "start": (NOW - timedelta(minutes=10)).isoformat(), "end": NOW.isoformat()}
@@ -307,3 +318,103 @@ def test_disabled_example_constructs_no_automatic_agents_or_thread(monkeypatch):
     assert rt.workflow.agentic_agents is None
     rt.start()
     assert rt.thread is None and rt.tick_once() == {"status": "disabled"}
+
+
+def test_explicit_incomplete_review_calls_every_agent_but_preserves_missing_history(monkeypatch):
+    rt, calls, impact_calls, monitoring_calls, sent, *_ = runtime(
+        monkeypatch, missing=True, review_incomplete=True)
+    result = rt.tick_once()
+    case = rt.workflow.failed_signins.status()["cases"][0]
+    historical = case["assessment"]["result"]
+    assert result["status"] == "completed" and len(impact_calls) == len(monitoring_calls) == 1
+    assert calls == ["target-operator-coach", "target-response-coordinator", "target-exposure-assessor"]
+    assert historical["outcome"] == "insufficient-evidence"
+    assert historical["assessmentMethod"] == "pinned-foundry-agent-incomplete-history-review"
+    assert "process-during-no-actual-observation" in historical["gaps"]
+    assert json.loads(impact_calls[0]["input"][0]["content"])["gaps"] == historical["gaps"]
+    assert [entry["kind"] for entry in sent] == ["cybersecurity-initial", "utility-impact-final"]
+    rt.tick_once()
+    assert len(impact_calls) == 1 and len(calls) == 3 and len(sent) == 2
+
+
+def test_incomplete_review_rejects_a_model_no_impact_claim_and_holds_final_notice(monkeypatch):
+    rt, _, impact_calls, _, sent, *_ = runtime(monkeypatch, missing=True, review_incomplete=True)
+    model = rt.workflow.assessor
+    invoke = model._invoke
+    def false_success(payload):
+        response = invoke(payload)
+        candidate = json.loads(response["output"][0]["content"][0]["text"])
+        candidate["outcome"] = "no-impact-observed-in-available-evidence"
+        response["output"][0]["content"][0]["text"] = json.dumps(candidate)
+        return response
+    model._invoke = false_success
+    assert rt.tick_once()["status"] == "unknown"
+    assert len(impact_calls) == 1
+    assert [entry["kind"] for entry in sent] == ["cybersecurity-initial"]
+    assert rt.workflow.failed_signins.status()["cases"][0]["assessment"]["result"] is None
+
+
+def test_incomplete_review_keeps_over_budget_evidence_unavailable_and_cites_only_real_trigger(monkeypatch):
+    rt, _, impact_calls, *_ = runtime(monkeypatch, review_incomplete=True)
+    for _ in range(50):
+        rt.workflow.evidence.add_security("linux")["payload"]["message"] = "x" * 4000
+    assert rt.tick_once()["status"] == "completed"
+    case = rt.workflow.failed_signins.status()["cases"][0]
+    result = case["assessment"]["result"]
+    packet = json.loads(impact_calls[0]["input"][0]["content"])
+    assert "historical-input-budget-exceeded-no-truncation-fallback" in result["gaps"]
+    assert result["outcome"] == "insufficient-evidence"
+    assert all(not packet[key] for key in ("observations", "audit", "health", "security"))
+    assert result["evidenceIds"] == [case["sourceFinding"]["records"][0]["eventId"]]
+    assert all(item["recordsRetained"] is False for item in result["coverage"])
+
+
+def test_paused_explicit_readback_keeps_saved_results_without_inference_or_sends(monkeypatch):
+    rt, calls, impact_calls, monitoring_calls, sent, *_ = runtime(monkeypatch)
+    rt.tick_once()
+    before = rt.workflow.failed_signins.status()["cases"]
+    counts = len(calls), len(impact_calls), len(monitoring_calls), len(sent)
+    settings = {**configuration(), "enabled": False, "notificationsEnabled": False,
+                "savedResultsReadback": True}
+    paused = CyberImpactRuntime(settings, "fixture", None, rt.workflow.review, rt.workflow.evidence,
+                                clock=lambda: NOW + timedelta(hours=2),
+                                monitoring_assessor=rt.workflow.monitoring_assessor)
+    paused.start()
+    assert paused.thread is None and paused.sender is None
+    assert paused.tick_once() == paused.workflow.agentic_agents.tick() == {"status": "disabled"}
+    assert paused.workflow.operator_coach.tick() == {"status": "disabled"}
+    assert paused.workflow.failed_signins.status()["cases"] == before
+    assert (len(calls), len(impact_calls), len(monitoring_calls), len(sent)) == counts
+
+
+def test_execution_revoked_during_coordinator_suppresses_result_and_never_calls_exposure(monkeypatch):
+    rt, calls, *_ = runtime(monkeypatch)
+    model = rt.workflow.agentic_agents.models["responseCoordination"]
+    invoke = model._invoke
+    def revoke(payload):
+        response = invoke(payload)
+        rt.workflow.enabled = False
+        return response
+    model._invoke = revoke
+    result = rt.tick_once()["agenticFollowup"]
+    assert result["responseCoordination"]["status"] == "stale"
+    assert result["exposureAssessment"]["status"] == "disabled"
+    assert calls == ["target-operator-coach", "target-response-coordinator"]
+
+
+def test_notification_submission_observes_saved_stage_prerequisites(monkeypatch):
+    rt, *_, sent, native, procedure = runtime(monkeypatch)
+    send = rt.sender.send_cyber
+    def checked(entry):
+        document = rt.workflow.store.read(UTILITY)
+        case = document["cases"][entry["caseId"]]
+        assert case["monitoringAssessment"]["status"] == "completed"
+        if entry["kind"] == "utility-impact-final":
+            task = document["tasks"][entry["taskId"]]
+            assert task["status"] == "completed"
+            assert all(task[key]["status"] == "completed" for key in (
+                "operatorCoaching", "responseCoordination", "exposureAssessment"))
+        return send(entry)
+    rt.sender.send_cyber = checked
+    rt.tick_once()
+    assert len(sent) == 2

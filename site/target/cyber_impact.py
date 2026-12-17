@@ -21,7 +21,8 @@ def approval_digest(handoff):
 class CyberImpact:
     def __init__(self, store, review, evidence, assessor, *, enabled=False,
                  notifications_enabled=False, clock=None,
-                 failed_signin_assessment_mode="deterministic-configured-limits"):
+                 failed_signin_assessment_mode="deterministic-configured-limits",
+                 review_incomplete_history=False):
         if store.document_id != "cyber-impact" or type(enabled) is not bool or type(notifications_enabled) is not bool:
             raise ValueError("An isolated, explicitly enabled cyber-impact runtime is required")
         if notifications_enabled and not enabled:
@@ -39,6 +40,9 @@ class CyberImpact:
         self.agentic_agents = None
         self.activation_window = None
         self.failed_signin_assessment_mode = failed_signin_assessment_mode
+        if type(review_incomplete_history) is not bool:
+            raise ValueError("Incomplete-history agent review requires an explicit boolean")
+        self.review_incomplete_history = review_incomplete_history
         self.utility = UTILITY
         selected_clock = clock or (lambda: datetime.now(timezone.utc))
         self.clock = lambda: _now(selected_clock())
@@ -54,7 +58,19 @@ class CyberImpact:
                 <= utc(finding["activityEnd"]) <= utc(self.activation_window["end"]))
 
     def notification_allowed(self, document, entry):
-        return self.case_allowed(document, entry["caseId"])
+        if not self.case_allowed(document, entry["caseId"]):
+            return False
+        case = document["cases"].get(entry["caseId"])
+        if case and case.get("sourceKind") == "hmi-failed-signins":
+            if (self.monitoring_assessor is not None
+                    and case.get("monitoringAssessment", {}).get("status") != "completed"):
+                return False
+            if entry["kind"] == "utility-impact-final" and self.agentic_agents is not None:
+                task = document["tasks"].get(entry["taskId"], {})
+                return (task.get("status") == "completed"
+                        and all(task.get(key, {}).get("status") == "completed" for key in (
+                            "operatorCoaching", "responseCoordination", "exposureAssessment")))
+        return True
 
     def work_active(self):
         if not self.enabled:
@@ -209,7 +225,9 @@ class CyberImpact:
                 raise CyberReviewDenied("Follow-up snapshot differs from its admitted context binding")
             request = historical_packet(handoff, joined, self.evidence, self.clock())
             self._current(task)
-            if request["gaps"]:
+            review_incomplete = bool(request["gaps"] and agentic_followup
+                                     and self.review_incomplete_history)
+            if request["gaps"] and not review_incomplete:
                 result = {"outcome": "insufficient-evidence", "severity": "low", "evidenceIds": [],
                           "summary": "Historical assessment is insufficient: " + "; ".join(request["gaps"])}
                 result["summary"] = result["summary"][:2000]
@@ -234,15 +252,18 @@ class CyberImpact:
                 self._current(task)
                 if not self.work_active():
                     raise CyberReviewDenied("Activation expired before historical inference")
-                result = validate_result(self.assessor.evaluate(request), request)
+                result = validate_result(
+                    self.assessor.evaluate(request, review_incomplete=True) if review_incomplete
+                    else self.assessor.evaluate(request), request)
             result = validate_result(result, request)
             guidance = (joined["operatorGuidance"] if agentic_followup else
                         self.review.context.operator_guidance(UTILITY, task["binding"]["configurationVersion"])
                         if failed_signins else None)
             self._current(task)
             finished = self.clock()
-            used_agent = not request["gaps"] and (not failed_signins or agentic_followup)
-            method = ("historical-evidence-gate-no-model" if request["gaps"] else
+            used_agent = review_incomplete or not request["gaps"] and (not failed_signins or agentic_followup)
+            method = ("pinned-foundry-agent-incomplete-history-review" if review_incomplete else
+                      "historical-evidence-gate-no-model" if request["gaps"] else
                       "pinned-foundry-agent" if used_agent else "deterministic-configured-limits")
             def commit(document):
                 current = document["tasks"][task_id]
@@ -316,6 +337,8 @@ class CyberImpact:
             def send(self, entry):
                 if not owner.work_active():
                     raise CyberReviewDenied("Activation expired before email submission")
+                if not owner.notification_allowed(owner.store.read(UTILITY), entry):
+                    raise CyberReviewDenied("Notification prerequisites changed before submission")
                 if entry["kind"] == "utility-impact-final":
                     owner._current(owner.store.read(UTILITY)["tasks"][entry["taskId"]])
                 return sender.send_cyber(entry)

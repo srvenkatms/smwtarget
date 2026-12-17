@@ -354,10 +354,13 @@ def followup_agent(impact, *, outcome="no-impact-observed-in-available-evidence"
         body = json.loads(raw)
         calls.append(body)
         request = json.loads(body["input"][0]["content"])
-        during = next(item for item in request["observations"]
-                      if request["activityStart"] <= item["observedAt"] <= request["activityEnd"])
-        ids = [request["observations"][0]["eventId"], during["eventId"],
-               request["observations"][-1]["eventId"], request["audit"][0]["eventId"]]
+        if request["gaps"]:
+            ids = [request["sourceFinding"]["records"][0]["eventId"]]
+        else:
+            during = next(item for item in request["observations"]
+                          if request["activityStart"] <= item["observedAt"] <= request["activityEnd"])
+            ids = [request["observations"][0]["eventId"], during["eventId"],
+                   request["observations"][-1]["eventId"], request["audit"][0]["eventId"]]
         ids += [item["eventId"] for item in request["security"][:1]]
         candidate = {"outcome": outcome, "severity": "low",
                      "summary": "Fixture historical association only; no current-state or causal conclusion.",
@@ -409,9 +412,10 @@ def test_opt_in_agentic_followup_binds_history_iq_and_approved_procedures_withou
         impact, outcome="observed-operational-anomaly" if anomaly else
         "no-impact-observed-in-available-evidence", during_call=after_initial)
     admit(impact)
-    impact.deliver(sender(sent))
+    assert impact.deliver(sender(sent))["status"] == "idle"
     impact.failed_signins.monitor()
     impact.failed_signins.enqueue_assessments()
+    impact.deliver(sender(sent))
     task = next(iter(impact.store.read(UTILITY)["tasks"].values()))
     assert task["assessmentMode"] == "pinned-foundry-agent" and task["agentVersion"] == "4"
     assert impact.tick()["status"] == "completed"
@@ -608,7 +612,7 @@ def test_agentic_followup_runtime_requires_explicit_mode_and_pinned_impact_agent
     assert disabled.workflow.assessor is None and disabled.tick_once()["status"] == "disabled"
 
 
-def test_monitoring_agent_receives_signal_after_initial_notification_before_plant_assessment(monkeypatch):
+def test_initial_notification_follows_monitoring_and_precedes_plant_assessment(monkeypatch):
     from target import cyber_impact_runtime as module
     impact, source, review, native_case = setup(missing_process=True)
     model, calls = monitoring_signal(impact)
@@ -616,7 +620,7 @@ def test_monitoring_agent_receives_signal_after_initial_notification_before_plan
     transport = sender(sent)
     invoke = model._invoke
     def after_initial(raw):
-        assert len(sent) == 1 and sent[0]["kind"] == "cybersecurity-initial"
+        assert not sent
         assert {call[1] for call in source.calls} == {"audit"}
         return invoke(raw)
     model._invoke = after_initial
@@ -657,7 +661,7 @@ def test_monitoring_agent_receives_signal_after_initial_notification_before_plan
     assert len(calls) == 1 and len(sent) == 2 and review.read(INCIDENT) == native_case
 
 
-def test_unknown_monitoring_call_never_retries_or_bypasses_agent_but_initial_remains_independent():
+def test_unknown_monitoring_call_never_retries_or_sends_initial_prematurely():
     impact, _, _, _ = setup()
     model, calls = monitoring_signal(impact)
     def unavailable(raw):
@@ -671,7 +675,7 @@ def test_unknown_monitoring_call_never_retries_or_bypasses_agent_but_initial_rem
         impact.failed_signins.monitor()
         impact.failed_signins.enqueue_assessments()
     case = impact.failed_signins.status()["cases"][0]
-    assert len(calls) == 1 and len(sent) == 1
+    assert len(calls) == 1 and not sent
     assert case["monitoringAssessment"]["status"] == "unknown"
     assert case["assessmentAdmission"] == "waiting-monitoring-agent"
     assert case["assessment"] is None
@@ -706,7 +710,7 @@ def test_monitoring_daily_cap_preserves_initial_and_does_not_submit_a_model_requ
     impact.failed_signins.monitor()
     impact.failed_signins.enqueue_assessments()
     case = impact.failed_signins.status()["cases"][0]
-    assert not calls and len(sent) == 1
+    assert not calls and not sent
     assert case["monitoringAssessment"]["status"] == "daily-assessment-cap-reached"
     assert case["assessment"] is None
 

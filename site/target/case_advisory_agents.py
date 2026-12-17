@@ -21,8 +21,8 @@ NAMES = {"responseCoordination": "target-response-coordinator",
 class CaseAdvisoryAgents:
     def __init__(self, impact, coordinator, exposure, *, daily_limit):
         integer(daily_limit, 1, DAILY_ASSESSMENT_LIMIT)
-        if not impact.enabled or impact.activation_window is None or coordinator is None or exposure is None:
-            raise ValueError("Automatic advice requires enabled, bounded activation and separately pinned agents")
+        if impact.activation_window is None or coordinator is None or exposure is None:
+            raise ValueError("Automatic advice requires bounded activation and separately pinned agents")
         self.impact, self.daily_limit = impact, daily_limit
         self.models = {"responseCoordination": coordinator, "exposureAssessment": exposure}
         self.sources = CoordinatorSources(impact.review, impact)
@@ -31,7 +31,7 @@ class CaseAdvisoryAgents:
         owner = self.impact
         document = owner.store.read(UTILITY)
         current = document["tasks"][task["id"]]
-        if (not owner.enabled or not owner.case_allowed(document, task["caseId"])
+        if (not owner.case_allowed(document, task["caseId"])
                 or current["status"] != "completed" or current["caseId"] != task["caseId"]
                 or configuration_digest(current["result"]) != configuration_digest(task["result"])):
             raise CyberReviewDenied("Automatic advice requires a current completed in-scope case")
@@ -96,8 +96,8 @@ class CaseAdvisoryAgents:
         results = {}
         for key, model in self.models.items():
             now = owner.clock()
-            if not utc(window["start"]) <= now < utc(window["end"]):
-                results[key] = {"status": "outside-activation-window"}
+            if not owner.work_active():
+                results[key] = {"status": "disabled" if not owner.enabled else "outside-activation-window"}
                 continue
             def expire(document):
                 for task in document["tasks"].values():
@@ -159,10 +159,11 @@ class CaseAdvisoryAgents:
                 call_at = owner.clock()
                 if (current["status"] != "running" or current["reservation"] != record["reservation"]
                         or utc(current["lease"]["until"]) <= call_at
-                        or not utc(window["start"]) <= call_at < utc(window["end"])):
+                        or not owner.work_active()):
                     raise CyberReviewDenied("Automatic model reservation or activation expired before inference")
                 result = model.evaluate(packet)
-                if configuration_digest(self._packet(task, key)) != record["inputSha256"]:
+                if (not owner.work_active()
+                        or configuration_digest(self._packet(task, key)) != record["inputSha256"]):
                     raise CyberReviewDenied("Source changed during inference")
                 status = "completed"
             except EXPECTED_FAILURES as error:

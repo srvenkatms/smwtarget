@@ -25,7 +25,8 @@ class CyberImpactRuntime:
                 or not expected <= set(configuration)
                 or set(configuration) - expected - {
                     "failedSignInConfigurationVersion", "failedSignInWindow", "failedSignInAssessmentMode",
-                    "operatorCoachEnabled", "operatorCoachAgentVersion", "agenticFollowup"}
+                    "operatorCoachEnabled", "operatorCoachAgentVersion", "agenticFollowup",
+                    "reviewIncompleteHistory", "savedResultsReadback"}
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["notificationsEnabled"]) is not bool
                 or configuration["recipient"] != RECIPIENT
@@ -53,13 +54,21 @@ class CyberImpactRuntime:
                     or not 0 < (utc(window["end"]) - utc(window["start"])).total_seconds() <= 600):
                 raise ValueError("The fixed UC-01 historical window must be explicit and at most ten minutes")
         automatic = configuration.get("agenticFollowup")
+        readback = configuration.get("savedResultsReadback", False)
+        if (type(readback) is not bool
+                or readback and (not selected_version or assessment_mode != "pinned-foundry-agent")):
+            raise ValueError("Saved-result readback requires explicit published policy and pinned agent configuration")
+        review_incomplete = configuration.get("reviewIncompleteHistory", False)
+        if (type(review_incomplete) is not bool
+                or review_incomplete and not (automatic and automatic.get("enabled") is True)):
+            raise ValueError("Incomplete-history review requires explicitly bounded automatic follow-up")
         if automatic is not None:
             fields(automatic, "enabled coordinatorAgentVersion exposureAgentVersion dailyLimit activationWindow")
             integer(automatic["dailyLimit"], 1, 128)
             if type(automatic["enabled"]) is not bool:
                 raise ValueError("Explicit automatic advisory enablement required")
             if automatic["enabled"]:
-                if (not configuration["enabled"] or not selected_version or not coach_enabled
+                if (not (configuration["enabled"] or readback) or not selected_version or not coach_enabled
                         or assessment_mode != "pinned-foundry-agent" or self.failed_signin_window is not None):
                     raise ValueError("Automatic advice requires rolling agentic UC-01 and explicitly enabled Coach")
                 for name in ("coordinatorAgentVersion", "exposureAgentVersion"):
@@ -79,19 +88,21 @@ class CyberImpactRuntime:
         store = CosmosWorkflowStore(PrivateWorkflowContainer(endpoint, credential, document_id="cyber-impact"),
                                     [UTILITY], document_id="cyber-impact")
         assessor = sender = None
-        if self.enabled:
+        if self.enabled or readback:
             if configuration["agentVersion"] or not selected_version:
                 assessor = CyberImpactAssessor(configuration["agentEndpoint"], credential,
                                                agent_version=configuration["agentVersion"], workspace=review.workspace)
+        if self.enabled:
             if configuration["notificationsEnabled"]:
                 sender = AcsEmailSender(configuration["emailEndpoint"], credential,
                                          sender_address=configuration["senderAddress"], recipient=RECIPIENT)
         self.sender = sender
         self.workflow = CyberImpact(store, review, evidence, assessor, enabled=self.enabled,
                                    notifications_enabled=configuration["notificationsEnabled"], clock=self.clock,
-                                   failed_signin_assessment_mode=assessment_mode)
+                                   failed_signin_assessment_mode=assessment_mode,
+                                   review_incomplete_history=review_incomplete)
         self.workflow.monitoring_assessor = monitoring_assessor
-        if self.enabled and coach_enabled:
+        if coach_enabled and (self.enabled or readback):
             self.workflow.operator_coach = OperatorCoach(self.workflow, OperatorCoachAssessor(
                 configuration["agentEndpoint"], credential, agent_version=coach_version,
                 workspace=review.workspace), enabled=True, signal_only=bool(automatic and automatic["enabled"]))
@@ -153,21 +164,21 @@ class CyberImpactRuntime:
                 self.workflow.store.mutate(UTILITY, lambda document: document.update(visibility={
                     "status": "uc01-admission-unavailable", "observedAt": now.isoformat(),
                     "details": [type(error).__name__]}))
-            if self.sender is not None:
-                self.workflow.deliver(self.sender)
             if self.workflow.monitoring_assessor is not None:
                 self.workflow.failed_signins.monitor()
             self.workflow.failed_signins.enqueue_assessments()
+            if self.sender is not None:
+                self.workflow.deliver(self.sender)
             if self.workflow.agentic_agents is not None and self.workflow.operator_coach is not None:
                 coaching = self.workflow.operator_coach.tick()
         result = self.workflow.tick()
-        if self.sender is not None:
-            self.workflow.deliver(self.sender)
-            self.workflow.poll(self.sender)
         if self.workflow.operator_coach is not None:
             result = {**result, "operatorCoach": coaching if coaching is not None else self.workflow.operator_coach.tick()}
         if self.workflow.agentic_agents is not None:
             result = {**result, "agenticFollowup": self.workflow.agentic_agents.tick()}
+        if self.sender is not None:
+            self.workflow.deliver(self.sender)
+            self.workflow.poll(self.sender)
         return result
 
     def _run(self):

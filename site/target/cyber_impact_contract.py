@@ -280,6 +280,7 @@ def validate_result(value, request):
     text(value["summary"], 2000)
     cited = value["evidenceIds"]
     available = {item["eventId"] for key in EVIDENCE_FAMILIES for item in request.get(key, [])}
+    available.update(item["eventId"] for item in request.get("sourceFinding", {}).get("records", []))
     if any(item not in available for item in cited):
         raise ValueError("Impact citation outside the exact historical packet")
     if value["outcome"] != "insufficient-evidence":
