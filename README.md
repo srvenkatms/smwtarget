@@ -273,8 +273,23 @@ nevertheless cited process samples only during the login activity; the native
 validator rejected that response and held the case before Coordinator,
 Exposure or final email. That attempt is preserved, not reset or replayed.
 The complete-history prompt now puts strict temporal citation selection before
-prose generation. Before/during/after validation remains unchanged; a new
-immutable definition and a distinct actual run are required for acceptance.
+prose generation. Before/during/after validation remains unchanged; the
+corrected acceptance uses a new immutable definition and a distinct actual run.
+
+**Full-context synthetic Azure acceptance (December 17, 2026):** run
+`3bbeee5d-4b58-4e23-82cf-8dad61d2bf53`, case
+`3ae29b4a-67f9-5259-92cb-2a1bd1408535`, completed all five actual agents.
+Its 67 verified rows include five rejected logins, 31 plant snapshots and 31
+health records across 15 minutes. Historical 3 cited actual before/during/after
+process IDs and returned `no-impact-observed-in-available-evidence`;
+Coordinator 2 returned `coordination-brief`, not the audit-only run's
+`needs-evidence`. Both labelled test emails were submitted once and reached
+ACS `Succeeded`; individual inbox receipt remains unverified. Normal backend
+readback succeeded on revision 53 with no worker, sender or new model calls.
+The simulation UI shows all nine receipt-backed checkpoints, including plant
+data, with compact completed-state labels. All six site VMs remained
+deallocated and the site firewall unallocated; no actual HMI login, equipment
+action, recipient acknowledgement or human approval was performed.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.

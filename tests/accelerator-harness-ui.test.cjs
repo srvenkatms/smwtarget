@@ -99,7 +99,7 @@ test("HMI progress reads real receipts, exposes held stages and never regenerate
   assert.equal(ui.requests[0].url, "/api/hmi-run");
   assert.equal(ui.requests[0].options.method, undefined);
   assert.match(ui.node("historical").label.textContent, /held/);
-  assert.match(ui.node("advisory").label.textContent, /Coordinator: pending/);
+  assert.equal(ui.node("advisory").label.textContent, "1/3 advisers completed");
   assert.match(ui.node("finding").textContent, /HTTP 400/);
   assert.match(ui.node("actual-readable-panel").textContent, /Five synthetic audit inputs/);
   assert.match(ui.node("timeline").textContent, /Historical: held\. HTTP 400/);
@@ -122,6 +122,22 @@ test("HMI progress reads real receipts, exposes held stages and never regenerate
   assert.equal(plant.node("sources").label.textContent, "5 audit + 31 plant + 31 health");
   assert.equal(plant.node("evidence").label.textContent, "67 exact Azure rows verified");
   assert.match(plant.node("expected").textContent, /before\/during\/after process citations/);
+  run.steps = run.steps.map(step => ({...step, status: "completed",
+    ...(step.id === "historical" ? {outcome: "no-impact-observed-in-available-evidence"} : {})}));
+  run.stage = "completed";
+  run.passed = true;
+  run.notifications.push({kind: "utility-impact-final", operationId: "actual-final-operation",
+    serviceStatus: "Succeeded", attempts: 1, syntheticLabelVerified: true});
+  const completed = harness([run]);
+  completed.node("scenario").value = "hmi";
+  await completed.node("show-result").click();
+  assert.equal(completed.node("historical").label.textContent, "Historical result validated");
+  assert.equal(completed.node("historical").classList.contains("done"), true);
+  assert.equal(completed.node("finding-node").label.textContent, "No impact observed in sampled data");
+  assert.equal(completed.node("advisory").label.textContent, "3/3 advisers completed");
+  assert.match(completed.node("notice-count").textContent, /2\/2; inbox unverified/);
+  assert.equal(completed.node("gap").classList.contains("skipped"), true);
+  assert.doesNotMatch(completed.node("gap").label.textContent, /No final verdict yet/);
 });
 
 test("explicit generation submits once and renders the actual result, not a simulated case", async () => {

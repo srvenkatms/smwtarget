@@ -471,7 +471,7 @@
     document.getElementById("review").hidden = true;
     document.querySelector(".hint").hidden = true;
     document.querySelector(".map-note").textContent =
-      "Receipt-backed progress. Green: validated and saved. Amber/red: pending or held, not success. " +
+      "Receipt-backed progress. Green: validated and saved, not an all-clear. Amber: concerns, gaps or pending. Red: held. " +
       "HTTP request rejection is not a completed model invocation. Refresh never submits test data.";
     ["sources", "evidence", "iq", "monitoring", "validation", "decision", "case", "historical",
       "reader", "notice", "finding-node", "saved", "advisory", "human", "normal", "gap"].forEach(
@@ -489,26 +489,34 @@
       setNode("validation", "Monitoring result validated", "done");
       setNode("decision", "Potential concern; not compromise", "partial");
     }
-    if (run.caseId) { setNode("case", `Actual case ${run.caseId}`, "done"); visitPath("case"); }
-    setNode("historical", `${historical.status}${historical.outcome ? ": " + historical.outcome : ""}`,
-      historical.status === "held" ? "error" : completed("historical") ? "evidence-gap" : "waiting");
+    if (run.caseId) { setNode("case", `Actual case ${run.caseId.slice(0, 8)}`, "done"); visitPath("case"); }
+    const historicalState = historical.status === "held" ? "error" : completed("historical") ?
+      historical.outcome === "insufficient-evidence" ? "evidence-gap" : "done" : "waiting";
+    setNode("historical", completed("historical") ? "Historical result validated" : historical.status, historicalState);
     if (completed("historical")) {
       ["historical", "response", "finding", "save"].forEach(visitPath);
-      setNode("finding-node", historical.outcome, "evidence-gap");
-      setNode("saved", "Validated Historical result persisted", "done");
+      const historicalOutcomeLabel = {
+        "no-impact-observed-in-available-evidence": "No impact observed in sampled data",
+        "observed-operational-anomaly": "Operational anomaly observed",
+        "insufficient-evidence": "Insufficient evidence"
+      }[historical.outcome] || historical.outcome;
+      setNode("finding-node", historicalOutcomeLabel, historicalState);
+      setNode("saved", "Historical result saved", "done");
     }
-    setNode("reader", "Application-prepared history; no agent tool call claimed", "partial");
-    setNode("advisory", ["coach", "responseCoordination", "exposureAssessment"].map(
-      id => `${steps.get(id).name}: ${steps.get(id).status}`).join("; "), validated === 5 ? "done" : "partial");
+    setNode("reader", "App-prepared; no agent tool calls", completed("historical") ? "done" : "partial");
+    const advisoryCompleted = ["coach", "responseCoordination", "exposureAssessment"].filter(completed).length;
+    setNode("advisory", `${advisoryCompleted}/3 advisers completed`, advisoryCompleted === 3 ? "done" : "partial");
     if (completed("responseCoordination") && completed("exposureAssessment")) ["advice", "advice-return"].forEach(visitPath);
-    setNode("notice", `Initial: ${steps.get("cybersecurity-initial").status}; final: ${steps.get("utility-impact-final").status}`,
+    setNode("notice", `Initial: ${completed("cybersecurity-initial") ? "done" : steps.get("cybersecurity-initial").status}; ` +
+      `final: ${completed("utility-impact-final") ? "done" : steps.get("utility-impact-final").status}`,
       processed === 2 ? "done" : "partial");
     if (completed("cybersecurity-initial")) visitPath("initial");
     if (completed("utility-impact-final")) visitPath("update");
-    setNode("human", "No acknowledgement or human approval requested by this test", "skipped");
+    setNode("human", "No human approval in this test", "skipped");
     setNode("normal", "Not the selected HMI scenario", "skipped");
-    setNode("gap", historical.outcome === "insufficient-evidence" ? "Actual missing-history verdict" : "No final verdict yet",
-      historical.outcome === "insufficient-evidence" ? "evidence-gap" : "waiting");
+    setNode("gap", historical.outcome === "insufficient-evidence" ? "Actual missing-history verdict" :
+      completed("historical") ? "Not the historical outcome" : "Awaiting Historical result",
+      historical.outcome === "insufficient-evidence" ? "evidence-gap" : completed("historical") ? "skipped" : "waiting");
     confirmDelivery.hidden = true;
     document.getElementById("notification-heading").textContent = "Actual synthetic-test notification status";
     document.getElementById("notifications").replaceChildren(...run.notifications.filter(item => item.operationId).map(

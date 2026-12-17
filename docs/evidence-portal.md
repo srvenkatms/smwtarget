@@ -2618,6 +2618,70 @@ a new immutable complete-history definition; preserve the separate gap-only
 version and the held attempt. Any new acceptance exercise needs distinct
 source IDs, admission and receipts.
 
+**Complete full-context acceptance, December 17, 2026.** The distinct run
+`3bbeee5d-4b58-4e23-82cf-8dad61d2bf53` created case
+`3ae29b4a-67f9-5259-92cb-2a1bd1408535` and task
+`00c269cd-1f2d-5cda-9048-500e789ecf75`. All 67 exact synthetic records were
+independently queried after ingestion. Their observation window is
+`20:36:56.944615Z` to `20:51:56.944615Z`; failed sign-ins span
+`20:41:56.944615Z` to `20:46:56.944615Z`. The actual Historical request
+contained all 31 process snapshots (93 configured-tag observations), 31 health
+rows, five audit rows and 28 real selected VPN diagnostics, without truncation
+or history gaps. Windows, Linux and firewall queries returned no selected rows,
+which is not proof of complete auditing or absence of activity.
+
+| Actual pinned agent | Validated outcome | Original provider response |
+|---|---|---|
+| Monitoring 4 | `potential-concern` | `resp_0cdbac347f88adf9016b244c9d687c87d19b0c54eaf90caf5d` |
+| Coach 2 | `guidance` | `resp_0f3c8ebbb637a51c016b244ce22a3c87d1b07163adda049e89` |
+| Historical 3 | `no-impact-observed-in-available-evidence` | `resp_06f057bc40f12704016b244da0b8e887d184f065e1b200e908` |
+| Coordinator 2 | `coordination-brief` | `resp_08feee0bc7a46661016b244de6523c87d19f3a575b3de81da8` |
+| Exposure 2 | `reviewed-gaps` | `resp_0efd0d101df866d5016b244e1d828887d1ac1065c6b65ca864` |
+
+Historical's unmodified provider output cites process ID
+`8228f3a2-3efc-5b41-a07e-d35dde0f56b9` before the activity,
+`2342e151-5a21-59c3-9d2f-96699f0cbc23` during it, and
+`4c161ba8-20ee-5c7e-bbf7-e7dbc08fca98` after it, plus supplied audit and
+security IDs. Independent replay of the pure native validator passed against
+the exact saved request; it did not rerun inference or alter citations. The
+actual labelled request was 121,068 bytes, below the unchanged 180,000-byte
+limit. Source `7de86c2` changed the declarative full-history instructions, not
+the production validator or deployed runtime modules.
+
+The immutable complete-history definition is version `3`, SHA-256
+`79c3d03f7cb4d3808e92e02d98fe509c75ed714783e49759c28f7f748b3d6fdb`.
+Its original IaC reconciler exited once with code 0; the ARM wrapper had
+reported `ContainerGroupTransitioning`. The original receipt was recovered
+without resubmission, the resource subsequently read `Succeeded`, and the
+exact definition was independently read from Foundry before use. App revision
+52 changed only this complete-history pin; gap-only version 2 and the tested
+source-53 runtime image were retained.
+
+Initial email operation `75f2c97d-43ef-5abc-85ca-b2a09a9d71c5` and final
+operation `5c155035-3d26-55f1-83e9-a82f0baaf6e7` both reached ACS `Succeeded`,
+with one labelled submission and two status checks each. Final mail followed
+all five saved results. There was no resend, recipient acknowledgement or
+inbox-delivery claim. Automatic advice used exactly two additional
+reservations (the shared day ledger moved from 2 to 4), without resetting it.
+The earlier Historical-1 attempt remains held without reset or another inference.
+
+Revision 53 restored an expired, narrowly scoped normal-backend readback.
+At `21:10:05Z` it exposed all saved results and both operation statuses with no
+worker thread, sender, new inference or native-record changes. Independent
+management reads confirmed all six owned VMs deallocated and the site
+firewall `Succeeded` with no allocated IP configuration. The observer displays
+all nine actual checkpoints, uses compact diagram labels without dropping the
+full IDs/outcomes from the timeline and inspector, and does not leave a
+completed assessment labelled as awaiting a verdict.
+
+The private saved-evidence acceptance manifest is
+`.local\hmi-plant-phase-rerun-20261217\acceptance.json`, SHA-256
+`47178be675692a25eedcc5bbd7e1bb6bc322f458ef12ff478b95174801e20407`.
+It fingerprints the actual stage receipts; raw host/security evidence is not
+published to the repository. This proves synthetic-input Azure cloud
+execution, not live HMI/PLC collection, current plant state, compromise,
+physical water safety, performed procedures or a human-approved response.
+
 ##### Case-based Operator Coach
 
 ###### Approved procedure management
