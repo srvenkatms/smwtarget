@@ -2,6 +2,8 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
 import re
+import subprocess
+import sys
 import uuid
 import time
 from types import SimpleNamespace
@@ -103,6 +105,13 @@ def test_hmi_receipt_requires_actual_historical_plant_coverage_not_only_a_genera
     reader = HmiReceipts([directory], root=tmp_path)
     result = reader.read()
     assert result["ingestion"] == {"expected": 67, "queryable": 67, "complete": True}
+    standalone = subprocess.run(
+        [sys.executable, "-c",
+         "import json; import tools.accelerator_test.__main__; "
+         "from pathlib import Path; from tools.accelerator_test.hmi_receipts import HmiReceipts; "
+         f"print(json.dumps(HmiReceipts([Path({str(directory)!r})], root=Path({str(tmp_path)!r})).read()['ingestion']))"],
+        capture_output=True, text=True, check=True)
+    assert json.loads(standalone.stdout) == result["ingestion"]
     assert result["plantContext"]["durationSeconds"] == 900
     step = next(item for item in result["steps"] if item["id"] == "historical")
     assert step["status"] == "completed" and "31 plant snapshots" in step["summary"]
