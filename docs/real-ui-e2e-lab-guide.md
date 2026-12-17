@@ -44,9 +44,11 @@ The captured confirmation response claimed
 truncation and input-budget gaps. The application correctly preserved
 `unknown / AssessmentUnavailable` rather than adopting it. Neither historical
 attempt was reset, replayed or replaced by a fabricated successful assessment.
-The new source response contract permits only `insufficient-evidence` when an
-explicit incomplete-history review is requested; that hardening is not proof
-of a successful live rerun.
+The response-contract hardening is deployed in revision 48/source `c27cc16`.
+It permits only `insufficient-evidence` when an explicit incomplete-history
+review is requested. Installed source and normal paused backend history were
+verified, without inference or writes; no post-fix live inference or successful
+five-agent rerun is claimed.
 
 ACS delivery metrics report one `Delivered / Success` event in each initial
 notification's bounded interval. These are aggregate provider SMTP metrics,

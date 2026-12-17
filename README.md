@@ -218,9 +218,10 @@ Automatic briefs never claim human ownership, acknowledgement or approval.
 The draft lab procedure is [here](docs/procedures/hmi-failed-signins-demo.md).
 The integration was deployed in revision 46/source `d52fd64`; revision 47 added
 an expired, paused readback window for both actual test cases. The December 17
-test did not complete all five agents. Follow-up source hardening constrains
-incomplete-history model responses to `insufficient-evidence`, without weakening
-validation or resetting the rejected attempts.
+test did not complete all five agents. Follow-up hardening is deployed in
+revision 48/source `c27cc16`: incomplete-history requests constrain model outcomes
+to `insufficient-evidence`, without weakening validation or resetting rejected
+attempts. No post-fix live inference or successful five-agent rerun is claimed.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.

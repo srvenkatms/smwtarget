@@ -2406,9 +2406,25 @@ watchdog confirmed parking at `16:59:53Z`. An independent scoped Azure read at
 firewall `Succeeded` with no IP configurations. Retained original generations
 were not started. Manual-human UI acceptance, native Sentinel/Defender routing,
 complete historical impact assessment and all-five-agent completion remain
-unverified. The follow-up insufficient-only request-schema hardening is
-source-tested, not proof of a successful live rerun. Both historical attempts
-remain held; a new bounded test must not silently reset or replay either one.
+unverified. Both historical attempts remain held; a new bounded test must not
+silently reset or replay either one.
+
+The follow-up insufficient-only request-schema hardening was committed as
+`c27cc16fdffd2b7f7e711f0313455a997eb8bccf`. Its entire
+[exact-source validation and image-export workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50109646212)
+succeeded. The authentic exported archive and actual disconnected constrained
+listener were independently verified before private publication. The app-only,
+preview-guarded Bicep rollout deployed revision `ca-swutgt-evidence--0000048`
+using runtime digest
+`sha256:48130c37f492b90ca75bc09c0d4a58eeaf843bb5b7038096047375aae83dd654`.
+The original identity, ingress, registry, unrelated environment values, disabled
+workers/email and already expired saved-results window were preserved; no agent
+definition or permission changed. Installed source hashes and normal paused
+readback of both actual cases were verified at `17:18:47Z` and `17:19:29Z`,
+with no model calls, native-record changes or new notification. This verifies
+deployment and retained history, not acceptance of the new schema by a live
+inference call. No post-fix live inference or third source exercise ran, and
+there is no successful all-five-agent rerun or final email to claim.
 
 ##### Case-based Operator Coach
 
