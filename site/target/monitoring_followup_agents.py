@@ -179,7 +179,7 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
             }
             raise AssessmentUnavailable("Plant output violates historical coverage/citation gates") from error
 
-    def prepare_correction(self, packet, stage):
+    def prepare_correction(self, packet, stage, *, _audit_legacy_format=False):
         body = json.loads(self.prepare(packet))
         trace, tools, rejected = stage["modelCallTrace"], stage["toolTrace"], stage["untrustedRejectedResponse"]
         if (stage["agentVersion"] != self.agent_version or stage["reservedModelCalls"] != 3
@@ -244,6 +244,15 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                     "cyber-causation or equipment-action conclusion. Cite only original packet event UUIDs. "
                     "No additional tool call is authorized; genuine human review remains required."})}])
         body["tool_choice"] = "none"
+        if _audit_legacy_format:
+            properties = {
+                "outcome": {"type": "string", "enum": ["insufficient-evidence"]},
+                "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
+                "summary": {"type": "string"},
+                "evidenceIds": {"type": "array", "items": {"type": "string", "enum": ids}}}
+            body["text"] = {"format": {"type": "json_schema", "name": "monitoring_plant_correction",
+                "strict": True, "schema": {"type": "object", "properties": properties,
+                    "required": list(properties), "additionalProperties": False}}}
         payload = encoded(body).encode()
         if len(payload) > MAX_TRANSCRIPT_BYTES:
             raise AssessmentUnavailable("Correction transcript exceeds its original byte budget; no truncation")

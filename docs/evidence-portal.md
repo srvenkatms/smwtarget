@@ -351,6 +351,12 @@ route, permits only one request per operator intent, and verifies unchanged
 case/workflow and protected records. A repaired-request diagnostic can remove
 only the proven forbidden override and must validate any returned candidate
 without promoting it to case findings.
+Legacy request bytes, including the forbidden field, remain reproducible solely
+for verifying the saved authorization/transcript audit. They are never rewritten
+as though the repaired request had originally been sent. A pending authorization
+bound to that old wire format cannot run. Offline verification against the actual
+held revision 24 confirms its audit still passes and the repaired request changes
+only the forbidden `text` field.
 
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or

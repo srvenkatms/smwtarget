@@ -339,6 +339,9 @@ class MonitoringFollowup:
             restriction = "Interrupted reservation; no automatic continuation or retry"
         if notice and notice["status"] == "sending" and utc(notice["lease"]["until"]) <= now:
             projected["notification"]["visibility"] = "held-unknown-no-retry"
+        if (restriction is None and status == "correction-authorized"
+                and "text" in json.loads(follow["historicalCorrection"]["requestJson"])):
+            restriction = "The old authorization binds a rejected wire format; no request submitted"
         eligible = restriction is None
         ready = bool(follow.get("draft")) and status in (
             "awaiting-human-review", "human-reviewed-approve", "human-reviewed-reject",
@@ -409,7 +412,7 @@ class MonitoringFollowup:
                 if lease and utc(lease["until"]) > now:
                     raise FollowupConflict("An active workflow or notification lease prevents recovery")
 
-    def _correction_material(self, follow, source_hash):
+    def _correction_material(self, follow, source_hash, *, audit_legacy_format=False):
         if (configuration_digest(follow) != KNOWN_CORRECTION_ATTEMPT_SHA256
                 or follow["status"] != "held-unknown" or "historicalCorrection" in follow
                 or follow["sourceSha256"] != source_hash or "recoveryExecution" not in follow
@@ -423,7 +426,8 @@ class MonitoringFollowup:
                 or _history_source_hash(packet) != follow["evidenceSourceSha256"]
                 or packet["sourceSha256"] != source_hash):
             raise FollowupConflict("Exact held stage and immutable evidence packet required for correction")
-        return packet, self.models["historical"].prepare_correction(packet, stage)
+        return packet, self.models["historical"].prepare_correction(
+            packet, stage, _audit_legacy_format=audit_legacy_format)
 
     def _correction_integrity(self, follow, source_hash):
         correction = follow.get("historicalCorrection")
@@ -431,7 +435,8 @@ class MonitoringFollowup:
             return
         fields(correction, "heldAttempt heldAttemptSha256 authorization authorizationSha256 requestJson execution")
         held = correction["heldAttempt"]
-        _, payload = self._correction_material(held, source_hash)
+        _, payload = self._correction_material(
+            held, source_hash, audit_legacy_format="text" in json.loads(correction["requestJson"]))
         authorization = correction["authorization"]
         if (configuration_digest(held) != correction["heldAttemptSha256"]
                 or correction["requestJson"] != payload.decode()
@@ -694,6 +699,9 @@ class MonitoringFollowup:
         _, case, follow, joined, binding, _ = self._expected(document, revision, source_hash)
         if follow["status"] not in ("pending-mon07", "recovery-authorized", "correction-authorized"):
             raise FollowupConflict("This follow-up was already reserved; no model replay")
+        if (follow["status"] == "correction-authorized"
+                and "text" in json.loads(follow["historicalCorrection"]["requestJson"])):
+            raise FollowupConflict("The old authorization binds a rejected wire format; no request submitted")
         admitted_status = follow["status"]
         correcting = admitted_status == "correction-authorized"
         token, now = (follow["reservation"] if correcting else str(uuid.uuid4())), self._now()

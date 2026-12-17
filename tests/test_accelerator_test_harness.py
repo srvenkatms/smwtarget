@@ -80,9 +80,23 @@ def test_provider_diagnostic_rejects_changed_or_unbound_requests_before_network(
 
 
 @pytest.mark.parametrize("status", [200, 400])
-def test_one_provider_diagnostic_preserves_held_state_and_never_accepts_findings(monkeypatch, status):
+@pytest.mark.parametrize("repaired", [False, True])
+def test_one_provider_diagnostic_preserves_held_state_and_never_accepts_findings(monkeypatch, status, repaired):
     from tools.accelerator_test.installed_probe import diagnose_failed_historical_request
+    from target.utility_config import encoded
     service, projection, request = diagnostic_fixture()
+    if repaired:
+        request["repairOutputFormat"] = True
+        follow = projection["followUp"]
+        follow["evidencePacketJson"] = "{}"
+        follow["historicalCorrection"]["heldAttempt"] = {"stages": {"historical": {}}}
+        body = json.loads(follow["historicalCorrection"]["requestJson"])
+        del body["text"]
+        service.models["historical"].prepare_correction = lambda *args: encoded(body).encode()
+        def validate(document, packet, partial):
+            assert document["id"] == "actual-diagnostic-response" and packet == {} and partial is True
+            return {"outcome": "insufficient-evidence"}
+        service.models["historical"]._validated_response = validate
     before = deepcopy(projection)
     calls, closed = [], []
     document = ({"id": "actual-diagnostic-response", "output": ["PRIVATE_OUTPUT"]} if status == 200 else {
@@ -110,6 +124,7 @@ def test_one_provider_diagnostic_preserves_held_state_and_never_accepts_findings
     assert projection == before and len(calls) == 1 and closed == [True]
     assert result["submittedRequests"] == 1 and result["caseMutation"] is False
     assert result["resultAccepted"] is False and result["httpStatus"] == status
+    assert ("text" not in json.loads(calls[0][2])) is repaired
     assert "PRIVATE" not in json.dumps(result)
     if status == 400:
         assert result["parameter"] == "input.role"
@@ -117,6 +132,9 @@ def test_one_provider_diagnostic_preserves_held_state_and_never_accepts_findings
         assert "'[redacted]'" in result["diagnosticMessage"]
     else:
         assert result["responseId"] == "actual-diagnostic-response"
+        if repaired:
+            assert result["candidateValidation"] == "passed"
+            assert result["candidateOutcome"] == "insufficient-evidence"
 
 
 def test_repair_diagnostic_rejects_any_change_beyond_the_proven_forbidden_parameter(monkeypatch):

@@ -1707,6 +1707,24 @@ def test_one_third_slot_correction_preserves_attempts_and_completes_all_four_act
     assert len(s.calls) == 8
 
 
+def test_legacy_corrective_wire_audit_remains_readable_but_is_never_submitted(setup, monkeypatch):
+    s = setup
+    correctable_recovery_fixture(s, monkeypatch)
+    model = s.models["historical"]
+    prepare = model.prepare_correction
+    monkeypatch.setattr(model, "prepare_correction",
+        lambda packet, stage, **kwargs: prepare(packet, stage, _audit_legacy_format=True))
+    legacy = authorize_correction(s)
+    before = s.store.read_existing(UTILITY)
+    assert "text" in json.loads(legacy["followUp"]["historicalCorrection"]["requestJson"])
+    monkeypatch.setattr(model, "prepare_correction", prepare)
+    view = s.runtime.read()
+    assert view["followUp"] == legacy["followUp"]
+    with pytest.raises(followup.FollowupConflict, match="rejected wire format"):
+        run(s)
+    assert s.store.read_existing(UTILITY) == before and not s.sender.calls
+
+
 @pytest.mark.parametrize("damage", ["first-input", "final-input", "response", "tool-json", "tool-status", "wrong-error"])
 def test_correction_independently_verifies_exact_inputs_iq_and_rejected_response(setup, monkeypatch, damage):
     s = setup
