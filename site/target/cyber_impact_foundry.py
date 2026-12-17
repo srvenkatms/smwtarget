@@ -1,5 +1,6 @@
 """Separate immutable cyber-impact prompt agent; no scheduled-monitoring schema reuse."""
 import json
+import logging
 
 from .case_handoff import unique_fields
 from .cyber_impact_contract import validate_result
@@ -7,6 +8,8 @@ from .evidence import UTILITY, invalid_constant, utc
 from .monitoring_context import MonitoringContext
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from .utility_config import configuration_digest, encoded
+
+LOG = logging.getLogger(__name__)
 
 
 class CyberImpactAssessor(FoundryAssessor):
@@ -46,6 +49,20 @@ class CyberImpactAssessor(FoundryAssessor):
                                      "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(request)}],
                 "store": False, "max_output_tokens": 1600}
+        if review_incomplete and request["gaps"]:
+            body["text"] = {"format": {
+                "type": "json_schema", "name": "historical_gap_review", "strict": True,
+                "schema": {
+                    "type": "object", "additionalProperties": False,
+                    "properties": {
+                        "outcome": {"type": "string", "enum": ["insufficient-evidence"]},
+                        "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
+                        "summary": {"type": "string"},
+                        "evidenceIds": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["outcome", "severity", "summary", "evidenceIds"],
+                },
+            }}
         payload = encoded(body).encode()
         if len(payload) > 180_000:
             raise AssessmentUnavailable("Historical packet exceeds the input budget; no truncation fallback")
@@ -64,4 +81,6 @@ class CyberImpactAssessor(FoundryAssessor):
                                               parse_constant=invalid_constant,
                                               object_pairs_hook=unique_fields), request)
         except (ValueError, KeyError, TypeError) as error:
+            LOG.warning("Historical impact response rejected: responseSha256=%s; validation=%s",
+                        configuration_digest(response), str(error)[:200])
             raise AssessmentUnavailable("Invalid historical impact response; no fallback verdict") from error

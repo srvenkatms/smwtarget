@@ -98,6 +98,7 @@ def test_complete_agentic_pipeline_uses_real_classes_and_no_human_attestation(mo
     assert all(item["status"] == "completed" for item in result["agenticFollowup"].values())
     assert calls == ["target-operator-coach", "target-response-coordinator", "target-exposure-assessor"]
     assert len(impact_calls) == len(monitoring_calls) == 1
+    assert "text" not in impact_calls[0]
     assert [item["kind"] for item in sent] == ["cybersecurity-initial", "utility-impact-final"]
     case = rt.workflow.failed_signins.status()["cases"][0]
     assert case["responseCoordination"]["result"]["followUpMinutes"] == 15
@@ -332,19 +333,29 @@ def test_explicit_incomplete_review_calls_every_agent_but_preserves_missing_hist
     assert historical["assessmentMethod"] == "pinned-foundry-agent-incomplete-history-review"
     assert "process-during-no-actual-observation" in historical["gaps"]
     assert json.loads(impact_calls[0]["input"][0]["content"])["gaps"] == historical["gaps"]
+    response_format = impact_calls[0]["text"]["format"]
+    assert response_format["type"] == "json_schema" and response_format["strict"] is True
+    schema = response_format["schema"]
+    assert schema["properties"]["outcome"]["enum"] == ["insufficient-evidence"]
+    assert set(schema["required"]) == set(schema["properties"]) == {
+        "outcome", "severity", "summary", "evidenceIds"}
+    assert schema["additionalProperties"] is False
     assert [entry["kind"] for entry in sent] == ["cybersecurity-initial", "utility-impact-final"]
     rt.tick_once()
     assert len(impact_calls) == 1 and len(calls) == 3 and len(sent) == 2
 
 
-def test_incomplete_review_rejects_a_model_no_impact_claim_and_holds_final_notice(monkeypatch):
+@pytest.mark.parametrize("outcome", [
+    "no-impact-observed-in-available-evidence", "observed-operational-anomaly",
+])
+def test_incomplete_review_rejects_a_model_impact_claim_and_holds_final_notice(monkeypatch, caplog, outcome):
     rt, _, impact_calls, _, sent, *_ = runtime(monkeypatch, missing=True, review_incomplete=True)
     model = rt.workflow.assessor
     invoke = model._invoke
     def false_success(payload):
         response = invoke(payload)
         candidate = json.loads(response["output"][0]["content"][0]["text"])
-        candidate["outcome"] = "no-impact-observed-in-available-evidence"
+        candidate["outcome"] = outcome
         response["output"][0]["content"][0]["text"] = json.dumps(candidate)
         return response
     model._invoke = false_success
@@ -352,6 +363,10 @@ def test_incomplete_review_rejects_a_model_no_impact_claim_and_holds_final_notic
     assert len(impact_calls) == 1
     assert [entry["kind"] for entry in sent] == ["cybersecurity-initial"]
     assert rt.workflow.failed_signins.status()["cases"][0]["assessment"]["result"] is None
+    assert "Incomplete history cannot support an impact/no-impact assessment" in caplog.text
+    assert "responseSha256=" in caplog.text
+    rt.tick_once()
+    assert len(impact_calls) == 1 and len(sent) == 1
 
 
 def test_incomplete_review_keeps_over_budget_evidence_unavailable_and_cites_only_real_trigger(monkeypatch):

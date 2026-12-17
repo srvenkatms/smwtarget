@@ -2221,7 +2221,7 @@ deployment readiness, not live-case/Coach or overall POC acceptance.
 
 ##### Automatic failed-sign-in demo integration
 
-The new source-only integration uses the existing private cyber-impact worker;
+The integration uses the existing private cyber-impact worker;
 it does not create four independently deployed worker applications or implement
 the full future queue architecture. `agenticFollowup` is an optional nested
 object in `EVIDENCE_CYBER_IMPACT_RUNTIME`; existing disabled/manual settings keep
@@ -2268,6 +2268,13 @@ over-budget evidence available. Its result is labelled
 `pinned-foundry-agent-incomplete-history-review`; server validation rejects
 every impact/no-impact claim when any historical gap remains. This verifies an
 agent's insufficient-evidence review, not a complete plant-impact assessment.
+Incomplete-review requests also supply a strict provider response schema whose
+only allowed outcome is `insufficient-evidence`; relying on instructions alone
+allowed a no-impact response in the actual December 17 test. Complete-history
+requests retain the pinned agent's normal response format. Rejection logs
+include a canonical response hash and bounded validation reason, not the raw
+model response. The application still independently rejects invalid responses;
+it never converts a rejected no-impact verdict into an accepted result.
 The existing daily limit, activation, lease and no-retry protections still apply.
 
 After the bounded historical task completes, separate tool-free Coordinator
@@ -2301,10 +2308,107 @@ activation window. Matching saved results can remain visible after parking and
 activation expiry; changed source/context/procedure/pin bindings are still
 suppressed. Default paused settings continue to construct no model adapters.
 
-The draft lab procedure must undergo actual authorized human review, publication
-and version-pinned configuration linking before a live demo. Unit fixtures
-exercise distinct actors and simulated service/model responses, not real
-approval or delivery. No cloud activation is performed by these source changes.
+Live procedures require actual authorized human review, publication and
+version-pinned configuration linking. The December 17 exercise used the
+previously human-approved, published edition `1.0.2`; the repository draft is
+not substituted for it. Unit fixtures exercise simulated service/model
+responses, not real approval or delivery.
+
+##### December 17 unattended actual-HMI test
+
+**Outcome: blocked, not successful five-agent end-to-end acceptance.** The owner
+authorized an unattended repeated-failed-login test without waiting for email
+acknowledgement. Two distinct controlled source exercises ran: the original
+and one fresh confirmation with complete response diagnostics. No failed
+attempt was reset or replayed, no human finding was approved, and no equipment
+command was posted.
+
+The integration image was built from exact source
+`d52fd6455c4c60d11877b804e63eb790dbe14da7` after the entire
+[validation workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50095853658)
+succeeded, including actual OpenPLC and Bicep checks. Private app revision 46
+used immutable runtime digest
+`sha256:69ba090dc5aad2d74c002fee41e87210741b2353cfb437f6753f7fead1666de8`.
+Revision 47 retained that image and changed only the paused cyber runtime's
+readback window to the already expired `15:42:23Z`-`16:42:23Z` interval.
+The actual confirmation execution used its own separate, bounded activation;
+the expired readback window did not extend or activate either test.
+Workers and email stayed globally disabled; guarded, one-shot management
+operations used the unmodified installed production classes for the selected
+case only. Identity, ingress, registry and unrelated settings were preserved.
+
+| Item | Original | Fresh confirmation |
+|---|---|---|
+| Native case | `31acf1e6-277f-5c83-bae7-6d465f4c8fbc` | `49033250-425b-5544-84f9-948fb2cc8d74` |
+| Actual HMI activity, UTC | `15:42:25Z`-`15:43:14Z` | `16:41:01Z`-`16:41:50Z` |
+| Actual source | Five HTTP-401 login responses and five separately verified cloud HMI audit records | Five new HTTP-401 responses and five new cloud audit records |
+| Monitoring 4 | Completed: potential concern, low severity | Completed: potential concern, low severity |
+| Coach 2 | Completed: approved-procedure guidance | Completed: approved-procedure guidance |
+| Historical 1 | Provider completed; native validation rejected | Provider completed; prohibited no-impact outcome rejected |
+| Stored historical state | `unknown / AssessmentUnavailable` | `unknown / AssessmentUnavailable` |
+| Coordinator 2 / Exposure 2 | Not invoked | Not invoked |
+| Final email | Not admitted or sent | Not admitted or sent |
+
+Actual provider response IDs:
+
+| Case / role | Response ID |
+|---|---|
+| Original Monitoring | `resp_079ce16f54f1f998016b2403a8166c87d1a170116a0ef49bdc` |
+| Original Coach | `resp_0e992a11bbf865bb016b240632544c87d1a408a5e8807bf9d5` |
+| Original Historical | `resp_0764de0ba84fd6ef016b240a90dd8087d19d52d31bf9fe2b32` |
+| Confirmation Monitoring | `resp_0cae45cac93ea7f0016b24116eac6087d1b8ccd23f45f374df` |
+| Confirmation Coach | `resp_0ad8abf12338637e016b2411bdeeac87d1b6e0545f76eef460` |
+| Confirmation Historical | `resp_0df5ef4d1bc1a074016b24128e6fe087d189371bcc87b0d3af` |
+
+The fully captured confirmation Historical request has SHA-256
+`b98eec13815f2c3705e91bdf06f36edc17ef33e665847a786c0676204a628558`;
+its actual provider response has SHA-256
+`79b39de6f930c62c41e6f4ab03ab144d01151c23321aa2f63d083d3bd5ff8dbe`.
+It returned `no-impact-observed-in-available-evidence` with a 1,444-character,
+single-line summary. Validation rejected it specifically because
+`Incomplete history cannot support an impact/no-impact assessment`.
+The original response was not fully captured; read-only retrieval returned
+404 because responses were not stored. Do not infer its exact invalid content
+from the later confirmation.
+
+The confirmation's unchanged required history was
+`16:36:01.390897Z`-`16:46:50.283586Z`. Queries returned 65 process records,
+five audit records, 65 health records, no selected Windows rows, 250 selected
+Linux rows, 250 selected firewall rows and 28 VPN rows. Linux and firewall
+queries were capped, and the packet exceeded 180,000 bytes. All four historical
+evidence arrays were consequently cleared with `recordsRetained: false`.
+The model received the original five trigger records, reviewed Utility IQ,
+coverage and explicit `linux-truncated`, `firewall-truncated` and
+`historical-input-budget-exceeded-no-truncation-fallback` gaps, not the discarded
+raw history. Query counts do not prove the model reviewed those records.
+No query was narrowed, row/byte bound raised, gap removed or plant-safety
+conclusion accepted.
+
+Each initial notification was submitted exactly once after saved Monitoring:
+
+| Case | ACS operation | Native service result | Aggregate SMTP delivery evidence |
+|---|---|---|---|
+| Original | `421ac734-61d9-5fc6-b1bd-a705125bd55b` | `Succeeded`, attempt 1 | One `Delivered / Success` event at `15:49Z` in `15:45Z`-`15:50Z` |
+| Confirmation | `c7072af5-9480-556e-b83d-3719d3f9e708` | `Succeeded`, attempt 1 | One `Delivered / Success` event at `16:48Z` in `16:44Z`-`16:52Z` |
+
+The read-only `DeliveryStatusUpdate` metric came from the owned ACS resource,
+split by message status, result and sender domain. It has no message-ID or
+recipient dimension: these are supporting resource-level SMTP counts, not
+message-specific recipient logs, inbox placement, message opening or human
+acknowledgement. No final assessment notice was sent, and no acknowledgement
+was awaited.
+
+Normal paused backend history displayed both retained actual cases and their
+real stage states without inference, email, state writes or altered unrelated
+records. The confirmation site was parked at `16:59:39Z`; the independent
+watchdog confirmed parking at `16:59:53Z`. An independent scoped Azure read at
+`17:03:57Z` confirmed all six owned VM instances deallocated and the site
+firewall `Succeeded` with no IP configurations. Retained original generations
+were not started. Manual-human UI acceptance, native Sentinel/Defender routing,
+complete historical impact assessment and all-five-agent completion remain
+unverified. The follow-up insufficient-only request-schema hardening is
+source-tested, not proof of a successful live rerun. Both historical attempts
+remain held; a new bounded test must not silently reset or replay either one.
 
 ##### Case-based Operator Coach
 

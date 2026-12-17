@@ -64,9 +64,20 @@ proof that the plant was unaffected. Completing analysis is not incident
 resolution or verified procedure execution.
 
 Follow the [real UI end-to-end lab guide](docs/real-ui-e2e-lab-guide.md).
-The user performs the HMI actions; fixtures and simulated agent responses do
-not count. Startup remains separately authorized, with no automatic test
-scheduled by this README.
+For manual UI acceptance, the user performs the HMI actions; fixtures and
+simulated agent responses do not count. A separately owner-authorized unattended
+actual-HMI exercise is recorded below. Startup remains separately authorized,
+with no automatic test scheduled by this README.
+
+**December 17 actual-HMI test: blocked, not end-to-end acceptance.** Two separate
+five-failure exercises reached actual Monitoring and Coach agents. Historical
+responses were rejected; the fully captured confirmation returned a prohibited
+no-impact outcome despite explicit incomplete-history gaps. Coordinator,
+Exposure and the final assessment email therefore did not run. Both initial
+email operations succeeded, and ACS reported one SMTP delivery in each test's
+notification interval; this is not inbox-placement or human-read proof.
+The failed attempts remain held without replay. See the
+[actual evidence and limitations](docs/evidence-portal.md#december-17-unattended-actual-hmi-test).
 
 ## Solution architecture
 
@@ -196,20 +207,22 @@ separate. Real identities and an explicit self-review audit marker are retained.
 The current playbook edition is 1.0.2; earlier saved editions are immutable.
 Self-approval does not confirm Blob publication or link an edition to Coach.
 
-**New coding increment - automatic failed-sign-in demo:** an opt-in bounded
+**Automatic failed-sign-in integration:** an opt-in bounded
 runtime now connects Monitoring triage to immediate security-only Coach guidance,
 historical plant assessment, automatic Coordinator briefs and read-only Exposure
-Assessor coverage review. Initial email does not wait for analysis; the historical
+Assessor coverage review. Initial email follows saved Monitoring triage; the historical
 assessment waits for its actual five-minute after-window. Durable reservations,
 daily budgets, source/version checks and an explicit at-most-one-hour activation
 window prevent duplicate inference or replay of earlier cases and emails.
 Automatic briefs never claim human ownership, acknowledgement or approval.
 The draft lab procedure is [here](docs/procedures/hmi-failed-signins-demo.md).
-This increment is source and unit-tested integration only; deployment and live
-demonstration are the user's separate second part. The older deployment below
-does not contain these new changes.
+The integration was deployed in revision 46/source `d52fd64`; revision 47 added
+an expired, paused readback window for both actual test cases. The December 17
+test did not complete all five agents. Follow-up source hardening constrains
+incomplete-history model responses to `insufficient-evidence`, without weakening
+validation or resetting the rejected attempts.
 
-**Latest agent deployment (2026-12-13):** private application revision
+**Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
 Coordinator, Operator Coach and historical-impact definitions were reconciled
 as version `1`. Coordinator is enabled for explicit owner-authorized requests

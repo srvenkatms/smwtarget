@@ -5,7 +5,9 @@
 You will manually submit failed sign-ins in the deployed HMI. The test then
 follows their actual audit records through Azure ingestion, a new investigation,
 and real, version-pinned agent executions. No scripted login attempts, fixture
-pages, synthetic findings, or simulated agent responses count as acceptance.
+pages, synthetic findings, or simulated agent responses count as manual-human
+UI acceptance. The separately authorized unattended exercise below used actual
+HMI HTTP requests and actual cloud agents, not fixtures.
 
 The water process and sensors are Azure-emulated OT, as designed; the lab uses
 actual OpenPLC. This test does not connect to a physical water utility.
@@ -14,10 +16,49 @@ dashboard. Failed HMI passwords do not test Entra sign-in or MFA enforcement.
 This scenario uses an audit-derived HMI investigation; it is not acceptance of
 native Sentinel incident routing or a Defender/Perception investigation.
 
-**Start status:** postponed by the owner until their next session. The last
-verified checkpoint had all six site VM instances deallocated, the site firewall
-parked, and workers/email disabled. No new HMI-to-agent test has run.
-This document is not a startup authorization or a scheduled automation.
+**Manual-UI status:** not performed. The owner subsequently authorized an
+unattended actual-HMI test without waiting for notification acknowledgement.
+That test does not replace the human steps in this guide. This document is not
+a startup authorization or a scheduled automation.
+
+## December 17 unattended result
+
+The original case `31acf1e6-277f-5c83-bae7-6d465f4c8fbc` and one fresh,
+separately recorded confirmation `49033250-425b-5544-84f9-948fb2cc8d74` each
+began with five actual TLS/CSRF/origin-preserving HMI login requests returning
+HTTP 401. Their distinct actual audit records were independently read from
+Azure before case admission; no real user credentials or equipment commands
+were used.
+
+| Stage | Actual result in both cases |
+|---|---|
+| Monitoring version 4 | Completed; potential concern, low severity |
+| Initial security email | Submitted once per case; ACS operation `Succeeded` |
+| Coach version 2 | Completed; selected approved edition `1.0.2` |
+| Historical version 1 | Provider responded, but native validation rejected the result |
+| Coordinator / Exposure | Not invoked; blocked by rejected Historical assessment |
+| Final assessment email | Not admitted or sent |
+
+The captured confirmation response claimed
+`no-impact-observed-in-available-evidence` despite explicit Linux/firewall
+truncation and input-budget gaps. The application correctly preserved
+`unknown / AssessmentUnavailable` rather than adopting it. Neither historical
+attempt was reset, replayed or replaced by a fabricated successful assessment.
+The new source response contract permits only `insufficient-evidence` when an
+explicit incomplete-history review is requested; that hardening is not proof
+of a successful live rerun.
+
+ACS delivery metrics report one `Delivered / Success` event in each initial
+notification's bounded interval. These are aggregate provider SMTP metrics,
+not per-message recipient logs, inbox-placement proof or human acknowledgement.
+The two initial alerts are not an initial-plus-final notification pair.
+
+Normal paused backend history retained both cases and their actual stage
+statuses without inference or writes. The guarded confirmation lifecycle parked
+the site at `16:59:39Z`; its independent watchdog confirmed parking at
+`16:59:53Z`. Global workers and notification sending remain disabled.
+Human UI acceptance, findings approval and procedure execution remain unperformed.
+See the [detailed evidence record](evidence-portal.md#december-17-unattended-actual-hmi-test).
 
 ## How to use this guide
 
