@@ -252,7 +252,7 @@ The local simulation harness also has an explicitly configured, receipt-backed
 verified Azure ingestion, each agent and both test-email states in the diagram,
 timeline and result inspector. Its HMI Generate control is disabled because
 the selected batch is already generated; refresh never replays uploads, models
-or mail and never requests recipient acknowledgement. The latest run shows
+or mail and never requests recipient acknowledgement. The completed audit-only run shows
 all nine actual checkpoints completed and both emails processed, with inbox
 receipt explicitly unverified.
 See [harness modes and boundaries](docs/evidence-portal.md#separate-accelerator-test-harness).
@@ -266,6 +266,15 @@ track the generated failures. The observer requires actual Historical coverage
 of all three source families, not merely a generated fixture, before showing
 the plant-context assessment as completed. This does not start the site or
 turn synthetic readings into actual PLC observations.
+
+The first full-context attempt (`cb6e54cb-1ee1-4704-95c5-adb7720414d5`)
+verified all 67 Azure records and complete Historical coverage. Historical 1
+nevertheless cited process samples only during the login activity; the native
+validator rejected that response and held the case before Coordinator,
+Exposure or final email. That attempt is preserved, not reset or replayed.
+The complete-history prompt now puts strict temporal citation selection before
+prose generation. Before/during/after validation remains unchanged; a new
+immutable definition and a distinct actual run are required for acceptance.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.

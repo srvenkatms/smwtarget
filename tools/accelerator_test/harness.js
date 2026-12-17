@@ -456,8 +456,8 @@
       "Observed receipt-backed stages, not Play simulation. Missing history stays missing. " +
       "No recipient acknowledgement, human approval, physical procedure or automatic resolution is claimed.";
     document.getElementById("expected").textContent =
-      "Five generated failed-login audit rows, five real validated agents, initial and final labelled test emails. " +
-      "Incomplete plant history must return insufficient-evidence, never an impact or safety all-clear.";
+      inputDescription + "Five real validated agents, initial and final labelled test emails. " +
+      "Plant-impact findings require before/during/after process citations; missing history must remain insufficient-evidence.";
     document.getElementById("finding").textContent = held?.summary || historical?.summary ||
       "Awaiting a validated Historical result; no final plant-impact verdict is claimed.";
     document.getElementById("finding").setAttribute("data-outcome", historical?.outcome || "pending");
@@ -476,8 +476,10 @@
     ["sources", "evidence", "iq", "monitoring", "validation", "decision", "case", "historical",
       "reader", "notice", "finding-node", "saved", "advisory", "human", "normal", "gap"].forEach(
       id => setNode(id, "Not completed", "waiting"));
-    setNode("sources", "5 synthetic failed-login audit rows", "done");
-    setNode("evidence", completed("ingestion") ? "5 exact Azure rows verified" : "Awaiting ingestion",
+    setNode("sources", run.plantContext ?
+      `5 audit + ${run.plantContext.processRecords} plant + ${run.plantContext.healthRecords} health` :
+      "5 synthetic failed-login audit rows", "done");
+    setNode("evidence", completed("ingestion") ? `${run.ingestion.queryable} exact Azure rows verified` : "Awaiting ingestion",
       completed("ingestion") ? "done" : "waiting");
     if (completed("ingestion")) visitPath("ingest");
     if (completed("monitoring")) {

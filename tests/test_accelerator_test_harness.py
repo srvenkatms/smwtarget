@@ -58,6 +58,14 @@ def test_hmi_plant_fixture_reaches_real_historical_contract_with_complete_fiftee
         first, last = map(utc, request["windows"][phase])
         assert any(first <= utc(item["observedAt"]) <= last for item in request["observations"])
     assert len({item["eventId"] for item in request["observations"]}) == 31
+    from target.cyber_impact_contract import validate_result
+    during = [item["eventId"] for item in request["observations"]
+              if utc(request["activityStart"]) <= utc(item["observedAt"]) <= utc(request["activityEnd"])]
+    candidate = {"outcome": "no-impact-observed-in-available-evidence", "severity": "low",
+                 "summary": "Fixture-only normal readings", "evidenceIds": list(dict.fromkeys(
+                     during + [request["audit"][0]["eventId"]]))}
+    with pytest.raises(ValueError, match="before/during/after"):
+        validate_result(candidate, request)
 
 
 @pytest.mark.parametrize("damage", ["missing-process", "missing-health", "cursor", "timestamp", "nonsynthetic"])

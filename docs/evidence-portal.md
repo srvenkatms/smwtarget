@@ -2599,6 +2599,25 @@ real OpenPLC execution is claimed. The observer rejects partial fixtures and
 does not mark Historical completed without its actual non-truncated
 31-process/31-health/5-audit coverage and a gap-free production history gate.
 
+The first such run, `cb6e54cb-1ee1-4704-95c5-adb7720414d5`, ingested
+all 67 records and supplied all three phases without history gaps. Monitoring
+and Coach completed, but Historical 1's actual response
+`resp_0bfce9105f539a1c016b244500d46087d19ea0417dfc464110`
+cited six during-window process snapshots and no before/after process IDs.
+The unchanged production contract rejected it with
+`Impact result must cite ordered before/during/after operational evidence`.
+Task `026b09a8-ef3d-5c10-b8f2-1be9f80a4de2` remains held; Coordinator,
+Exposure and final email were not run for it. Complete data availability alone
+is not a valid accepted Historical finding.
+
+The complete-history prompt now prioritizes selecting a process event strictly
+before the activity, one within it and one strictly after it, plus audit and
+available security citations, before composing concise prose. It neither edits
+provider results nor relaxes the validator or forces an outcome. Deploy it as
+a new immutable complete-history definition; preserve the separate gap-only
+version and the held attempt. Any new acceptance exercise needs distinct
+source IDs, admission and receipts.
+
 ##### Case-based Operator Coach
 
 ###### Approved procedure management
