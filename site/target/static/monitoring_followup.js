@@ -66,6 +66,9 @@ const MonitoringFollowup = (() => {
       for (const [name, record] of Object.entries(current.followUp?.stages || {})) {
         const row = document.createElement("li");
         row.textContent = `${name}: ${record.status || "unknown"}` +
+          (record.agentName ? `; agent: ${record.agentName} v${record.agentVersion}; ` +
+            `${(record.modelCallTrace || []).filter(item => item.status === "returned" && item.responseId).length} returned response(s); ` +
+            `${(record.toolTrace || []).length} IQ read(s)` : "") +
           (record.assessmentMethod || record.method ? `; method: ${record.assessmentMethod || record.method}` : "") +
           (record.result?.summary ? `. ${record.result.summary}` : "") +
           (record.reason || record.error ? `. ${record.reason || record.error}` : "");

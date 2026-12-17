@@ -148,6 +148,29 @@ for (const complete of [true, false]) test(`existing-case follow-up displays act
     /All four continuation agents actually ran/ : /Not all continuation agent calls are verified/);
 });
 
+test("a real historical call with rejected output is displayed as held, never complete or not exercised", async () => {
+  const run = {runId: "held", stage: "completed", passed: true,
+    assessment: {result: {outcome: "potential-concern", summary: "Original case"},
+      workflow: {cases: [{id: "original"}], notifications: [{messageId: "initial", attempts: 1}],
+        recipientDelivery: "operator-confirmed", delivery: {serviceStatus: "Succeeded"}}},
+    followup: {allContinuationAgentsInvoked: false,
+      calls: [{stage: "historical", agentCalled: true, verifiedInvocation: false,
+        agentName: "target-plant-assessment", agentVersion: "1", actualModelCalls: 2,
+        responseId: "real-final-response", iqReadCount: 1, error: "Coverage gate rejected output"}],
+      projection: {status: "held-unknown", followUp: {stages: {historical: {result: null}},
+        review: null, notification: null, error: "Coverage gate rejected output"}}}};
+  const ui = harness([run]);
+  await ui.node("show-result").click();
+  assert.match(ui.node("historical").label.textContent, /actually called; result held/);
+  assert.match(ui.node("reader").label.textContent, /1 actual bounded IQ read/);
+  assert.match(ui.node("advisory").label.textContent, /0\/3/);
+  assert.match(ui.node("run-status").textContent, /Continuation held/);
+  assert.match(ui.node("human").label.textContent, /Held before completed assessment review/);
+  assert.match(ui.node("finding").textContent, /Coverage gate rejected output/);
+  assert.equal(ui.node("notifications").children.length, 1);
+  assert.equal(ui.requests.length, 1);
+});
+
 test("real case/email selection remains disabled without explicit server authorization", () => {
   const ui = harness();
   ui.node("scenario").value = "concern";

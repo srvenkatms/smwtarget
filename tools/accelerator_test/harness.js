@@ -208,7 +208,8 @@
       const saved = continuation.projection?.followUp;
       for (const call of continuation.calls || []) {
         const stage = saved?.stages?.[call.stage];
-        rows.push([call.stage, call.verifiedInvocation ? "Actual pinned agent invocation recorded." : "Actual invocation not verified.",
+        rows.push([call.stage, call.verifiedInvocation ? "Actual pinned agent invocation and validated result recorded." :
+          call.agentCalled ? "Actual pinned agent called; no validated completion." : "Actual invocation not verified.",
           `${known(call.agentName)} v${known(call.agentVersion)}; response: ${known(call.responseId)}; ` +
           `model calls: ${known(call.actualModelCalls)}; IQ reads: ${known(call.iqReadCount)}. ` +
           `Outcome: ${known(stage?.result?.outcome)}. ${stage?.result?.summary || stage?.reason || ""}`]);
@@ -331,15 +332,19 @@
     const calls = verified.calls || [];
     const historical = calls.find(call => call.stage === "historical");
     const finding = saved.stages?.historical?.result;
-    if (historical?.verifiedInvocation) {
-      const partial = finding?.outcome === "insufficient-evidence";
-      setNode("historical", `${historical.agentName} v${historical.agentVersion}: actually called`,
+    if (historical?.verifiedInvocation || historical?.agentCalled) {
+      const partial = !historical.verifiedInvocation || finding?.outcome === "insufficient-evidence";
+      setNode("historical", `${historical.agentName} v${historical.agentVersion}: actually called` +
+        (historical.verifiedInvocation ? "" : "; result held"),
         partial ? "evidence-gap" : "done");
       setNode("reader", `${historical.iqReadCount} actual bounded IQ read(s)`,
         historical.iqReadCount > 0 ? "done" : "error");
-      setNode("finding-node", finding?.outcome || "Inspect saved result", partial ? "evidence-gap" : "done");
-      ["historical", "request", "response", "read", "finding"].forEach(visitPath);
-      document.getElementById("finding").textContent = finding?.summary || "Inspect the saved historical result.";
+      setNode("finding-node", finding?.outcome || "No validated finding; inspect held response trace",
+        partial ? "evidence-gap" : "done");
+      ["historical", "request", "response", "read"].forEach(visitPath);
+      if (historical.verifiedInvocation) visitPath("finding");
+      document.getElementById("finding").textContent = finding?.summary ||
+        `Historical agent was called, but its result was held: ${historical.error || saved.error || "inspect saved trace"}.`;
       document.getElementById("finding").setAttribute("data-outcome", finding?.outcome || "pending");
     }
     const advisory = calls.filter(call => ["operatorCoach", "responseCoordinator", "exposureAssessment"].includes(call.stage));
@@ -350,6 +355,8 @@
     if (/^[a-f0-9]{64}$/.test(saved.findingsSha256 || "")) {
       setNode("saved", "Validated update persisted; advisory, not resolution", "partial");
       visitPath("save");
+    } else {
+      setNode("saved", "No validated update or assessment-ready outbox saved", "waiting");
     }
     const notice = saved.notification;
     if (notice) {
@@ -363,15 +370,18 @@
         run.assessment?.workflow?.recipientDelivery === "operator-confirmed"
           ? "1 operator-reported; follow-up unverified" : "Unverified";
     }
-    const review = saved.review;
+    const review = saved.review, held = projection.status.startsWith("held");
     setNode("human", review ? `Human decision saved: ${review.decision}; case not automatically closed` :
-      "Awaiting authenticated human review", review ? "partial" : "waiting");
+      held ? "Held before completed assessment review" : "Awaiting authenticated human review",
+      review ? "partial" : "waiting");
     if (review) visitPath("review");
     document.getElementById("step-title").textContent = `Existing-case continuation: ${projection.status}`;
-    document.getElementById("run-status").textContent = review ? "Human decision recorded; no automatic resolution" :
+    document.getElementById("run-status").textContent = held ? "Continuation held; remaining agents not completed" :
+      review ? "Human decision recorded; no automatic resolution" :
       "Assessment saved; human review pending";
     status.textContent = `Original run ${run.runId} is preserved. Existing-case continuation: ${projection.status}. ` +
-      (review ? "Human decision recorded; equipment action, recovery and resolution remain separate." :
+      (held ? "No automatic retry, follow-up notification or human decision." :
+        review ? "Human decision recorded; equipment action, recovery and resolution remain separate." :
         "Human review is still required; an email or agent response is not approval.");
     document.getElementById("step-description").textContent =
       "Actual saved continuation invocations and IQ calls are shown separately from the original Monitoring run. " +

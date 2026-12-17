@@ -237,6 +237,26 @@ read-only; it is not evidence that the later agents ran until their actual
 persisted invocation and tool-call records are present. Definition reconciliation
 alone is likewise not live end-to-end acceptance.
 
+**Live continuation checkpoint (17 December 2026).** Ready app revision
+`ca-swutgt-evidence--0000038`, source
+`c6dfaeb88e8af7f496a91a3350969f428b063583`, attempted the original case once.
+Historical Plant v1 returned two actual Foundry responses and performed one
+actual IQ read containing three process records. Its final output failed
+coverage/citation validation, leaving the continuation `held-unknown`.
+Coach, Coordinator and Exposure have **not** run. No assessment-ready notice or
+human decision was submitted; the original case and initial email remain intact.
+
+The pre-agent history packet incorrectly rejected the Monitoring concern's
+point interval (`activityStart == activityEnd`) before querying history.
+The source correction permits bounded Monitoring point events, requires distinct
+real predecessor/successor polls for continuity, and preserves strict cyber
+interval admission and all coverage/citation gates. This correction does not
+release or replay the existing held attempt. Its rejected final output was not
+retained locally, and a read-only retrieval of the exact response returned HTTP
+404 (`store:false`); response IDs/hashes and the actual IQ transcript remain.
+An explicitly authorized, audited recovery must preserve this failed attempt
+and cannot silently replace its inputs or manufacture an accepted result.
+
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all

@@ -235,23 +235,34 @@ def execute_existing_followup(app, store, request, installed):
     }
     for name, (agent, version_key) in roles.items():
         stage = followup.get("stages", {}).get(name, {})
-        model_calls = stage.get("actualModelCalls", 0)
+        trace = stage.get("modelCallTrace", [])
+        returned = [item["responseId"] for item in trace
+                    if item.get("status") == "returned" and isinstance(item.get("responseId"), str)]
+        model_calls = stage.get("actualModelCalls")
+        if model_calls is None:
+            model_calls = sum(item.get("attempted") is True for item in trace)
         iq_reads = len(stage.get("toolTrace", []))
-        invoked = (stage.get("status") == "completed" and stage.get("agentInvoked") is True
+        called = (stage.get("agentInvoked") is True and stage.get("skipped") is False
+                  and stage.get("agentName") == agent and stage.get("agentVersion") == pins[version_key]
+                  and bool(returned))
+        invoked = (called and stage.get("status") == "completed"
                    and stage.get("skipped") is False and type(model_calls) is int
                    and (2 <= model_calls <= 3 and 1 <= iq_reads <= 2 if name == "historical" else model_calls == 1)
                    and stage.get("agentName") == agent and stage.get("agentVersion") == pins[version_key]
                    and bool(stage.get("responseId")) and stage["responseId"] in stage.get("responseIds", [])
                    and bool(stage.get("modelCallTrace")) and bool(stage.get("responseIds"))
                    and re.fullmatch(r"[a-f0-9]{64}", stage.get("resultSha256", "")) is not None)
-        calls.append({"stage": name, "verifiedInvocation": bool(invoked),
-                      **{key: stage.get(key) for key in ("agentName", "agentVersion", "responseId",
-                                                       "actualModelCalls", "assessmentMethod")},
+        calls.append({"stage": name, "verifiedInvocation": bool(invoked), "agentCalled": bool(called),
+                      **{key: stage.get(key) for key in ("agentName", "agentVersion",
+                                                       "assessmentMethod", "status", "error")},
+                      "responseId": stage.get("responseId") or (returned[-1] if returned else None),
+                      "actualModelCalls": model_calls,
                       "iqReadCount": iq_reads})
     return {"projection": projection, "calls": calls, "sourceHashes": installed,
             "before": before_protected, "after": after_protected,
             "protectedRecordsUnchanged": True, "caseAndInitialRecordsUnchanged": True,
             "allContinuationAgentsInvoked": all(item["verifiedInvocation"] for item in calls),
+            "allContinuationAgentsCalled": all(item["agentCalled"] for item in calls),
             "humanReviewSubmittedByProbe": False}
 
 

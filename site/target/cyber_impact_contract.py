@@ -84,7 +84,8 @@ def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
             request["utilityIQ"] = deepcopy(joined["utilityIQ"])
             request["operatorGuidance"] = deepcopy(joined["operatorGuidance"])
     gaps = request["gaps"]
-    if not now - timedelta(days=30) <= start < first < last < end <= now:
+    ordered_activity = first <= last if monitoring else first < last
+    if not (now - timedelta(days=30) <= start < first and ordered_activity and last < end <= now):
         gaps.append("historical-window-not-yet-available-or-outside-lookback")
         return request
     valid_from = joined["context"].get("validFrom")
@@ -155,8 +156,13 @@ def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
                 # Health polls may bracket a short incident without landing inside it.
                 # Keep actual process observations mandatory; never interpolate readings.
                 bound = min(maximum_gap, SHORT_WINDOW_MAX_GAP_SECONDS)
-                before = [item for item in samples if utc(item["observedAt"]) <= left]
-                after = [item for item in samples if utc(item["observedAt"]) >= right]
+                point_event = monitoring and left == right
+                before = [item for item in samples
+                          if utc(item["observedAt"]) < left
+                          or not point_event and utc(item["observedAt"]) == left]
+                after = [item for item in samples
+                         if utc(item["observedAt"]) > right
+                         or not point_event and utc(item["observedAt"]) == right]
                 bracket = [before[-1], *selected, after[0]] if before and after else []
                 times = sorted({utc(item["observedAt"]) for item in bracket})
                 complete = bool(times and times[0] <= left and times[-1] >= right

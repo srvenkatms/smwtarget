@@ -89,7 +89,8 @@ def test_installed_followup_probe_calls_only_the_continuation_and_checks_protect
             calls.append((revision, source))
             stage = {"status": "completed", "agentInvoked": True, "skipped": False,
                      "actualModelCalls": 1, "responseId": "actual-response",
-                     "responseIds": ["actual-response"], "modelCallTrace": [{"responseId": "actual-response"}],
+                     "responseIds": ["actual-response"], "modelCallTrace": [
+                         {"responseId": "actual-response", "status": "returned", "attempted": True}],
                      "resultSha256": "b" * 64}
             state["revision"] += 1
             state["followUps"]["pending"].update(

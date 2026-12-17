@@ -12,6 +12,7 @@ import uuid
 import pytest
 
 from target import monitoring_followup as followup
+from target.cyber_impact_contract import historical_packet, validate_result as validate_historical_result
 from target.evidence import UTILITY, normalize, utc
 from target.exposure_assessor import coverage_gaps, coverage_outcome
 from target.monitoring_state import CosmosWorkflowStore, WorkflowCapacity
@@ -1009,3 +1010,125 @@ def test_real_monitoring_reference_contract_does_not_admit_extra_service_or_fore
     with pytest.raises(followup.FollowupUnavailable):
         s.runtime._selected(document)
     assert not s.calls and not s.sender.calls
+
+
+@pytest.mark.parametrize("polls", [1, 3])
+def test_point_event_queries_real_history_at_actual_case_time_and_98_minute_run_delta(setup, polls):
+    s = setup
+    activity = utc("2026-12-16T23:31:06.267205Z")
+    retrieved = utc("2026-12-17T01:08:32.663710Z")
+    s.clock["now"] = retrieved
+    s.iq_reader.clock = lambda: s.clock["now"]
+    s.evidence.records = {family: [] for family in s.evidence.records}
+    for offset in range(-(polls - 1) * 10, 1, 10):
+        observed = activity + timedelta(seconds=offset)
+        ingested = observed + timedelta(seconds=1)
+        row = process_row(observed, ingested)
+        payload = json.loads(row[5])
+        payload["ClResidual"] = 0.1
+        row[5] = json.dumps(payload)
+        s.evidence.records["process"].append(normalize(row, WORKSPACE, retrieved))
+        s.evidence.records["health"].append(normalize([
+            str(uuid.uuid4()), observed.isoformat(), ingested.isoformat(), "hmi", "hmi-health",
+            json.dumps({"auditCursor": 100}), ""], WORKSPACE, retrieved))
+    trigger = s.evidence.records["process"][-1]
+    def point_case(document):
+        document["cases"][s.case_id].update(
+            firstObservedAt=activity.isoformat(), lastObservedAt=activity.isoformat(), references=[{
+                "id": "reading-" + trigger["eventId"], "assetId": "tank-01", "tag": "ClResidual",
+                "observedAt": trigger["observedAt"].replace("+00:00", "Z"),
+                "provenance": {key: trigger["provenance"][key]
+                               for key in ("workspaceId", "table", "recordId")}}])
+    s.store.mutate(UTILITY, point_case)
+    original = s.store.read_existing(UTILITY)
+    ready = run(s)
+    packet = ready["followUp"]["evidencePacket"]
+    assert 97 < (retrieved - activity).total_seconds() / 60 < 99
+    assert packet["activityStart"] == packet["activityEnd"] == activity.isoformat()
+    assert packet["windows"]["before"] == [
+        "2026-12-16T23:26:06.267205+00:00", activity.isoformat()]
+    assert packet["windows"]["during"] == [activity.isoformat(), activity.isoformat()]
+    assert packet["windows"]["after"] == [
+        activity.isoformat(), "2026-12-16T23:36:06.267205+00:00"]
+    assert len(packet["observations"]) == polls and len(packet["coverage"]) == 7
+    assert "historical-window-not-yet-available-or-outside-lookback" not in packet["gaps"]
+    assert "original-concern-observation-not-in-checked-history" not in packet["gaps"]
+    assert packet["gaps"] and "hmi-action-audit-continuity-unverified" in packet["gaps"]
+    process = next(item for item in packet["coverage"] if item["family"] == "process")
+    assert process["during"]["complete"] is False
+    assert process["during"]["bracketingEventIds"] == []
+    assert process["during"]["inPhaseSampleCount"] == 1
+    stage = ready["followUp"]["stages"]["historical"]
+    assert stage["result"]["outcome"] == "insufficient-evidence"
+    assert stage["actualModelCalls"] == 2 and len(stage["toolTrace"]) == 1
+    assert set(stage["result"]["evidenceIds"]) <= {
+        item["eventId"] for item in s.evidence.records["process"]}
+    assert len(stage["toolTrace"][0]["result"]["evidence"]["process"]) == polls
+    for outcome in ("observed-operational-anomaly", "no-impact-observed-in-available-evidence"):
+        with pytest.raises(ValueError, match="Incomplete history"):
+            validate_historical_result({**stage["result"], "outcome": outcome}, packet)
+    assert s.store.read_existing(UTILITY)["cases"] == original["cases"]
+    assert not s.sender.calls
+
+
+def test_complete_point_event_requires_distinct_real_brackets_and_all_existing_positive_gates(setup):
+    s = setup
+    complete_history(s)
+    first, last = s.center - timedelta(minutes=5), s.center + timedelta(minutes=5)
+    for family in s.evidence.records:
+        s.evidence.records[family] = [
+            item for item in s.evidence.records[family] if first <= utc(item["observedAt"]) <= last]
+    trigger = next(item for item in s.evidence.records["process"] if utc(item["observedAt"]) == s.center)
+    def point_case(document):
+        case = document["cases"][s.case_id]
+        case.update(firstObservedAt=s.center.isoformat(), lastObservedAt=s.center.isoformat(),
+                    references=[item for item in case["references"]
+                                if item["provenance"]["recordId"] == trigger["eventId"]])
+    s.store.mutate(UTILITY, point_case)
+    ready = run(s)
+    packet, stage = ready["followUp"]["evidencePacket"], ready["followUp"]["stages"]["historical"]
+    assert packet["gaps"] == [] and stage["result"]["outcome"] == "observed-operational-anomaly"
+    for family in ("process", "health"):
+        coverage = next(item for item in packet["coverage"] if item["family"] == family)
+        brackets = coverage["during"]["bracketingEventIds"]
+        assert coverage["during"]["complete"] is True and len(set(brackets)) == 2
+        records = {item["eventId"]: item for item in s.evidence.records[family]}
+        assert utc(records[brackets[0]]["observedAt"]) < s.center < utc(records[brackets[1]]["observedAt"])
+    candidate = {**stage["result"], "evidenceIds": [
+        item for item in stage["result"]["evidenceIds"] if item != trigger["eventId"]]}
+    with pytest.raises(ValueError, match="before/during/after"):
+        validate_historical_result(candidate, packet)
+
+
+def test_zero_duration_monitoring_support_does_not_change_native_report_admission(setup):
+    s = setup
+    _, _, _, joined, binding, _ = s.runtime._source()
+    handoff = {
+        "caseId": s.case_id, "reportVersion": 1, "handoff": {"packetSha256": "a" * 64},
+        "packet": {"binding": binding, "assetIds": ["tank-01"],
+                   "activityStart": s.center.isoformat(), "activityEnd": s.center.isoformat()}}
+    count = len(s.evidence.calls)
+    packet = historical_packet(handoff, joined, s.evidence, NOW)
+    assert packet["gaps"] == ["historical-window-not-yet-available-or-outside-lookback"]
+    assert not packet["coverage"] and len(s.evidence.calls) == count
+
+
+def test_held_plant_response_is_not_replayed_or_repaired_by_reading_fixed_code(setup):
+    s = setup
+    s.controls["invalid"] = "historical"
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    retained = s.store.read_existing(UTILITY)
+    record = retained["followUps"][s.follow_id]["stages"]["historical"]
+    assert len(record["modelCallTrace"]) == 2 and len(record["toolTrace"]) == 1
+    assert record["result"] is None
+    del s.controls["invalid"]
+    count = len(s.calls)
+    assert s.runtime.read()["status"] == "held-unknown"
+    with pytest.raises(followup.FollowupConflict):
+        run(s)
+    with pytest.raises(followup.FollowupConflict):
+        held = s.runtime.read()
+        s.runtime.notify(held["workflowRevision"], held["sourceSha256"], "a" * 64)
+    assert s.store.read_existing(UTILITY) == retained
+    assert len(s.calls) == count and not s.sender.calls

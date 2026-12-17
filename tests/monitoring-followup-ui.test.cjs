@@ -75,6 +75,23 @@ test("service success never supplies human approval or claimed recipient deliver
   assert.match(f.el("review").textContent, /no human decision/);
   assert.equal(f.el("approve").disabled, true);
 });
+test("a real attempted but rejected agent reply stays held, with returned responses and IQ reads visible", async () => {
+  const f = fixture(), value = response();
+  value.status = "held-unknown";
+  value.capabilities = {canRun: false, canNotify: false, canReview: false};
+  value.followUp = {stages: {historical: {status: "held-unknown", agentName: "target-plant-assessment",
+    agentVersion: "1", result: null, error: "Coverage validation rejected the reply",
+    modelCallTrace: [{status: "returned", responseId: "actual-first"},
+      {status: "returned", responseId: "actual-second"}], toolTrace: [{callId: "actual-read"}]}},
+    review: null, notification: null};
+  f.set(value);
+  await f.el("load").events.click();
+  assert.match(f.el("stages").children[0].textContent, /2 returned response\(s\); 1 IQ read/);
+  assert.match(f.el("summary").textContent, /held-unknown/);
+  assert.equal(f.el("run").disabled, true);
+  assert.equal(f.el("notify").disabled, true);
+  assert.equal(f.el("approve").disabled, true);
+});
 test("review sends exact saved bindings and literal confirmation without a supplied actor", async () => {
   const f = fixture();
   await f.el("load").events.click();
