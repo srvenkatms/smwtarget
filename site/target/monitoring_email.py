@@ -9,7 +9,7 @@ import uuid
 
 from azure.core.exceptions import AzureError
 
-from .case_handoff import canonical_guid, unique_fields
+from .case_handoff import canonical_guid, selection_key, unique_fields
 from .evidence import UTILITY, invalid_constant
 from .utility_config import text
 
@@ -168,8 +168,10 @@ class AcsEmailSender:
         for item in references:
             reference = item["provenance"]
             canonical_guid(reference["recordId"])
+            canonical_guid(reference["workspaceId"])
+            selection_key(reference, reference["workspaceId"])
             if (item["assetId"] != "tank-01" or item["tag"] != "ClResidual"
-                    or reference["table"] != "TargetEvidence_CL" or reference["service"] != "AzureMonitor"):
+                    or reference["table"] != "TargetEvidence_CL"):
                 raise ValueError("Only original low-chlorine process citations may be notified")
             citations.append(f"tank-01 / ClResidual at {item['observedAt']}; record {reference['recordId']}")
         operation = str(uuid.uuid5(uuid.NAMESPACE_URL, f"smwtarget/{UTILITY}/{entry['messageId']}"))

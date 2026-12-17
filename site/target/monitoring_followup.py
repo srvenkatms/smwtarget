@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import re
 import uuid
 
-from .case_handoff import canonical_guid
+from .case_handoff import canonical_guid, selection_key
 from .cyber_impact_contract import monitoring_historical_packet, validate_result as historical_result
 from .evidence import UTILITY, utc
 from .exposure_assessor import validate_result as exposure_result
@@ -118,10 +118,11 @@ class MonitoringFollowup:
             for item in case["references"]:
                 reference = item["provenance"]
                 canonical_guid(reference["recordId"])
+                selection_key(reference, self.context.workspace)
                 if (item["assetId"] != case["assetId"] or item["tag"] != case["tag"]
                         or not first <= utc(item["observedAt"]) <= last
                         or reference["workspaceId"] != self.context.workspace
-                        or reference["service"] != "AzureMonitor" or reference["table"] != "TargetEvidence_CL"):
+                        or reference["table"] != "TargetEvidence_CL"):
                     raise ValueError("Original citations differ from the owned process case")
             return case, follow
         except (KeyError, TypeError, ValueError) as error:
@@ -256,7 +257,9 @@ class MonitoringFollowup:
                     for item in packet["observations"]}
         for item in case["references"]:
             reading = readings.get((item["provenance"]["recordId"], item["assetId"], item["tag"]))
-            if (reading is None or any(reading[key] != item[key] for key in ("observedAt", "provenance"))):
+            if (reading is None or utc(reading["observedAt"]) != utc(item["observedAt"])
+                    or {key: reading["provenance"][key] for key in ("workspaceId", "table", "recordId")}
+                    != item["provenance"]):
                 packet["gaps"].append("original-concern-observation-not-in-checked-history")
                 break
         return packet

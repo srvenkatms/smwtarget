@@ -132,7 +132,8 @@ def setup(monkeypatch):
     initial_id = _identity("monitoring-initial-notification", case_id)
     follow_id = _identity("monitoring-follow-up", case_id)
     refs = [{"id": "reading-" + item["eventId"], "assetId": "tank-01", "tag": "ClResidual",
-             "observedAt": item["observedAt"], "provenance": deepcopy(item["provenance"])}
+             "observedAt": item["observedAt"], "provenance": {
+                 key: item["provenance"][key] for key in ("workspaceId", "table", "recordId")}}
             for item in evidence.records["process"]]
     def seed(document):
         document["cases"][case_id] = {
@@ -169,7 +170,7 @@ def setup(monkeypatch):
     return SimpleNamespace(runtime=runtime, store=store, container=container, context=context,
         configured=configured, evidence=evidence, models=models, calls=calls, controls=controls,
         sender=sender, clock=clock, paused=paused, case_id=case_id, center=center,
-        initial_id=initial_id, follow_id=follow_id, iq_reader=iq_reader)
+        initial_id=initial_id, follow_id=follow_id, iq_reader=iq_reader, context_control=control)
 
 
 def run(s):
@@ -947,3 +948,64 @@ def test_actual_orchestration_accepts_real_plant_manifest_tool_flow_without_sche
         assert echoed["type"] == "function_call_output" and echoed["call_id"] == trace["callId"]
         assert json.loads(echoed["output"]) == package
     assert len(s.store.read_existing(UTILITY)["notifications"]) == 2 and not s.sender.calls
+
+
+def test_real_monitoring_writer_citations_admit_without_migration_and_match_checked_history(setup, monkeypatch):
+    s = setup
+    s.context_control["rows"] = [[
+        item["eventId"], item["observedAt"], item["ingestedAt"], "plant", "process",
+        json.dumps(item["payload"]), ""] for item in s.evidence.records["process"]]
+    joined = s.context.read(UTILITY, 3)
+    request, policy = joined["evaluation"], joined["configuration"]["configuration"]
+    for reading in request["observations"]:
+        # Both encodings occur in the observed legacy contract; they denote the same UTC instant.
+        reading["observedAt"] = reading["observedAt"].replace("+00:00", "Z")
+        assert set(reading["provenance"]) == {"workspaceId", "table", "recordId"}
+    store = CosmosWorkflowStore(MemoryContainer(), [UTILITY])
+    worker = MonitoringWorkflow(store, s.context, None, utility=UTILITY, configuration_version=3,
+                                recipient=followup.RECIPIENT, clock=lambda: NOW)
+    assessment = {"outcome": "potential-concern", "severity": "medium",
+                  "summary": "Fixture low-chlorine concern from the real Monitoring writer.",
+                  "evidenceIds": [item["id"] for item in request["observations"]]}
+    store.mutate(UTILITY, lambda d: worker._apply_result(d, assessment, request, policy, NOW))
+    # Pure fixture submission represents the already-sent initial outbox; no ACS/network transport.
+    initial = worker.deliver(SimpleNamespace(send=lambda _: {
+        "status": "submitted", "operationId": "00000000-0000-4000-8000-000000000001"}))
+    assert initial["status"] == "submitted"
+    s.runtime.store = s.store = store
+    before = store.read_existing(UTILITY)
+    case = before["cases"][s.case_id]
+    assert case["references"][0]["observedAt"].endswith("Z") and case["firstObservedAt"].endswith("+00:00")
+    assert all("service" not in item["provenance"] for item in case["references"])
+    assert before["followUps"] == {s.follow_id: {
+        "id": s.follow_id, "concernId": s.case_id, "utilityId": UTILITY,
+        "status": "pending-mon07", "createdAt": NOW.isoformat()}}
+    projection = s.runtime.read()
+    assert projection["capabilities"]["canRun"] is True
+    ready = run(s)
+    assert ready["status"] == "awaiting-human-review"
+    assert "original-concern-observation-not-in-checked-history" not in ready["followUp"]["evidencePacket"]["gaps"]
+    assert ready["followUp"]["stages"]["historical"]["result"]["outcome"] == "insufficient-evidence"
+    client, calls = email_sender(monkeypatch, state="Succeeded")
+    s.runtime.sender = client
+    notice = notify(s)["followUp"]["notification"]
+    assert notice["status"] == "submitted" and notice["recipientDeliveryConfirmed"] is False
+    assert len([item for item in calls if isinstance(item, tuple)]) == 1
+    after = store.read_existing(UTILITY)
+    assert set(after["followUps"]) == {s.follow_id}
+    assert after["followUps"][s.follow_id]["id"] == before["followUps"][s.follow_id]["id"]
+    assert after["cases"] == before["cases"]
+    assert after["notifications"][s.initial_id] == before["notifications"][s.initial_id]
+
+
+@pytest.mark.parametrize("changes", [
+    {"service": "OtherService"}, {"workspaceId": "00000000-0000-4000-8000-000000000001"},
+    {"table": "Event"},
+])
+def test_real_monitoring_reference_contract_does_not_admit_extra_service_or_foreign_sources(setup, changes):
+    s = setup
+    document = s.store.read_existing(UTILITY)
+    document["cases"][s.case_id]["references"][0]["provenance"].update(changes)
+    with pytest.raises(followup.FollowupUnavailable):
+        s.runtime._selected(document)
+    assert not s.calls and not s.sender.calls

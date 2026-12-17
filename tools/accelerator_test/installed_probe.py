@@ -307,6 +307,13 @@ def execute(request):
             },
     }
     if request["operation"] == "inspect":
+        if "caseId" in request:
+            if request["caseId"] != "e9b29284-9750-5e46-8af0-ae1f841fc9d9":
+                raise ValueError("Only the original case can be inspected")
+            readiness["existingCase"] = workflow["cases"].get(request["caseId"])
+            readiness["existingFollowUps"] = workflow["followUps"]
+            readiness["existingInitialNotification"] = workflow["notifications"].get(
+                (readiness["existingCase"] or {}).get("notificationId"))
         return readiness
     if request["operation"] != "assess" or selected != request["configurationVersion"]:
         raise ValueError("Known operation and unchanged published selection required")

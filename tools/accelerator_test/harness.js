@@ -370,6 +370,14 @@
     document.getElementById("step-title").textContent = `Existing-case continuation: ${projection.status}`;
     document.getElementById("run-status").textContent = review ? "Human decision recorded; no automatic resolution" :
       "Assessment saved; human review pending";
+    status.textContent = `Original run ${run.runId} is preserved. Existing-case continuation: ${projection.status}. ` +
+      (review ? "Human decision recorded; equipment action, recovery and resolution remain separate." :
+        "Human review is still required; an email or agent response is not approval.");
+    document.getElementById("step-description").textContent =
+      "Actual saved continuation invocations and IQ calls are shown separately from the original Monitoring run. " +
+      "Both background workers remain paused; there is no equipment action or automatic resolution.";
+    document.getElementById("tool-count").textContent =
+      `${calls.reduce((total, call) => total + (Number.isSafeInteger(call.iqReadCount) ? call.iqReadCount : 0), 0)} follow-up; initial not traced`;
     flowStatus.textContent += verified.allContinuationAgentsInvoked
       ? " All four continuation agents actually ran. Findings remain advisory; human review is separate."
       : " Not all continuation agent calls are verified; inspect their saved states.";
