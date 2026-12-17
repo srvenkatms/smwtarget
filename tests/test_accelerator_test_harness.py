@@ -18,7 +18,8 @@ from target.plant import step
 from test_evidence import WORKSPACE
 from test_utility_configuration import configuration
 from tools.accelerator_test.scenarios import (
-    fixture, hmi_failed_logins_with_plant, normal_operation, validate_hmi_plant_records, validate_records, UTILITY,
+    fixture, hmi_failed_logins_with_plant, normal_operation, sentinel_failed_logins_with_plant,
+    validate_hmi_plant_records, validate_records, UTILITY,
 )
 from tools.accelerator_test.installed_probe import execute_existing_followup, execute_workflow, outcome_expectation, verify_evidence, workflow_readiness
 from tools.accelerator_test.server import Runs, create_app
@@ -27,6 +28,96 @@ from tools.accelerator_test.cloud import Cloud as AzureCloud, FOLLOWUP_CASE
 
 NOW = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
+
+
+def test_sentinel_fixture_fits_actual_five_minute_rule_and_stages_real_after_window():
+    from tools.accelerator_test.sentinel import batches, due_records
+    plan = sentinel_failed_logins_with_plant(RUN, NOW, configuration(UTILITY))
+    parts = batches(plan)
+    assert {key: len(rows) for key, rows in parts.items()} == {"initial": 47, "after": 20}
+    audits = [row for row in parts["initial"] if row["Kind"] == "hmi-audit"]
+    assert len(audits) == 5
+    assert all(NOW - timedelta(minutes=5) < utc(row["TimeGenerated"]) <= NOW for row in audits)
+    assert utc(audits[-1]["ObservedAt"]) - utc(audits[0]["ObservedAt"]) == timedelta(seconds=20)
+    assert due_records(plan, NOW) == parts["initial"]
+    assert len(due_records(plan, NOW + timedelta(minutes=5))) == 67
+    assert all(utc(row["ObservedAt"]) > NOW for row in parts["after"])
+    assert len({json.loads(row["Payload"])["source"] for row in audits}) == 1
+    assert validate_hmi_plant_records(plan["records"], RUN, sentinel=True) == plan["plantContext"]
+    with pytest.raises(ValueError):
+        validate_hmi_plant_records(plan["records"], RUN)
+    with pytest.raises(ValueError, match="UTC"):
+        due_records(plan, NOW.replace(tzinfo=None))
+    for row in parts["initial"]:
+        normalize([row["EventId"], row["ObservedAt"], NOW.isoformat(), row["Source"],
+                   row["Kind"], row["Payload"], ""], WORKSPACE, NOW)
+
+
+def test_sentinel_preflight_reads_actual_rule_and_exposes_missing_automation():
+    from target.cyber_incident import RULE_RESOURCE_ID, SUBSCRIPTION, TENANT
+    from tools.accelerator_test.sentinel import inspect_sentinel
+    calls = []
+
+    def az(*args):
+        calls.append(args)
+        if args == ("account", "show"):
+            return {"id": SUBSCRIPTION, "tenantId": TENANT}
+        assert args[:3] == ("rest", "--method", "GET")
+        if "/automationRules?" in args[-1]:
+            return {"value": []}
+        return {"id": RULE_RESOURCE_ID, "kind": "Scheduled", "properties": {
+            "query": (server.ROOT / "infra" / "detections" / "hmi-login-failures.kql").read_text(),
+            "queryFrequency": "PT5M", "queryPeriod": "PT5M", "enabled": True,
+            "incidentConfiguration": {"createIncident": True}}}
+
+    result = inspect_sentinel(SimpleNamespace(az=az))
+    assert result["ruleEnabled"] and result["queryMatchesSource"] and result["createsIncidents"]
+    assert len(result["blockers"]) == 1 and "No enabled Sentinel automation rule" in result["blockers"][0]
+    assert result["e2eExecuted"] is False
+    assert len(calls) == 3
+
+
+def test_sentinel_preflight_never_calls_an_incomplete_inventory_ready():
+    from tools.accelerator_test.sentinel import inspect_sentinel
+    from target.cyber_incident import RULE_RESOURCE_ID, SUBSCRIPTION, TENANT
+    rule = {"id": RULE_RESOURCE_ID, "kind": "Scheduled", "properties": {
+        "query": "", "queryFrequency": "PT5M", "queryPeriod": "PT5M", "enabled": False,
+        "incidentConfiguration": {"createIncident": False}}}
+    inventory = {"value": [], "nextLink": "https://management.azure.com/not-consumed"}
+
+    def az(*args):
+        return ({"id": SUBSCRIPTION, "tenantId": TENANT} if args[0] == "account"
+                else inventory if "/automationRules?" in args[-1] else rule)
+
+    with pytest.raises(ValueError, match="Incomplete"):
+        inspect_sentinel(SimpleNamespace(az=az))
+    inventory.pop("nextLink")
+    assert len(inspect_sentinel(SimpleNamespace(az=az))["blockers"]) == 4
+
+
+def test_sentinel_preparation_is_read_only_exclusive_and_cannot_be_promoted_to_execution(tmp_path, monkeypatch):
+    from tools.accelerator_test import sentinel
+    from target.cyber_incident import RULE_RESOURCE_ID
+    root = tmp_path
+    (root / ".local").mkdir()
+    monkeypatch.setattr(sentinel, "ROOT", root)
+    readiness = {"ruleId": RULE_RESOURCE_ID, "blockers": ["No automation"], "e2eExecuted": False,
+                 "azureWrites": 0, "modelCalls": 0, "emailsSent": 0}
+    monkeypatch.setattr(sentinel, "inspect_sentinel", lambda cloud: readiness)
+    cloud = SimpleNamespace(inspect=lambda: {
+        "policy": configuration(UTILITY), "configurationVersion": 2, "configurationSha256": "a" * 64})
+    folder = root / ".local" / "sentinel-test"
+    result = sentinel.prepare(cloud, folder)
+    path = folder / "preparation.json"
+    reader = sentinel.SentinelPreparation(path, root=root)
+    assert result["status"] == "prepared-not-executed"
+    assert reader.read()["readOnly"] is True
+    with pytest.raises(ValueError, match="new named"):
+        sentinel.prepare(cloud, folder)
+    result["steps"][0]["status"] = "completed"
+    path.write_text(json.dumps(result), encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot be presented"):
+        reader.read()
 
 
 def test_hmi_plant_fixture_reaches_real_historical_contract_with_complete_fifteen_minute_coverage():
@@ -1204,5 +1295,25 @@ def test_hmi_progress_endpoint_is_authenticated_read_only_and_cannot_generate(tm
     assert client.get("/api/hmi-run", headers=headers, **base).json["stage"] == "held"
     assert client.post("/api/hmi-run", headers=headers, **base).status_code == 405
     assert client.post("/api/run", json={"scenario": "hmi", "previousRunId": None},
+                       headers=headers, **base).status_code == 400
+    assert calls == ["read"] and not cloud.uploads and not cloud.assessments
+
+
+def test_sentinel_preparation_endpoint_cannot_start_the_unimplemented_flow(tmp_path):
+    cloud = Cloud()
+    calls = []
+    reader = SimpleNamespace(read=lambda: calls.append("read") or {
+        "scenario": "sentinel", "status": "prepared-not-executed"})
+    client = create_app(Runs(cloud, tmp_path), "http://127.0.0.1:8766",
+                        sentinel_preparation=reader).test_client()
+    base = {"base_url": "http://127.0.0.1:8766"}
+    html = client.get("/", **base).text
+    token = re.search('id="harness-token" type="hidden" value="([^"]+)"', html)[1]
+    headers = {"Origin": base["base_url"], "X-Harness-Token": token}
+    assert "Sentinel flow: synthetic fixture and Azure readiness (not executed)" in html
+    assert client.get("/api/sentinel-preparation", **base).status_code == 403
+    assert client.get("/api/sentinel-preparation", headers=headers, **base).json["status"] == "prepared-not-executed"
+    assert client.post("/api/sentinel-preparation", headers=headers, **base).status_code == 405
+    assert client.post("/api/run", json={"scenario": "sentinel", "previousRunId": None},
                        headers=headers, **base).status_code == 400
     assert calls == ["read"] and not cloud.uploads and not cloud.assessments

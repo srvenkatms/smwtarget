@@ -291,6 +291,19 @@ data, with compact completed-state labels. All six site VMs remained
 deallocated and the site firewall unallocated; no actual HMI login, equipment
 action, recipient acknowledgement or human approval was performed.
 
+**Sentinel-specific synthetic test preparation (December 17):** the external
+harness now supports a separate **Sentinel flow** preparation view. Its five
+failed logins span 20 seconds, rather than backfilling the previous five-minute
+burst outside Sentinel's live lookback. The 15-minute plant/health fixture is
+staged: 47 initial records and 20 after-window records that must not be uploaded
+before their timestamps. Read-only Azure inspection verified the native HMI
+rule enabled, source-matching and configured to create incidents, but found
+**zero Sentinel automation rules**. No fixture records were uploaded, no
+incident/notification/worker run is claimed, and this is **not another passed
+Sentinel E2E test**. Notification/playbook and authenticated private-worker
+dispatch still need implementation and acceptance; see the
+[Sentinel preparation guide](docs/evidence-portal.md#synthetic-sentinel-flow-test-preparation).
+
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
 Coordinator, Operator Coach and historical-impact definitions were reconciled

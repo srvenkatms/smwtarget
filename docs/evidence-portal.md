@@ -610,6 +610,80 @@ the resource-group what-if, and deploy incrementally to the exact data group
 only after approval. The harness server never executes this access template
 or grants permissions itself.
 
+### Synthetic Sentinel-flow test preparation
+
+This is a distinct scenario, not a relabelled audit-derived HMI case. The
+external generator `sentinel_failed_logins_with_plant` plans five synthetic
+HTTP-401 audit records in **20 seconds**, with 31 process snapshots and 31
+HMI-health records across 15 minutes. It reuses the collector envelope, plant
+simulation and approved policy-limit checks without changing the existing
+audit-derived fixture.
+
+The existing native KQL requires five distinct failures with both
+`TimeGenerated > ago(5m)` and an eligible `ObservedAt`. The earlier fixture's
+first and last failures are exactly five minutes apart and its source window
+was backfilled: it cannot be reused as a live trigger for that rule. A compact
+recent burst provides detection headroom, but ingestion latency and the actual
+rule schedule still determine whether Sentinel detects it. A missed window
+must remain a timeout/failure, never a manually fabricated incident.
+
+The new fixture's initial batch contains 47 records: five audit events and
+21 process/health pairs, including ten minutes of before-history. Its final
+20 records are ten process/health pairs over the next **five real minutes**.
+Those are planned synthetic timestamps, not observed live equipment data.
+`due_records` excludes future timestamps; it neither uploads data nor tracks
+already-submitted records. A future executor must maintain exclusive batch
+intents, exact-content ingestion verification and no uncertain-upload replay.
+The eventual Historical query may select a subset of the 15-minute fixture
+according to the actual incident interval; report its real coverage rather
+than claiming all 31 snapshots were assessed.
+
+Preparation performs **read-only** fixed-scope Azure calls, reads the installed
+published policy and writes one new exclusive local manifest:
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.accelerator_test.sentinel `
+  --azure-config-dir .local\azure-admin-auth-ecaea45 `
+  --cli-python "C:\Program Files\Microsoft SDKs\Azure\CLI2\python.exe" `
+  --output .local\sentinel-flow-20261217
+```
+
+Use a new named directory for another preparation. This command has **no**
+upload, incident creation, deployment, notification-send or worker-invocation
+operation. The saved plan ages out and is not an executable/replayable intent.
+It preserves the exact source records, configuration version/hash, staged
+event IDs and observed native-rule readiness. It cannot certify automation
+binding, private connectivity or actual execution simply because an automation
+resource exists.
+
+At **21:36:50 UTC on December 17**, the exact Target rule
+`cc350529-ac4a-5943-9c92-5922b5d79f58` was enabled, matched the committed KQL,
+used a five-minute frequency/lookback and had incident creation enabled.
+The Target workspace's complete automation-rule response contained **zero
+rules**. Preparation `37441530-5b5d-4cc7-aa52-f0bab025cb72` used actual
+published configuration 3, hash
+`27c0dc6be94c91a8c6d348669b7b169836a118ef83cd07b1e511180223033842`.
+All seven integration stages remain `not-executed`.
+
+Pass `--sentinel-preparation .local\sentinel-flow-20261217\preparation.json`
+when launching the existing external harness to expose the separate
+**Sentinel flow: synthetic fixture and Azure readiness (not executed)** view.
+It shows 67 planned / zero uploaded records, the actual readiness blockers and
+no completed incident, notification, model or worker stage. Generate is disabled
+for this view; its authenticated GET cannot start or replay the missing flow.
+Existing HMI receipts remain available as a different scenario.
+
+**Required before full Azure execution:** implement/review declarative
+Sentinel automation/playbook and authenticated private durable dispatch.
+Sentinel owns the initial labelled cyber notification; the worker owns the
+separate final impact update, without creating a duplicate initial notice.
+Notification failure must not discard the dispatch. Retrieve actual linked
+alerts, entities and supporting evidence, not just the existing incident
+metadata reader. Bind the run to its actual native incident/evidence and verify
+duplicate-delivery handling, protected-case preservation, bounded model budget,
+both notification operations and paused/parked state. No human approval,
+equipment action or automatic resolution can be inferred from this preparation.
+
 ### First successful actual normal-operation test
 
 Run `fc3f2c82-ac5f-491f-aac7-6af52d12f26b` **passed** on 16 December 2026:

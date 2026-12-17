@@ -76,6 +76,31 @@ test("simulation selection and playback cannot initiate ingestion", () => {
   assert.equal(ui.requests.length, 0);
 });
 
+test("Sentinel preparation exposes real readiness gaps without generating or claiming an executed flow", async () => {
+  const ui = harness([{
+    scenario: "sentinel", status: "prepared-not-executed", runId: "planned-sentinel-run",
+    readiness: {ruleEnabled: true, createsIncidents: true, automationRules: [],
+      blockers: ["No enabled Sentinel automation rule."],
+      requiresAcceptance: ["Authenticated private worker dispatch"]},
+    steps: [{id: "detection", name: "Actual Sentinel incident", status: "not-executed"}]
+  }]);
+  ui.node("scenario").value = "sentinel";
+  ui.node("scenario").dispatchEvent({type: "change"});
+  assert.equal(ui.node("generate").disabled, true);
+  ui.node("generate").click();
+  assert.equal(ui.requests.length, 0);
+  await ui.node("show-result").click();
+  assert.equal(ui.requests[0].url, "/api/sentinel-preparation");
+  assert.equal(ui.requests[0].options.method, undefined);
+  assert.match(ui.node("actual-status").textContent, /prepared, not executed/);
+  assert.match(ui.node("actual-status").textContent, /No enabled Sentinel automation/);
+  assert.equal(ui.node("record-count").textContent, "0 uploaded; 67 planned");
+  assert.equal(ui.node("notice-count").textContent, "0; not executed");
+  assert.match(ui.node("timeline").textContent, /Actual Sentinel incident: not-executed/);
+  assert.equal(ui.node("historical").classList.contains("done"), false);
+  assert.equal(ui.timers.length, 0);
+});
+
 test("HMI progress reads real receipts, exposes held stages and never regenerates on refresh", async () => {
   const steps = [
     ["generation", "Generate test data", "completed"],

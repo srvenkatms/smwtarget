@@ -22,13 +22,22 @@ def normal_operation(run_id, end, policy):
 
 def hmi_failed_logins_with_plant(run_id, end, policy):
     """Five synthetic failures with fifteen minutes of sampled plant/health history."""
+    return _failed_logins_with_plant(run_id, end, policy, sentinel=False)
+
+
+def sentinel_failed_logins_with_plant(run_id, activity_end, policy):
+    """Plan a recent login burst plus real-time, separately submitted after-history."""
+    return _failed_logins_with_plant(run_id, activity_end + timedelta(minutes=5), policy, sentinel=True)
+
+
+def _failed_logins_with_plant(run_id, end, policy, *, sentinel):
     from target.plant import step
 
     template = json.loads(normal_operation(run_id, end, policy)["records"][0]["Payload"])
     namespace = uuid.UUID(run_id)
     start = end - timedelta(minutes=15)
-    activity_start = start + timedelta(minutes=5)
-    audit_times = [activity_start + timedelta(seconds=index * 75) for index in range(5)]
+    activity_start = start + timedelta(seconds=580 if sentinel else 300)
+    audit_times = [activity_start + timedelta(seconds=index * (5 if sentinel else 75)) for index in range(5)]
     records = []
 
     def append(kind, index, at, payload):
@@ -61,9 +70,9 @@ def hmi_failed_logins_with_plant(run_id, end, policy):
                    {"auditCursor": sum(instant <= at for instant in audit_times)})
         level, chlorine, _ = step(level, chlorine, {"PumpState": pump, "DoseRate": template["DoseRate"]})
     records.sort(key=lambda row: (row["ObservedAt"], row["Kind"]))
-    return {"runId": run_id, "scenario": "hmi", "synthetic": True,
+    return {"runId": run_id, "scenario": "sentinel" if sentinel else "hmi", "synthetic": True,
             "utilityId": UTILITY, "stream": STREAM, "records": records,
-            "plantContext": validate_hmi_plant_records(records, run_id)}
+            "plantContext": validate_hmi_plant_records(records, run_id, sentinel=sentinel)}
 
 
 def _failed_login_payload(run_id, index):
@@ -74,7 +83,7 @@ def _failed_login_payload(run_id, index):
             "action": {"attemptedUser": "synthetic-hmi-" + run_id}}
 
 
-def validate_hmi_plant_records(records, run_id):
+def validate_hmi_plant_records(records, run_id, *, sentinel=False):
     """Reject partial, relabelled or temporally inconsistent plant-context fixtures."""
     from target.evidence import METRICS
 
@@ -89,7 +98,8 @@ def validate_hmi_plant_records(records, run_id):
     start = datetime.fromisoformat(families["process"][0]["ObservedAt"])
     if start.utcoffset() != timedelta(0):
         raise ValueError("Synthetic history must use explicit UTC timestamps")
-    audit_times = [start + timedelta(seconds=300 + index * 75) for index in range(5)]
+    audit_times = [start + timedelta(seconds=(580 + index * 5 if sentinel else 300 + index * 75))
+                   for index in range(5)]
     for kind, rows in families.items():
         for index, row in enumerate(rows):
             at = audit_times[index] if kind == "hmi-audit" else start + timedelta(seconds=index * 30)

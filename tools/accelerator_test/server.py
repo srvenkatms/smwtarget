@@ -162,7 +162,7 @@ class Runs:
             self.update("failed", error=details, passed=False)
 
 
-def page(token, allow_workflow_test=False, hmi_receipts_enabled=False):
+def page(token, allow_workflow_test=False, hmi_receipts_enabled=False, sentinel_enabled=False):
     source = (ROOT / "docs" / "simulations" / "data-decision-simulation.html").read_text(encoding="utf-8")
     # Only the external harness adds write-capable controls. Canonical/deployed simulation stays offline.
     source = "\n".join(line for line in source.splitlines()
@@ -187,6 +187,7 @@ def page(token, allow_workflow_test=False, hmi_receipts_enabled=False):
         f'<input id="harness-token" type="hidden" value="{token}">'
         f'<input id="workflow-test-enabled" type="hidden" value="{str(allow_workflow_test).lower()}">'
         f'<input id="hmi-receipts-enabled" type="hidden" value="{str(hmi_receipts_enabled).lower()}">'
+        f'<input id="sentinel-test-enabled" type="hidden" value="{str(sentinel_enabled).lower()}">'
     )
     source = source.replace('<button id="step">', addition + '<button id="step">', 1)
     panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual accelerator test</h2>'
@@ -207,6 +208,8 @@ def page(token, allow_workflow_test=False, hmi_receipts_enabled=False):
                             '>Low chlorine: real case and one test email</option></select>', 1)
     if hmi_receipts_enabled:
         source = source.replace('</select>', '<option value="hmi">Repeated failed HMI logins: actual synthetic test progress</option></select>', 1)
+    if sentinel_enabled:
+        source = source.replace('</select>', '<option value="sentinel">Sentinel flow: synthetic fixture and Azure readiness (not executed)</option></select>', 1)
     source = re.sub(
         r"<footer>.*?</footer>",
         "<footer>Two separate modes: Play simulation runs the browser-only illustration. "
@@ -225,7 +228,7 @@ def page(token, allow_workflow_test=False, hmi_receipts_enabled=False):
     return source.replace("</body>", '<script src="/harness.js"></script></body>')
 
 
-def create_app(runs, origin, *, hmi_receipts=None):
+def create_app(runs, origin, *, hmi_receipts=None, sentinel_preparation=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1024
     token = secrets.token_urlsafe(32)
@@ -246,7 +249,7 @@ def create_app(runs, origin, *, hmi_receipts=None):
 
     @app.after_request
     def headers(response):
-        html = page(token, allow_workflow_test, hmi_receipts is not None)
+        html = page(token, allow_workflow_test, hmi_receipts is not None, sentinel_preparation is not None)
         import base64
         hashes = {
             tag: " ".join("'sha256-" + base64.b64encode(hashlib.sha256(block.encode()).digest()).decode() + "'"
@@ -264,7 +267,7 @@ def create_app(runs, origin, *, hmi_receipts=None):
 
     @app.get("/")
     def index():
-        return page(token, allow_workflow_test, hmi_receipts is not None)
+        return page(token, allow_workflow_test, hmi_receipts is not None, sentinel_preparation is not None)
 
     @app.get("/harness.js")
     def javascript():
@@ -282,6 +285,16 @@ def create_app(runs, origin, *, hmi_receipts=None):
             return jsonify(hmi_receipts.read())
         except (ValueError, KeyError, OSError) as error:
             LOG.warning("HMI receipt read failed: %s", type(error).__name__)
+            return jsonify({"error": str(error)[:500]}), 409
+
+    @app.get("/api/sentinel-preparation")
+    def sentinel_status():
+        if sentinel_preparation is None:
+            abort(404)
+        try:
+            return jsonify(sentinel_preparation.read())
+        except (ValueError, KeyError, OSError) as error:
+            LOG.warning("Sentinel preparation read failed: %s", type(error).__name__)
             return jsonify({"error": str(error)[:500]}), 409
 
     @app.post("/api/run")
