@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -20,7 +21,8 @@ FOLLOWUP_CASE = "e9b29284-9750-5e46-8af0-ae1f841fc9d9"
 
 
 class Cloud:
-    def __init__(self, cli_python, azure_config, *, allow_workflow_test=False, allow_followup_test=False):
+    def __init__(self, cli_python, azure_config, *, allow_workflow_test=False, allow_followup_test=False,
+                 inspection_source_hashes=None):
         self.cli_python = str(Path(cli_python).resolve(strict=True))
         self.env = {**os.environ, "AZURE_CONFIG_DIR": str(Path(azure_config).resolve(strict=True))}
         self.image = None
@@ -30,6 +32,13 @@ class Cloud:
         self.tokens = {}
         self.allow_workflow_test = allow_workflow_test
         self.allow_followup_test = allow_followup_test
+        self.inspection_source_hashes = inspection_source_hashes
+        if inspection_source_hashes is not None and (
+                not isinstance(inspection_source_hashes, dict)
+                or set(inspection_source_hashes) != {p.stem for p in (ROOT / "site" / "target").glob("*.py")}
+                or any(not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value)
+                       for value in inspection_source_hashes.values())):
+            raise ValueError("The complete actual installed source-hash receipt is required for diagnosis")
 
     def az(self, *args):
         reply = subprocess.run(
@@ -62,7 +71,7 @@ class Cloud:
         return value
 
     def probe(self, operation, **values):
-        if operation not in ("inspect", "assess", "followup-read", "followup-diagnose", "followup-recover", "followup-correct",
+        if operation not in ("inspect", "assess", "followup-read", "followup-diagnose", "followup-recover", "followup-correct", "followup-repair",
                              "followup-run", "followup-notify"):
             raise ValueError("Only fixed production assessment/follow-up operations are admitted")
         if operation.startswith("followup-"):
@@ -71,12 +80,17 @@ class Cloud:
             if operation != "followup-read" and not self.allow_followup_test:
                 raise ValueError("Existing-case continuation has not been explicitly armed")
         modules = sorted(path.stem for path in (ROOT / "site" / "target").glob("*.py"))
+        inspected = getattr(self, "inspection_source_hashes", None)
+        if inspected is not None and operation not in ("inspect", "followup-read", "followup-diagnose"):
+            raise ValueError("A deployed-source inspection pin cannot invoke workflow mutations")
         request = {
             "operation": operation, "image": self.image,
             "sourceHashes": {name: hashlib.sha256((ROOT / "site" / "target" / (name + ".py"))
                                                 .read_text().encode()).hexdigest() for name in modules},
             **values,
         }
+        if inspected is not None:
+            request["sourceHashes"] = inspected
         bridge = Path(__file__).with_name("console_bridge.py")
         # Fixed source and validated JSON arguments only; no uploaded scripts or arbitrary console commands.
         timeout = 1050 if operation == "followup-run" else 660 if values.get("scenario") == "concern" else 420

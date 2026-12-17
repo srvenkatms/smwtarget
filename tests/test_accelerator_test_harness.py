@@ -28,13 +28,22 @@ RUN = "22222222-2222-4222-8222-222222222222"
 def test_existing_case_probe_has_a_separate_arm_and_cannot_machine_submit_review(monkeypatch):
     cloud = object.__new__(AzureCloud)
     cloud.allow_followup_test = False
-    for operation in ("followup-run", "followup-diagnose", "followup-recover", "followup-correct", "followup-notify"):
+    for operation in ("followup-run", "followup-diagnose", "followup-recover", "followup-correct", "followup-repair", "followup-notify"):
         with pytest.raises(ValueError, match="explicitly armed"):
             cloud.probe(operation, caseId=FOLLOWUP_CASE)
     with pytest.raises(ValueError, match="previously created"):
         cloud.probe("followup-read", caseId=str(uuid.uuid4()))
     with pytest.raises(ValueError, match="fixed production"):
         cloud.probe("followup-review", caseId=FOLLOWUP_CASE)
+
+
+def test_actual_deployed_source_receipt_cannot_arm_case_mutations():
+    cloud = object.__new__(AzureCloud)
+    cloud.allow_followup_test = True
+    cloud.inspection_source_hashes = {}
+    for operation in ("assess", "followup-run", "followup-recover", "followup-correct", "followup-repair", "followup-notify"):
+        with pytest.raises(ValueError, match="cannot invoke workflow mutations"):
+            cloud.probe(operation, caseId=FOLLOWUP_CASE)
 
 
 def diagnostic_fixture():
@@ -83,16 +92,19 @@ def test_provider_diagnostic_rejects_changed_or_unbound_requests_before_network(
 @pytest.mark.parametrize("repaired", [False, True])
 def test_one_provider_diagnostic_preserves_held_state_and_never_accepts_findings(monkeypatch, status, repaired):
     from tools.accelerator_test.installed_probe import diagnose_failed_historical_request
-    from target.utility_config import encoded
+    from target.utility_config import configuration_digest, encoded
     service, projection, request = diagnostic_fixture()
     if repaired:
         request["repairOutputFormat"] = True
         follow = projection["followUp"]
         follow["evidencePacketJson"] = "{}"
         follow["historicalCorrection"]["heldAttempt"] = {"stages": {"historical": {}}}
+        follow["stages"]["historical"]["untrustedRejectedResponse"] = {"responseJson": '{"output":[]}'}
         body = json.loads(follow["historicalCorrection"]["requestJson"])
         del body["text"]
-        service.models["historical"].prepare_correction = lambda *args: encoded(body).encode()
+        for item in body["input"]:
+            item.update(type="message", content=[{"type": "input_text", "text": item["content"]}])
+        request["expectedRepairedSha256"] = configuration_digest(body)
         def validate(document, packet, partial):
             assert document["id"] == "actual-diagnostic-response" and packet == {} and partial is True
             return {"outcome": "insufficient-evidence"}
@@ -145,12 +157,13 @@ def test_repair_diagnostic_rejects_any_change_beyond_the_proven_forbidden_parame
     follow = projection["followUp"]
     follow["evidencePacketJson"] = "{}"
     follow["historicalCorrection"]["heldAttempt"] = {"stages": {"historical": {}}}
+    follow["stages"]["historical"]["untrustedRejectedResponse"] = {"responseJson": '{"output":[]}'}
     body = json.loads(follow["historicalCorrection"]["requestJson"])
     del body["text"]
     body["store"] = True
     service.models["historical"].prepare_correction = lambda *args: encoded(body).encode()
     monkeypatch.setattr("http.client.HTTPSConnection", lambda *a, **k: pytest.fail("No network permitted"))
-    with pytest.raises(ValueError, match="remove only"):
+    with pytest.raises(ValueError, match="independently prepared"):
         diagnose_failed_historical_request(service, projection, request)
 
 
@@ -272,7 +285,7 @@ def plan():
 
 
 @pytest.mark.parametrize("damage", [None, "hash", "actor"])
-@pytest.mark.parametrize("operation", ["followup-recover", "followup-correct"])
+@pytest.mark.parametrize("operation", ["followup-recover", "followup-correct", "followup-repair"])
 def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_impersonating_review(monkeypatch, damage, operation):
     calls = []
     initial = {"messageId": "initial", "attempts": 1}
@@ -300,6 +313,9 @@ def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_imp
 
         def authorize_historical_correction(self, revision, source, attempt, **authorization):
             self.authorize("followup-correct", revision, source, attempt, authorization)
+
+        def authorize_protocol_repair(self, revision, source, attempt, **authorization):
+            self.authorize("followup-repair", revision, source, attempt, authorization)
 
         def authorize(self, action, revision, source, attempt, authorization):
             calls.append((action, revision, source, attempt, authorization))

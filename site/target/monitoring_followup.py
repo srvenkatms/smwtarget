@@ -30,6 +30,9 @@ KIND = "monitoring-assessment-ready"
 KNOWN_REJECTED_ATTEMPT_SHA256 = "cbf6d471c632fb608931172b53ac7078b4fd2cd5c2f7e873af254909754f7bc6"
 KNOWN_REJECTED_TRANSCRIPT_SHA256 = "c17bddf0308bd9eb395fba71eda11b789f8a6e4bbb0c06719e92a112b69e14f4"
 KNOWN_CORRECTION_ATTEMPT_SHA256 = "74ec56cb4a13e8e6cff9c748e6b69eba6ce19225a6cbd15ddaf71c89ae73be8b"
+KNOWN_PROTOCOL_FAILURE_SHA256 = "4e7b657c9691eef2de56b1bfd73fb9ea64384bbbc66eadb9ab7e783d96afdc06"
+PROTOCOL_SHARED_FIELDS = (
+    "recovery", "recoveryExecution", "historicalCorrection", "evidencePacket", "evidencePacketJson")
 RECOVERY_REQUEST = "can you finsih end to end"
 STAGES = ("historical", "operatorCoach", "responseCoordinator", "exposureAssessment")
 AGENTS = dict(zip(STAGES, (PLANT_AGENT, "target-operator-coach", "target-response-coordinator",
@@ -44,6 +47,7 @@ LIMITATIONS = [
     "Reservations are one-shot. Interrupted or ambiguous external operations are held without retry.",
     "Only the hash-pinned, fully returned/rejected original attempt admits one audited management-plane recovery.",
     "One audited correction can use only the reserved third Plant request; no additional IQ or assessment.",
+    "The exact known HTTP400 permits one separately charged protocol repair; prior requests remain immutable.",
 ]
 
 
@@ -198,7 +202,7 @@ class MonitoringFollowup:
         digest = configuration_digest({"case": case, "joined": joined, "settings": self.configuration})
         self._recovery_integrity(follow, digest)
         self._correction_integrity(follow, digest)
-        if follow["status"] in ("recovery-authorized", "correction-authorized"):
+        if follow["status"] in ("recovery-authorized", "correction-authorized", "protocol-repair-authorized"):
             self._recovery_quiescent(document, case, self._now())
         return document, case, follow, joined, binding, digest
 
@@ -351,7 +355,8 @@ class MonitoringFollowup:
                 "followUpSha256": configuration_digest(follow), "status": status,
                 "case": deepcopy(case), "followUp": projected,
                 "capabilities": {
-                    "canRun": eligible and status in ("pending-mon07", "recovery-authorized", "correction-authorized"),
+                    "canRun": eligible and status in (
+                        "pending-mon07", "recovery-authorized", "correction-authorized", "protocol-repair-authorized"),
                     "canNotify": eligible and ready and notice is not None and notice["status"] == "pending",
                     "canReview": eligible and ready and follow.get("review") is None,
                     "restriction": restriction,
@@ -430,6 +435,9 @@ class MonitoringFollowup:
             packet, stage, _audit_legacy_format=audit_legacy_format)
 
     def _correction_integrity(self, follow, source_hash):
+        if "historicalProtocolRepair" in follow:
+            self._protocol_repair_integrity(follow, source_hash)
+            return
         correction = follow.get("historicalCorrection")
         if correction is None:
             return
@@ -506,6 +514,108 @@ class MonitoringFollowup:
                 "authorization": deepcopy(authorization), "authorizationSha256": configuration_digest(authorization),
                 "requestJson": payload.decode(), "execution": None}
             selected["status"] = "correction-authorized"
+        self.store.mutate(UTILITY, reserve)
+        return self.snapshot()
+
+    def _protocol_repair_material(self, follow, source_hash):
+        if (configuration_digest(follow) != KNOWN_PROTOCOL_FAILURE_SHA256
+                or "historicalProtocolRepair" in follow or follow["status"] != "held-unknown"
+                or follow["sourceSha256"] != source_hash or set(follow["stages"]) != {"historical"}
+                or any(follow.get(key) is not None for key in ("draft", "findingsSha256", "notificationId", "review"))):
+            raise FollowupConflict("Only the exact retained HTTP400 attempt admits one protocol repair")
+        self._correction_integrity(follow, source_hash)
+        stage, correction = follow["stages"]["historical"], follow["historicalCorrection"]
+        trace = stage["modelCallTrace"]
+        if (len(trace) != 3 or stage["actualModelCalls"] != 3 or trace[-1].get("responseId")
+                or trace[-1]["status"] != "held-unknown" or trace[-1]["error"] != "Foundry assessment returned HTTP 400"
+                or correction["execution"]["status"] != "held-without-retry"
+                or "text" not in json.loads(correction["requestJson"])):
+            raise FollowupConflict("The failed third request and legacy protocol audit are required")
+        packet = _saved_packet(follow)
+        return packet, self.models["historical"].prepare_correction(
+            packet, correction["heldAttempt"]["stages"]["historical"])
+
+    @staticmethod
+    def _protocol_repair_attempt(follow):
+        # Reuse unchanged evidence/audits rather than duplicating them toward Cosmos's item limit.
+        return {**deepcopy(follow["historicalProtocolRepair"]["heldState"]),
+                **{key: deepcopy(follow[key]) for key in PROTOCOL_SHARED_FIELDS}}
+
+    def _protocol_repair_integrity(self, follow, source_hash):
+        repair = follow["historicalProtocolRepair"]
+        fields(repair, "heldState heldAttemptSha256 authorization authorizationSha256 requestJson execution")
+        held, authorization = self._protocol_repair_attempt(follow), repair["authorization"]
+        _, payload = self._protocol_repair_material(held, source_hash)
+        if (configuration_digest(held) != repair["heldAttemptSha256"]
+                or repair["requestJson"] != payload.decode()
+                or configuration_digest(authorization) != repair["authorizationSha256"]
+                or authorization["kind"] != "explicit-task-request"
+                or authorization["requestText"] != "what are you waitng for to fix 400"
+                or authorization["sourceSha256"] != source_hash
+                or authorization["heldAttemptSha256"] != repair["heldAttemptSha256"]
+                or authorization["inputSha256"] != configuration_digest(json.loads(payload))
+                or authorization["modelCallOrdinal"] != 4 or authorization["additionalIQCalls"] != 0
+                or authorization["additionalRequestLimit"] != 1
+                or authorization["actorId"] is not None or authorization["humanFindingsApproval"] is not False
+                or any(follow[key] != held[key] for key in (
+                    "recovery", "recoveryExecution", "historicalCorrection", "reservation", "admittedAt",
+                    "evidencePacketJson", "evidencePacketSha256", "evidenceSourceSha256"))
+                or configuration_digest(_saved_packet(follow)) != held["evidencePacketSha256"]):
+            raise FollowupConflict("Protocol repair changed its authorization, original audit or exact evidence")
+        stage, prior = follow["stages"]["historical"], held["stages"]["historical"]
+        trace = stage["modelCallTrace"]
+        if (trace[:3] != prior["modelCallTrace"] or not 3 <= len(trace) <= 4
+                or any(stage[key] != prior[key] for key in (
+                    "toolTrace", "untrustedRejectedResponse", "agentName", "agentVersion", "assessmentMethod",
+                    "inputSha256", "reservedAt", "reservedModelCalls", "correctionReservation"))):
+            raise FollowupConflict("Protocol repair cannot reset failed calls or alter the completed IQ read")
+        execution = repair["execution"]
+        if execution is None:
+            if follow["status"] != "protocol-repair-authorized" or stage != prior:
+                raise FollowupConflict("Protocol repair execution is not durably reserved")
+        elif (follow["status"] == "protocol-repair-authorized"
+              or execution["token"] != stage.get("protocolRepairReservation")
+              or execution["inputSha256"] != authorization["inputSha256"]
+              or execution["modelCallOrdinal"] != 4
+              or execution["status"] not in ("reserved", "returned-valid", "held-without-retry")
+              or len(trace) == 4 and (
+                  trace[-1]["inputSha256"] != authorization["inputSha256"]
+                  or trace[-1]["attempted"] is not True)):
+            raise FollowupConflict("Fourth-call protocol repair reservation changed")
+
+    def authorize_protocol_repair(self, revision, source_hash, attempt_hash, *, authorization_reference, reason):
+        """One management-plane protocol repair; never reset calls or adopt a diagnostic output."""
+        _sha(attempt_hash)
+        for value, maximum in ((authorization_reference, 512), (reason, 1000)):
+            if not isinstance(value, str) or not value.strip() or len(value.encode()) > maximum:
+                raise ValueError("An explicit bounded task reference and protocol repair reason are required")
+        document = self.store.read_existing(UTILITY)
+        _, case, follow, _, _, _ = self._expected(document, revision, source_hash)
+        if configuration_digest(follow) != attempt_hash:
+            raise FollowupConflict("HTTP400 attempt changed")
+        _, payload = self._protocol_repair_material(follow, source_hash)
+        self._current_history(self._source(document))
+        now = self._now()
+        if utc(follow["leaseUntil"]) > now:
+            raise FollowupConflict("The failed request lease must expire before protocol repair authorization")
+        authorization = {
+            "kind": "explicit-task-request", "requestText": "what are you waitng for to fix 400",
+            "reference": authorization_reference, "reason": reason, "authorizedAt": now.isoformat(),
+            "sourceWorkflowRevision": revision, "sourceSha256": source_hash, "heldAttemptSha256": attempt_hash,
+            "inputSha256": configuration_digest(json.loads(payload)), "modelCallOrdinal": 4,
+            "additionalRequestLimit": 1, "additionalIQCalls": 0, "actorId": None, "humanFindingsApproval": False}
+        original, original_case = deepcopy(follow), deepcopy(case)
+        def reserve(current):
+            saved_case, selected = self._selected(current)
+            if current["revision"] != revision or selected != original or saved_case != original_case:
+                raise FollowupConflict("Concurrent change or protocol repair authorization already exists")
+            self._recovery_quiescent(current, saved_case, now)
+            selected["historicalProtocolRepair"] = {
+                "heldState": {key: deepcopy(value) for key, value in original.items()
+                              if key not in PROTOCOL_SHARED_FIELDS}, "heldAttemptSha256": attempt_hash,
+                "authorization": authorization, "authorizationSha256": configuration_digest(authorization),
+                "requestJson": payload.decode(), "execution": None}
+            selected["status"] = "protocol-repair-authorized"
         self.store.mutate(UTILITY, reserve)
         return self.snapshot()
 
@@ -648,31 +758,39 @@ class MonitoringFollowup:
             self.store.mutate(UTILITY, hold)
             raise
 
-    def _correct_historical(self, token, correction_token, packet, held_stage, source_hash, history_hash):
+    def _correct_historical(self, token, correction_token, packet, held_stage, source_hash, history_hash,
+                            *, protocol_original=None):
         model = self.models["historical"]
-        model.invocation_budget, model.model_trace = 3, deepcopy(held_stage["modelCallTrace"])
+        repairing = protocol_original is not None
+        ordinal = 4 if repairing else 3
+        audit_key = "historicalProtocolRepair" if repairing else "historicalCorrection"
+        reservation_key = "protocolRepairReservation" if repairing else "correctionReservation"
+        model.invocation_budget, model.model_trace = ordinal, deepcopy(held_stage["modelCallTrace"])
         model.last_tool_trace, model.rejected_response = deepcopy(held_stage["toolTrace"]), None
         model.current_guard = lambda: self._unchanged(token, source_hash, history_hash)
         try:
             self._unchanged(token, source_hash, history_hash)
-            result = model.evaluate_correction(deepcopy(packet), deepcopy(held_stage))
+            result = (model.evaluate_protocol_repair(
+                deepcopy(packet), deepcopy(held_stage), deepcopy(protocol_original)) if repairing
+                else model.evaluate_correction(deepcopy(packet), deepcopy(held_stage)))
             self._unchanged(token, source_hash, history_hash)
             result = historical_result(result, packet)
-            if (len(model.model_trace) != 3 or any(call["status"] != "returned" for call in model.model_trace)
+            if (len(model.model_trace) != ordinal or model.model_trace[-1]["status"] != "returned"
+                    or not repairing and any(call["status"] != "returned" for call in model.model_trace)
                     or not model.model_trace[-1]["responseId"]):
-                raise FollowupUnavailable("One actual identified third Plant response is required")
+                raise FollowupUnavailable("One actual identified reserved Plant response is required")
             def finish(document):
                 _, follow = self._selected(document)
                 stage = follow["stages"]["historical"]
                 if (follow["status"] != "running" or follow["reservation"] != token
-                        or stage.get("correctionReservation") != correction_token or stage["status"] != "running"):
+                        or stage.get(reservation_key) != correction_token or stage["status"] != "running"):
                     raise FollowupConflict("Correction reservation changed after inference")
                 stage.update(status="completed", result=deepcopy(result), resultSha256=configuration_digest(result),
-                             completedAt=self._now().isoformat(), agentInvoked=True, actualModelCalls=3,
+                             completedAt=self._now().isoformat(), agentInvoked=True, actualModelCalls=ordinal,
                              modelCallTrace=deepcopy(model.model_trace), iqPartial=True,
-                             responseIds=[call["responseId"] for call in model.model_trace],
+                             responseIds=[call["responseId"] for call in model.model_trace if call.get("responseId")],
                              responseId=model.model_trace[-1]["responseId"], error=None)
-                follow["historicalCorrection"]["execution"].update(
+                follow[audit_key]["execution"].update(
                     status="returned-valid", completedAt=self._now().isoformat(),
                     responseId=model.model_trace[-1]["responseId"],
                     responseSha256=model.model_trace[-1]["responseSha256"])
@@ -683,12 +801,12 @@ class MonitoringFollowup:
                 _, follow = self._selected(document)
                 stage = follow["stages"]["historical"]
                 if (follow["status"] == "running" and follow["reservation"] == token
-                        and stage.get("correctionReservation") == correction_token and stage["status"] == "running"):
+                        and stage.get(reservation_key) == correction_token and stage["status"] == "running"):
                     stage.update(status="held-stale" if isinstance(error, FollowupConflict) else "held-unknown",
                                  result=None, error=str(error), modelCallTrace=deepcopy(model.model_trace),
                                  actualModelCalls=len(model.model_trace),
                                  responseIds=[call["responseId"] for call in model.model_trace if call.get("responseId")])
-                    follow["historicalCorrection"]["execution"]["status"] = "held-without-retry"
+                    follow[audit_key]["execution"]["status"] = "held-without-retry"
                     if model.rejected_response is not None:
                         stage["untrustedCorrectionRejectedResponse"] = deepcopy(model.rejected_response)
             self.store.mutate(UTILITY, hold)
@@ -697,13 +815,17 @@ class MonitoringFollowup:
     def run(self, revision, source_hash):
         document = self.store.read_existing(UTILITY)
         _, case, follow, joined, binding, _ = self._expected(document, revision, source_hash)
-        if follow["status"] not in ("pending-mon07", "recovery-authorized", "correction-authorized"):
+        if follow["status"] not in (
+                "pending-mon07", "recovery-authorized", "correction-authorized", "protocol-repair-authorized"):
             raise FollowupConflict("This follow-up was already reserved; no model replay")
         if (follow["status"] == "correction-authorized"
                 and "text" in json.loads(follow["historicalCorrection"]["requestJson"])):
             raise FollowupConflict("The old authorization binds a rejected wire format; no request submitted")
         admitted_status = follow["status"]
-        correcting = admitted_status == "correction-authorized"
+        repairing = admitted_status == "protocol-repair-authorized"
+        correcting = admitted_status == "correction-authorized" or repairing
+        audit_key = "historicalProtocolRepair" if repairing else "historicalCorrection"
+        ordinal = 4 if repairing else 3
         token, now = (follow["reservation"] if correcting else str(uuid.uuid4())), self._now()
         correction_token = str(uuid.uuid4()) if correcting else None
         original = deepcopy(case)
@@ -713,14 +835,21 @@ class MonitoringFollowup:
                     or selected["status"] != admitted_status):
                 raise FollowupConflict("Concurrent follow-up reservation; reload")
             if correcting:
-                if selected != follow or selected["historicalCorrection"]["execution"] is not None:
+                if selected != follow or selected[audit_key]["execution"] is not None:
                     raise FollowupConflict("Correction already reserved or changed")
                 self._recovery_quiescent(current, saved_case, now)
-                selected["historicalCorrection"]["execution"] = {
-                    "token": correction_token, "status": "reserved", "modelCallOrdinal": 3,
-                    "inputSha256": selected["historicalCorrection"]["authorization"]["inputSha256"],
+                if repairing:
+                    day = now.date().isoformat()
+                    if current["assessmentDays"].get(day, 0) + 1 > DAILY_ASSESSMENT_LIMIT:
+                        raise FollowupUnavailable("Daily budget cannot admit the additional protocol request")
+                    current["assessmentDays"][day] = current["assessmentDays"].get(day, 0) + 1
+                selected[audit_key]["execution"] = {
+                    "token": correction_token, "status": "reserved", "modelCallOrdinal": ordinal,
+                    "inputSha256": selected[audit_key]["authorization"]["inputSha256"],
                     "startedAt": now.isoformat()}
-                selected["stages"]["historical"].update(status="running", correctionReservation=correction_token)
+                selected["stages"]["historical"].update(
+                    status="running",
+                    **{("protocolRepairReservation" if repairing else "correctionReservation"): correction_token})
                 selected.update(status="running", leaseUntil=(now + timedelta(minutes=15)).isoformat())
                 return
             if admitted_status == "recovery-authorized":
@@ -748,10 +877,14 @@ class MonitoringFollowup:
                                 evidencePacketSha256=packet_hash,
                                 evidenceSourceSha256=history_hash)
             if correcting:
+                held_attempt = (self._protocol_repair_attempt(follow) if repairing
+                                else follow["historicalCorrection"]["heldAttempt"])
                 historical = self._correct_historical(
                     token, correction_token, packet,
-                    follow["historicalCorrection"]["heldAttempt"]["stages"]["historical"],
-                    source_hash, history_hash)
+                    held_attempt["stages"]["historical"],
+                    source_hash, history_hash,
+                    protocol_original=(follow["historicalCorrection"]["heldAttempt"]["stages"]["historical"]
+                                       if repairing else None))
             else:
                 self.store.mutate(UTILITY, retain)
                 historical = self._model(token, "historical", packet, source_hash, history_hash)

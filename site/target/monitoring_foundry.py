@@ -22,7 +22,7 @@ ERROR_CODES = frozenset({
     "NotFound", "DeploymentNotFound", "TooManyRequests", "InternalServerError", "ServiceUnavailable",
     "permission_denied", "unauthorized", "invalid_api_key", "invalid_request_error",
     "rate_limit_exceeded", "insufficient_quota", "model_not_found", "server_error", "service_unavailable",
-    "invalid_payload",
+    "invalid_payload", "invalid_value",
 })
 REQUEST_ID = re.compile(r"(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|req_[a-f0-9]{32})",
                         re.IGNORECASE)

@@ -60,7 +60,11 @@ class Sender:
 
 def model_transport(model, kind, calls, controls):
     def invoke(payload):
-        packet = json.loads(json.loads(payload)["input"][0]["content"])
+        content = json.loads(payload)["input"][0]["content"]
+        if isinstance(content, list):
+            assert len(content) == 1 and content[0]["type"] == "input_text"
+            content = content[0]["text"]
+        packet = json.loads(content)
         calls.append((kind, deepcopy(packet)))
         if controls.get("hook"):
             controls["hook"](kind)
@@ -1664,15 +1668,18 @@ def test_one_third_slot_correction_preserves_attempts_and_completes_all_four_act
     payload = json.loads(audit["requestJson"])
     assert payload["tool_choice"] == "none"
     assert "text" not in payload
-    assert "Only insufficient-evidence is allowed" in payload["input"][-1]["content"]
-    assert payload["input"][-2]["content"] == (
-        held["stages"]["historical"]["untrustedRejectedResponse"]["response"]["output"][0]["content"][0]["text"])
-    assert "unsupported causal exclusions" in payload["input"][-1]["content"]
+    assert "Only insufficient-evidence is allowed" in payload["input"][-1]["content"][0]["text"]
+    assert payload["input"][-2] == (
+        held["stages"]["historical"]["untrustedRejectedResponse"]["response"]["output"][0])
+    assert "unsupported causal exclusions" in payload["input"][-1]["content"][0]["text"]
     for model in s.models.values():
         invoke = model._fixture_invoke
         def provider_contract(payload, invoke=invoke):
             body = json.loads(payload)
             assert "agent_reference" in body and "text" not in body
+            if body["agent_reference"]["name"] == "target-plant-assessment":
+                assert all(item.get("type") == "message" and isinstance(item["content"], list)
+                           for item in body["input"] if "role" in item)
             return invoke(payload)
         model._fixture_invoke = provider_contract
     monkeypatch.setattr(s.iq_reader, "read", lambda *args, **kwargs: pytest.fail("No new IQ read is authorized"))
@@ -1723,6 +1730,135 @@ def test_legacy_corrective_wire_audit_remains_readable_but_is_never_submitted(se
     with pytest.raises(followup.FollowupConflict, match="rejected wire format"):
         run(s)
     assert s.store.read_existing(UTILITY) == before and not s.sender.calls
+
+
+def protocol_failure_fixture(s, monkeypatch):
+    from target.monitoring_foundry import AssessmentUnavailable
+    held = correctable_recovery_fixture(s, monkeypatch)
+    authorize_correction(s)
+    model = s.models["historical"]
+    transport = model._fixture_invoke
+    def rejected_protocol(payload):
+        transport(payload)
+        raise AssessmentUnavailable("Foundry assessment returned HTTP 400")
+    model._fixture_invoke = rejected_protocol
+    with pytest.raises(followup.FollowupUnavailable, match="HTTP 400"):
+        run(s)
+    model._fixture_invoke = transport
+    def legacy_receipt(document):
+        follow = document["followUps"][s.follow_id]
+        correction = follow["historicalCorrection"]
+        wire = model.prepare_correction(followup._saved_packet(held), held["stages"]["historical"],
+                                        _audit_legacy_format=True).decode()
+        digest = configuration_digest(json.loads(wire))
+        correction["requestJson"] = wire
+        correction["authorization"]["inputSha256"] = digest
+        correction["authorizationSha256"] = configuration_digest(correction["authorization"])
+        correction["execution"]["inputSha256"] = digest
+        follow["stages"]["historical"]["modelCallTrace"][-1]["inputSha256"] = digest
+    s.store.mutate(UTILITY, legacy_receipt)
+    s.clock["now"] += timedelta(minutes=16)
+    original = deepcopy(s.store.read_existing(UTILITY)["followUps"][s.follow_id])
+    monkeypatch.setattr(followup, "KNOWN_PROTOCOL_FAILURE_SHA256", configuration_digest(original))
+    return original
+
+
+def authorize_protocol_repair(s, **changes):
+    view = s.runtime.read()
+    return s.runtime.authorize_protocol_repair(**{
+        "revision": view["workflowRevision"], "source_hash": view["sourceSha256"],
+        "attempt_hash": view["followUpSha256"], "authorization_reference": "Actual task request to fix400",
+        "reason": "Single additional charged request using the proven provider protocol repair, no new IQ or review.",
+        **changes})
+
+
+def test_protocol_repair_preserves_failed_request_charges_fourth_call_and_reaches_genuine_review(setup, monkeypatch):
+    s = setup
+    original = protocol_failure_fixture(s, monkeypatch)
+    before = s.store.read_existing(UTILITY)
+    authorized = authorize_protocol_repair(s)
+    assert authorized["status"] == "protocol-repair-authorized" and authorized["capabilities"]["canRun"]
+    audit = authorized["followUp"]["historicalProtocolRepair"]
+    assert audit["execution"] is None
+    assert s.runtime._protocol_repair_attempt(authorized["followUp"]) == original
+    assert audit["authorization"]["additionalRequestLimit"] == 1
+    assert audit["authorization"]["additionalIQCalls"] == 0
+    assert audit["authorization"]["humanFindingsApproval"] is False
+    assert before["assessmentDays"] == s.store.read_existing(UTILITY)["assessmentDays"]
+    monkeypatch.setattr(s.iq_reader, "read", lambda *args, **kwargs: pytest.fail("No new IQ read allowed"))
+    ready = run(s)
+    follow = ready["followUp"]
+    stage = follow["stages"]["historical"]
+    assert ready["status"] == "awaiting-human-review" and ready["capabilities"]["canReview"]
+    assert stage["actualModelCalls"] == 4 and stage["reservedModelCalls"] == 3
+    assert stage["modelCallTrace"][:3] == original["stages"]["historical"]["modelCallTrace"]
+    assert stage["toolTrace"] == original["stages"]["historical"]["toolTrace"]
+    assert stage["result"]["outcome"] == "insufficient-evidence"
+    assert len(stage["responseIds"]) == 3 and stage["modelCallTrace"][2]["responseId"] is None
+    assert s.runtime._protocol_repair_attempt(follow) == original
+    assert follow["historicalProtocolRepair"]["execution"]["status"] == "returned-valid"
+    assert follow["historicalCorrection"] == original["historicalCorrection"]
+    assert set(follow["stages"]) == set(followup.STAGES)
+    assert len(s.calls) == 9 and not s.sender.calls and follow["review"] is None
+    after = s.store.read_existing(UTILITY)
+    assert sum(after["assessmentDays"].values()) == sum(before["assessmentDays"].values()) + 4
+    assert after["cases"] == before["cases"]
+    assert after["notifications"][s.initial_id] == before["notifications"][s.initial_id]
+    assert notify(s)["followUp"]["review"] is None and len(s.sender.calls) == 1
+    with pytest.raises(followup.FollowupConflict):
+        authorize_protocol_repair(s)
+    with pytest.raises(followup.FollowupConflict):
+        run(s)
+    assert review(s)["followUp"]["review"]["actorId"] == APPROVER
+
+
+@pytest.mark.parametrize("failure", ["timeout", "invalid"])
+def test_protocol_repair_failure_preserves_its_new_charge_and_cannot_replay(setup, monkeypatch, failure):
+    s = setup
+    original = protocol_failure_fixture(s, monkeypatch)
+    authorize_protocol_repair(s)
+    s.controls["failure" if failure == "timeout" else "invalid"] = "historical"
+    with pytest.raises(followup.FollowupUnavailable):
+        run(s)
+    state = s.store.read_existing(UTILITY)
+    follow = state["followUps"][s.follow_id]
+    assert s.runtime._protocol_repair_attempt(follow) == original
+    assert follow["historicalProtocolRepair"]["execution"]["status"] == "held-without-retry"
+    assert len(follow["stages"]["historical"]["modelCallTrace"]) == 4
+    assert set(follow["stages"]) == {"historical"} and len(state["notifications"]) == 1
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+        run(s)
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+        authorize_protocol_repair(s)
+    assert s.store.read_existing(UTILITY) == state and len(s.calls) == 6 and not s.sender.calls
+
+
+@pytest.mark.parametrize("damage", ["archive", "authorization", "calls", "wire", "source", "budget"])
+def test_protocol_repair_tampering_or_budget_failure_cannot_submit_a_request(setup, monkeypatch, damage):
+    s = setup
+    protocol_failure_fixture(s, monkeypatch)
+    authorize_protocol_repair(s)
+    def tamper(document):
+        follow = document["followUps"][s.follow_id]
+        repair = follow["historicalProtocolRepair"]
+        if damage == "archive":
+            repair["heldState"]["error"] = "Tampered"
+        elif damage == "authorization":
+            repair["authorization"]["additionalRequestLimit"] = 2
+            repair["authorizationSha256"] = configuration_digest(repair["authorization"])
+        elif damage == "calls":
+            follow["stages"]["historical"]["modelCallTrace"].pop()
+        elif damage == "wire":
+            repair["requestJson"] = "{}"
+        elif damage == "source":
+            document["cases"][s.case_id]["summary"] = "Tampered"
+        else:
+            document["assessmentDays"][s.clock["now"].date().isoformat()] = followup.DAILY_ASSESSMENT_LIMIT
+    s.store.mutate(UTILITY, tamper)
+    before = s.store.read_existing(UTILITY)
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+        run(s)
+    assert s.store.read_existing(UTILITY) == before and len(s.calls) == 5 and not s.sender.calls
 
 
 @pytest.mark.parametrize("damage", ["first-input", "final-input", "response", "tool-json", "tool-status", "wrong-error"])

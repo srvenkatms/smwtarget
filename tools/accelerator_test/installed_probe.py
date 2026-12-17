@@ -165,7 +165,7 @@ def diagnose_failed_historical_request(service, projection, request):
     from target.evidence import invalid_constant
     from target.monitoring_foundry import ERROR_CODES, FoundryAssessor, REQUEST_ID
     from target.monitoring_iq import MAX_TRANSCRIPT_BYTES
-    from target.utility_config import configuration_digest
+    from target.utility_config import configuration_digest, encoded
 
     authorization = request.get("authorization")
     if (str(uuid.UUID(request["diagnosticId"])) != request["diagnosticId"]
@@ -201,13 +201,21 @@ def diagnose_failed_historical_request(service, projection, request):
         from copy import deepcopy
         packet = json.loads(follow["evidencePacketJson"], parse_constant=invalid_constant,
                             object_pairs_hook=unique_fields)
-        fixed = model.prepare_correction(packet, correction["heldAttempt"]["stages"]["historical"])
         expected = deepcopy(body)
         del expected["text"]
-        if json.loads(fixed) != expected:
-            raise ValueError("The installed repair must remove only the proven forbidden text override")
-        raw = fixed.decode()
+        rejected = follow["stages"]["historical"]["untrustedRejectedResponse"]
+        actual_response = (json.loads(rejected["responseJson"]) if rejected.get("responseJson")
+                           else rejected["response"])
+        for item in expected["input"]:
+            if item.get("role") == "assistant":
+                item.clear()
+                item.update(deepcopy(actual_response["output"][0]))
+            elif "role" in item:
+                item.update(type="message", content=[{"type": "input_text", "text": item["content"]}])
         digest = configuration_digest(expected)
+        if digest != request.get("expectedRepairedSha256"):
+            raise ValueError("The diagnostic must match the exact independently prepared repaired request")
+        raw = encoded(expected)
     connection = http.client.HTTPSConnection(model.host, timeout=60, context=ssl.create_default_context())
     try:
         connection.connect()
@@ -239,7 +247,11 @@ def diagnose_failed_historical_request(service, projection, request):
             if not isinstance(message, str) or len(message) > 2000:
                 raise ValueError("Provider diagnostic message exceeds its private diagnostic bound")
             safe = {"user", "assistant", "developer", "system", "none", "auto", "function",
-                    "json_schema", "monitoring_plant_correction", "target-plant-assessment"}
+                    "json_schema", "monitoring_plant_correction", "target-plant-assessment",
+                    "None", "null", "message", "input_text", "output_text"}
+            supported = message.partition("Supported values are:")[2]
+            safe.update(value for value in re.findall(r"'([^']*)'", supported)
+                        if re.fullmatch(r"[a-z_]{1,64}", value))
 
             def fields(value):
                 if isinstance(value, dict):
@@ -259,7 +271,8 @@ def diagnose_failed_historical_request(service, projection, request):
                     or not re.fullmatch(r"[A-Za-z0-9_.\[\]]+", parameter)
                     or not set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", parameter)) <= safe):
                 parameter = None
-            result.update(errorCode=error.get("code") if error.get("code") in ERROR_CODES else None,
+            codes = ERROR_CODES | {"invalid_value", "invalid_type", "unsupported_parameter", "invalid_json_schema"}
+            result.update(errorCode=error.get("code") if error.get("code") in codes else None,
                           parameter=parameter,
                           diagnosticMessage=message)
         return result
@@ -320,14 +333,17 @@ def execute_existing_followup(app, store, request, installed):
             diagnostic = diagnose_failed_historical_request(service, projection, request)
         elif operation == "followup-run":
             service.run(request["expectedRevision"], request["sourceSha256"])
-        elif operation in ("followup-recover", "followup-correct"):
+        elif operation in ("followup-recover", "followup-correct", "followup-repair"):
             authorization = request.get("authorization")
             if (request.get("followUpSha256") != projection.get("followUpSha256")
                     or not isinstance(authorization, dict)
                     or set(authorization) != {"reference", "reason"}):
                 raise ValueError("Exact original-attempt hash and explicit task authorization required")
-            authorize = (service.authorize_recovery if operation == "followup-recover"
-                         else service.authorize_historical_correction)
+            authorize = {
+                "followup-recover": service.authorize_recovery,
+                "followup-correct": service.authorize_historical_correction,
+                "followup-repair": service.authorize_protocol_repair,
+            }[operation]
             authorize(
                 request["expectedRevision"], request["sourceSha256"], request["followUpSha256"],
                 authorization_reference=authorization["reference"], reason=authorization["reason"])

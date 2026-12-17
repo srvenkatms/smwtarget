@@ -30,7 +30,7 @@ def main():
     import websocket
 
     request = json.load(sys.stdin)
-    if request["operation"] not in ("inspect", "assess", "followup-read", "followup-diagnose", "followup-recover", "followup-correct",
+    if request["operation"] not in ("inspect", "assess", "followup-read", "followup-diagnose", "followup-recover", "followup-correct", "followup-repair",
                                    "followup-run", "followup-notify"):
         raise ValueError("Only fixed inspection, assessment or existing-case follow-up operations are admitted")
     if request["operation"].startswith("followup-") and request.get("caseId") != "e9b29284-9750-5e46-8af0-ae1f841fc9d9":

@@ -317,7 +317,8 @@ receipt is attached to the original test run. The third slot is consumed
 conservatively: an HTTP error does not permit replay, a fourth Historical
 request, a larger budget or automatic human approval.
 
-The HTTP 400's specific cause remains **undetermined**. The transport captured
+At the initial diagnostic checkpoint, the HTTP 400's specific cause was
+**undetermined**. The transport captured
 sanitized failure metadata, but the follow-up trace discarded it; there is no
 response ID for the failed third request. A source-only correction now preserves
 HTTP status, an allowlisted error code, a validated request ID and diagnostic
@@ -327,9 +328,9 @@ Read-only checks found only network events in the Target workspace at the failur
 time. The account's existing policy-managed provider diagnostics target a
 governance workspace, whose query was denied by the current private-link scope.
 No logging, network permissions or governance configuration was changed.
-An authorized operator must obtain the existing provider error/correlation
+An authorized operator needed the existing provider error/correlation
 details for 17 December 2026, 04:29:27-04:30:00 UTC before a request-shape fix can
-be justified. The end-to-end use case remains blocked, not resolved.
+be justified. At that checkpoint, the end-to-end use case was blocked, not resolved.
 
 **Confirmed HTTP 400 cause.** After the user's explicit direction to fix the
 failure, source `609c222ee027e341a791cbd1f7b24e1d91c888d9` passed full export
@@ -348,15 +349,50 @@ evidence gate, workflow charge or human-review requirement is relaxed.
 The diagnostic is not an accepted case finding and cannot submit a notice or
 human decision. The fixed-case administrator probe has no public diagnostic
 route, permits only one request per operator intent, and verifies unchanged
-case/workflow and protected records. A repaired-request diagnostic can remove
-only the proven forbidden override and must validate any returned candidate
+case/workflow and protected records. A repaired-request diagnostic can change
+only the proven incompatible protocol fields and must validate any returned candidate
 without promoting it to case findings.
 Legacy request bytes, including the forbidden field, remain reproducible solely
 for verifying the saved authorization/transcript audit. They are never rewritten
 as though the repaired request had originally been sent. A pending authorization
 bound to that old wire format cannot run. Offline verification against the actual
-held revision 24 confirms its audit still passes and the repaired request changes
-only the forbidden `text` field.
+held revision 24 confirms its audit still passes.
+
+Removing the forbidden override exposed a second provider validation error:
+`invalid_value` for `input[0]`, whose supported alternatives include `message`.
+The confirming diagnostic request ID is
+`611ec632-32e4-4563-8fd0-5e9081119459`; workflow revision 24 and protected
+records remained unchanged. The corrective transcript now explicitly types
+new user/developer messages as `message` with `input_text` content and replays
+the exact retained assistant output message, rather than inventing a loosely
+typed assistant item. Text, citations, roles, packet, IQ transcript and immutable
+agent pin remain unchanged. Legacy audit reconstruction retains the original
+wire representation rather than rewriting the failed record.
+
+**Verified provider repair.** One independently hash-checked typed-request
+diagnostic returned HTTP 200, request ID
+`92393399-f200-4a88-8742-caf51a32ee46`, response
+`resp_03cc19491d60fd6c016b2397138cbc87d18d9917b13a1d003f`.
+The installed strict Historical validator accepted `insufficient-evidence`.
+The exact repaired input SHA256 is
+`d48a9a9148e48ba3278182618fad34d70071a8047886d04e4fb10da6644726f4`.
+This verifies the complete wire-format fix, not an accepted case result:
+workflow revision 24, its case, initial email and protected records were unchanged.
+
+The user's subsequent instruction to fix HTTP 400 authorizes a separate,
+maintenance-only `authorize_protocol_repair` for that exact hash-pinned failed
+attempt. It is not an Azure quota change or a refund of the third request.
+Authorization preserves the complete original attempt, reconstructed and checked
+against its original hash while sharing unchanged evidence/audits to stay within
+the existing Cosmos item-size bound. A separately reserved run charges one new
+fourth Historical request to the daily budget, disables further IQ calls and
+uses the verified typed correction with the original packet and rejected reply.
+All three previous request records, including the HTTP 400, remain unchanged.
+There is no second protocol repair, browser repair route, automatic replay or
+promotion of diagnostic findings. Only a genuinely returned, validated response
+can continue to the three remaining pinned agents. A distinct assessment-ready
+notice still requires all four actual stages and saved findings; authenticated
+human review remains a separate required decision.
 
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or

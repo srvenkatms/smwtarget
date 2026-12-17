@@ -253,6 +253,13 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
             body["text"] = {"format": {"type": "json_schema", "name": "monitoring_plant_correction",
                 "strict": True, "schema": {"type": "object", "properties": properties,
                     "required": list(properties), "additionalProperties": False}}}
+        else:
+            for item in body["input"]:
+                if item.get("role") == "assistant":
+                    item.clear()
+                    item.update(deepcopy(message))
+                elif "role" in item:
+                    item.update(type="message", content=[{"type": "input_text", "text": item["content"]}])
         payload = encoded(body).encode()
         if len(payload) > MAX_TRANSCRIPT_BYTES:
             raise AssessmentUnavailable("Correction transcript exceeds its original byte budget; no truncation")
@@ -262,6 +269,13 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
         payload = self.prepare_correction(packet, stage)
         self.model_trace = deepcopy(stage["modelCallTrace"])
         self.last_tool_trace = deepcopy(stage["toolTrace"])
+        self.rejected_response, self.iq_partial = None, True
+        return self._validated_response(self._invoke(payload), packet, True)
+
+    def evaluate_protocol_repair(self, packet, failed_stage, original_stage):
+        payload = self.prepare_correction(packet, original_stage)
+        self.model_trace = deepcopy(failed_stage["modelCallTrace"])
+        self.last_tool_trace = deepcopy(failed_stage["toolTrace"])
         self.rejected_response, self.iq_partial = None, True
         return self._validated_response(self._invoke(payload), packet, True)
 
