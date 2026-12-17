@@ -1881,6 +1881,84 @@ def test_correction_independently_verifies_exact_inputs_iq_and_rejected_response
     assert len(s.calls) == 4 and not s.sender.calls
 
 
+def interrupted_completed_protocol_fixture(s, monkeypatch):
+    protocol_failure_fixture(s, monkeypatch)
+    authorize_protocol_repair(s)
+    complete = s.runtime._finish_draft
+    def interrupted(*args):
+        raise SystemExit("Fixture management channel closed before final save")
+    monkeypatch.setattr(s.runtime, "_finish_draft", interrupted)
+    with pytest.raises(SystemExit):
+        run(s)
+    monkeypatch.setattr(s.runtime, "_finish_draft", complete)
+    return deepcopy(s.store.read_existing(UTILITY))
+
+
+def finalize_completed(s, **changes):
+    view = s.runtime.read()
+    return s.runtime.finalize_completed(**{
+        "revision": view["workflowRevision"], "source_hash": view["sourceSha256"],
+        "attempt_hash": view["followUpSha256"], "authorization_reference": "Actual task to finish all roles",
+        "reason": "Persist the four already completed actual responses after the management channel closed.",
+        **changes})
+
+
+def test_interrupted_final_save_uses_all_saved_results_without_any_model_iq_or_email_replay(setup, monkeypatch):
+    s = setup
+    before = interrupted_completed_protocol_fixture(s, monkeypatch)
+    assert len(s.calls) == 9
+    with pytest.raises(followup.FollowupConflict, match="expired"):
+        finalize_completed(s)
+    assert s.store.read_existing(UTILITY) == before
+    s.clock["now"] += timedelta(minutes=16)
+    monkeypatch.setattr(s.iq_reader, "read", lambda *args, **kwargs: pytest.fail("No new IQ tool allowed"))
+    ready = finalize_completed(s)
+    follow = ready["followUp"]
+    assert ready["status"] == "awaiting-human-review" and ready["capabilities"]["canNotify"]
+    assert follow["stages"] == before["followUps"][s.follow_id]["stages"]
+    assert follow["completionRecovery"]["modelRequestsSubmitted"] == 0
+    assert follow["completionRecovery"]["iqToolCalls"] == 0
+    assert follow["completionRecovery"]["humanFindingsApproval"] is False
+    assert follow["review"] is None and len(s.calls) == 9 and not s.sender.calls
+    after = s.store.read_existing(UTILITY)
+    assert after["assessmentDays"] == before["assessmentDays"]
+    assert after["cases"] == before["cases"]
+    assert after["notifications"][s.initial_id] == before["notifications"][s.initial_id]
+    with pytest.raises(followup.FollowupConflict):
+        finalize_completed(s)
+    assert s.store.read_existing(UTILITY) == after
+    assert notify(s)["followUp"]["review"] is None and len(s.sender.calls) == 1
+    assert review(s)["followUp"]["review"]["actorId"] == APPROVER
+
+
+@pytest.mark.parametrize("damage", ["revision", "source", "hash", "missing-stage", "result", "response", "pin"])
+def test_interrupted_final_save_rejects_stale_or_incomplete_findings_without_effects(setup, monkeypatch, damage):
+    s = setup
+    interrupted_completed_protocol_fixture(s, monkeypatch)
+    s.clock["now"] += timedelta(minutes=16)
+    changes = {}
+    if damage in ("revision", "source", "hash"):
+        view = s.runtime.read()
+        changes[{"revision": "revision", "source": "source_hash", "hash": "attempt_hash"}[damage]] = (
+            view["workflowRevision"] - 1 if damage == "revision" else "0" * 64)
+    else:
+        def tamper(document):
+            stages = document["followUps"][s.follow_id]["stages"]
+            if damage == "missing-stage":
+                del stages["exposureAssessment"]
+            elif damage == "result":
+                stages["operatorCoach"]["resultSha256"] = "0" * 64
+            elif damage == "response":
+                stages["operatorCoach"]["modelCallTrace"] = []
+            else:
+                stages["operatorCoach"]["agentVersion"] = "999"
+        s.store.mutate(UTILITY, tamper)
+    before = s.store.read_existing(UTILITY)
+    with pytest.raises((followup.FollowupConflict, followup.FollowupUnavailable)):
+        finalize_completed(s, **changes)
+    assert s.store.read_existing(UTILITY) == before and len(s.calls) == 9 and not s.sender.calls
+
+
 @pytest.mark.parametrize("damage", ["revision", "source", "hash", "lease", "worker", "review", "notice", "later-stage",
                                    "empty-reference", "long-reason"])
 def test_correction_authorization_fails_closed_without_any_external_or_durable_effect(setup, monkeypatch, damage):

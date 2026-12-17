@@ -394,6 +394,28 @@ can continue to the three remaining pinned agents. A distinct assessment-ready
 notice still requires all four actual stages and saved findings; authenticated
 human review remains a separate required decision.
 
+**Actual four-agent execution.** Source
+`4f4fb784e086a5a432ee96118aa6a71db44cf8b4` passed complete export validation
+`50007534941` and was deployed as ready revision 44. Protocol-repair authorization
+was committed at workflow revision 25. Subsequent readback at revision 33 confirms
+the fourth Historical response and all three remaining actual pinned-agent calls:
+Historical `insufficient-evidence`, Coach `not-applicable` with no invented
+checklist, Coordinator `coordination-brief`, and Exposure `reviewed-gaps`.
+The original third-request HTTP 400, original case, initial email, IQ transcript
+and protected records are preserved. An administrative connection closed before
+the final draft/outbox save; the four completed stage results remain persisted.
+
+Maintenance-only `finalize_completed` handles precisely that final-save
+interruption. It requires the exact source/revision/follow-up hash, an expired
+execution lease, the audited successful protocol repair, and all four genuinely
+completed, hash-checked results with matching agent pins and actual response
+receipts. It rechecks current historical sources and atomically saves the
+review package and single pending outbox, preserving every stage unchanged.
+Its explicit task-reference audit records zero additional model requests and
+zero IQ-tool calls. Active execution, missing/changed results, existing
+findings/notice/review, concurrent updates and repeat finalization are rejected.
+It cannot send an email or submit a human decision.
+
 Progress is based on external receipts, not animation timings: upload submitted,
 exact record content queryable, and installed assessment submitted/completed or
 failed. Ingestion acceptance is not query visibility. The harness verifies all

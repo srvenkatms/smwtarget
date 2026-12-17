@@ -916,21 +916,7 @@ class MonitoringFollowup:
                 if (selected.get("reservation") != token or selected["status"] != "running"
                         or saved_case != original or self.message_id in current["notifications"]):
                     raise FollowupConflict("Source or finalization reservation changed")
-                if (set(selected["stages"]) != set(STAGES)
-                        or any(record["status"] != "completed" or record["agentInvoked"] is not True
-                               or record["skipped"] is not False for record in selected["stages"].values())
-                        or not any(call["status"] == "completed" for call in selected["stages"]["historical"]["toolTrace"])):
-                    raise FollowupUnavailable("All four actual agent stages and a successful scoped IQ read are required")
-                draft = {"utilityId": UTILITY, "caseId": CASE_ID, "sourceSha256": source_hash,
-                         "evidencePacketSha256": packet_hash, "reviewRequired": True,
-                         "stages": deepcopy(selected["stages"]), "limitations": LIMITATIONS}
-                findings = configuration_digest(draft)
-                selected.update(status="awaiting-human-review", draft=draft, findingsSha256=findings,
-                                completedAt=self._now().isoformat(), notificationId=self.message_id)
-                if correcting:
-                    selected["error"] = None
-                current["notifications"][self.message_id] = {
-                    **self._notice_content(case, selected), "status": "pending", "attempts": 0, "lease": None}
+                self._finish_draft(current, saved_case, selected, source_hash, packet_hash)
             self.store.mutate(UTILITY, complete)
         except EXPECTED_FAILURES as error:
             def hold(current):
@@ -940,6 +926,62 @@ class MonitoringFollowup:
                                     error=str(error), heldAt=self._now().isoformat())
             self.store.mutate(UTILITY, hold)
             raise FollowupUnavailable("Follow-up held; inspect persisted stages. No automatic retry: " + str(error)) from error
+        return self.snapshot()
+
+    def _finish_draft(self, document, case, follow, source_hash, packet_hash):
+        if (set(follow["stages"]) != set(STAGES)
+                or any(record["status"] != "completed" or record["agentInvoked"] is not True
+                       or record["skipped"] is not False
+                       or record["agentName"] != AGENTS[key]
+                       or record["agentVersion"] != self.models[key].agent_version
+                       or configuration_digest(record["result"]) != record["resultSha256"]
+                       or not record.get("responseId") or record["responseId"] not in record["responseIds"]
+                       or not any(call.get("status") == "returned"
+                                  and call.get("responseId") == record["responseId"]
+                                  for call in record["modelCallTrace"])
+                       for key, record in follow["stages"].items())
+                or not any(call["status"] == "completed"
+                           for call in follow["stages"]["historical"]["toolTrace"])):
+            raise FollowupUnavailable("All four actual validated agent stages and a successful scoped IQ read are required")
+        draft = {"utilityId": UTILITY, "caseId": CASE_ID, "sourceSha256": source_hash,
+                 "evidencePacketSha256": packet_hash, "reviewRequired": True,
+                 "stages": deepcopy(follow["stages"]), "limitations": LIMITATIONS}
+        follow.update(status="awaiting-human-review", draft=draft, findingsSha256=configuration_digest(draft),
+                      completedAt=self._now().isoformat(), notificationId=self.message_id)
+        if "error" in follow:
+            follow["error"] = None
+        document["notifications"][self.message_id] = {
+            **self._notice_content(case, follow), "status": "pending", "attempts": 0, "lease": None}
+
+    def finalize_completed(self, revision, source_hash, attempt_hash, *, authorization_reference, reason):
+        """Recover an interrupted final save only; no model, IQ-tool call, email or review."""
+        _sha(attempt_hash)
+        for value, maximum in ((authorization_reference, 512), (reason, 1000)):
+            if not isinstance(value, str) or not value.strip() or len(value.encode()) > maximum:
+                raise ValueError("An explicit bounded task reference and finalization reason are required")
+        document = self.store.read_existing(UTILITY)
+        _, case, follow, _, _, _ = self._expected(document, revision, source_hash)
+        now = self._now()
+        if (configuration_digest(follow) != attempt_hash
+                or follow["status"] not in ("running", "held-unknown")
+                or utc(follow["leaseUntil"]) > now or "historicalProtocolRepair" not in follow
+                or follow["historicalProtocolRepair"]["execution"]["status"] != "returned-valid"
+                or any(follow.get(key) is not None for key in ("draft", "findingsSha256", "notificationId", "review"))
+                or "completionRecovery" in follow):
+            raise FollowupConflict("Only an expired, complete protocol execution admits an audited final save")
+        self._current_history(self._source(document))
+        original, original_case = deepcopy(follow), deepcopy(case)
+        def finish(current):
+            saved_case, selected = self._selected(current)
+            if current["revision"] != revision or selected != original or saved_case != original_case:
+                raise FollowupConflict("Concurrent change or finalization already exists")
+            self._recovery_quiescent(current, saved_case, now)
+            self._finish_draft(current, saved_case, selected, source_hash, selected["evidencePacketSha256"])
+            selected["completionRecovery"] = {
+                "reference": authorization_reference, "reason": reason, "at": now.isoformat(),
+                "sourceWorkflowRevision": revision, "sourceSha256": source_hash, "heldAttemptSha256": attempt_hash,
+                "modelRequestsSubmitted": 0, "iqToolCalls": 0, "humanFindingsApproval": False, "actorId": None}
+        self.store.mutate(UTILITY, finish)
         return self.snapshot()
 
     def _notice_content(self, case, follow):

@@ -286,6 +286,7 @@ def execute_existing_followup(app, store, request, installed):
     import json
     import re
     from target.evidence import UTILITY
+    from target.monitoring_followup import KNOWN_PROTOCOL_FAILURE_SHA256
     from target.monitoring_state import PrivateWorkflowContainer
     from target.utility_config import configuration_digest
 
@@ -333,18 +334,19 @@ def execute_existing_followup(app, store, request, installed):
             diagnostic = diagnose_failed_historical_request(service, projection, request)
         elif operation == "followup-run":
             service.run(request["expectedRevision"], request["sourceSha256"])
-        elif operation in ("followup-recover", "followup-correct", "followup-repair"):
+        elif operation in ("followup-recover", "followup-correct", "followup-repair", "followup-finalize"):
             authorization = request.get("authorization")
             if (request.get("followUpSha256") != projection.get("followUpSha256")
                     or not isinstance(authorization, dict)
                     or set(authorization) != {"reference", "reason"}):
                 raise ValueError("Exact original-attempt hash and explicit task authorization required")
             authorize = {
-                "followup-recover": service.authorize_recovery,
-                "followup-correct": service.authorize_historical_correction,
-                "followup-repair": service.authorize_protocol_repair,
+                "followup-recover": "authorize_recovery",
+                "followup-correct": "authorize_historical_correction",
+                "followup-repair": "authorize_protocol_repair",
+                "followup-finalize": "finalize_completed",
             }[operation]
-            authorize(
+            getattr(service, authorize)(
                 request["expectedRevision"], request["sourceSha256"], request["followUpSha256"],
                 authorization_reference=authorization["reference"], reason=authorization["reason"])
         elif operation == "followup-notify":
@@ -390,9 +392,19 @@ def execute_existing_followup(app, store, request, installed):
         called = (stage.get("agentInvoked") is True and stage.get("skipped") is False
                   and stage.get("agentName") == agent and stage.get("agentVersion") == pins[version_key]
                   and bool(returned))
+        repair = followup.get("historicalProtocolRepair") or {}
+        execution = repair.get("execution") or {}
+        accounted_fourth = (
+            repair.get("heldAttemptSha256") == KNOWN_PROTOCOL_FAILURE_SHA256
+            and execution.get("status") == "returned-valid" and execution.get("modelCallOrdinal") == 4
+            and len(trace) == 4 and trace[2].get("status") == "held-unknown"
+            and trace[2].get("responseId") is None
+            and execution.get("inputSha256") == (repair.get("authorization") or {}).get("inputSha256")
+            == trace[-1].get("inputSha256"))
         invoked = (called and stage.get("status") == "completed"
                    and stage.get("skipped") is False and type(model_calls) is int
-                   and (2 <= model_calls <= 3 and 1 <= iq_reads <= 2 if name == "historical" else model_calls == 1)
+                   and ((2 <= model_calls <= 3 or model_calls == 4 and accounted_fourth)
+                        and 1 <= iq_reads <= 2 if name == "historical" else model_calls == 1)
                    and stage.get("agentName") == agent and stage.get("agentVersion") == pins[version_key]
                    and bool(stage.get("responseId")) and stage["responseId"] in stage.get("responseIds", [])
                    and bool(stage.get("modelCallTrace")) and bool(stage.get("responseIds"))

@@ -28,7 +28,8 @@ RUN = "22222222-2222-4222-8222-222222222222"
 def test_existing_case_probe_has_a_separate_arm_and_cannot_machine_submit_review(monkeypatch):
     cloud = object.__new__(AzureCloud)
     cloud.allow_followup_test = False
-    for operation in ("followup-run", "followup-diagnose", "followup-recover", "followup-correct", "followup-repair", "followup-notify"):
+    for operation in ("followup-run", "followup-diagnose", "followup-recover", "followup-correct",
+                      "followup-repair", "followup-finalize", "followup-notify"):
         with pytest.raises(ValueError, match="explicitly armed"):
             cloud.probe(operation, caseId=FOLLOWUP_CASE)
     with pytest.raises(ValueError, match="previously created"):
@@ -41,7 +42,8 @@ def test_actual_deployed_source_receipt_cannot_arm_case_mutations():
     cloud = object.__new__(AzureCloud)
     cloud.allow_followup_test = True
     cloud.inspection_source_hashes = {}
-    for operation in ("assess", "followup-run", "followup-recover", "followup-correct", "followup-repair", "followup-notify"):
+    for operation in ("assess", "followup-run", "followup-recover", "followup-correct",
+                      "followup-repair", "followup-finalize", "followup-notify"):
         with pytest.raises(ValueError, match="cannot invoke workflow mutations"):
             cloud.probe(operation, caseId=FOLLOWUP_CASE)
 
@@ -190,7 +192,8 @@ def test_recording_actual_followup_preserves_initial_case_email_and_confirmation
         assert runs.read() == result
 
 
-@pytest.mark.parametrize("damage", [None, "initial-notice", "protected-document", "held-response"])
+@pytest.mark.parametrize("damage", [
+    None, "initial-notice", "protected-document", "held-response", "protocol-repair", "unaccounted-fourth"])
 def test_installed_followup_probe_calls_only_the_continuation_and_checks_protected_records(monkeypatch, damage):
     protected = {"value": "original"}
     calls = []
@@ -235,6 +238,20 @@ def test_installed_followup_probe_calls_only_the_continuation_and_checks_protect
                     "exposureAssessment": "target-exposure-assessor"}[name])
                 if name == "historical":
                     entry.update(actualModelCalls=2, toolTrace=[{"callId": "actual-tool-call"}])
+            if damage in ("protocol-repair", "unaccounted-fourth"):
+                historical = state["followUps"]["pending"]["stages"]["historical"]
+                historical["actualModelCalls"] = 4
+                historical["modelCallTrace"] = [
+                    {"status": "returned", "responseId": "actual-first", "attempted": True},
+                    {"status": "returned", "responseId": "actual-second", "attempted": True},
+                    {"status": "held-unknown", "responseId": None, "attempted": True},
+                    {"status": "returned", "responseId": "actual-response", "inputSha256": "c" * 64, "attempted": True}]
+                if damage == "protocol-repair":
+                    from target.monitoring_followup import KNOWN_PROTOCOL_FAILURE_SHA256
+                    state["followUps"]["pending"]["historicalProtocolRepair"] = {
+                        "heldAttemptSha256": KNOWN_PROTOCOL_FAILURE_SHA256,
+                        "authorization": {"inputSha256": "c" * 64},
+                        "execution": {"status": "returned-valid", "modelCallOrdinal": 4, "inputSha256": "c" * 64}}
             if damage == "held-response":
                 historical = state["followUps"]["pending"]["stages"]["historical"]
                 historical.update(status="held-unknown", actualModelCalls=None, responseId=None,
@@ -264,7 +281,7 @@ def test_installed_followup_probe_calls_only_the_continuation_and_checks_protect
             execute_existing_followup(app, store, request, {})
     else:
         result = execute_existing_followup(app, store, request, {})
-        assert result["allContinuationAgentsInvoked"] is (damage != "held-response")
+        assert result["allContinuationAgentsInvoked"] is (damage not in ("held-response", "unaccounted-fourth"))
         if damage == "held-response":
             assert result["allContinuationAgentsCalled"] is False
             historical = result["calls"][0]
@@ -285,7 +302,7 @@ def plan():
 
 
 @pytest.mark.parametrize("damage", [None, "hash", "actor"])
-@pytest.mark.parametrize("operation", ["followup-recover", "followup-correct", "followup-repair"])
+@pytest.mark.parametrize("operation", ["followup-recover", "followup-correct", "followup-repair", "followup-finalize"])
 def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_impersonating_review(monkeypatch, damage, operation):
     calls = []
     initial = {"messageId": "initial", "attempts": 1}
@@ -316,6 +333,9 @@ def test_recovery_probe_binds_the_original_attempt_without_calling_agents_or_imp
 
         def authorize_protocol_repair(self, revision, source, attempt, **authorization):
             self.authorize("followup-repair", revision, source, attempt, authorization)
+
+        def finalize_completed(self, revision, source, attempt, **authorization):
+            self.authorize("followup-finalize", revision, source, attempt, authorization)
 
         def authorize(self, action, revision, source, attempt, authorization):
             calls.append((action, revision, source, attempt, authorization))
