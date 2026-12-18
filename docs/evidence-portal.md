@@ -60,6 +60,7 @@ python scripts\sentinel_lifecycle.py foundation --cli-python <azure-cli-python> 
 python scripts\sentinel_lifecycle.py publish --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --archive <downloaded-target-runtime.tar> --build-receipt <downloaded-image-build.json> --build-run <successful-exact-source-run-id>
 python scripts\sentinel_lifecycle.py preview --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
 python scripts\sentinel_lifecycle.py up --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt> --approve-costs
+python scripts\sentinel_lifecycle.py resume --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
 python scripts\sentinel_lifecycle.py status --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session
 python scripts\sentinel_lifecycle.py down --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --confirmation "REMOVE SENTINEL COMPUTE; KEEP ALERTS AND IQ DATA"
 ```
@@ -71,6 +72,18 @@ private registry and dedicated data endpoints before pushing. Its dedicated
 `.local\sentinel-session\publication.json` does not replace the portal's
 publication receipt. The operator's existing Target VPN/private DNS path must
 be connected; public DNS answers fail closed rather than enabling public access.
+After a successful deployment interrupted during readiness checking, `resume`
+checks the exact deployed worker image and waits for native workflow readiness
+and verified worker startup evidence before enabling automation. It does not
+redeploy or restart compute. Transient host-runtime timeouts and HTTP 502/503/504
+remain explicit not-ready states; authorization errors are not suppressed.
+Azure also wraps a host `ServiceUnavailable` in one specific HTTP 400 response;
+only that exact documented response is treated as not ready. Other HTTP 400
+responses remain errors. The host declares private content-share routing
+explicitly and permits HTTPS to `AzureFrontDoor.Frontend` for the Microsoft
+workflow extension-bundle feed. Native DNS/service-tag checks showed that the
+feed's resolved address was not in `AzureCloud`; evidence storage remains
+private and the plant-network deny rule stays first.
 The older Azure data v3 VPN profile does not include Blob Storage DNS. Prepare
 a separate v4 profile using the isolated Target Azure config:
 

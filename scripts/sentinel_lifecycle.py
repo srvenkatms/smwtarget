@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import zipfile
 
 import lifecycle
@@ -336,12 +337,60 @@ def status(azure):
     if runtime:
         if runtime.get("tags", {}).get("component") != "sentinel-runtime":
             raise ValueError("Runtime group is not the owned disposable Sentinel group")
-        result["workflow"] = azure.get(WORKFLOW, "2018-11-01", missing=True)
+        try:
+            result["workflow"] = azure.get(WORKFLOW, "2018-11-01", missing=True)
+        except TimeoutError:
+            result["workflow"] = None
+            result["workflowUnavailable"] = {"reason": "host-runtime-request-timed-out"}
+        except urllib.error.HTTPError as error:
+            if error.code == 400:
+                body = json.loads(error.read(64000))
+                if (body.get("Code") != "BadRequest"
+                        or body.get("Message") != "Encountered an error (ServiceUnavailable) from host runtime."):
+                    raise
+            elif error.code not in (502, 503, 504):
+                raise
+            result["workflow"] = None
+            result["workflowUnavailable"] = {"reason": "host-runtime-not-ready", "statusCode": error.code}
         worker = azure.get(WORKER, "2025-07-01", missing=True)
         result["worker"] = None if worker is None else {
             key: worker["properties"].get(key) for key in
             ("provisioningState", "latestRevisionName", "latestReadyRevisionName")}
     return result
+
+
+def activate(azure, directory, value, digest):
+    live = azure.get(WORKER, "2025-07-01")
+    expected_image = f"acrtgtyrdoxikwabeak.azurecr.io/target-runtime@{digest}"
+    if live["properties"]["template"]["containers"][0]["image"] != expected_image:
+        raise ValueError("Only the exact tested/published private worker may be activated")
+    deadline = time.monotonic() + 360
+    while True:
+        result = status(azure)
+        worker = result.get("worker")
+        if (result.get("workflow") and worker and worker["provisioningState"] == "Succeeded"
+                and worker["latestRevisionName"] == worker["latestReadyRevisionName"]):
+            source = hashlib.sha256(
+                (ROOT / "site" / "target" / "sentinel_worker.py").read_text(encoding="utf-8").encode()
+            ).hexdigest()
+            policy = value["settings"]["workerSettings"]["worker"]["configurationSha256"]
+            code, raw = blob_request(azure, value["settings"]["storageAccount"], "GET",
+                                     f"sentinel-iq/runtime/{policy}-{source}.json")
+            if code == 200:
+                binding = json.loads(raw)
+                if (binding["workerSourceSha256"] != source
+                        or binding["configurationSha256"] != policy
+                        or binding["contextApprovalVerified"] is not True):
+                    raise ValueError("Worker startup evidence differs from the reviewed source/configuration")
+                record(directory, "worker-binding", binding)
+                break
+            if code != 404:
+                raise RuntimeError(f"Worker binding read failed: HTTP {code}; automation held disabled")
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Workflow/worker readiness not confirmed; automation stays disabled")
+        time.sleep(15)
+    automation(azure, directory, True)
+    return record(directory, "ready", status(azure))
 
 
 def without_signed_links(value):
@@ -396,7 +445,7 @@ def down(azure, directory, confirmation):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("prepare", "foundation", "publish", "preview", "up", "status", "down"))
+    parser.add_argument("operation", choices=("prepare", "foundation", "publish", "preview", "up", "resume", "status", "down"))
     parser.add_argument("--cli-python", type=Path, required=True)
     parser.add_argument("--azure-config", type=Path, required=True)
     parser.add_argument("--directory", type=Path, required=True)
@@ -424,6 +473,12 @@ def main():
         if not all((args.archive, args.build_receipt, args.build_run)):
             parser.error("publish requires the tested GitHub archive, build receipt and exact successful run ID")
         result = publish_worker(azure, directory, args.archive, args.build_receipt, args.build_run)
+    elif args.operation == "resume":
+        if args.publication is None:
+            parser.error("resume requires the exact tested private image publication receipt")
+        operation = directory / ("resume-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+        operation.mkdir()
+        result = activate(azure, operation, load(directory), publication(args.publication))
     else:
         value = load(directory)
         operation = directory / (args.operation + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
@@ -466,33 +521,7 @@ def main():
                 if upload_package(azure, value["settings"]) != sha:
                     raise ValueError("Playbook package changed after preview")
                 deploy(azure, operation, "sentinel-runtime", parameters)
-                deadline = time.monotonic() + 360
-                while True:
-                    result = status(azure)
-                    worker = result.get("worker")
-                    if (result.get("workflow") and worker and worker["provisioningState"] == "Succeeded"
-                            and worker["latestRevisionName"] == worker["latestReadyRevisionName"]):
-                        source = hashlib.sha256(
-                            (ROOT / "site" / "target" / "sentinel_worker.py").read_text(encoding="utf-8").encode()
-                        ).hexdigest()
-                        policy = value["settings"]["workerSettings"]["worker"]["configurationSha256"]
-                        code, raw = blob_request(azure, value["settings"]["storageAccount"], "GET",
-                                                 f"sentinel-iq/runtime/{policy}-{source}.json")
-                        if code == 200:
-                            binding = json.loads(raw)
-                            if (binding["workerSourceSha256"] != source
-                                    or binding["configurationSha256"] != policy
-                                    or binding["contextApprovalVerified"] is not True):
-                                raise ValueError("Worker startup evidence differs from the reviewed source/configuration")
-                            record(operation, "worker-binding", binding)
-                            break
-                        if code != 404:
-                            raise RuntimeError(f"Worker binding read failed: HTTP {code}; automation held disabled")
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("Workflow/worker readiness not confirmed; automation stays disabled")
-                    time.sleep(15)
-                automation(azure, operation, True)
-                result = record(operation, "ready", status(azure))
+                result = activate(azure, operation, value, digest)
     print(json.dumps(result, indent=2))
 
 

@@ -41,6 +41,14 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2023-11-01' = {
         }
       }
       {
+        name: 'workflow-extension-bundles'
+        properties: {
+          priority: 140, direction: 'Outbound', access: 'Allow', protocol: 'Tcp'
+          sourceAddressPrefix: '*', sourcePortRange: '*'
+          destinationAddressPrefix: 'AzureFrontDoor.Frontend', destinationPortRange: '443'
+        }
+      }
+      {
         name: 'deny-other-outbound'
         properties: {
           priority: 4000, direction: 'Outbound', access: 'Deny', protocol: '*'

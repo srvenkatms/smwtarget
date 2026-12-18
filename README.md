@@ -320,10 +320,11 @@ native detection/dispatch/IQ receipts from preparation and from the separately
 gated AI/advisory stages. As of the December 18 deployment attempt, the retained
 foundation is deployed, the native incident/alert/entity reader was checked
 against an existing Azure incident, and the tested worker image is published
-privately. The v4 VPN profile adds the required Blob DNS namespace, but the
-local VPN has repeatedly lost private connectivity. A verified GitHub-compiled
-IaC artifact also avoids local compiler memory exhaustion. No new Sentinel
-runtime compute or E2E success is claimed.
+privately. The v4 VPN profile adds the required Blob DNS namespace. The runtime
+is provisioned and its private worker is running, but Logic Apps host readiness
+is still being corrected; automation and actual E2E acceptance remain gated.
+Verified GitHub-compiled IaC avoids local compiler memory exhaustion. No
+Sentinel-to-IQ E2E success is claimed.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.

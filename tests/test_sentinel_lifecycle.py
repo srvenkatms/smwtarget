@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 import zipfile
 import io
+import hashlib
+import urllib.error
 
 import pytest
 
@@ -62,3 +64,76 @@ def test_uncertain_publication_cannot_push_again(tmp_path, monkeypatch):
     (tmp_path / "publication-intent.json").write_text("{}")
     with pytest.raises(ValueError, match="outcome may be unknown"):
         lifecycle.publish_worker(None, tmp_path, None, None, None)
+
+
+@pytest.mark.parametrize("error", [
+    TimeoutError(), urllib.error.HTTPError("https://management.azure.com/", 503, "not ready", {}, None),
+    urllib.error.HTTPError("https://management.azure.com/", 403, "forbidden", {}, None),
+    urllib.error.HTTPError("https://management.azure.com/", 400, "host unavailable", {}, io.BytesIO(json.dumps({
+        "Code": "BadRequest", "Message": "Encountered an error (ServiceUnavailable) from host runtime.",
+    }).encode())),
+])
+def test_status_exposes_transient_host_unavailability_without_hiding_authorization_errors(monkeypatch, error):
+    class Azure:
+        def get(self, resource_id, version, **kwargs):
+            if resource_id == lifecycle.RUNTIME:
+                return {"tags": {"component": "sentinel-runtime"}}
+            if resource_id == lifecycle.WORKFLOW:
+                raise error
+            return {"properties": {"provisioningState": "Succeeded"}} if resource_id == lifecycle.WORKER else {"value": []}
+
+    monkeypatch.setattr(lifecycle, "scoped", lambda _: None)
+    if isinstance(error, urllib.error.HTTPError) and error.code == 403:
+        with pytest.raises(urllib.error.HTTPError):
+            lifecycle.status(Azure())
+    else:
+        result = lifecycle.status(Azure())
+        assert result["runtimePresent"] and result["workflow"] is None and result["workflowUnavailable"]
+        assert result["worker"]["provisioningState"] == "Succeeded"
+
+
+def test_status_does_not_hide_unrelated_native_bad_requests(monkeypatch):
+    class Azure:
+        def get(self, resource_id, version, **kwargs):
+            if resource_id == lifecycle.RUNTIME:
+                return {"tags": {"component": "sentinel-runtime"}}
+            if resource_id == lifecycle.WORKFLOW:
+                raise urllib.error.HTTPError("https://management.azure.com/", 400, "invalid workflow", {},
+                                            io.BytesIO(b'{"Code":"BadRequest","Message":"invalid workflow"}'))
+            return {"value": []}
+    monkeypatch.setattr(lifecycle, "scoped", lambda _: None)
+    with pytest.raises(urllib.error.HTTPError):
+        lifecycle.status(Azure())
+
+
+def test_activation_waits_for_native_workflow_and_verified_worker_before_enabling_automation(tmp_path, monkeypatch):
+    digest, policy = "sha256:" + "a" * 64, "b" * 64
+    image = "acrtgtyrdoxikwabeak.azurecr.io/target-runtime@" + digest
+    class Azure:
+        def get(self, resource_id, version):
+            assert resource_id == lifecycle.WORKER
+            return {"properties": {"template": {"containers": [{"image": image}]}}}
+    ready = {"workflow": {"id": lifecycle.WORKFLOW}, "worker": {
+        "provisioningState": "Succeeded", "latestRevisionName": "ready", "latestReadyRevisionName": "ready"}}
+    states = iter([{"workflow": None, "workflowUnavailable": {"statusCode": 503}}, ready, ready])
+    monkeypatch.setattr(lifecycle, "status", lambda _: next(states))
+    delays = []
+    monkeypatch.setattr(lifecycle.time, "sleep", delays.append)
+    source = hashlib.sha256((lifecycle.ROOT / "site" / "target" / "sentinel_worker.py").read_text(encoding="utf-8").encode()).hexdigest()
+    binding = {"workerSourceSha256": source, "configurationSha256": policy, "contextApprovalVerified": True}
+    monkeypatch.setattr(lifecycle, "blob_request", lambda *_: (200, json.dumps(binding).encode()))
+    enabled = []
+    monkeypatch.setattr(lifecycle, "automation", lambda _az, _directory, value: enabled.append(value))
+    value = {"settings": {"storageAccount": "sttgtyrdoxikwabeak",
+                         "workerSettings": {"worker": {"configurationSha256": policy}}}}
+    lifecycle.activate(Azure(), tmp_path, value, digest)
+    assert delays == [15] and enabled == [True]
+    assert json.loads((tmp_path / "worker-binding.json").read_text()) == binding
+
+
+def test_activation_refuses_a_different_live_image_before_enabling_anything(tmp_path):
+    class Azure:
+        def get(self, *_):
+            return {"properties": {"template": {"containers": [{"image": "unreviewed"}]}}}
+    with pytest.raises(ValueError, match="exact tested/published"):
+        lifecycle.activate(Azure(), tmp_path, {}, "sha256:" + "a" * 64)

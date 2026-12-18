@@ -76,6 +76,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
     httpsOnly: true
     virtualNetworkSubnetId: subnetId
     vnetRouteAllEnabled: true
+    vnetContentShareEnabled: true
     publicNetworkAccess: 'Enabled'
     siteConfig: {
       alwaysOn: true
@@ -89,7 +90,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
       scmIpSecurityRestrictionsDefaultAction: 'Deny'
       appSettings: [
         { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' }
-        { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'node' }
+        { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'dotnet' }
         { name: 'APP_KIND', value: 'workflowApp' }
         { name: 'AzureWebJobsStorage', value: storageConnection }
         { name: 'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING', value: storageConnection }
