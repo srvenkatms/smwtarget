@@ -255,7 +255,50 @@ def publication(path):
     return value["image"].split("@")[1]
 
 
-def publish_worker(azure, directory, archive, receipt_path, build_run):
+def publish_archive(azure, directory, archive, build, config_id, client):
+    """Publish the exact CI-tested archive without depending on a shared Docker daemon."""
+    client = client.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="sentinel-registry-auth-", dir=ROOT / ".local") as auth:
+        environment = {**os.environ, "REGCTL_CONFIG": str(Path(auth) / "config.json"),
+                       "DOCKER_CONFIG": auth}
+
+        def registry(*args, password=None):
+            result = subprocess.run([str(client), *args], input=password, capture_output=True,
+                                    text=True, env=environment, timeout=300, check=False)
+            if result.returncode:
+                raise RuntimeError(
+                    f"Private registry {args[0]} failed ({result.returncode}); "
+                    "raw authentication output withheld; inspect any publication intent before retrying")
+            return result.stdout.strip()
+
+        registry("config", "set", "--docker-cred=false", "--docker-cert=false")
+        credential = azure.invoke("acr", "login", "--name", "acrtgtyrdoxikwabeak", "--expose-token")
+        if (credential.get("loginServer") != "acrtgtyrdoxikwabeak.azurecr.io"
+                or not isinstance(credential.get("accessToken"), str) or not credential["accessToken"]):
+            raise ValueError("Exact private registry credential required")
+        registry("registry", "login", credential["loginServer"], "--user",
+                 "00000000-0000-0000-0000-000000000000", "--pass-stdin",
+                 password=credential["accessToken"] + "\n")
+        target = credential["loginServer"] + "/target-runtime:evidence-" + build["sourceSha"]
+        record(directory, "publication-intent", {
+            "status": "push-submitted-outcome-unknown", "imageSourceSha": build["sourceSha"],
+            "imageId": config_id, "archiveSha256": build["archiveSha256"],
+            "registryClientSha256": hashlib.sha256(client.read_bytes()).hexdigest(),
+            "limitedListenerVerification": "exact-successful-ci-image",
+        })
+        registry("image", "import", target, str(archive.resolve(strict=True)))
+        digest = registry("image", "digest", target)
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+            raise ValueError("Private registry did not return one immutable image digest")
+        image = credential["loginServer"] + "/target-runtime@" + digest
+        manifest = json.loads(registry("manifest", "get", image, "--platform", "linux/amd64",
+                                       "--format", "raw-body"))
+        if manifest.get("config", {}).get("digest") != config_id:
+            raise ValueError("Published platform configuration differs from the exact tested archive")
+        return image
+
+
+def publish_worker(azure, directory, archive, receipt_path, build_run, *, registry_client=None):
     from verify_evidence_image import archive_config_id
     import images
     import verify
@@ -283,6 +326,14 @@ def publish_worker(azure, directory, archive, receipt_path, build_run):
         raise ValueError("Owned private registry with exact dedicated data endpoints required")
     for host in ["acrtgtyrdoxikwabeak.azurecr.io", *hosts]:
         verify.private_endpoint("https://" + host)
+    if registry_client is not None:
+        image = publish_archive(azure, directory, archive, build, config_id, registry_client)
+        return record(directory, "publication", {
+            "imageSourceSha": build["sourceSha"], "buildRunId": str(build_run),
+            "archiveSha256": build["archiveSha256"], "imageId": config_id, "image": image,
+            "privatePublicationVerified": True, "hostingDeployed": False,
+            "limitedListenerVerification": "exact-successful-ci-image",
+        })
     docker_host = os.environ.get("DOCKER_HOST") or subprocess.check_output(
         ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], text=True).strip()
     if not docker_host.startswith("npipe:"):
@@ -520,6 +571,8 @@ def main():
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--build-receipt", type=Path)
     parser.add_argument("--build-run")
+    parser.add_argument("--registry-client", type=Path,
+                        help="Explicit trusted regctl binary for daemonless publication of the exact CI-tested archive")
     parser.add_argument("--configuration-version", type=int)
     parser.add_argument("--configuration-sha256")
     parser.add_argument("--approve-costs", action="store_true")
@@ -539,7 +592,8 @@ def main():
     elif args.operation == "publish":
         if not all((args.archive, args.build_receipt, args.build_run)):
             parser.error("publish requires the tested GitHub archive, build receipt and exact successful run ID")
-        result = publish_worker(azure, directory, args.archive, args.build_receipt, args.build_run)
+        result = publish_worker(azure, directory, args.archive, args.build_receipt, args.build_run,
+                                registry_client=args.registry_client)
     elif args.operation == "resume":
         if args.publication is None:
             parser.error("resume requires the exact tested private image publication receipt")

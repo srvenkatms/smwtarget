@@ -85,6 +85,22 @@ private registry and dedicated data endpoints before pushing. Its dedicated
 `.local\sentinel-session\publication.json` does not replace the portal's
 publication receipt. The operator's existing Target VPN/private DNS path must
 be connected; public DNS answers fail closed rather than enabling public access.
+If the shared local Docker daemon is unavailable, `publish --registry-client
+<trusted-regctl-binary>` imports the same verified CI archive directly into that
+private registry. Obtain a pinned platform-specific regctl release and verify
+its published SHA-256 first (the Windows amd64 v0.12.0 executable is
+`ce7eade7d92ffe64ebf1d33fc209fd7c097f2bf9da392b48d68b2c8487166bea`).
+This route relies on the exact successful CI run's resource-limited listener
+check rather than claiming a second local execution. It isolates temporary
+registry credentials, never reads or changes shared Docker authentication,
+records publication intent before import, and independently verifies the
+published immutable Linux platform configuration against the tested archive.
+An interrupted import must be inspected before any replay. Neither route
+restarts shared Docker services or opens the registry to public access.
+An existing-portal image rollout also preserves its current optional feature
+settings, context grants, agent pins, budgets and paused runtime configuration.
+Its native preview must change only the container image; unsupported bindings
+or any other app delta stop the rollout before deployment.
 After a successful deployment interrupted during readiness checking, `resume`
 checks the exact deployed worker image and waits for native workflow readiness
 and verified worker startup evidence before enabling automation. It does not

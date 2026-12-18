@@ -72,6 +72,45 @@ def test_uncertain_publication_cannot_push_again(tmp_path, monkeypatch):
         lifecycle.publish_worker(None, tmp_path, None, None, None)
 
 
+@pytest.mark.parametrize("outcome", ["verified", "wrong-config", "import-failed"])
+def test_daemonless_publication_verifies_immutable_remote_platform_and_isolates_auth(
+        tmp_path, monkeypatch, outcome):
+    from types import SimpleNamespace
+    client, archive = tmp_path / "regctl", tmp_path / "runtime.tar"
+    client.write_bytes(b"fixture trusted registry executable")
+    archive.write_bytes(b"fixture previously verified archive")
+    config_id, digest = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+    build = {"sourceSha": "c" * 40, "archiveSha256": "d" * 64}
+    calls = []
+    monkeypatch.setattr(lifecycle, "ROOT", tmp_path)
+    (tmp_path / ".local").mkdir()
+    credential = {"loginServer": "acrtgtyrdoxikwabeak.azurecr.io", "accessToken": "fixture-sensitive-token"}
+    azure = SimpleNamespace(invoke=lambda *args: credential)
+    def run(args, **kwargs):
+        assert args[0] == str(client) and "fixture-sensitive-token" not in repr(args)
+        calls.append((args, kwargs))
+        assert kwargs["env"]["DOCKER_CONFIG"] != str(Path.home() / ".docker")
+        assert Path(kwargs["env"]["REGCTL_CONFIG"]).parent == Path(kwargs["env"]["DOCKER_CONFIG"])
+        if args[1:3] == ["image", "import"] and outcome == "import-failed":
+            return SimpleNamespace(returncode=1, stdout="", stderr="fixture-sensitive-token")
+        output = digest if args[1:3] == ["image", "digest"] else json.dumps(
+            {"config": {"digest": config_id if outcome != "wrong-config" else digest}})
+        return SimpleNamespace(returncode=0, stdout=output, stderr="")
+    monkeypatch.setattr(lifecycle.subprocess, "run", run)
+    if outcome == "verified":
+        image = lifecycle.publish_archive(azure, tmp_path, archive, build, config_id, client)
+        assert image == credential["loginServer"] + "/target-runtime@" + digest
+        assert calls[-1][0][3] == image and "--platform" in calls[-1][0]
+        assert any(kwargs.get("input") == "fixture-sensitive-token\n" for _, kwargs in calls)
+    else:
+        with pytest.raises((ValueError, RuntimeError), match="configuration differs|raw authentication") as error:
+            lifecycle.publish_archive(azure, tmp_path, archive, build, config_id, client)
+        assert "fixture-sensitive-token" not in str(error.value)
+    assert (tmp_path / "publication-intent.json").exists()
+    assert not Path(calls[0][1]["env"]["REGCTL_CONFIG"]).parent.exists()
+    assert not (tmp_path / "publication.json").exists()
+
+
 @pytest.mark.parametrize("code", [400, 403, 503])
 def test_status_never_hides_invalid_configuration_or_authorization(monkeypatch, code):
     class Azure:

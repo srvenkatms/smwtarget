@@ -26,6 +26,60 @@ import vpn_access
 from verify_evidence_image import archive_config_id
 
 
+def generation_rollout_features(variables):
+    fields = {
+        "configurationEditors": "EVIDENCE_CONFIGURATION_EDITORS",
+        "monitoringContextReviews": "EVIDENCE_MONITORING_CONTEXT_REVIEWS",
+        "monitoringKnowledge": "EVIDENCE_MONITORING_KNOWLEDGE",
+        "nativeSecurity": "EVIDENCE_NATIVE_SECURITY",
+        "procedureLibrary": "EVIDENCE_PROCEDURE_LIBRARY",
+        "responseCoordinator": "EVIDENCE_RESPONSE_COORDINATOR",
+        "monitoringRuntime": "EVIDENCE_MONITORING_RUNTIME",
+        "monitoringFollowup": "EVIDENCE_MONITORING_FOLLOWUP",
+        "cyberReviewAssignments": "EVIDENCE_CYBER_REVIEW_ASSIGNMENTS",
+        "cyberImpactRuntime": "EVIDENCE_CYBER_IMPACT_RUNTIME",
+    }
+    flags = {"enableConfigurationPublishing": "EVIDENCE_CONFIGURATION_PUBLISHING",
+             "enableMonitoringContext": "EVIDENCE_MONITORING_CONTEXT_ENABLED"}
+    supported = {
+        "EVIDENCE_HOSTING_MODE", "EVIDENCE_API_AUDIENCE", "EVIDENCE_SPA_CLIENT_ID",
+        "EVIDENCE_WORKSPACE_ID", "EVIDENCE_PORTAL_ORIGIN", "EVIDENCE_READERS",
+        "EVIDENCE_IQ_COSMOS_ENDPOINT", "EVIDENCE_IQ_CONTEXT_VERSION", "EVIDENCE_REPLACEMENT_GENERATION",
+        *fields.values(), *flags.values(),
+    }
+    if set(variables) - supported:
+        raise ValueError("Portal has environment bindings the rollout template cannot preserve")
+    result = {}
+    for parameter, variable in fields.items():
+        if variable in variables:
+            value = json.loads(variables[variable])
+            if not isinstance(value, dict) or not value:
+                raise ValueError("Existing portal feature must be a nonempty object to preserve")
+            result[parameter] = value
+    for parameter, variable in flags.items():
+        if variable in variables:
+            if variables[variable] != "true":
+                raise ValueError("Existing portal opt-in cannot be preserved by this template")
+            result[parameter] = True
+    return result
+
+
+def image_only_rollout_change(change):
+    def leaves(items, prefix=""):
+        for item in items:
+            path = item["path"]
+            if prefix and not path.startswith(prefix + "."):
+                path = prefix + "." + path
+            path = re.sub(r"\[(\d+)\]", r".\1", path)
+            if item.get("children"):
+                yield from leaves(item["children"], path)
+            else:
+                yield path
+
+    return (change["changeType"] == "Modify" and bool(change.get("delta"))
+            and all(path == "properties.template.containers.0.image" for path in leaves(change["delta"])))
+
+
 def rollout_current_generation(azure, directory, publication):
     """Update only the existing app; preserve its identities, private ingress and grants."""
     import replacement_lifecycle as recovery
@@ -99,6 +153,7 @@ def rollout_current_generation(azure, directory, publication):
             "iqCosmosEndpoint": variables["EVIDENCE_IQ_COSMOS_ENDPOINT"],
             "iqContextVersion": variables["EVIDENCE_IQ_CONTEXT_VERSION"],
         },
+        **generation_rollout_features(variables),
     }
     directory.mkdir(parents=True, exist_ok=False)
     recovery.record(directory, "portal-before", before)
@@ -120,6 +175,8 @@ def rollout_current_generation(azure, directory, publication):
         if (change["changeType"] not in ("Create", "Modify", "Deploy")
                 or change["resourceId"].casefold() not in allowed):
             raise ValueError("Portal rollout preview contains an out-of-scope change")
+        if change["resourceId"].casefold() == identifier.casefold() and not image_only_rollout_change(change):
+            raise ValueError("Portal rollout preview would change more than the tested image")
     result = azure.invoke(*args[:2], "create", *args[2:], timeout=600)
     recovery.record(directory, "deployment-result", result)
     if result["properties"]["provisioningState"] != "Succeeded":

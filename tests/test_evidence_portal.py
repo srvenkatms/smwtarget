@@ -16,6 +16,45 @@ VERIFY_ACCESS = portal.verify_access
 VERIFY_HOSTING = portal.verify_hosting
 
 
+def test_image_rollout_preserves_paused_runtime_budgets_and_context_grants():
+    runtime = {"enabled": False, "agentVersion": "7", "configurationVersion": 3,
+               "budget": {"maximumCases": 1}}
+    editors = {READER: {"utility-demo-001": ["view", "edit"]}}
+    result = portal.generation_rollout_features({
+        "EVIDENCE_CONFIGURATION_EDITORS": json.dumps(editors),
+        "EVIDENCE_CONFIGURATION_PUBLISHING": "true",
+        "EVIDENCE_MONITORING_CONTEXT_ENABLED": "true",
+        "EVIDENCE_MONITORING_RUNTIME": json.dumps(runtime),
+        "EVIDENCE_NATIVE_SECURITY": '{"workspaceName":"law-target-fixture"}',
+    })
+    assert result["monitoringRuntime"] == runtime
+    assert result["configurationEditors"] == editors
+    assert result["enableConfigurationPublishing"] is True
+    assert result["enableMonitoringContext"] is True
+    assert result["nativeSecurity"]["workspaceName"] == "law-target-fixture"
+
+
+@pytest.mark.parametrize("variables", [
+    {"UNRECOGNIZED_ACTIVE_FEATURE": "true"},
+    {"EVIDENCE_MONITORING_RUNTIME": "[]"},
+    {"EVIDENCE_MONITORING_CONTEXT_ENABLED": "false"},
+])
+def test_image_rollout_rejects_environment_it_cannot_preserve(variables):
+    with pytest.raises(ValueError):
+        portal.generation_rollout_features(variables)
+
+
+def test_image_rollout_preview_rejects_changes_to_existing_runtime_settings():
+    delta = {"path": "properties.template.containers", "children": [
+        {"path": "0", "children": [{"path": "image", "propertyChangeType": "Modify"}]}]}
+    change = {"changeType": "Modify", "delta": [delta]}
+    assert portal.image_only_rollout_change(change)
+    delta["children"][0]["children"].append(
+        {"path": "env", "propertyChangeType": "Delete"})
+    assert not portal.image_only_rollout_change(change)
+    assert not portal.image_only_rollout_change({"changeType": "Modify"})
+
+
 @pytest.mark.parametrize("outcome", ["ready", "delayed", "drift", "failed", "timeout"])
 def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, monkeypatch, outcome):
     import replacement_lifecycle as recovery
