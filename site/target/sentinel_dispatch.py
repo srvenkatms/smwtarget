@@ -131,9 +131,9 @@ class SentinelDispatcher:
             "kind": "cybersecurity-initial", "messageId": "sentinel-initial-" + case_id,
             "utilityId": UTILITY, "caseId": case_id, "recipient": RECIPIENT,
             "status": "sending", "severity": incident["severity"],
-            "summary": ("SYNTHETIC UTILITY LAB - native Sentinel detection.\n"
-                        f"{incident['title']}\nIncident: {message['incidentResourceId']}\n"
-                        f"Playbook run: {message['playbookRunId']}\n"
+            "summary": ("SYNTHETIC UTILITY LAB - native Sentinel detection. "
+                        f"{incident['title']}. Incident: {message['incidentResourceId']}. "
+                        f"Playbook run: {message['playbookRunId']}. "
                         "Private IQ evidence collection is dispatched independently. "
                         "No compromise, plant impact, human approval or equipment action is asserted."),
         })

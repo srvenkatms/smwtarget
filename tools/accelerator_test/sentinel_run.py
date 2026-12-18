@@ -29,9 +29,9 @@ sys.path.insert(0, str(ROOT / "site"))
 import sentinel_lifecycle as lifecycle
 from replacement_pair import AzureRead
 from target.cyber_incident import SENTINEL_RESOURCE_ID, RULE_RESOURCE_ID, TITLE, TENANT
-from target.case_handoff import canonical_guid
-from target.evidence import normalize, utc
-from target.evidence_query import PrivateConnection
+from target.case_handoff import canonical_guid, unique_fields
+from target.evidence import invalid_constant, normalize, utc
+from target.evidence_query import PrivateConnection, HOST as MONITOR_HOST, SCOPE as MONITOR_SCOPE
 from target.sentinel_worker import FullSentinelSource, PrivateStorage
 from target.utility_config import configuration_digest, encoded
 
@@ -139,7 +139,77 @@ class Journal:
         self.save(**updates)
 
 
-def verify_packet(plan, packet, receipt):
+def native_alert_evidence(cloud, snapshot):
+    identifiers = sorted({canonical_guid(alert["properties"]["systemAlertId"]) for alert in snapshot["alerts"]})
+    if not 1 <= len(identifiers) <= 64:
+        raise ValueError("Bounded native incident alert identities required")
+    workspace = str(uuid.UUID(cloud.workspace))
+    query = (
+        "SecurityAlert | where TimeGenerated > ago(1d)"
+        f" | where SystemAlertId in ({','.join(json.dumps(item) for item in identifiers)})"
+        " | summarize arg_max(TimeGenerated, *) by SystemAlertId"
+        " | project SystemAlertId, ExtendedProperties"
+    )
+    connection = PrivateConnection(MONITOR_HOST, timeout=20, context=ssl.create_default_context())
+    try:
+        connection.connect()
+        token = cloud.get_token(MONITOR_SCOPE).token
+        connection.request("POST", f"/v1/workspaces/{workspace}/query",
+                           body=encoded({"query": query, "timespan": "P1D"}),
+                           headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        reply = connection.getresponse()
+        raw = reply.read(400001)
+        if reply.status != 200 or len(raw) > 400000:
+            raise ValueError("Native SecurityAlert correlation query unavailable or exceeds its bound")
+        value = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+    finally:
+        connection.close()
+    tables = value.get("tables") if isinstance(value, dict) else None
+    if (not isinstance(tables, list) or value.get("error") or len(tables) != 1
+            or not isinstance(tables[0], dict)
+            or tables[0].get("name") != "PrimaryResult"
+            or [column.get("name") for column in tables[0].get("columns", [])]
+            != ["SystemAlertId", "ExtendedProperties"]
+            or not isinstance(tables[0].get("rows"), list) or len(tables[0]["rows"]) > 64):
+        raise ValueError("Complete bounded native SecurityAlert correlation response required")
+    records, seen = [], set()
+    for row in tables[0]["rows"]:
+        if (not isinstance(row, list) or len(row) != 2 or row[0] not in identifiers or row[0] in seen
+                or not isinstance(row[1], str)):
+            raise ValueError("Unique exact native SecurityAlert records required")
+        seen.add(row[0])
+        records.append({"systemAlertId": row[0], "extendedProperties": json.loads(
+            row[1], parse_constant=invalid_constant, object_pairs_hook=unique_fields)})
+    return {"table": "SecurityAlert", "workspaceResourceId": lifecycle.WORKSPACE,
+            "workspaceId": workspace, "incidentResourceId": snapshot["incident"]["resourceId"],
+            "records": records}
+
+
+def correlated_native_alerts(native, run_id, evidence):
+    identifiers = {canonical_guid(alert["properties"]["systemAlertId"]) for alert in native["alerts"]}
+    if (evidence["table"] != "SecurityAlert" or evidence["workspaceResourceId"] != lifecycle.WORKSPACE
+            or evidence["incidentResourceId"] != native["incident"]["resourceId"]
+            or len(evidence["records"]) > 64):
+        raise ValueError("Independent native alert evidence must belong to this exact workspace and incident")
+    canonical_guid(evidence["workspaceId"])
+    seen, matched = set(), False
+    for record in evidence["records"]:
+        identifier, properties = record["systemAlertId"], record["extendedProperties"]
+        if identifier not in identifiers or identifier in seen or not isinstance(properties, dict):
+            raise ValueError("Unique incident-linked native alert evidence required")
+        seen.add(identifier)
+        details = json.loads(properties.get("Custom Details", "{}"), parse_constant=invalid_constant,
+                             object_pairs_hook=unique_fields)
+        rules = json.loads(properties.get("Analytic Rule Ids", "[]"))
+        if not isinstance(details, dict) or not isinstance(rules, list):
+            raise ValueError("Native alert custom details and analytic rule identities must be structured")
+        if (details.get("ReportedAddress") == ["synthetic-test-" + run_id]
+                and rules == [RULE_RESOURCE_ID.rsplit("/", 1)[-1]]):
+            matched = True
+    return matched
+
+
+def verify_packet(plan, packet, receipt, alert_evidence):
     validate_hmi_plant_records(plan["records"], plan["runId"], sentinel=True)
     if (packet["utilityId"] != UTILITY or receipt["utilityId"] != UTILITY
             or receipt["caseId"] != packet["caseId"] or packet["source"] != "sentinel-automation"
@@ -148,8 +218,8 @@ def verify_packet(plan, packet, receipt):
             or receipt["packetSha256"] != hashlib.sha256(encoded(packet).encode()).hexdigest()):
         raise ValueError("Immutable native/IQ packet and receipt do not agree")
     native, iq = packet["nativeFindings"], packet["utilityIQ"]
-    marker = "synthetic-test-" + plan["runId"]
-    if (marker not in encoded(native["alerts"]) or native["incident"]["ruleId"] != RULE_RESOURCE_ID
+    if (not correlated_native_alerts(native, plan["runId"], alert_evidence)
+            or native["incident"]["ruleId"] != RULE_RESOURCE_ID
             or iq["sourceErrors"] or iq["context"]["approvalVerified"] is not True):
         raise ValueError("Native detection correlation or reviewed IQ sources are missing")
     expected = {item["EventId"]: item for item in plan["records"]}
@@ -339,7 +409,6 @@ def execute(cloud, azure, directory, journal, publication_path):
     journal.step("ingestion", "running")
     credential = Credential(azure)
     storage, native = PrivateStorage(settings["storageAccount"], credential), FullSentinelSource(credential)
-    marker = "synthetic-test-" + plan["runId"]
     deadline, case_id, packet, receipt, verified = time.monotonic() + 1500, None, None, None, None
     while time.monotonic() < deadline:
         upload_due(cloud, journal, plan)
@@ -357,12 +426,28 @@ def execute(cloud, azure, directory, journal, publication_path):
                 raise ValueError("Native incident correlation inventory is incomplete")
             for item in candidates:
                 snapshot = native.read(item["name"])
-                if marker in encoded(snapshot["alerts"]):
+                alert_evidence = native_alert_evidence(cloud, snapshot)
+                if correlated_native_alerts(snapshot, plan["runId"], alert_evidence):
                     if case_id is not None:
                         raise ValueError("Multiple native incidents match; operator selection required")
                     case_id = item["name"]
-                    journal.step("detection", "passed", caseId=case_id, nativeFindings=snapshot)
+                    journal.step("detection", "passed", caseId=case_id, nativeFindings=snapshot,
+                                 nativeAlertEvidence=alert_evidence)
         if case_id:
+            code, raw = lifecycle.blob_request(
+                azure, settings["storageAccount"], "GET", f"sentinel-notifications/{case_id}/reservation.json")
+            if code not in (200, 404):
+                raise ValueError("Native notification reservation inspection failed")
+            if code == 200:
+                reserved = json.loads(raw)
+                run_id = reserved["playbookRunId"]
+                if (reserved["incidentResourceId"] != SENTINEL_RESOURCE_ID + "/incidents/" + case_id
+                        or not re.fullmatch(r"[a-zA-Z0-9-]{1,128}", run_id)):
+                    raise ValueError("Exact native notification reservation provenance required")
+                run = azure.get(lifecycle.WORKFLOW + "/runs/" + run_id, lifecycle.WORKFLOW_API)
+                if run["properties"]["status"] in ("Failed", "Cancelled", "TimedOut", "Aborted"):
+                    journal.step("dispatch", "failed", failedPlaybookRun=run_id)
+                    raise ValueError("Native playbook failed; inspect retained queue/email records without resending")
             mail = notification(azure, settings, credential, case_id)
             if mail is not None:
                 journal.save(notification=mail)
@@ -390,7 +475,7 @@ def execute(cloud, azure, directory, journal, publication_path):
                 if status != 200:
                     raise ValueError("Native/IQ evidence packet cannot be read back")
                 packet = json.loads(raw)
-                verified = verify_packet(plan, packet, receipt)
+                verified = verify_packet(plan, packet, receipt, journal.value["nativeAlertEvidence"])
                 index = case_index(settings, credential, case_id, key)
                 if index is None:
                     continue

@@ -17,6 +17,7 @@ from tools.accelerator_test.server import create_app
 NOW = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
 CASE = "2eb89109-2d72-4aeb-a751-7929fb245e7b"
+ALERT = "736c379d-d48d-b497-df2a-d7bd9e5bf19e"
 WORKSPACE = "cd517900-4f94-4115-b407-70638447aebe"
 
 
@@ -30,8 +31,9 @@ def saved_packet():
                       WORKSPACE, NOW + timedelta(minutes=7)))
     packet = {
         "utilityId": UTILITY, "caseId": CASE, "source": "sentinel-automation",
-        "nativeFindings": {"incident": {"ruleId": run.RULE_RESOURCE_ID},
-                           "alerts": [{"customDetails": {"ReportedAddress": ["synthetic-test-" + RUN]}}],
+        "nativeFindings": {"incident": {"ruleId": run.RULE_RESOURCE_ID,
+                                       "resourceId": run.SENTINEL_RESOURCE_ID + "/incidents/" + CASE},
+                           "alerts": [{"properties": {"systemAlertId": ALERT}}],
                            "entities": []},
         "utilityIQ": {"sourceErrors": [], "context": {"approvalVerified": True},
                       "evidence": evidence, "status": "available", "gaps": []},
@@ -39,29 +41,92 @@ def saved_packet():
     receipt = {"utilityId": UTILITY, "caseId": CASE, "status": "iq-evidence-saved",
                "modelInvoked": False, "requiresHumanReview": True,
                "packetSha256": hashlib.sha256(encoded(packet).encode()).hexdigest()}
-    return plan, packet, receipt
+    alert_evidence = {
+        "table": "SecurityAlert", "workspaceResourceId": run.lifecycle.WORKSPACE, "workspaceId": WORKSPACE,
+        "incidentResourceId": packet["nativeFindings"]["incident"]["resourceId"],
+        "records": [{"systemAlertId": ALERT, "extendedProperties": {
+            "Custom Details": json.dumps({"ReportedAddress": ["synthetic-test-" + RUN], "FailedAttempts": ["5"]}),
+            "Analytic Rule Ids": json.dumps([run.RULE_RESOURCE_ID.rsplit("/", 1)[-1]])}}],
+    }
+    return plan, packet, receipt, alert_evidence
 
 
 def test_actual_packet_requires_native_run_correlation_and_all_plant_audit_health_records():
-    plan, packet, receipt = saved_packet()
-    result = run.verify_packet(plan, packet, receipt)
+    plan, packet, receipt, alert_evidence = saved_packet()
+    result = run.verify_packet(plan, packet, receipt, alert_evidence)
     assert (result["matchedRecords"], result["plantRecords"], result["auditRecords"], result["healthRecords"]) == (67, 31, 5, 31)
     packet["utilityIQ"]["evidence"]["process"].pop()
     receipt["packetSha256"] = hashlib.sha256(encoded(packet).encode()).hexdigest()
     with pytest.raises(ValueError, match="66 of 67"):
-        run.verify_packet(plan, packet, receipt)
+        run.verify_packet(plan, packet, receipt, alert_evidence)
 
 
 def test_uncorrelated_native_detection_or_changed_plant_payload_cannot_pass():
     for change in ("native", "plant"):
-        plan, packet, receipt = saved_packet()
+        plan, packet, receipt, alert_evidence = saved_packet()
         if change == "native":
-            packet["nativeFindings"]["alerts"] = [{"unrelated": "different native event"}]
+            packet["nativeFindings"]["alerts"] = [{"properties": {"systemAlertId": RUN}}]
         else:
             packet["utilityIQ"]["evidence"]["process"][0]["payload"]["ClResidual"] = 0.1
         receipt["packetSha256"] = hashlib.sha256(encoded(packet).encode()).hexdigest()
         with pytest.raises(ValueError):
-            run.verify_packet(plan, packet, receipt)
+            run.verify_packet(plan, packet, receipt, alert_evidence)
+
+
+@pytest.mark.parametrize("change", ["marker", "query-only-marker", "rule", "incident", "workspace", "duplicate"])
+def test_native_correlation_requires_exact_linked_alert_custom_details_not_serialized_substrings(change):
+    plan, packet, receipt, evidence = saved_packet()
+    properties = evidence["records"][0]["extendedProperties"]
+    if change in ("marker", "query-only-marker"):
+        properties["Custom Details"] = json.dumps({"ReportedAddress": ["unrelated"]})
+        if change == "query-only-marker":
+            properties["Query"] = "synthetic-test-" + RUN
+    elif change == "rule":
+        properties["Analytic Rule Ids"] = json.dumps([RUN])
+    elif change == "incident":
+        evidence["incidentResourceId"] += "-unrelated"
+    elif change == "workspace":
+        evidence["workspaceResourceId"] += "-unrelated"
+    else:
+        evidence["records"].append(deepcopy(evidence["records"][0]))
+    with pytest.raises(ValueError):
+        run.verify_packet(plan, packet, receipt, evidence)
+
+
+def test_native_alert_query_reads_only_the_authoritative_incident_alert_ids(monkeypatch):
+    _, packet, _, expected = saved_packet()
+    table = {"name": "PrimaryResult",
+             "columns": [{"name": "SystemAlertId"}, {"name": "ExtendedProperties"}],
+             "rows": [[ALERT, json.dumps(expected["records"][0]["extendedProperties"])]]}
+    calls = []
+
+    class Connection:
+        def __init__(self, host, **kwargs):
+            assert host == run.MONITOR_HOST
+        def connect(self):
+            calls.append("private-connected")
+        def request(self, method, path, *, body, headers):
+            assert calls == ["private-connected", "token"]
+            assert path == f"/v1/workspaces/{WORKSPACE}/query"
+            query = json.loads(body)["query"]
+            assert f'SystemAlertId in ("{ALERT}")' in query and RUN not in query
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda _: json.dumps({"tables": [table]}).encode())
+        def close(self):
+            calls.append("closed")
+
+    def token(scope):
+        assert scope == run.MONITOR_SCOPE
+        calls.append("token")
+        return SimpleNamespace(token="not-a-secret")
+
+    monkeypatch.setattr(run, "PrivateConnection", Connection)
+    cloud = SimpleNamespace(workspace=WORKSPACE, get_token=token)
+    assert run.native_alert_evidence(cloud, packet["nativeFindings"]) == expected
+    table["rows"].append(table["rows"][0])
+    calls.clear()
+    with pytest.raises(ValueError, match="Unique exact"):
+        run.native_alert_evidence(cloud, packet["nativeFindings"])
 
 
 def test_connectivity_only_resume_is_explicit_and_never_replays_upload_intent(tmp_path, monkeypatch):

@@ -63,6 +63,27 @@ def test_native_delivery_reserves_email_before_send_and_retains_independent_queu
     assert "No compromise" in sent[0]["summary"] and result["recipientReceiptVerified"] is False
 
 
+def test_dispatch_summary_passes_the_actual_email_sender_validation(monkeypatch):
+    dispatcher, storage, _, body = setup()
+    sender = d.AcsEmailSender(
+        "https://acs-swutgt-test.communication.azure.com", None,
+        sender_address="DoNotReply@11111111-1111-4111-8111-111111111111.azurecomm.net",
+        recipient=d.RECIPIENT)
+    requests = []
+
+    def request(method, path, operation, value):
+        assert storage.values["reservation"]["status"] == "reserved-no-automatic-resend"
+        requests.append(value)
+        return {"status": "submitted", "operationId": operation, "serviceStatus": "Running"}
+
+    monkeypatch.setattr(sender, "_request", request)
+    dispatcher.sender = sender
+    dispatch(dispatcher, body)
+    assert len(requests) == 1
+    assert body["incidentResourceId"] in requests[0]["content"]["plainText"]
+    assert storage.values["submission"]["status"] == "submitted-not-recipient-delivery"
+
+
 @pytest.mark.parametrize("failure", ["native-unavailable", "different-native", "missing-version", "extra-payload"])
 def test_unverified_native_incident_or_invalid_contract_has_no_notification_or_queue_side_effects(failure):
     dispatcher, storage, sent, body = setup()
