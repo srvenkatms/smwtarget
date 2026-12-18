@@ -59,6 +59,94 @@ def test_sentinel_trigger_is_guaranteed_in_model_input_not_left_to_optional_iq_s
     assert len(sent) == 1
 
 
+@pytest.mark.parametrize("with_iq", [False, True])
+def test_sentinel_history_fits_existing_budget_without_losing_any_observation_metadata(with_iq):
+    from datetime import datetime, timedelta
+    import hashlib
+    import uuid
+    from target.utility_config import configuration_digest, encoded
+    from test_sentinel_monitoring import reference
+
+    model, joined, _, response = assessment()
+    policy = joined["configuration"]["configuration"]
+    policy["assets"][0]["limits"].append(
+        {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.5, "maximum": 2})
+    policy["assets"].append({
+        "id": "pump-01", "label": "Pump", "type": "Pump",
+        "limits": [{"tag": "PumpState", "unit": "boolean", "minimum": 0, "maximum": 1}],
+    })
+    digest = configuration_digest(policy)
+    joined["configuration"]["contentSha256"] = digest
+    evaluation = joined["evaluation"]
+    evaluation["configurationSha256"] = digest
+    template = evaluation["observations"][0]
+    now = datetime.fromisoformat(evaluation["evaluatedAt"])
+    observations = []
+    for index in range(31):
+        source_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"sentinel-history-{index}"))
+        for asset, tag, unit, value in (
+                ("tank-01", "TankLevelPct", "percent", 50),
+                ("tank-01", "ClResidual", "mg/L", 1.0),
+                ("pump-01", "PumpState", "boolean", 1)):
+            observations.append({
+                **deepcopy(template), "id": "reading-" + hashlib.sha256(
+                    encoded([source_id, asset, tag]).encode()).hexdigest()[:48],
+                "assetId": asset, "tag": tag, "unit": unit, "value": value,
+                "observedAt": (now - timedelta(seconds=index * 30)).isoformat(),
+                "ingestedAt": now.isoformat(),
+                "provenance": {**template["provenance"], "recordId": source_id},
+            })
+    evaluation["observations"] = observations
+    ref = reference()
+    ref["configurationSha256"] = digest
+    joined["sentinelEvidence"] = {
+        "reference": ref, "nativeFindings": {"incident": {"description": "n" * 2900}},
+        "intakeContext": {"reviewedContext": "c" * 1300, "coverage": "v" * 1238,
+                          "request": "r" * 246, "association": "a" * 208, "contentSha256": "d" * 64},
+        "limitations": ["Current measurements do not dismiss the native security incident.", "l" * 600],
+    }
+    original = deepcopy(joined)
+    candidate = {"outcome": "no-concern", "severity": "none", "summary": "No configured process-limit exceedance.",
+                 "evidenceIds": [item["id"] for item in observations[:3]]}
+    response["output"][0]["content"][0]["text"] = json.dumps(candidate)
+    sent = []
+    model._invoke = lambda raw: sent.append(raw) or response
+    if with_iq:
+        model.iq_reader = SimpleNamespace(utility=UTILITY, workspace=WORKSPACE)
+        model._with_iq = lambda body, tool: model._invoke(encoded(body).encode())
+    assert model.evaluate(joined)["outcome"] == "no-concern"
+    assert len(sent[0]) <= 32000 and joined == original
+    packet = json.loads(json.loads(sent[0])["input"][0]["content"])
+    wire = packet["evaluation"]
+    metadata = wire.pop("observationEncoding")
+    restored = [
+        {"id": item["id"], "value": item["value"],
+         **metadata["sources"][item["sourceIndex"]],
+         **metadata["measurements"][item["measurementIndex"]]}
+        for item in wire["observations"]
+    ]
+    assert restored == observations
+    wire["observations"] = restored
+    assert wire == evaluation and packet["sentinelEvidence"] == joined["sentinelEvidence"]
+    assert len(metadata["sources"]) == 31 and len(metadata["measurements"]) == 3
+    del joined["sentinelEvidence"]
+    with pytest.raises(AssessmentUnavailable, match="budget"):
+        model.evaluate(joined)
+    assert len(sent) == 1
+
+
+def test_oversized_sentinel_text_still_fails_without_truncation_or_budget_increase():
+    from test_sentinel_monitoring import reference
+
+    model, joined, _, _ = assessment()
+    ref = reference()
+    ref["configurationSha256"] = joined["configuration"]["contentSha256"]
+    joined["sentinelEvidence"] = {"reference": ref, "nativeFindings": {"description": "x" * 32000}}
+    model._invoke = lambda raw: pytest.fail("Oversized native evidence must not reach Foundry")
+    with pytest.raises(AssessmentUnavailable, match="budget"):
+        model.evaluate(joined)
+
+
 @pytest.mark.parametrize("damage", ["unreviewed", "stale", "partial", "maintenance"])
 def test_visibility_or_maintenance_gap_never_calls_model_or_claims_healthy(damage):
     model, joined, _, _ = assessment()

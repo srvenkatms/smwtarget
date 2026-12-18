@@ -84,6 +84,20 @@ the intake identity does not receive model permissions or Monitoring-state
 write authority. Run a fresh `prepare` before updating the retained foundation:
 the reader principal is independently checked against the existing owned app.
 
+```mermaid
+flowchart LR
+  S[Native Sentinel incident] --> I[Save packet, receipt and IQ index]
+  I --> Q[Durable outbox and private event queue]
+  Q --> G{Runtime and published policy enabled?}
+  G -->|No| H[Retain queued work]
+  G -->|Yes| T[Deduplicated priority Monitoring task]
+  T --> V[Verify exact packet and reviewed bindings]
+  V --> E{Fresh complete operational evidence?}
+  E -->|No| U[Record insufficient evidence]
+  E -->|Yes| M[Existing Monitoring assessment with native findings]
+  M --> R[Existing case, notification and human-review controls]
+```
+
 Configure the existing `monitoringRuntime` IaC object (serialized as
 `EVIDENCE_MONITORING_RUNTIME`) with `sentinelStorageAccount` set to
 `"sttgtyrdoxikwabeak"` and a selected, published `configurationVersion` matching
@@ -133,6 +147,17 @@ budgets apply without truncation; an oversized native context fails explicitly.
 Notification opt-in, independent review and equipment-operation boundaries are
 unchanged.
 
+If a Sentinel evaluation exceeds the existing 32,000-byte initial model-input
+budget, repeated observation metadata is represented losslessly in
+`evaluation.observationEncoding` source/measurement tables. Every
+`evaluation.observations[].id` and value remains present; zero-based source and
+measurement indices preserve every original timestamp, provenance field,
+asset, tag, unit and quality. Decoding yields the identical original ordered
+observation list. Server validation, IQ authorization and final citations still
+use the original full evaluation, not the factored model representation.
+No readings or native findings are sampled or truncated, and inputs that still
+exceed the budget fail explicitly. Ordinary non-Sentinel input is unchanged.
+
 After a packet is ready, an enabled runtime normally admits work on its next
 worker poll (15 seconds by default), rather than the next published Monitoring
 interval. Detection-rule scheduling, the existing after-window/ingestion delay,
@@ -144,26 +169,32 @@ acceptance predates this handoff and does not establish a native AI task trace.
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 
-python scripts\sentinel_lifecycle.py monitoring --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
 ```powershell
-
-The last command wires Sentinel-event Monitoring but leaves it paused. Add
-`--enable-monitoring` only for explicit event-only activation, using the same
-tested image and foundation-granted identity. The native preview permits only
-the image, that one runtime environment value, and an activation-time minimum
-replica of one. All other app settings, identities, ingress, agent pins and
-notification flags must survive exact readback. This is separate from Sentinel
-compute-only `down`, which does not pause the regular Monitoring app or delete
-its retained event queue.powershell
 python scripts\sentinel_lifecycle.py prepare --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --configuration-version <reviewed-version> --configuration-sha256 <reviewed-policy-sha256>
 python scripts\sentinel_lifecycle.py foundation --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session
 python scripts\sentinel_lifecycle.py publish --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --archive <downloaded-target-runtime.tar> --build-receipt <downloaded-image-build.json> --build-run <successful-exact-source-run-id>
 python scripts\sentinel_lifecycle.py preview --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
 python scripts\sentinel_lifecycle.py up --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt> --approve-costs
+python scripts\sentinel_lifecycle.py monitoring --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
 python scripts\sentinel_lifecycle.py resume --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
 python scripts\sentinel_lifecycle.py status --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session
 python scripts\sentinel_lifecycle.py down --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --confirmation "REMOVE SENTINEL COMPUTE; KEEP ALERTS AND IQ DATA"
 ```
+
+The `monitoring` command wires Sentinel-event Monitoring but leaves it paused.
+Add `--enable-monitoring` only for explicit event-only activation, using the
+same tested image and foundation-granted identity. The native preview permits
+only the image, that one runtime environment value, and an activation-time
+minimum replica of one. All other app settings, identities, ingress, agent pins
+and notification flags must survive exact readback. This is separate from
+Sentinel compute-only `down`, which does not pause the regular Monitoring app
+or delete its retained event queue.
+
+The external administrator harness's fixed `inspect` operation can read active
+workers' configured event mode and durable Sentinel tasks without pausing them.
+It verifies the complete installed source set and returns a read-only Cosmos
+snapshot; it does not start a worker, enqueue work or invoke a model. Its
+assessment and follow-up operations still require paused automatic workers.
 
 `publish` consumes the owner-requested `export-evidence-image` artifact from
 the existing validation workflow. It verifies the successful source run,

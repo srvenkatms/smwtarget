@@ -444,7 +444,8 @@ def execute(request):
     app = from_environment()
     runtime = app.config["MONITORING_RUNTIME"]
     impact = app.config["CYBER_IMPACT_RUNTIME"]
-    if (runtime.enabled or runtime.thread is not None or impact.enabled
+    if request["operation"] != "inspect" and (
+            runtime.enabled or runtime.thread is not None or impact.enabled
             or impact.workflow.notifications_enabled):
         raise RuntimeError("Harness requires paused workers and notifications")
     reader = app.config["IQ_READ_PROVIDER"]
@@ -477,6 +478,15 @@ def execute(request):
             },
     }
     if request["operation"] == "inspect":
+        readiness["sentinelMonitoring"] = {
+            "readOnly": True, "configuredEnabled": runtime.enabled,
+            "scheduledEnabled": runtime.scheduled_enabled,
+            "sourceConfigured": runtime.sentinel_source is not None,
+            "pollSeconds": runtime.poll_seconds,
+            "tasks": [task for task in workflow["tasks"].values() if "sentinelTrigger" in task],
+            "assessmentDays": workflow["assessmentDays"],
+            "lastEvaluation": workflow["lastEvaluation"], "visibility": workflow["visibility"],
+        }
         if "caseId" in request:
             if request["caseId"] != "e9b29284-9750-5e46-8af0-ae1f841fc9d9":
                 raise ValueError("Only the original case can be inspected")

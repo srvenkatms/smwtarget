@@ -64,6 +64,35 @@ def _http_failure(reply):
                                  request_id=request_id, diagnostic_status=status)
 
 
+def _factored_evaluation(request):
+    """Share repeated metadata without dropping observations, times or provenance."""
+    sources, measurements, observations = [], [], []
+    source_indices, measurement_indices = {}, {}
+    for observation in request["observations"]:
+        indices = []
+        for fields, entries, positions in (
+                (("observedAt", "ingestedAt", "provenance"), sources, source_indices),
+                (("assetId", "tag", "unit", "quality"), measurements, measurement_indices)):
+            metadata = {key: deepcopy(observation[key]) for key in fields}
+            signature = encoded(metadata)
+            if signature not in positions:
+                positions[signature] = len(entries)
+                entries.append(metadata)
+            indices.append(positions[signature])
+        observations.append({"id": observation["id"], "value": observation["value"],
+                             "sourceIndex": indices[0], "measurementIndex": indices[1]})
+    result = {key: deepcopy(value) for key, value in request.items() if key != "observations"}
+    result["observations"] = observations
+    result["observationEncoding"] = {
+        "format": "shared-metadata-v1", "sources": sources, "measurements": measurements,
+        "meaning": "Zero-based indices. Restore each observation by combining its id/value with "
+                   "sources[sourceIndex] and measurements[measurementIndex]. These tables preserve "
+                   "all original observation fields, quality, timestamps and provenance. "
+                   "Final citations must still use observations[].id, never an index.",
+    }
+    return result
+
+
 class FoundryAssessor:
     def __init__(self, endpoint, credential, *, agent_version, workspace, iq_reader=None):
         parsed = urlsplit(endpoint)
@@ -202,6 +231,10 @@ class FoundryAssessor:
         else:
             body["tool_choice"] = "none"
         payload = encoded(body).encode()
+        if len(payload) > 32000 and "sentinelEvidence" in packet:
+            packet["evaluation"] = _factored_evaluation(request)
+            body["input"][0]["content"] = encoded(packet)
+            payload = encoded(body).encode()
         if len(payload) > 32000:
             raise AssessmentUnavailable("Approved IQ snapshot exceeds the model input budget; no truncation fallback")
         iq_tool = MonitoringIQTool(self.iq_reader, joined, request) if self.iq_reader is not None else None

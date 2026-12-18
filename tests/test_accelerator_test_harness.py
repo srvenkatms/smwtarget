@@ -30,6 +30,54 @@ NOW = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
 
 
+@pytest.mark.parametrize("operation", ["inspect", "assess", "followup-read"])
+def test_active_workers_admit_only_read_only_inspection(monkeypatch, operation):
+    import hashlib
+    from pathlib import Path
+    import target
+    import target.evidence_api
+    import target.monitoring_state
+    from tools.accelerator_test.installed_probe import execute
+
+    task = {"id": RUN, "status": "completed", "sentinelTrigger": {"packetSha256": "a" * 64},
+            "assessmentStatus": "insufficient-evidence", "assessment": None}
+    workflow = {"revision": 7, "scheduler": {}, "tasks": {RUN: task}, "cases": {},
+                "notifications": {}, "assessmentDays": {}, "lastEvaluation": None, "visibility": None}
+    context = SimpleNamespace(
+        configurations=SimpleNamespace(read=lambda utility: {"publishedVersion": 3}),
+        read_binding=lambda utility, version: {
+            "context": {"approvalVerified": True},
+            "configuration": {"configuration": {"monitoring": {"enabled": True}}, "contentSha256": "b" * 64}},
+    )
+    runtime = SimpleNamespace(
+        enabled=True, thread=object(), scheduled_enabled=False, sentinel_source=object(),
+        poll_seconds=15, assessor=SimpleNamespace(agent_version="4"), sender=object(),
+    )
+    app = SimpleNamespace(config={
+        "MONITORING_RUNTIME": runtime,
+        "CYBER_IMPACT_RUNTIME": SimpleNamespace(
+            enabled=True, workflow=SimpleNamespace(notifications_enabled=True)),
+        "IQ_READ_PROVIDER": SimpleNamespace(context=context, evidence=SimpleNamespace(credential=None)),
+    })
+    monkeypatch.setattr(target.evidence_api, "from_environment", lambda: app)
+    monkeypatch.setenv("EVIDENCE_IQ_COSMOS_ENDPOINT", "https://cosmos-target-yrdoxikwabeak.documents.azure.com")
+    monkeypatch.setattr(target.monitoring_state, "CosmosWorkflowStore", lambda *args: SimpleNamespace(
+        read_existing=lambda utility: deepcopy(workflow)))
+    hashes = {path.stem: hashlib.sha256(path.read_text().encode()).hexdigest()
+              for path in Path(target.__file__).parent.glob("*.py")}
+    request = {"operation": operation, "sourceHashes": hashes}
+    if operation != "inspect":
+        with pytest.raises(RuntimeError, match="requires paused"):
+            execute(request)
+    else:
+        before = deepcopy(workflow)
+        result = execute(request)["sentinelMonitoring"]
+        assert result["readOnly"] and result["configuredEnabled"] and result["sourceConfigured"]
+        assert result["scheduledEnabled"] is False
+        assert result["tasks"] == [task] and result["assessmentDays"] == {}
+        assert workflow == before
+
+
 def test_sentinel_fixture_fits_actual_five_minute_rule_and_stages_real_after_window():
     from tools.accelerator_test.sentinel import batches, due_records
     plan = sentinel_failed_logins_with_plant(RUN, NOW, configuration(UTILITY))
