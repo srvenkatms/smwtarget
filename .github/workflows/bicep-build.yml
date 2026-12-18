@@ -90,6 +90,10 @@ jobs:
           bicep build infra/evidence-native-security-egress.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-native-security-egress.json"
           bicep build infra/cyber-impact-agent.bicep --outfile "$RUNNER_TEMP/target-bicep-build/cyber-impact-agent.json"
           bicep build infra/replacement-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-access.json"
+          bicep build infra/sentinel-identities.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-identities.json"
+          bicep build infra/sentinel-foundation.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-foundation.json"
+          bicep build infra/sentinel-runtime.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-runtime.json"
+          bicep build infra/sentinel-automation.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-automation.json"
           bicep build tools/accelerator_test/operator-access.bicep --stdout > /dev/null
       - name: Verify alternate tenant/subscription compilation without Azure access
         run: python scripts/verify_target_profile.py --bicep bicep

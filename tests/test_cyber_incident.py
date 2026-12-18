@@ -85,7 +85,7 @@ def test_source_normalizes_supported_native_severity(monkeypatch, severity):
 
 
 @pytest.mark.parametrize("changes", [
-    {"id": RESOURCE.upper()}, {"id": RESOURCE.replace("rg-swutgt-u001-data", "foreign")},
+    {"id": RESOURCE + "/"}, {"id": RESOURCE.replace("rg-swutgt-u001-data", "foreign")},
     {"name": ACTOR}, {"type": "Microsoft.Compute/virtualMachines"},
     {"nextLink": "https://evil.example/next"}, {"value": []}, {"utilityId": "utility-02"},
 ])
@@ -93,6 +93,21 @@ def test_source_rejects_foreign_resources_paging_or_scope(monkeypatch, changes):
     reader, _ = source(monkeypatch, {**native(), **changes})
     with pytest.raises(SentinelIncidentUnavailable):
         reader.read(INCIDENT)
+
+
+@pytest.mark.parametrize("identifier,kind", [
+    (RESOURCE.replace("/incidents/", "/Incidents/"), "Microsoft.SecurityInsights/Incidents"),
+    (RESOURCE.upper(), "MICROSOFT.SECURITYINSIGHTS/INCIDENTS"),
+    (RESOURCE.lower(), "microsoft.securityinsights/incidents"),
+])
+def test_native_arm_casing_is_normalized_without_changing_incident_or_rule_scope(monkeypatch, identifier, kind):
+    value = native()
+    value.update(id=identifier, type=kind)
+    value["properties"]["relatedAnalyticRuleIds"] = [RULE_RESOURCE_ID.upper()]
+    reader, _ = source(monkeypatch, value)
+    result = reader.read(INCIDENT)
+    assert result["resourceId"] == RESOURCE and result["ruleId"] == RULE_RESOURCE_ID
+    assert result["incidentId"] == INCIDENT
 
 
 @pytest.mark.parametrize("changes", [

@@ -16,6 +16,117 @@ genuine findings. No restart or new deployment is implied.
 
 ## Unified IQ read API
 
+### On-demand Sentinel runtime
+
+`scripts/sentinel_lifecycle.py` implements a separate optional lifecycle. It
+does not recreate the site or modify the existing portal's ingress, paused
+workers, agent pins or model budgets.
+
+The retained foundation declares two managed identities, a non-expiring dispatch
+queue, dedicated private notification/IQ/package Blob containers, native Sentinel
+read permissions, reviewed-context/procedure reads and an append-only IQ case
+index writer. Notification and worker output containers have separate writers.
+Only the exact HMI analytic rule can trigger the automation/playbook.
+
+`up` deploys a stateful Logic Apps Standard WS1 host with VNet integration and a
+private, ingress-free worker in `rg-swutgt-sentinel-runtime`. The Sentinel-only
+playbook access restriction is independent of the existing private worker
+boundary. Its generated host-storage credentials stay in Azure app settings;
+the existing evidence account still disallows shared keys and public access.
+The actual reviewed workflow package and worker image must be immutable and
+verified; a successful infrastructure deployment is not E2E acceptance.
+
+The playbook starts private dispatch and initial notification independently.
+A conditional Blob reservation precedes the one email POST; failed/unknown
+sends are held rather than automatically resent. Queue delivery is at least
+once. Native incident/version, immutable packet paths and an append-only
+Cosmos case index make redelivery idempotent without repeating inference or
+email. A bounded after-window/ingestion delay prevents claiming future plant
+history was already available. Invalid or repeatedly failing work is retained
+in quarantine, not reported successful.
+
+The IQ packet retains native incident/alert/entity IDs and timestamps, original
+plant/audit/health citations, published configuration/context and coverage gaps.
+It is **not** an AI assessment, independently reviewed native cyber report,
+confirmed compromise, plant-impact verdict or permission to operate equipment.
+The existing reviewed-report impact workflow remains separately gated.
+
+Run commands with the repository virtual environment, the explicit CLI Python
+and isolated Target Azure config directory:
+
+```powershell
+python scripts\sentinel_lifecycle.py prepare --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --configuration-version <reviewed-version> --configuration-sha256 <reviewed-policy-sha256>
+python scripts\sentinel_lifecycle.py foundation --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session
+python scripts\sentinel_lifecycle.py publish --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --archive <downloaded-target-runtime.tar> --build-receipt <downloaded-image-build.json> --build-run <successful-exact-source-run-id>
+python scripts\sentinel_lifecycle.py preview --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
+python scripts\sentinel_lifecycle.py up --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt> --approve-costs
+python scripts\sentinel_lifecycle.py status --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session
+python scripts\sentinel_lifecycle.py down --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --confirmation "REMOVE SENTINEL COMPUTE; KEEP ALERTS AND IQ DATA"
+```
+
+`publish` consumes the owner-requested `export-evidence-image` artifact from
+the existing validation workflow. It verifies the successful source run,
+archive hash, Linux image identity, disconnected resource-limited listener,
+private registry and dedicated data endpoints before pushing. Its dedicated
+`.local\sentinel-session\publication.json` does not replace the portal's
+publication receipt. The operator's existing Target VPN/private DNS path must
+be connected; public DNS answers fail closed rather than enabling public access.
+
+`down` first disables only this integration's automation rule, refuses in-flight
+playbook runs, exports completed run/action metadata without signed content links
+to retained private Blob, then removes only the owned Sentinel runtime group.
+It verifies that the native workspace, evidence storage and IQ Cosmos account
+still exist. Its private endpoints, temporary host storage and WS1 plan are
+removed; stopping a Standard app alone would **not** stop plan billing.
+The dedicated subnet/NSG and identities remain as unbilled metadata. Existing
+platform/data service charges and retained storage charges continue.
+WS1 compute is approximately USD0.24/hour at the inspected West US 3 retail
+rates, plus storage, private endpoints, connectors and worker consumption while
+allocated; this is an estimate, not a hard billing cap.
+
+While removed there is **no automatic handoff coverage**. Existing queued work
+and saved IQ packets remain; Sentinel may still create native alerts/incidents
+under its own enabled detections and retention policy. Newly created incidents
+are not retroactively triggered by re-enabling a Created automation rule; run
+their native Sentinel playbook explicitly after recreation if needed. Work
+older than the bounded IQ/native evidence retention must fail visibly rather
+than fabricate historical context. The base environment teardown now refuses
+to proceed while optional Sentinel runtime compute remains. A subsequent full
+data-group teardown still destroys retained alerts/evidence/IQ; this optional
+compute-only lifecycle is not a backup/export/restore policy.
+
+Acceptance requires fresh synthetic HMI failures **with plant/health data**,
+actual Azure ingestion, an analytics-generated native incident, a genuine
+playbook run and notification receipt, private managed-identity dispatch,
+native enrichment and an independently verified saved IQ case/packet. Preparing
+fixtures, creating a manual incident, deployment success or ACS submission
+alone does not pass that test.
+
+Run the bounded actual intake separately:
+
+```powershell
+python -m tools.accelerator_test.sentinel_run --cli-python <azure-cli-python> --azure-config-dir <scoped-config> --integration-directory .local\sentinel-session --publication .local\sentinel-session\publication.json --output .local\sentinel-actual-run
+python -m tools.accelerator_test --cli-python <azure-cli-python> --azure-config-dir <scoped-config> --receipts .local\sentinel-observer --port 8767 --sentinel-execution .local\sentinel-actual-run\execution.json
+```
+
+The runner uploads 47 initial records and the remaining 20 only when their
+timestamps become due. The unchanged native detection query publishes the
+reported source and count as alert custom details, allowing the run's unique
+synthetic source marker to be checked against the actual native alert.
+Acceptance requires all 67 exact records in both Log Analytics and the worker's
+saved IQ packet, independent Cosmos readback, a successful native playbook run
+and ACS service outcome. Existing unrelated history is not relabelled as test
+data. The old portal's installed-source guard is preserved: this separate test
+verifies the new immutable worker image and its actual reviewed-policy startup
+binding instead of claiming the old portal contains new code.
+
+The observer automatically refreshes actual stages, including explicit
+connectivity blocks; it never uploads data, replays a run or invokes models.
+Only a recorded pre-upload connectivity block with no generated plan or upload
+intent may use `--resume-preflight`. All other attempts require a new directory
+and retain their original uncertain/failed receipts. A passed **intake** does
+not mean the separately gated reviewed-cyber-report/advisory workflow ran.
+
 The new [`GET /api/utilities/{utilityId}/iq/read`](unified-iq-read-api.md)
 combines published configuration, reviewed context/procedures, plant data,
 HMI audit, collection health and supported Windows/Linux/firewall/VPN evidence.

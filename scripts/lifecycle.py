@@ -497,6 +497,9 @@ def destroy(manifest, confirmation):
     expected = "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE"
     if confirmation != expected:
         raise ValueError("Destroy requires exact --confirm: " + expected)
+    if az("group", "exists", "--name", "rg-swutgt-sentinel-runtime"):
+        raise ValueError("Remove the on-demand Sentinel runtime with sentinel_lifecycle.py down first; "
+                         "the base teardown must not orphan compute or erase its evidence dependencies.")
     print("Deleting only:", ", ".join(GROUPS))
     print("DATA LOSS: VMs/disks, evidence, indexes, logs, context and cases. Soft delete is NOT an RG backup.")
     existing = []

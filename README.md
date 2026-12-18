@@ -301,8 +301,27 @@ rule enabled, source-matching and configured to create incidents, but found
 **zero Sentinel automation rules**. No fixture records were uploaded, no
 incident/notification/worker run is claimed, and this is **not another passed
 Sentinel E2E test**. Notification/playbook and authenticated private-worker
-dispatch still need implementation and acceptance; see the
+dispatch were not yet implemented at that preparation checkpoint; see the
 [Sentinel preparation guide](docs/evidence-portal.md#synthetic-sentinel-flow-test-preparation).
+
+**On-demand Sentinel integration:** the new
+[`sentinel_lifecycle.py`](scripts/sentinel_lifecycle.py) separates disposable
+Logic Apps Standard/private-worker compute from retained Sentinel, Blob and IQ
+resources. The stateful managed-identity playbook independently reserves an
+initial notification and dispatches a non-expiring private queue message.
+The worker re-reads the exact native incident, alerts and entities, joins reviewed
+IQ context with actual process/audit/health history, and saves an immutable packet
+plus a Cosmos case index before acknowledging work. It does not expose a public
+worker, invoke models, approve a cyber report or bypass human review.
+Source implementation is not a passed Azure test. See the
+[on-demand deployment/removal contract](docs/evidence-portal.md#on-demand-sentinel-runtime).
+The actual-intake runner and read-only simulation progress view distinguish
+native detection/dispatch/IQ receipts from preparation and from the separately
+gated AI/advisory stages. As of the December 18 deployment attempt, the retained
+foundation is deployed and the native incident/alert/entity reader was checked
+against an existing Azure incident, but local Target private DNS/VPN
+connectivity is unavailable. Image publication stopped before
+pushing; no new Sentinel runtime compute or E2E success is claimed.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.

@@ -1,0 +1,104 @@
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from test_utility_configuration import configuration
+from target.evidence import normalize
+from target.utility_config import encoded
+from tools.accelerator_test import sentinel_run as run
+from tools.accelerator_test.scenarios import sentinel_failed_logins_with_plant, UTILITY
+from tools.accelerator_test.server import create_app
+
+NOW = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
+RUN = "22222222-2222-4222-8222-222222222222"
+CASE = "2eb89109-2d72-4aeb-a751-7929fb245e7b"
+WORKSPACE = "cd517900-4f94-4115-b407-70638447aebe"
+
+
+def saved_packet():
+    plan = sentinel_failed_logins_with_plant(RUN, NOW, configuration(UTILITY))
+    evidence = {"process": [], "audit": [], "health": []}
+    for row in plan["records"]:
+        evidence[{"process": "process", "hmi-audit": "audit", "hmi-health": "health"}[row["Kind"]]].append(
+            normalize([row["EventId"], row["ObservedAt"], (NOW + timedelta(minutes=6)).isoformat(),
+                       row["Source"], row["Kind"], row["Payload"], ""],
+                      WORKSPACE, NOW + timedelta(minutes=7)))
+    packet = {
+        "utilityId": UTILITY, "caseId": CASE, "source": "sentinel-automation",
+        "nativeFindings": {"incident": {"ruleId": run.RULE_RESOURCE_ID},
+                           "alerts": [{"customDetails": {"ReportedSourceAddress": ["synthetic-test-" + RUN]}}],
+                           "entities": []},
+        "utilityIQ": {"sourceErrors": [], "context": {"approvalVerified": True},
+                      "evidence": evidence, "status": "available", "gaps": []},
+    }
+    receipt = {"utilityId": UTILITY, "caseId": CASE, "status": "iq-evidence-saved",
+               "modelInvoked": False, "requiresHumanReview": True,
+               "packetSha256": hashlib.sha256(encoded(packet).encode()).hexdigest()}
+    return plan, packet, receipt
+
+
+def test_actual_packet_requires_native_run_correlation_and_all_plant_audit_health_records():
+    plan, packet, receipt = saved_packet()
+    result = run.verify_packet(plan, packet, receipt)
+    assert (result["matchedRecords"], result["plantRecords"], result["auditRecords"], result["healthRecords"]) == (67, 31, 5, 31)
+    packet["utilityIQ"]["evidence"]["process"].pop()
+    receipt["packetSha256"] = hashlib.sha256(encoded(packet).encode()).hexdigest()
+    with pytest.raises(ValueError, match="66 of 67"):
+        run.verify_packet(plan, packet, receipt)
+
+
+def test_uncorrelated_native_detection_or_changed_plant_payload_cannot_pass():
+    for change in ("native", "plant"):
+        plan, packet, receipt = saved_packet()
+        if change == "native":
+            packet["nativeFindings"]["alerts"] = [{"unrelated": "different native event"}]
+        else:
+            packet["utilityIQ"]["evidence"]["process"][0]["payload"]["ClResidual"] = 0.1
+        receipt["packetSha256"] = hashlib.sha256(encoded(packet).encode()).hexdigest()
+        with pytest.raises(ValueError):
+            run.verify_packet(plan, packet, receipt)
+
+
+def test_connectivity_only_resume_is_explicit_and_never_replays_upload_intent(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    (tmp_path / ".local").mkdir()
+    folder = tmp_path / ".local" / "actual-sentinel"
+    journal = run.Journal(folder)
+    journal.save(status="blocked-private-connectivity", error={"message": "VPN required"})
+    assert run.SentinelExecution(folder / "execution.json").read()["readOnly"]
+    with pytest.raises(ValueError, match="never replay"):
+        run.Journal(folder)
+    resumed = run.Journal(folder, resume_preflight=True)
+    assert resumed.value["runId"] == journal.value["runId"] and resumed.value["status"] == "preflight"
+    resumed.save(status="blocked-private-connectivity", plan={"records": []})
+    with pytest.raises(ValueError, match="Only a pre-upload"):
+        run.Journal(folder, resume_preflight=True)
+
+
+def test_native_intake_ui_cannot_promote_incomplete_receipts_or_generate_sentinel_data(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    (tmp_path / ".local").mkdir()
+    journal = run.Journal(tmp_path / ".local" / "actual-sentinel")
+    reader = run.SentinelExecution(journal.directory / "execution.json")
+    app = create_app(SimpleNamespace(cloud=SimpleNamespace(), read=lambda: None), "http://127.0.0.1:8766",
+                     sentinel_execution=reader)
+    client = app.test_client()
+    page = client.get("/", base_url="http://127.0.0.1:8766").get_data(as_text=True)
+    token = re.search(r'id="harness-token"[^>]*value="([^"]+)"', page).group(1)
+    assert client.get("/api/sentinel-execution", base_url="http://127.0.0.1:8766").status_code == 403
+    result = client.get("/api/sentinel-execution", base_url="http://127.0.0.1:8766",
+                        headers={"X-Harness-Token": token})
+    assert result.status_code == 200 and result.json["mode"] == "actual-azure-intake"
+    blocked = client.post("/api/run", json={"scenario": "sentinel", "previousRunId": None},
+                          base_url="http://127.0.0.1:8766",
+                          headers={"X-Harness-Token": token, "Origin": "http://127.0.0.1:8766"})
+    assert blocked.status_code == 400
+    journal.save(status="intake-passed", intakeVerified=True, caseIndexVerified=True,
+                 contextVerification={"matchedRecords": 67})
+    with pytest.raises(ValueError, match="incomplete native/data"):
+        reader.read()

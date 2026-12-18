@@ -1,3 +1,5 @@
+import { HmiDetectionProperties } from 'hmi-detection.bicep'
+
 param workspaceName string
 param enabled bool = false
 @allowed(['', 'r1', 'r2', 'r3'])
@@ -8,13 +10,6 @@ var operatorId = resourceId(target.resourceGroups[0], 'Microsoft.Compute/virtual
 var firewallId = resourceId(target.resourceGroups[0], 'Microsoft.Network/azureFirewalls', 'fw-site')
 var linuxIds = [for role in ['plant', 'hmi', 'gateway']: resourceId(target.resourceGroups[0], 'Microsoft.Compute/virtualMachines', 'vm-tgt-${role}${role != 'plant' && !empty(replacementGeneration) ? '-${replacementGeneration}' : ''}')]
 var rules = [
-  {
-    key: 'hmi-repeated-login-failure-v1'
-    title: 'Target lab: repeated failed local HMI sign-ins'
-    description: 'At least five distinct HTTP 401 login completions from one reported address in five minutes. Local HMI authentication only, not Entra/MFA or confirmed compromise; human triage required.'
-    severity: 'Medium'
-    query: loadTextContent('detections/hmi-login-failures.kql')
-  }
   {
     key: 'operator-repeated-login-failure-v1'
     title: 'Target lab: repeated failed Windows operator sign-ins'
@@ -39,6 +34,12 @@ var rules = [
 ]
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: workspaceName
+}
+resource hmi 'Microsoft.SecurityInsights/alertRules@2024-03-01' = {
+  name: guid(workspace.id, 'hmi-repeated-login-failure-v1')
+  scope: workspace
+  kind: 'Scheduled'
+  properties: { ...HmiDetectionProperties, enabled: enabled }
 }
 resource scheduled 'Microsoft.SecurityInsights/alertRules@2024-03-01' = [for rule in rules: {
   name: guid(workspace.id, rule.key)

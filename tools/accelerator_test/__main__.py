@@ -10,6 +10,7 @@ from .cloud import Cloud
 from .server import Runs, create_app
 from .hmi_receipts import HmiReceipts
 from .sentinel import SentinelPreparation
+from .sentinel_run import SentinelExecution
 
 
 def main():
@@ -22,6 +23,8 @@ def main():
                         help="Observe an existing named .local HMI run; read-only, no generation, models or emails")
     parser.add_argument("--sentinel-preparation", type=Path,
                         help="Show a saved Sentinel fixture/readiness check; never executes its pending stages")
+    parser.add_argument("--sentinel-execution", type=Path,
+                        help="Observe an actual native Sentinel-to-IQ intake journal; read-only, no generation/replay")
     parser.add_argument("--allow-workflow-test", action="store_true",
                         help="Authorize the bounded low-chlorine case and single approved-recipient email test")
     args = parser.parse_args()
@@ -31,8 +34,9 @@ def main():
     cloud = Cloud(args.cli_python, args.azure_config_dir, allow_workflow_test=args.allow_workflow_test)
     hmi = HmiReceipts(args.hmi_receipts) if args.hmi_receipts else None
     sentinel = SentinelPreparation(args.sentinel_preparation) if args.sentinel_preparation else None
+    execution = SentinelExecution(args.sentinel_execution) if args.sentinel_execution else None
     app = create_app(Runs(cloud, args.receipts), f"http://127.0.0.1:{args.port}",
-                     hmi_receipts=hmi, sentinel_preparation=sentinel)
+                     hmi_receipts=hmi, sentinel_preparation=sentinel, sentinel_execution=execution)
     app.run(host="127.0.0.1", port=args.port, debug=False, use_reloader=False)
 
 

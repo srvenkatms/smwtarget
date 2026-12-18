@@ -4,7 +4,7 @@ const vm = require("node:vm");
 const {readFileSync} = require("node:fs");
 const source = readFileSync(require("node:path").join(__dirname, "../tools/accelerator_test/harness.js"), "utf8");
 
-function harness(responses = [], {workflowEnabled = false} = {}) {
+function harness(responses = [], {workflowEnabled = false, sentinelExecutionEnabled = false} = {}) {
   const nodes = new Map(), requests = [], timers = new Map();
   let nextTimer = 0;
   function createNode(tag = "div") {
@@ -40,7 +40,8 @@ function harness(responses = [], {workflowEnabled = false} = {}) {
       const value = createNode();
       value.id = id;
       value.value = id === "harness-token" ? "session-token" :
-        id === "workflow-test-enabled" ? String(workflowEnabled) : "";
+        id === "workflow-test-enabled" ? String(workflowEnabled) :
+        ["sentinel-test-enabled", "sentinel-execution-enabled"].includes(id) ? String(sentinelExecutionEnabled) : "";
     }
     return nodes.get(id);
   }
@@ -99,6 +100,26 @@ test("Sentinel preparation exposes real readiness gaps without generating or cla
   assert.match(ui.node("timeline").textContent, /Actual Sentinel incident: not-executed/);
   assert.equal(ui.node("historical").classList.contains("done"), false);
   assert.equal(ui.timers.length, 0);
+});
+
+test("native Sentinel intake reads actual progress without generating or inventing advisory results", async () => {
+  const run = {scenario: "sentinel", mode: "actual-azure-intake", runId: "native-run",
+    status: "blocked-private-connectivity", uploadedEventIds: [], steps: [
+      {id: "ingestion", name: "Exact Azure records", status: "pending"},
+      {id: "context", name: "Native and plant IQ", status: "pending"}
+    ], error: {message: "Target private DNS requires the existing VPN connection."}};
+  const ui = harness([run, run], {sentinelExecutionEnabled: true});
+  assert.equal(ui.node("scenario").value, "sentinel");
+  assert.equal(ui.node("generate").disabled, true);
+  await ui.node("show-result").click();
+  assert.equal(ui.requests[0].url, "/api/sentinel-execution");
+  assert.equal(ui.requests[0].options.method, undefined);
+  assert.match(ui.node("actual-status").textContent, /private DNS/);
+  assert.match(ui.node("record-count").textContent, /0 uploaded; 0 queryable/);
+  assert.match(ui.node("actual-readable-panel").textContent, /No model calls/);
+  assert.equal(ui.node("historical").classList.contains("done"), false);
+  assert.equal(ui.node("no-notifications").hidden, false);
+  assert.equal(ui.timers.length, 1);
 });
 
 test("HMI progress reads real receipts, exposes held stages and never regenerates on refresh", async () => {

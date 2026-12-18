@@ -104,6 +104,14 @@ class Cloud:
         return {**response["value"], "revision": response["revision"]}
 
     def inspect(self):
+        self.inspect_transport()
+        binding = self.probe("inspect")
+        self.binding = binding
+        # CLI startup must not consume the private query connection's idle deadline.
+        self.get_token("https://api.loganalytics.io/.default")
+        return binding
+
+    def inspect_transport(self):
         account = self.az("account", "show")
         if account["id"] != SUB or account["tenantId"] != TENANT:
             raise ValueError("Explicitly authenticated Target tenant/subscription required")
@@ -138,11 +146,6 @@ class Cloud:
         sys.path.insert(0, str(ROOT / "site"))
         from target.evidence_query import MonitorEvidence
         self.evidence = MonitorEvidence(self.workspace, self)
-        binding = self.probe("inspect")
-        self.binding = binding
-        # CLI startup must not consume the private query connection's idle deadline.
-        self.get_token("https://api.loganalytics.io/.default")
-        return binding
 
     def upload(self, plan):
         records = validate_records(plan)

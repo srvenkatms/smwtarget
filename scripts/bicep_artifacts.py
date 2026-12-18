@@ -17,7 +17,8 @@ TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-a
              "monitoring-knowledge-read", "monitoring-foundation", "cyber-impact-agent", "target-role-groups",
              "evidence-email-egress", "monitoring-agent-update", "evidence-foundry-egress",
              "monitoring-invocation-access", "procedure-library-access", "monitoring-model-update",
-             "native-security-read-access", "evidence-native-security-egress")
+             "native-security-read-access", "evidence-native-security-egress",
+             "sentinel-identities", "sentinel-foundation", "sentinel-runtime", "sentinel-automation")
 MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 
@@ -126,7 +127,7 @@ def verify(directory, commit, expected_manifest_sha):
     if not re.fullmatch(r"[a-f0-9]{64}", expected_manifest_sha or ""):
         raise ValueError("Bicep build job's manifest SHA-256 output is required")
     path = directory / MANIFEST
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
         raise ValueError("Missing or invalid Bicep build manifest")
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected_manifest_sha:

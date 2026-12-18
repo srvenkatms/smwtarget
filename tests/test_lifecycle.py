@@ -673,6 +673,21 @@ def test_destroy_requires_explicit_evidence_loss_confirmation(monkeypatch):
         lifecycle.destroy(manifest(), "yes")
 
 
+def test_destroy_cannot_orphan_optional_sentinel_compute_or_erase_its_dependencies(monkeypatch):
+    monkeypatch.setattr(lifecycle, "context", lambda: None)
+    calls = []
+
+    def az(*args):
+        calls.append(args)
+        assert args == ("group", "exists", "--name", "rg-swutgt-sentinel-runtime")
+        return True
+
+    monkeypatch.setattr(lifecycle, "az", az)
+    with pytest.raises(ValueError, match="sentinel_lifecycle.py down"):
+        lifecycle.destroy(manifest(), "DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE")
+    assert len(calls) == 1
+
+
 def test_context_rejects_unreviewed_publication_and_dangling_relationships():
     seed = json.loads((ROOT / "seed" / "context.json").read_text())
     validate(seed)

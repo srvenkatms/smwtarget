@@ -9,6 +9,7 @@
   const confirmDelivery = document.getElementById("confirm-delivery");
   const hmiEnabled = document.getElementById("hmi-receipts-enabled").value === "true";
   const sentinelEnabled = document.getElementById("sentinel-test-enabled")?.value === "true";
+  const sentinelExecutionEnabled = document.getElementById("sentinel-execution-enabled")?.value === "true";
   const admittedScenarios = ["normal", "gap"];
   if (document.getElementById("workflow-test-enabled").value === "true") admittedScenarios.push("concern");
   const flowEdges = ["ingest", "context", "monitor", "validate", "decide", "case", "historical",
@@ -299,15 +300,19 @@
     return readiness(run) ? stages["blocked-readiness"] : stages[run.stage] || run.stage;
   }
   function terminal(run) {
-    return run.scenario === "sentinel" || ["completed", "failed-expectation", "failed", "held", "blocked-readiness", "awaiting-recipient-confirmation"].includes(run.stage);
+    if (run.scenario === "sentinel") return run.mode !== "actual-azure-intake" ||
+      ["intake-passed", "failed", "blocked-private-connectivity"].includes(run.status);
+    return ["completed", "failed-expectation", "failed", "held", "blocked-readiness", "awaiting-recipient-confirmation"].includes(run.stage);
   }
   function selection() {
     const busy = submitting || uncertain || Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
     const receiptPending = currentRun?.stage === "awaiting-recipient-confirmation";
     generate.disabled = busy || receiptPending || !admittedScenarios.includes(scenario.value);
-    generate.textContent = scenario.value === "sentinel" ? "Sentinel execution not wired - preparation only" :
+    generate.textContent = scenario.value === "sentinel" ? (sentinelExecutionEnabled ?
+      "Native Sentinel intake - read-only progress" : "Sentinel execution not wired - preparation only") :
       scenario.value === "hmi" ? "HMI data already generated - observing only" : "Generate test data";
-    showResult.textContent = scenario.value === "sentinel" ? "Show Sentinel preparation" :
+    showResult.textContent = scenario.value === "sentinel" ? (sentinelExecutionEnabled ?
+      "Refresh actual Sentinel progress" : "Show Sentinel preparation") :
       scenario.value === "hmi" ? "Refresh actual HMI progress" : "Show test result";
     scenario.disabled = busy || receiptPending;
     showResult.disabled = submitting;
@@ -529,6 +534,7 @@
     document.getElementById("no-notifications").hidden = run.notifications.some(item => item.operationId);
   }
   function renderSentinel(run) {
+    if (run.mode === "actual-azure-intake") { renderSentinelExecution(run); return; }
     resetPaths();
     const message = "Sentinel test prepared, not executed. " + run.readiness.blockers.join(" ");
     status.textContent = message;
@@ -573,6 +579,65 @@
       setNode(id, "Not executed: Sentinel preparation", "skipped");
     }
     setNode("sources", "67 synthetic records planned", "partial");
+  }
+  function renderSentinelExecution(run) {
+    resetPaths();
+    const message = `Actual Sentinel-to-IQ intake: ${run.status}. ` + (run.error?.message || "");
+    const passed = key => run.steps.some(step => step.id === key && step.status === "passed");
+    const uploaded = run.uploadedEventIds.length;
+    const mail = run.notification;
+    const context = run.contextVerification;
+    status.textContent = message;
+    flowStatus.hidden = false;
+    flowStatus.textContent = message;
+    flowStatus.setAttribute("data-outcome", run.status === "failed" ? "insufficient-evidence" : "pending");
+    details.textContent = JSON.stringify(run, null, 2);
+    document.getElementById("inspector").textContent = details.textContent;
+    document.querySelector(".badge").textContent = "ACTUAL AZURE SENTINEL / SYNTHETIC UTILITY INPUTS";
+    document.querySelector(".map-note").textContent =
+      "Actual intake receipts only. AI assessment, final plant-impact email and equipment actions are not exercised.";
+    readable.replaceChildren(element("p", message), table(["Actual stage", "Recorded evidence"], [
+      ["Run", run.runId],
+      ["Last observed", utc(run.observedAt)],
+      ["Inputs", `${uploaded}/67 uploaded; five failed logins, 31 plant snapshots and 31 health records planned. Future observations are not uploaded early.`],
+      ["Log Analytics", `${run.ingestion?.queryable ?? 0}/67 exact records confirmed queryable.`],
+      ["Native Sentinel incident", run.caseId || "Not observed"],
+      ["Native playbook", run.playbookRun ? `${run.playbookRun.name}: ${run.playbookRun.status}` : "Not observed"],
+      ["Initial email", mail?.serviceSucceeded ? "ACS Succeeded; inbox receipt unverified." :
+        mail ? "Submitted; service outcome pending." : "Not observed"],
+      ["IQ evidence", context ? `${context.plantRecords} plant, ${context.auditRecords} audit and ${context.healthRecords} health records matched; ` +
+        `${context.nativeAlertCount} native alerts, ${context.nativeEntityCount} returned entities. Cosmos index verified: ${run.caseIndexVerified === true}.` :
+        "No verified native/plant packet yet."],
+      ["Not exercised", "No model calls, reviewed cyber conclusion, final impact email or OT action."]
+    ]));
+    document.getElementById("timeline").replaceChildren(...run.steps.map(step => element("li", `${step.name}: ${step.status}.`)));
+    document.getElementById("record-count").textContent = `${uploaded} uploaded; ${run.ingestion?.queryable ?? 0} queryable`;
+    document.getElementById("case-count").textContent = run.caseId ? "1 native incident" : "Not observed";
+    document.getElementById("tool-count").textContent = "0 model calls";
+    document.getElementById("notice-label").textContent = "Initial Sentinel email";
+    document.getElementById("notification-heading").textContent = "Initial Sentinel notification - actual service evidence";
+    document.getElementById("notice-count").textContent = mail?.serviceSucceeded ? "1; inbox unverified" : mail ? "Submitted; outcome pending" : "Not observed";
+    document.getElementById("progress").value = run.steps.filter(step => step.status === "passed").length / run.steps.length * 100;
+    document.getElementById("clock").textContent = utc(run.observedAt);
+    for (const id of ["run-status", "step-title", "finding"]) document.getElementById(id).textContent = message;
+    document.getElementById("step-description").textContent = "Native analytics, managed-identity playbook dispatch and private IQ evidence intake; no fabricated incidents.";
+    document.getElementById("expected").textContent = "A native Sentinel alert and all 67 exact audit/plant/health records in a verified IQ packet and Cosmos case index.";
+    document.getElementById("notifications").replaceChildren(...(mail ? [
+      element("li", `Initial Sentinel email: ${mail.serviceOperation.status}; inbox receipt unverified.`)
+    ] : []));
+    document.getElementById("no-notifications").hidden = Boolean(mail);
+    document.getElementById("review").hidden = true;
+    confirmDelivery.hidden = true;
+    for (const id of ["sources", "evidence", "iq", "monitoring", "validation", "decision", "case",
+      "historical", "reader", "notice", "finding-node", "saved", "advisory", "human", "normal", "gap"]) {
+      setNode(id, "Not exercised by native intake", "skipped");
+    }
+    setNode("sources", `${uploaded}/67 synthetic records uploaded`, uploaded ? "partial" : "waiting");
+    for (const [id, key, label] of [["evidence", "ingestion", "Exact Azure records"], ["monitoring", "detection", "Native Sentinel detection"],
+      ["case", "detection", "Native incident"], ["notice", "notification", "Initial email service outcome"],
+      ["reader", "dispatch", "Private worker dispatch"], ["iq", "context", "Native findings + plant IQ"], ["saved", "context", "Blob + Cosmos case index"]]) {
+      setNode(id, `${label}: ${passed(key) ? "verified" : "not verified"}`, passed(key) ? "done" : "waiting");
+    }
   }
   function render(run) {
     if (run.scenario === "sentinel") { renderSentinel(run); return; }
@@ -715,7 +780,8 @@
     }
   }
   async function readRun() {
-    const response = await fetch(scenario.value === "sentinel" ? "/api/sentinel-preparation" :
+    const response = await fetch(scenario.value === "sentinel" ? (sentinelExecutionEnabled ?
+      "/api/sentinel-execution" : "/api/sentinel-preparation") :
       scenario.value === "hmi" ? "/api/hmi-run" : "/api/run",
       {headers: {"X-Harness-Token": token}});
     if (!response.ok) throw new Error(`Progress read failed: HTTP ${response.status}`);
@@ -760,7 +826,7 @@
     render(run);
     selection();
     stopPolling();
-    if (run.scenario === "hmi" || !terminal(run) && !run.interrupted) {
+    if (run.scenario === "hmi" || run.scenario === "sentinel" && sentinelExecutionEnabled || !terminal(run) && !run.interrupted) {
       pollTimer = setTimeout(() => { pollTimer = null; poll(); }, 2000);
     }
   }
@@ -898,4 +964,5 @@
   scenario.value = sentinelEnabled ? "sentinel" : hmiEnabled ? "hmi" : "normal";
   scenario.dispatchEvent(new Event("change", {bubbles: true}));
   selection();
+  if (sentinelExecutionEnabled) poll();
 })();

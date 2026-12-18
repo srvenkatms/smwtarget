@@ -1,0 +1,26 @@
+{
+  "managedApiConnections": {
+    "sentinel": {
+      "api": {
+        "id": "@appsetting('SENTINEL_MANAGED_API_ID')"
+      },
+      "connection": {
+        "id": "@appsetting('SENTINEL_CONNECTION_ID')"
+      },
+      "connectionRuntimeUrl": "@appsetting('SENTINEL_CONNECTION_RUNTIME')",
+      "authentication": {
+        "type": "ManagedServiceIdentity",
+        "identity": "@appsetting('SENTINEL_IDENTITY')",
+        "audience": "https://management.core.windows.net/"
+      },
+      "connectionProperties": {
+        "authentication": {
+          "type": "ManagedServiceIdentity",
+          "identity": "@appsetting('SENTINEL_IDENTITY')",
+          "audience": "https://management.core.windows.net/"
+        }
+      }
+    }
+  },
+  "serviceProviderConnections": {}
+}

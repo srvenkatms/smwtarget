@@ -92,12 +92,16 @@ class SentinelIncidentSource:
                 raise ValueError("Sentinel incident response exceeds its bound")
             value = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
             if (not isinstance(value, dict) or "nextLink" in value or "value" in value
-                    or value.get("id") != path or value.get("name") != case_id
-                    or value.get("type") != "Microsoft.SecurityInsights/incidents"
+                    or not isinstance(value.get("id"), str) or value["id"].casefold() != path.casefold()
+                    or value.get("name") != case_id
+                    or not isinstance(value.get("type"), str)
+                    or value["type"].casefold() != "microsoft.securityinsights/incidents"
                     or value.get("utilityId", UTILITY) != UTILITY):
                 raise ValueError("Exact canonical native incident resource required")
             properties = value["properties"]
-            if (not isinstance(properties, dict) or properties.get("relatedAnalyticRuleIds") != [RULE_RESOURCE_ID]
+            rules = properties.get("relatedAnalyticRuleIds") if isinstance(properties, dict) else None
+            if (not isinstance(properties, dict) or not isinstance(rules, list) or len(rules) != 1
+                    or not isinstance(rules[0], str) or rules[0].casefold() != RULE_RESOURCE_ID.casefold()
                     or properties.get("utilityId", UTILITY) != UTILITY
                     or properties.get("severity") not in ("Low", "Medium", "High")):
                 raise ValueError("Exact native analytic rule association and severity required")
