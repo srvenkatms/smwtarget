@@ -26,7 +26,7 @@ resource rule 'Microsoft.SecurityInsights/automationRules@2024-03-01' = {
         conditionType: 'Property'
         conditionProperties: {
           propertyName: 'IncidentRelatedAnalyticRuleIds'
-          operator: 'Equals'
+          operator: 'Contains'
           propertyValues: ['${nativeId}/alertRules/cc350529-ac4a-5943-9c92-5922b5d79f58']
         }
       }]

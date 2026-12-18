@@ -31,7 +31,7 @@ def saved_packet():
     packet = {
         "utilityId": UTILITY, "caseId": CASE, "source": "sentinel-automation",
         "nativeFindings": {"incident": {"ruleId": run.RULE_RESOURCE_ID},
-                           "alerts": [{"customDetails": {"ReportedSourceAddress": ["synthetic-test-" + RUN]}}],
+                           "alerts": [{"customDetails": {"ReportedAddress": ["synthetic-test-" + RUN]}}],
                            "entities": []},
         "utilityIQ": {"sourceErrors": [], "context": {"approvalVerified": True},
                       "evidence": evidence, "status": "available", "gaps": []},

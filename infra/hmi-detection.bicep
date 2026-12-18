@@ -21,7 +21,7 @@ var HmiDetectionProperties = {
     }
   }
   customDetails: {
-    ReportedSourceAddress: 'ReportedSourceAddress'
+    ReportedAddress: 'ReportedSourceAddress'
     FailedAttempts: 'FailedAttempts'
   }
 }
