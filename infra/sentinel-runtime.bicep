@@ -19,6 +19,14 @@ resource runtime 'Microsoft.Resources/resourceGroups@2024-03-01' = {
 resource platform 'Microsoft.Resources/resourceGroups@2024-03-01' existing = {
   name: 'rg-swutgt-platform'
 }
+resource cloud 'Microsoft.Network/virtualNetworks@2023-11-01' existing = {
+  name: 'vnet-cloud'
+  scope: platform
+}
+resource playbookSubnet 'Microsoft.Network/virtualNetworks/subnets@2023-11-01' existing = {
+  parent: cloud
+  name: 'snet-sentinel-playbook'
+}
 module network 'sentinel-network.bicep' = {
   name: 'target-sentinel-network'
   scope: platform
@@ -31,7 +39,7 @@ module hosting 'sentinel-hosting.bicep' = {
     workerIdentity: workerIdentity
     playbookIdentity: playbookIdentity
     sentinelPrincipalId: sentinelPrincipalId
-    subnetId: resourceId('rg-swutgt-platform', 'Microsoft.Network/virtualNetworks/subnets', 'vnet-cloud', 'snet-sentinel')
+    subnetId: playbookSubnet.id
     packageSha256: packageSha256
     runtimeDigest: runtimeDigest
   }
