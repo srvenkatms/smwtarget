@@ -278,7 +278,8 @@ def publish_archive(azure, directory, archive, build, config_id, client):
             raise ValueError("Exact private registry credential required")
         registry("registry", "login", credential["loginServer"], "--user",
                  "00000000-0000-0000-0000-000000000000", "--pass-stdin",
-                 password=credential["accessToken"] + "\n")
+                 # Windows text-mode CRLF leaves a trailing CR in regctl's token.
+                 password=credential["accessToken"])
         target = credential["loginServer"] + "/target-runtime:evidence-" + build["sourceSha"]
         record(directory, "publication-intent", {
             "status": "push-submitted-outcome-unknown", "imageSourceSha": build["sourceSha"],

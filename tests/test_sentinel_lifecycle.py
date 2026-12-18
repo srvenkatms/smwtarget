@@ -101,7 +101,7 @@ def test_daemonless_publication_verifies_immutable_remote_platform_and_isolates_
         image = lifecycle.publish_archive(azure, tmp_path, archive, build, config_id, client)
         assert image == credential["loginServer"] + "/target-runtime@" + digest
         assert calls[-1][0][3] == image and "--platform" in calls[-1][0]
-        assert any(kwargs.get("input") == "fixture-sensitive-token\n" for _, kwargs in calls)
+        assert any(kwargs.get("input") == "fixture-sensitive-token" for _, kwargs in calls)
     else:
         with pytest.raises((ValueError, RuntimeError), match="configuration differs|raw authentication") as error:
             lifecycle.publish_archive(azure, tmp_path, archive, build, config_id, client)
