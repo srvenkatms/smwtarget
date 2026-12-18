@@ -88,6 +88,8 @@ test("Sentinel preparation exposes real readiness gaps without generating or cla
   ui.node("scenario").value = "sentinel";
   ui.node("scenario").dispatchEvent({type: "change"});
   assert.equal(ui.node("generate").disabled, true);
+  assert.equal(ui.node("play").disabled, true);
+  assert.equal(ui.node("step").disabled, true);
   ui.node("generate").click();
   assert.equal(ui.requests.length, 0);
   await ui.node("show-result").click();
@@ -99,6 +101,10 @@ test("Sentinel preparation exposes real readiness gaps without generating or cla
   assert.equal(ui.node("notice-count").textContent, "0; not executed");
   assert.match(ui.node("timeline").textContent, /Actual Sentinel incident: not-executed/);
   assert.equal(ui.node("historical").classList.contains("done"), false);
+  assert.equal(ui.node("map").hidden, true);
+  assert.equal(ui.node("sentinel-map").hidden, false);
+  assert.match(ui.node("s-playbook").label.textContent, /Not executed/);
+  assert.match(ui.node(".map-note").textContent, /NOT YET DEPLOYED OR AZURE-VERIFIED/);
   assert.equal(ui.timers.length, 0);
 });
 
@@ -118,8 +124,44 @@ test("native Sentinel intake reads actual progress without generating or inventi
   assert.match(ui.node("record-count").textContent, /0 uploaded; 0 queryable/);
   assert.match(ui.node("actual-readable-panel").textContent, /No model calls/);
   assert.equal(ui.node("historical").classList.contains("done"), false);
+  assert.equal(ui.node("s-worker").classList.contains("done"), false);
+  assert.equal(ui.node("s-job").classList.contains("done"), false);
+  assert.equal(ui.node("s-ack").classList.contains("done"), false);
+  assert.match(ui.node("s-human").label.textContent, /Genuine review outstanding/);
   assert.equal(ui.node("no-notifications").hidden, false);
   assert.equal(ui.timers.length, 1);
+});
+
+test("Sentinel receipts verify only evidenced intake stages, never the redesigned hosting or review", async () => {
+  const run = {scenario: "sentinel", mode: "actual-azure-intake", runId: "recorded-run",
+    status: "running", uploadedEventIds: ["one"], caseId: "native-incident",
+    playbookRun: {name: "recorded-playbook", status: "Succeeded"},
+    notification: {serviceSucceeded: false, serviceOperation: {status: "Failed"}},
+    contextVerification: {plantRecords: 31, auditRecords: 5, healthRecords: 31},
+    caseIndexVerified: true, steps: [
+      {id: "ingestion", status: "passed"}, {id: "detection", status: "passed"},
+      {id: "dispatch", status: "passed"}, {id: "notification", status: "failed"},
+      {id: "context", status: "passed"}
+    ]};
+  const ui = harness([run, run], {sentinelExecutionEnabled: true});
+  await ui.node("show-result").click();
+  for (const id of ["s-detection", "s-incident", "s-worker", "s-context", "s-blob", "s-index"]) {
+    assert.equal(ui.node(id).classList.contains("done"), true, id);
+  }
+  assert.equal(ui.node("s-notice").classList.contains("error"), true);
+  for (const id of ["s-automation", "s-playbook", "s-job", "s-queue", "s-ack", "s-human"]) {
+    assert.equal(ui.node(id).classList.contains("done"), false, id);
+  }
+  for (const id of ["s-e-start", "s-e-queue", "s-e-ack", "s-e-review"]) {
+    assert.equal(ui.node(id).classList.contains("visited"), false, id);
+  }
+  assert.match(ui.node("s-playbook").label.textContent, /hosting unverified/);
+  assert.match(ui.node("actual-readable-panel").textContent, /Replacement not yet deployed\/verified/);
+  assert.match(ui.node("actual-readable-panel").textContent, /ACS Failed/);
+  assert.match(ui.node("notice-count").textContent, /Failed/);
+  assert.equal(ui.node("confirm-delivery").hidden, true);
+  assert.equal(ui.requests.length, 2);
+  assert.equal(ui.requests[0].options.method, undefined);
 });
 
 test("HMI progress reads real receipts, exposes held stages and never regenerates on refresh", async () => {

@@ -315,8 +315,9 @@
       "Refresh actual Sentinel progress" : "Show Sentinel preparation") :
       scenario.value === "hmi" ? "Refresh actual HMI progress" : "Show test result";
     scenario.disabled = busy || receiptPending;
-    showResult.disabled = submitting;
+    showResult.disabled = submitting || scenario.value === "sentinel-design";
     confirmDelivery.disabled = busy;
+    if (scenario.value === "sentinel") simulationButtons.forEach(button => { button.disabled = true; });
   }
   function setNode(id, text, state) {
     const node = document.getElementById(id);
@@ -324,9 +325,18 @@
     node.classList.add(state);
     node.querySelector("[data-node-status]").textContent = text;
   }
-  function resetPaths() {
+  const sentinelNodes = ["sources", "evidence", "detection", "incident", "automation", "playbook",
+    "job", "notice", "queue", "worker", "context", "blob", "index", "ack", "human"];
+  const sentinelEdges = ["ingest", "detect", "incident", "automate", "playbook", "start",
+    "mail", "queue", "worker", "join", "blob", "index", "ack", "review"];
+  function resetPaths(sentinel = false) {
+    document.getElementById("map").hidden = sentinel;
+    document.getElementById("sentinel-map").hidden = !sentinel;
     document.getElementById("map").classList.add("actual-flow");
+    document.getElementById("sentinel-map").classList.add("actual-flow");
     flowEdges.forEach(id => document.getElementById(`e-${id}`).classList.remove("visited"));
+    sentinelEdges.forEach(id => document.getElementById(`s-e-${id}`).classList.remove("visited"));
+    sentinelNodes.forEach(id => setNode(`s-${id}`, "Not independently verified", "waiting"));
   }
   function visitPath(id) {
     document.getElementById(`e-${id}`).classList.add("visited");
@@ -535,7 +545,7 @@
   }
   function renderSentinel(run) {
     if (run.mode === "actual-azure-intake") { renderSentinelExecution(run); return; }
-    resetPaths();
+    resetPaths(true);
     const message = "Sentinel test prepared, not executed. " + run.readiness.blockers.join(" ");
     status.textContent = message;
     flowStatus.hidden = false;
@@ -545,7 +555,7 @@
     document.getElementById("inspector").textContent = details.textContent;
     document.querySelector(".badge").textContent = "SENTINEL TEST PREPARATION / NO AZURE WRITES";
     document.querySelector(".map-note").textContent =
-      "Preparation only: the diagram is not a trace of a Sentinel run. No incident, model, email or worker execution is claimed.";
+      "PROPOSED KEYLESS DESIGN / NOT YET DEPLOYED OR AZURE-VERIFIED. Consumption Logic App + private Container Apps dispatch job; tenant policy unchanged. Preparation is not a Sentinel run trace. No incident, model, email or worker execution is claimed.";
     readable.replaceChildren(element("p",
       "67 planned synthetic records: five failed logins in 20 seconds, 31 plant snapshots and 31 health records. " +
       "Submit the 47 initial records first; submit the remaining 20 only as their timestamps become due over five real minutes. " +
@@ -569,7 +579,7 @@
     for (const id of ["run-status", "step-title", "finding"]) document.getElementById(id).textContent = message;
     document.getElementById("step-description").textContent = "Read-only Azure prerequisite inspection and local fixture preparation only.";
     document.getElementById("expected").textContent =
-      "A real Sentinel incident must trigger its initial notification and private-worker dispatch; saved assessments permit a separate final update.";
+      "A native scheduled detection must create the incident and trigger Consumption/job dispatch. Initial ACS notification and private queue delivery are independent. Private IQ intake saves Blob packet/receipt and append-only Cosmos index before queue acknowledgment; genuine review remains outstanding.";
     document.getElementById("notifications").replaceChildren();
     document.getElementById("no-notifications").hidden = false;
     document.getElementById("review").hidden = true;
@@ -579,9 +589,12 @@
       setNode(id, "Not executed: Sentinel preparation", "skipped");
     }
     setNode("sources", "67 synthetic records planned", "partial");
+    sentinelNodes.forEach(id => setNode(`s-${id}`, "Not executed / preparation only", "skipped"));
+    setNode("s-sources", "67 synthetic records planned", "partial");
+    setNode("s-human", "Genuine review outstanding", "waiting");
   }
   function renderSentinelExecution(run) {
-    resetPaths();
+    resetPaths(true);
     const message = `Actual Sentinel-to-IQ intake: ${run.status}. ` + (run.error?.message || "");
     const passed = key => run.steps.some(step => step.id === key && step.status === "passed");
     const uploaded = run.uploadedEventIds.length;
@@ -595,7 +608,7 @@
     document.getElementById("inspector").textContent = details.textContent;
     document.querySelector(".badge").textContent = "ACTUAL AZURE SENTINEL / SYNTHETIC UTILITY INPUTS";
     document.querySelector(".map-note").textContent =
-      "Actual intake receipts only. AI assessment, final plant-impact email and equipment actions are not exercised.";
+      "RECORDED AZURE RECEIPTS over a proposed keyless design. Consumption/job hosting is not verified by this diagram or by older playbook receipts. Unobserved hops remain unverified, including queue acknowledgment. ACS and queue delivery are independent; AI, confirmed compromise, proven cyber-to-plant causation, human approval and equipment actions are not implied.";
     readable.replaceChildren(element("p", message), table(["Actual stage", "Recorded evidence"], [
       ["Run", run.runId],
       ["Last observed", utc(run.observedAt)],
@@ -603,12 +616,13 @@
       ["Log Analytics", `${run.ingestion?.queryable ?? 0}/67 exact records confirmed queryable.`],
       ["Native Sentinel incident", run.caseId || "Not observed"],
       ["Native playbook", run.playbookRun ? `${run.playbookRun.name}: ${run.playbookRun.status}` : "Not observed"],
-      ["Initial email", mail?.serviceSucceeded ? "ACS Succeeded; inbox receipt unverified." :
-        mail ? "Submitted; service outcome pending." : "Not observed"],
+      ["Hosting design", "Consumption Logic App -> managed-identity ARM start -> private Container Apps dispatch job. Replacement not yet deployed/verified; tenant policy unchanged. A playbook run alone does not verify this redesign."],
+      ["Independent deliveries", "Initial ACS notification and private storage queue delivery have separate outcomes. Email failure must not block worker intake; no queue acknowledgment is inferred from packet persistence."],
+      ["Initial email", mail ? `ACS ${mail.serviceOperation.status}; inbox receipt unverified.` : "Not observed"],
       ["IQ evidence", context ? `${context.plantRecords} plant, ${context.auditRecords} audit and ${context.healthRecords} health records matched; ` +
         `${context.nativeAlertCount} native alerts, ${context.nativeEntityCount} returned entities. Cosmos index verified: ${run.caseIndexVerified === true}.` :
         "No verified native/plant packet yet."],
-      ["Not exercised", "No model calls, reviewed cyber conclusion, final impact email or OT action."]
+      ["Not exercised", "No model calls, confirmed compromise, proven cyber-to-plant causation, human approval, final impact email or OT action. Await genuine native/human review."]
     ]));
     document.getElementById("timeline").replaceChildren(...run.steps.map(step => element("li", `${step.name}: ${step.status}.`)));
     document.getElementById("record-count").textContent = `${uploaded} uploaded; ${run.ingestion?.queryable ?? 0} queryable`;
@@ -616,7 +630,8 @@
     document.getElementById("tool-count").textContent = "0 model calls";
     document.getElementById("notice-label").textContent = "Initial Sentinel email";
     document.getElementById("notification-heading").textContent = "Initial Sentinel notification - actual service evidence";
-    document.getElementById("notice-count").textContent = mail?.serviceSucceeded ? "1; inbox unverified" : mail ? "Submitted; outcome pending" : "Not observed";
+    document.getElementById("notice-count").textContent = mail?.serviceSucceeded ? "1; inbox unverified" :
+      mail ? `${mail.serviceOperation.status}; inbox unverified` : "Not observed";
     document.getElementById("progress").value = run.steps.filter(step => step.status === "passed").length / run.steps.length * 100;
     document.getElementById("clock").textContent = utc(run.observedAt);
     for (const id of ["run-status", "step-title", "finding"]) document.getElementById(id).textContent = message;
@@ -638,6 +653,28 @@
       ["reader", "dispatch", "Private worker dispatch"], ["iq", "context", "Native findings + plant IQ"], ["saved", "context", "Blob + Cosmos case index"]]) {
       setNode(id, `${label}: ${passed(key) ? "verified" : "not verified"}`, passed(key) ? "done" : "waiting");
     }
+    setNode("s-sources", `${uploaded}/67 uploaded (synthetic)`, uploaded ? "partial" : "waiting");
+    for (const [id, key, label, admitted = true] of [
+      ["evidence", "ingestion", "Exact records"],
+      ["detection", "detection", "Native detection"],
+      ["incident", "detection", "Native incident"],
+      ["notice", "notification", "ACS service outcome"],
+      ["worker", "context", "Worker packet"],
+      ["context", "context", "Native + utility evidence"],
+      ["blob", "context", "Packet + receipt"],
+      ["index", "context", "Cosmos index", run.caseIndexVerified === true]
+    ]) {
+      const verified = passed(key) && admitted;
+      const failed = run.steps.some(step => step.id === key && step.status === "failed");
+      setNode(`s-${id}`, `${label}: ${verified ? "verified" : failed ? "failed" : "not verified"}`,
+        verified ? "done" : failed ? "error" : "waiting");
+    }
+    setNode("s-playbook", passed("dispatch") ? "Run seen / hosting unverified" : "Hosting not independently verified", "waiting");
+    setNode("s-human", "Genuine review outstanding", "waiting");
+    for (const [edge, key] of [["detect", "detection"], ["incident", "detection"], ["mail", "notification"], ["join", "context"]]) {
+      if (passed(key)) document.getElementById(`s-e-${edge}`).classList.add("visited");
+    }
+    if (passed("context") && run.caseIndexVerified === true) document.getElementById("s-e-index").classList.add("visited");
   }
   function render(run) {
     if (run.scenario === "sentinel") { renderSentinel(run); return; }
