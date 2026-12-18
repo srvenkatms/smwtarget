@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "site"))
 import sentinel_lifecycle as lifecycle
 from replacement_pair import AzureRead
 from target.cyber_incident import SENTINEL_RESOURCE_ID, RULE_RESOURCE_ID, TITLE, TENANT
+from target.case_handoff import canonical_guid
 from target.evidence import normalize, utc
 from target.evidence_query import PrivateConnection
 from target.sentinel_worker import FullSentinelSource, PrivateStorage
@@ -277,6 +278,29 @@ def notification(azure, settings, credential, case_id):
         connection.close()
 
 
+def delivery_proof(azure, settings, case_id, run_id, submission):
+    execution = submission["dispatchExecutionName"]
+    if not re.fullmatch(r"job-swutgt-sentinel-dispatch-[a-z0-9-]{1,34}", execution):
+        raise ValueError("Exact private delivery execution required")
+    code, raw = lifecycle.blob_request(
+        azure, settings["storageAccount"], "GET", f"sentinel-notifications/{case_id}/dispatch.json")
+    if code == 404:
+        return None
+    if code != 200:
+        raise ValueError("Independent queue delivery receipt unavailable")
+    receipt = json.loads(raw)
+    if (receipt["status"] != "queue-accepted" or receipt["playbookRunId"] != run_id
+            or receipt["dispatchExecutionName"] != execution
+            or receipt["incidentResourceId"] != SENTINEL_RESOURCE_ID + "/incidents/" + case_id
+            or submission["playbookRunId"] != run_id):
+        raise ValueError("Queue, notification, job and playbook evidence must correlate")
+    canonical_guid(receipt["messageId"])
+    delivery = azure.get(lifecycle.DISPATCH + "/executions/" + execution, "2025-07-01")
+    if delivery["properties"]["status"] in ("Failed", "Stopped"):
+        raise ValueError("Private delivery failed; inspect retained records without resending")
+    return {"execution": delivery, "queueDelivery": receipt}
+
+
 def execute(cloud, azure, directory, journal, publication_path):
     value = lifecycle.load(directory)
     settings = value["settings"]
@@ -378,20 +402,19 @@ def execute(cloud, azure, directory, journal, publication_path):
                 run = azure.get(lifecycle.WORKFLOW + "/runs/" + run_id, lifecycle.WORKFLOW_API)
                 delivery = None
                 if mail:
-                    execution = mail["submission"]["dispatchExecutionName"]
-                    if not re.fullmatch(r"job-swutgt-sentinel-dispatch-[a-z0-9-]{1,34}", execution):
-                        raise ValueError("Exact private delivery execution required")
-                    delivery = azure.get(lifecycle.DISPATCH + "/executions/" + execution, "2025-07-01")
-                    if delivery["properties"]["status"] in ("Failed", "Stopped"):
-                        raise ValueError("Private delivery failed; inspect retained records without resending")
-                if run["properties"]["status"] == "Succeeded" and delivery and delivery["properties"]["status"] == "Succeeded":
-                    journal.step("dispatch", "passed", playbookRun={"name": run_id, "status": "Succeeded"},
-                                 dispatchExecution={"name": execution, "status": "Succeeded"})
+                    delivery = delivery_proof(azure, settings, case_id, run_id, mail["submission"])
+                if (run["properties"]["status"] == "Succeeded" and delivery
+                        and delivery["execution"]["properties"]["status"] == "Succeeded"):
+                    journal.step("dispatch", "passed", playbookRun={
+                        "name": run_id, "status": "Succeeded", "workflowResourceId": lifecycle.WORKFLOW},
+                        dispatchExecution={"name": mail["submission"]["dispatchExecutionName"],
+                                           "status": "Succeeded", "jobResourceId": lifecycle.DISPATCH},
+                        queueDelivery=delivery["queueDelivery"])
                 journal.step("context", "passed", contextVerification=verified, workerReceipt=receipt,
                              caseIndexVerified=True)
                 if (ingestion["complete"] and mail and mail["serviceSucceeded"]
                         and run["properties"]["status"] == "Succeeded"
-                        and delivery and delivery["properties"]["status"] == "Succeeded"
+                        and delivery and delivery["execution"]["properties"]["status"] == "Succeeded"
                         and mail["submission"]["playbookRunId"] == run_id):
                     lifecycle.record(journal.directory, "native-iq-packet", packet)
                     journal.save(status="intake-passed", intakeVerified=True)

@@ -102,3 +102,28 @@ def test_native_intake_ui_cannot_promote_incomplete_receipts_or_generate_sentine
                  contextVerification={"matchedRecords": 67})
     with pytest.raises(ValueError, match="incomplete native/data"):
         reader.read()
+
+
+@pytest.mark.parametrize("failure", [None, "run", "execution", "incident", "message", "failed-job"])
+def test_actual_job_and_queue_proof_must_correlate_with_the_native_playbook(monkeypatch, failure):
+    execution = "job-swutgt-sentinel-dispatch-abc1234"
+    submission = {"dispatchExecutionName": execution, "playbookRunId": "085852323183479123"}
+    receipt = {
+        "status": "queue-accepted", "messageId": "4daa3f0b-bded-412c-a147-858c2acb402e",
+        "playbookRunId": submission["playbookRunId"], "dispatchExecutionName": execution,
+        "incidentResourceId": run.SENTINEL_RESOURCE_ID + "/incidents/" + CASE,
+    }
+    if failure in ("run", "execution", "incident", "message"):
+        receipt[{"run": "playbookRunId", "execution": "dispatchExecutionName",
+                 "incident": "incidentResourceId", "message": "messageId"}[failure]] = "unrelated"
+    monkeypatch.setattr(run.lifecycle, "blob_request", lambda *_: (200, json.dumps(receipt).encode()))
+    class Azure:
+        def get(self, identifier, version):
+            assert identifier == run.lifecycle.DISPATCH + "/executions/" + execution
+            return {"properties": {"status": "Failed" if failure == "failed-job" else "Succeeded"}}
+    if failure:
+        with pytest.raises(ValueError):
+            run.delivery_proof(Azure(), {"storageAccount": "retained"}, CASE, submission["playbookRunId"], submission)
+    else:
+        proof = run.delivery_proof(Azure(), {"storageAccount": "retained"}, CASE, submission["playbookRunId"], submission)
+        assert proof["queueDelivery"] == receipt and proof["execution"]["properties"]["status"] == "Succeeded"
