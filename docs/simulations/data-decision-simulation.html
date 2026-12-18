@@ -447,7 +447,7 @@
       </section>
     </div>
     <footer>
-      <strong>Illustrative design, not deployed integration or live acceptance.</strong>
+      <strong>Design simulation / not live Azure verification.</strong>
       This self-contained page makes no network requests, invokes no agents, writes nothing to Azure, sends no email and controls no equipment.
       Defender-style records are local fixtures, not Microsoft-native detections.
       The future Log Analytics synthetic-data generator and end-to-end testing are separate.
@@ -466,7 +466,7 @@
         gap: { security: false, anomaly: false, coverage: false, expected: "Return insufficient evidence, not a healthy result. Record the missing feed and issue a coverage warning under this demonstration policy, without creating an incident case." },
         normal: { security: false, anomaly: false, coverage: true, expected: "Record no concern in the supplied, sufficiently covered window. Do not create an incident case or send an incident notification." },
         "reader-fault": { security: true, anomaly: true, coverage: true, readerFault: true, expected: "Keep the initial concern and continue independent notification delivery. Record the failed IQ read, skip unsupported historical/advisory findings, and request human attention." },
-        "sentinel-design": { sentinel: true, expected: "Illustrate the proposed keyless Consumption/job design, not deployed or Azure-verified integration. Native detection must create the incident; ACS notification and private queue delivery are independent. Save native findings and utility IQ evidence before acknowledging the queue. Await genuine review; no AI, confirmed compromise, proven cyber-to-plant causation, human approval or equipment action is implied." }
+        "sentinel-design": { sentinel: true, expected: "Design simulation / not live Azure verification of the keyless Consumption/job flow. Native detection must create the incident; ACS notification and private queue delivery are independent. Save native findings and utility IQ evidence before acknowledging the queue. Await genuine review; no AI, confirmed compromise, proven cyber-to-plant causation, human approval or equipment action is implied." }
       };
       const operationalMapNote = document.querySelector(".map-note").textContent;
       let state, plan, timer = null, frame = null, lastFrame = null, particles = [], motionPaused = false, sequence = 0;
@@ -614,7 +614,7 @@
             state.caseStatus = "Simulated intake / not a genuine Sentinel incident";
           }),
           stage("automation", "Incident-created automation invokes the playbook", "Real acceptance must retain native incident-created automation provenance. No trigger executes in this page.", "automate"),
-          stage("playbook", "Consumption Logic App starts the private job", "Managed identity calls ARM to start the private Container Apps dispatch job. The former Standard runtime was removed after shared-key host storage was denied; the replacement is not yet deployed or verified. Tenant security policy stays unchanged.", "playbook"),
+          stage("playbook", "Consumption Logic App starts the private job", "Design simulation / not live Azure verification. Managed identity calls ARM to start the private Container Apps dispatch job. The former Standard runtime was removed after shared-key host storage was denied. Tenant security policy stays unchanged.", "playbook"),
           stage("job", "Dispatch two independent delivery outcomes", "The private dispatch job attempts initial ACS notification and private storage queue delivery independently; email failure must not block worker intake.", "start", () => {
             trace("s-e-mail"); trace("s-e-queue");
             queueNotice("Initial Sentinel intake notice (simulated)", "Native intake would await review; no security verdict or inbox receipt is implied.", 3);
@@ -627,7 +627,7 @@
           stage("index", "Append the Cosmos case index", "Append an intake index referencing the saved packet and receipt. No model execution, human approval or incident resolution follows.", "index"),
           stage("ack", "Acknowledge only after durable persistence", "The worker acknowledges the private queue only after the immutable Blob packet/receipt and append-only Cosmos case index are saved.", "ack"),
           stage("human", "Await genuine native or human review", "Intake does not prove compromise, cyber-to-plant causation or approval, and cannot control equipment. This page cannot record genuine review.", "review", () => {
-            state.finding = "Design simulation complete; Azure integration remains unverified. Genuine review outstanding. No AI execution, confirmed compromise, proven causation, human approval or equipment action.";
+            state.finding = "Design simulation complete / not live Azure verification. Genuine review outstanding. No AI execution, confirmed compromise, proven causation, human approval or equipment action.";
             state.outcome = "simulated-intake-only";
             state.caseStatus = "Illustrative intake / genuine review outstanding";
           })
@@ -799,10 +799,10 @@
         $("timeline").replaceChildren();
         const selected = $("scenario").value;
         const fixture = scenarios[selected === "sentinel" ? "sentinel-design" : selected];
-        $("sentinel-map").hidden = !fixture?.sentinel;
-        $("map").hidden = !!fixture?.sentinel;
+        $("sentinel-map").toggleAttribute("hidden", !fixture?.sentinel);
+        $("map").toggleAttribute("hidden", !!fixture?.sentinel);
         document.querySelector(".map-note").textContent = fixture?.sentinel
-          ? "PROPOSED DESIGN / NOT YET DEPLOYED OR AZURE-VERIFIED. Consumption Logic App + private dispatch job replace the removed Standard runtime; tenant policy is unchanged. Every animated step is simulated, not a live/healthy/completed integration claim. ACS and queue delivery are independent; intake does not run AI or approve equipment action."
+          ? "DESIGN SIMULATION / NOT LIVE AZURE VERIFICATION. Consumption Logic App + private dispatch job replace the removed Standard runtime; tenant policy is unchanged. Every animated step is simulated, not a live/healthy/completed integration claim. ACS and queue delivery are independent; intake does not run AI or approve equipment action."
           : operationalMapNote;
         state = { fixture, deliveryFault: $("delivery-fault").checked, runId: `SIM-RUN-${String(++sequence).padStart(3, "0")}`,
           baseTime: Date.now() - (fixture?.sentinel ? 900000 : 600000), playing: false, index: 0, tick: 0, records: [], toolCalls: 0, toolResponse: false, changeContext: false,

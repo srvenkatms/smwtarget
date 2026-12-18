@@ -23,6 +23,7 @@ function simulation() {
       prepend(...children) { this.children.unshift(...children); },
       replaceChildren(...children) { text = ""; this.children = children; },
       setAttribute() {},
+      toggleAttribute(name, force) { assert.equal(name, "hidden"); this.hidden = force; },
       querySelector(selector) {
         assert.equal(selector, "[data-node-status]");
         return this.label ||= createNode();
@@ -74,7 +75,7 @@ for (const deliveryFault of [false, true]) {
     ui.node("delivery-fault").events.change();
     assert.equal(ui.node("map").hidden, true);
     assert.equal(ui.node("sentinel-map").hidden, false);
-    assert.match(ui.note.textContent, /NOT YET DEPLOYED OR AZURE-VERIFIED/);
+    assert.match(ui.note.textContent, /DESIGN SIMULATION \/ NOT LIVE AZURE VERIFICATION/);
     ui.finish();
     const {records} = ui.packet("records");
     assert.equal(records.length, 67);
@@ -96,7 +97,7 @@ for (const deliveryFault of [false, true]) {
     ui.node("review").click();
     assert.equal(ui.packet("assessment").humanAcknowledged, false);
     assert.equal(ui.packet("assessment").historical, null);
-    assert.match(ui.node("finding").textContent, /Azure integration remains unverified/);
+    assert.match(ui.node("finding").textContent, /not live Azure verification/);
     const timeline = ui.node("timeline").textContent;
     assert.ok(timeline.indexOf("Acknowledge only after durable persistence") <
       timeline.indexOf("Append the Cosmos case index"), "Newest-first log preserves persistence before ack");

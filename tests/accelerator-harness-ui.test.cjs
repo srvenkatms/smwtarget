@@ -24,6 +24,7 @@ function harness(responses = [], {workflowEnabled = false, sentinelExecutionEnab
         contains(value) { return classes.has(value); }
       },
       setAttribute(name, value) { this.attributes[name] = value; },
+      toggleAttribute(name, force) { assert.equal(name, "hidden"); this.hidden = force; },
       append(...children) { this.children.push(...children); },
       replaceWith(...children) { this.replacements = children; },
       replaceChildren(...children) { text = ""; this.children = children; },
@@ -104,7 +105,7 @@ test("Sentinel preparation exposes real readiness gaps without generating or cla
   assert.equal(ui.node("map").hidden, true);
   assert.equal(ui.node("sentinel-map").hidden, false);
   assert.match(ui.node("s-playbook").label.textContent, /Not executed/);
-  assert.match(ui.node(".map-note").textContent, /NOT YET DEPLOYED OR AZURE-VERIFIED/);
+  assert.match(ui.node(".map-note").textContent, /DESIGN SIMULATION \/ NOT LIVE AZURE VERIFICATION/);
   assert.equal(ui.timers.length, 0);
 });
 

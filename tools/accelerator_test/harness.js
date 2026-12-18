@@ -330,8 +330,8 @@
   const sentinelEdges = ["ingest", "detect", "incident", "automate", "playbook", "start",
     "mail", "queue", "worker", "join", "blob", "index", "ack", "review"];
   function resetPaths(sentinel = false) {
-    document.getElementById("map").hidden = sentinel;
-    document.getElementById("sentinel-map").hidden = !sentinel;
+    document.getElementById("map").toggleAttribute("hidden", sentinel);
+    document.getElementById("sentinel-map").toggleAttribute("hidden", !sentinel);
     document.getElementById("map").classList.add("actual-flow");
     document.getElementById("sentinel-map").classList.add("actual-flow");
     flowEdges.forEach(id => document.getElementById(`e-${id}`).classList.remove("visited"));
@@ -555,7 +555,7 @@
     document.getElementById("inspector").textContent = details.textContent;
     document.querySelector(".badge").textContent = "SENTINEL TEST PREPARATION / NO AZURE WRITES";
     document.querySelector(".map-note").textContent =
-      "PROPOSED KEYLESS DESIGN / NOT YET DEPLOYED OR AZURE-VERIFIED. Consumption Logic App + private Container Apps dispatch job; tenant policy unchanged. Preparation is not a Sentinel run trace. No incident, model, email or worker execution is claimed.";
+      "DESIGN SIMULATION / NOT LIVE AZURE VERIFICATION. Consumption Logic App + private Container Apps dispatch job; tenant policy unchanged. Preparation is not a Sentinel run trace. No incident, model, email or worker execution is claimed.";
     readable.replaceChildren(element("p",
       "67 planned synthetic records: five failed logins in 20 seconds, 31 plant snapshots and 31 health records. " +
       "Submit the 47 initial records first; submit the remaining 20 only as their timestamps become due over five real minutes. " +
