@@ -321,8 +321,10 @@ gated AI/advisory stages. As of the December 18 deployment attempt, the retained
 foundation is deployed, the native incident/alert/entity reader was checked
 against an existing Azure incident, and the tested worker image is published
 privately. The v4 VPN profile adds the required Blob DNS namespace. The runtime
-is provisioned and its private worker is running, but Logic Apps host readiness
-is still being corrected; automation and actual E2E acceptance remain gated.
+was provisioned and its private worker ran, but inherited governance policy
+forces host storage keys off, preventing this Logic Apps Standard host from
+starting. Automation and actual E2E acceptance remain gated; this hosting
+design requires a governance-approved prerequisite or a policy-compatible redesign.
 Verified GitHub-compiled IaC avoids local compiler memory exhaustion. No
 Sentinel-to-IQ E2E success is claimed.
 

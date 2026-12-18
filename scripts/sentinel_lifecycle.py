@@ -359,7 +359,39 @@ def status(azure):
     return result
 
 
+def host_storage(azure, *, existing_only=False):
+    inventory = azure.get(RUNTIME + "/resources", "2021-04-01", missing=existing_only)
+    if inventory is None:
+        return None
+    if not isinstance(inventory.get("value"), list) or inventory.get("nextLink"):
+        raise ValueError("Complete runtime resource inventory required")
+    accounts = [item for item in inventory["value"]
+                if item["type"].casefold() == "microsoft.storage/storageaccounts"]
+    if not accounts and existing_only:
+        return None
+    if (len(accounts) != 1 or not re.fullmatch(r"stswutsen[a-z0-9]{13}", accounts[0]["name"])
+            or accounts[0]["id"].casefold() != (
+                RUNTIME + "/providers/Microsoft.Storage/storageAccounts/" + accounts[0]["name"]).casefold()):
+        raise ValueError("Exact single disposable host storage account required")
+    account = azure.get(accounts[0]["id"], "2023-05-01")
+    if (account.get("tags", {}).get("managedBy") != "smwtarget"
+            or account.get("tags", {}).get("component") != "sentinel-runtime"
+            or account["properties"].get("publicNetworkAccess") != "Disabled"):
+        raise ValueError("Owned private host storage required")
+    return account
+
+
+def require_host_auth(azure, *, existing_only=False):
+    account = host_storage(azure, existing_only=existing_only)
+    if account is not None and account["properties"].get("allowSharedKeyAccess") is not True:
+        raise RuntimeError(
+            "Logic Apps host storage disallows shared-key authentication. Check inherited governance policy; "
+            "no policy exemption is applied automatically. Automation remains disabled. "
+            "An empty failed bootstrap can be removed with down --abort-empty-bootstrap.")
+
+
 def activate(azure, directory, value, digest):
+    require_host_auth(azure)
     live = azure.get(WORKER, "2025-07-01")
     expected_image = f"acrtgtyrdoxikwabeak.azurecr.io/target-runtime@{digest}"
     if live["properties"]["template"]["containers"][0]["image"] != expected_image:
@@ -402,7 +434,41 @@ def without_signed_links(value):
     return value
 
 
-def down(azure, directory, confirmation):
+def retain_history(azure, account, name, value):
+    payload = json.dumps(without_signed_links(value), sort_keys=True, allow_nan=False).encode()
+    path = f"sentinel-iq/playbook-history/{name}/{hashlib.sha256(payload).hexdigest()}.json"
+    code, _ = blob_request(azure, account, "PUT", path, payload)
+    if code not in (201, 409, 412):
+        raise RuntimeError("Playbook history export failed; compute removal held")
+    code, saved = blob_request(azure, account, "GET", path)
+    if code != 200 or saved != payload:
+        raise RuntimeError("Playbook history export cannot be verified; compute removal held")
+    return path
+
+
+def empty_bootstrap(azure, before):
+    if before.get("workflow") is not None or not before.get("workflowUnavailable") or before["automationRules"]:
+        raise ValueError("Empty-bootstrap removal requires an unavailable host and no automation rules")
+    account = host_storage(azure)
+    if account["properties"].get("allowSharedKeyAccess") is not False:
+        raise ValueError("Empty-bootstrap exception requires a confirmed storage-authentication block")
+    proof = {"observedAt": datetime.now(timezone.utc).isoformat(), "hostStorageId": account["id"],
+             "sharedKeyAccess": False, "workflowHistoryApiAvailable": False, "inventories": {}}
+    for service, kind in (("blobServices", "containers"), ("queueServices", "queues"), ("tableServices", "tables")):
+        inventory = azure.get(account["id"] + f"/{service}/default/{kind}", "2023-05-01")
+        if inventory.get("value") != [] or inventory.get("nextLink"):
+            raise ValueError("Host storage is nonempty or its inventory is incomplete; removal held")
+        proof["inventories"][kind] = inventory
+    share = azure.get(account["id"] + "/fileServices/default/shares/la-swutgt-sentinel",
+                      "2023-05-01", query={"$expand": "stats"})
+    usage = share.get("properties", {}).get("shareUsageBytes")
+    if type(usage) is not int or usage != 0:
+        raise ValueError("Host content share has data or unknown usage; removal held")
+    proof["shareUsageBytes"] = 0
+    return proof
+
+
+def down(azure, directory, confirmation, *, abort_empty_bootstrap=False):
     if confirmation != CONFIRMATION:
         raise ValueError("Exact compute-only removal confirmation required")
     value = load(directory)
@@ -411,24 +477,28 @@ def down(azure, directory, confirmation):
         raise ValueError("No disposable Sentinel runtime found; no delete issued")
     operation = directory / ("down-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     operation.mkdir()
-    automation(azure, operation, False)
-    runs = azure.get(WORKFLOW + "/runs", "2018-11-01")
-    terminal = {"Succeeded", "Failed", "Cancelled", "TimedOut", "Aborted", "Skipped"}
-    if runs.get("nextLink") or any(item["properties"]["status"] not in terminal for item in runs.get("value", [])):
-        raise ValueError("Workflow history is paginated or a run is in flight; export/drain before removal")
-    for run in runs.get("value", []):
+    bootstrap_proof = None
+    if abort_empty_bootstrap:
+        proof = empty_bootstrap(azure, before)
+        bootstrap_proof = retain_history(azure, value["settings"]["storageAccount"], "empty-bootstrap", proof)
+        latest = status(azure)
+        if latest.get("workflow") is not None or not latest.get("workflowUnavailable") or latest["automationRules"]:
+            raise ValueError("Runtime readiness/automation changed; removal held")
+        record(operation, "empty-bootstrap-proof", proof)
+        completed_runs = []
+    else:
+        automation(azure, operation, False)
+        runs = azure.get(WORKFLOW + "/runs", "2018-11-01")
+        terminal = {"Succeeded", "Failed", "Cancelled", "TimedOut", "Aborted", "Skipped"}
+        if (not isinstance(runs.get("value"), list) or runs.get("nextLink")
+                or any(item["properties"]["status"] not in terminal for item in runs["value"])):
+            raise ValueError("Workflow history is paginated or a run is in flight; export/drain before removal")
+        completed_runs = runs.get("value", [])
+    for run in completed_runs:
         actions = azure.get(WORKFLOW + f"/runs/{run['name']}/actions", "2018-11-01")
-        if actions.get("nextLink"):
+        if not isinstance(actions.get("value"), list) or actions.get("nextLink"):
             raise ValueError("Complete workflow actions export required before removing host history")
-        exported = without_signed_links({"run": run, "actions": actions})
-        payload = json.dumps(exported, sort_keys=True, allow_nan=False).encode()
-        name = f"sentinel-iq/playbook-history/{run['name']}/{hashlib.sha256(payload).hexdigest()}.json"
-        code, _ = blob_request(azure, value["settings"]["storageAccount"], "PUT", name, payload)
-        if code not in (201, 409, 412):
-            raise RuntimeError("Playbook history export failed; compute removal held")
-        code, saved = blob_request(azure, value["settings"]["storageAccount"], "GET", name)
-        if code != 200 or saved != payload:
-            raise RuntimeError("Playbook history export cannot be verified; compute removal held")
+        retain_history(azure, value["settings"]["storageAccount"], run["name"], {"run": run, "actions": actions})
     record(operation, "before", without_signed_links(before))
     azure.invoke("group", "delete", "--name", "rg-swutgt-sentinel-runtime", "--yes", timeout=900)
     after = status(azure)
@@ -440,7 +510,8 @@ def down(azure, directory, confirmation):
         if resource.get("tags", {}).get("managedBy") != "smwtarget":
             raise RuntimeError("Retained data resource ownership could not be verified")
     return record(operation, "removed", {"runtimeRemoved": True, "retainedDataResourcesVerified": True,
-                                         "automationDisabled": True, "e2eVerified": False})
+                                         "automationDisabled": True, "emptyBootstrapProof": bootstrap_proof,
+                                         "e2eVerified": False})
 
 
 def main():
@@ -457,6 +528,7 @@ def main():
     parser.add_argument("--configuration-sha256")
     parser.add_argument("--approve-costs", action="store_true")
     parser.add_argument("--confirmation")
+    parser.add_argument("--abort-empty-bootstrap", action="store_true")
     args = parser.parse_args()
     directory = args.directory.resolve()
     if not directory.is_relative_to(ROOT / ".local"):
@@ -468,7 +540,7 @@ def main():
     elif args.operation == "status":
         result = status(azure)
     elif args.operation == "down":
-        result = down(azure, directory, args.confirmation)
+        result = down(azure, directory, args.confirmation, abort_empty_bootstrap=args.abort_empty_bootstrap)
     elif args.operation == "publish":
         if not all((args.archive, args.build_receipt, args.build_run)):
             parser.error("publish requires the tested GitHub archive, build receipt and exact successful run ID")
@@ -512,6 +584,8 @@ def main():
                 "sentinelPrincipalId": value["sentinelPrincipalId"], "packageSha256": sha,
                 "runtimeDigest": digest,
             }
+            if args.operation == "up":
+                require_host_auth(azure, existing_only=True)
             deploy(azure, operation, "sentinel-runtime", parameters, preview=True)
             if args.operation == "preview":
                 result = {"previewOnly": True, "e2eVerified": False}

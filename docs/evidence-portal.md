@@ -84,6 +84,17 @@ explicitly and permits HTTPS to `AzureFrontDoor.Frontend` for the Microsoft
 workflow extension-bundle feed. Native DNS/service-tag checks showed that the
 feed's resolved address was not in `AzureCloud`; evidence storage remains
 private and the plant-network deny rule stays first.
+The live deployment also exposed an inherited management-group
+`StorageAccount_DisableLocalAuth_Modify` policy: it rewrites host storage
+`allowSharedKeyAccess: true` to `false`. A private Files request returned
+`KeyBasedAuthenticationNotPermitted`. Managed identities for the workflow's
+connectors and worker do not remove this Standard host-storage dependency.
+Deployment success therefore does not establish host compatibility. `up`
+checks existing host authentication before allocating compute again, and
+activation checks effective authentication before waiting or enabling automation.
+No exemption, alternative API version or public-storage fallback is applied.
+This tenant requires a governance-approved hosting prerequisite or a
+policy-compatible redesign before native intake can proceed.
 The older Azure data v3 VPN profile does not include Blob Storage DNS. Prepare
 a separate v4 profile using the isolated Target Azure config:
 
@@ -114,6 +125,15 @@ to retained private Blob, then removes only the owned Sentinel runtime group.
 It verifies that the native workspace, evidence storage and IQ Cosmos account
 still exist. Its private endpoints, temporary host storage and WS1 plan are
 removed; stopping a Standard app alone would **not** stop plan billing.
+If the host never bootstrapped because keys were disabled and its history API
+is unavailable, `down --abort-empty-bootstrap` is a narrowly guarded recovery:
+it requires no automation rules, complete empty native container/queue/table
+inventories and zero reported content-share usage. Share statistics alone are
+not accepted as evidence of emptiness. The proof is saved and independently
+read back from retained private Blob before deleting the exact owned runtime
+group. Any data, pagination, missing metadata, changed readiness/automation or
+failed proof readback prevents deletion. This does not claim that the
+unavailable run-history API returned an empty result or that E2E passed.
 The dedicated subnet/NSG and identities remain as unbilled metadata. Existing
 platform/data service charges and retained storage charges continue.
 WS1 compute is approximately USD0.24/hour at the inspected West US 3 retail
