@@ -35,6 +35,11 @@ class Storage:
     def receive(self):
         return self.next
 
+    def failed_attempts(self, msg):
+        prefix = f"failures/{msg['MessageId']}/"
+        self.create(prefix + msg["DequeueCount"] + ".json", {"failedReceive": msg["DequeueCount"]})
+        return sum(name.startswith(prefix) for name in self.blobs)
+
 
 class Index:
     def __init__(self):
@@ -147,9 +152,10 @@ def test_index_failure_retains_queue_and_immutable_packet_for_safe_redelivery():
 
 def test_poison_message_is_archived_as_failure_not_silently_discarded():
     runtime, storage, _, _ = worker()
-    storage.next = {**message(utilityId="unowned"), "DequeueCount": "5"}
-    with pytest.raises(ValueError):
-        runtime.tick()
+    for count in range(1, 6):
+        storage.next = {**message(utilityId="unowned"), "DequeueCount": str(count)}
+        with pytest.raises(ValueError):
+            runtime.tick()
     held = next(value for key, value in storage.blobs.items() if key.startswith("quarantine/"))
     assert held["status"] == "held-for-operator"
     assert len(storage.acknowledged) == 1
@@ -161,6 +167,26 @@ def test_deferred_message_is_not_quarantined_even_after_many_receives():
     storage.next = {**message(), "DequeueCount": "9"}
     assert runtime.tick() is None
     assert not storage.blobs and not storage.acknowledged
+    runtime.clock = lambda: NOW
+    runtime.native.read = lambda _: (_ for _ in ()).throw(s.IntakeUnavailable("temporary outage"))
+    storage.next["DequeueCount"] = "10"
+    with pytest.raises(s.IntakeUnavailable):
+        runtime.tick()
+    assert len(storage.blobs) == 1
+    assert not storage.acknowledged and not any(name.startswith("quarantine/") for name in storage.blobs)
+
+
+def test_native_failure_history_counts_failures_not_deferred_queue_receives():
+    storage = s.PrivateStorage("sttgtyrdoxikwabeak", None)
+    msg = {**message(), "DequeueCount": "10"}
+    name = f"failures/{msg['MessageId']}/10.json"
+    saved = []
+    storage.create = lambda key, value: saved.append((key, value))
+    storage.request = lambda *_: (200, (
+        "<EnumerationResults><Blobs><Blob><Name>" + name
+        + "</Name></Blob></Blobs><NextMarker /></EnumerationResults>").encode())
+    assert storage.failed_attempts(msg) == 1
+    assert saved == [(name, {"messageId": msg["MessageId"], "failedReceive": "10"})]
 
 
 def native_source():

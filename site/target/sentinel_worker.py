@@ -208,6 +208,28 @@ class PrivateStorage:
         if status != 204:
             raise IntakeUnavailable("Queue acknowledgement failed; saved IQ packet remains authoritative")
 
+    def failed_attempts(self, message):
+        identifier = canonical_guid(message["MessageId"])
+        count = message["DequeueCount"]
+        if not isinstance(count, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", count):
+            raise ValueError("Native dequeue count required")
+        prefix = f"failures/{identifier}/"
+        self.create(prefix + count + ".json", {"messageId": identifier, "failedReceive": count})
+        status, raw = self.request(
+            "blob", "GET", f"/{CONTAINER}/?restype=container&comp=list&maxresults=100&prefix={prefix}")
+        if status != 200:
+            raise IntakeUnavailable("Failed intake attempts cannot be verified; quarantine held")
+        root = fromstring(raw)
+        if root.tag != "EnumerationResults" or root.findtext("NextMarker"):
+            raise IntakeUnavailable("Complete bounded failure history required")
+        blobs = root.find("Blobs")
+        names = [item.findtext("Name") for item in blobs] if blobs is not None else []
+        if (not names or len(set(names)) != len(names)
+                or any(not isinstance(name, str) or not re.fullmatch(
+                    re.escape(prefix) + r"[1-9][0-9]{0,8}\.json", name) for name in names)):
+            raise ValueError("Native message-specific failure records required")
+        return len(names)
+
 
 class PrivateCaseIndex:
     def __init__(self, endpoint, credential):
@@ -322,7 +344,7 @@ class SentinelWorker:
             return None
         except (RuntimeError, AzureError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
             LOG.exception("Sentinel intake failed; no substituted findings or successful acknowledgement")
-            if int(message["DequeueCount"]) >= 5:
+            if self.storage.failed_attempts(message) >= 5:
                 self.storage.create(f"quarantine/{message['MessageId']}.json", {
                     "status": "held-for-operator", "message": message,
                     "failedAt": self.clock().isoformat(),
