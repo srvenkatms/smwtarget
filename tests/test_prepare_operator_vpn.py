@@ -154,3 +154,35 @@ def test_incomplete_cosmos_cli_options_are_rejected_before_azure_access(monkeypa
     with pytest.raises(SystemExit) as result:
         vpn.main()
     assert result.value.code == 2
+
+
+def test_sentinel_blob_dns_upgrade_preserves_provider_bytes_and_previous_profile():
+    original = vpn.prepare(PROFILE, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True)
+    modes = {"cloud_dns": True, "monitor_dns": True, "cosmos_dns": True, "blob_dns": True}
+    updated = vpn.prepare(original, SETTINGS, **modes)
+    root = ET.fromstring(updated)
+    tag = lambda name: f"{{{vpn.NS}}}{name}"
+    suffixes = root.find(f"{tag('clientconfig')}/{tag('dnssuffixes')}")
+    assert [item.text for item in suffixes] == list(vpn.BLOB_DNS_SUFFIXES)
+    for hostname in ("fixture.blob.core.windows.net", "fixture.privatelink.blob.core.windows.net"):
+        assert any(hostname.endswith(item.text) for item in suffixes)
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, original, re.DOTALL).group()
+    assert vpn.prepare(original, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True) == original
+    assert vpn.prepare(updated, SETTINGS, **modes) == updated
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(updated, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True)
+    unreviewed = original.replace(b"</dnssuffixes>", b"<dnssuffix>.unrelated.internal</dnssuffix></dnssuffixes>")
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(unreviewed, SETTINGS, **modes)
+
+
+def test_incomplete_blob_dns_modes_are_rejected_before_azure_access(monkeypatch):
+    with pytest.raises(ValueError, match="Blob DNS requires explicit"):
+        vpn.prepare(PROFILE, SETTINGS, cloud_dns=True, monitor_dns=True, blob_dns=True)
+    monkeypatch.setattr("sys.argv", ["prepare_operator_vpn.py", "--profile", "unused.xml", "--blob-dns"])
+    monkeypatch.setattr(vpn.lifecycle, "context", lambda: pytest.fail("Azure access is not allowed"))
+    with pytest.raises(SystemExit) as result:
+        vpn.main()
+    assert result.value.code == 2

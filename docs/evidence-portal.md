@@ -71,6 +71,15 @@ private registry and dedicated data endpoints before pushing. Its dedicated
 `.local\sentinel-session\publication.json` does not replace the portal's
 publication receipt. The operator's existing Target VPN/private DNS path must
 be connected; public DNS answers fail closed rather than enabling public access.
+The older Azure data v3 VPN profile does not include Blob Storage DNS. Prepare
+a separate v4 profile with `scripts\prepare_operator_vpn.py --profile
+.local\operator-vpn\azurevpnconfig-private-azure-data-v3.xml --cloud-dns
+--monitor-dns --cosmos-dns --blob-dns` using the isolated Target Azure config.
+Import `.local\operator-vpn\azurevpnconfig-private-sentinel-data-v4.xml` into
+Azure VPN Client and connect **smwtarget swutgt Sentinel data v4**. Existing
+profiles, gateway authentication and provider framing are preserved; preparation
+does not import, connect or change system DNS. Verify the retained account's
+Blob hostname resolves into `10.60.2.0/24` before uploading the playbook package.
 
 `down` first disables only this integration's automation rule, refuses in-flight
 playbook runs, exports completed run/action metadata without signed content links
