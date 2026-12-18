@@ -125,6 +125,18 @@ resource queueReceiver 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: settings.workspaceName
 }
+resource health 'Microsoft.SecurityInsights/settings@2024-03-01' existing = {
+  scope: workspace
+  name: 'SentinelHealth'
+}
+resource healthDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  scope: health
+  name: 'target-sentinel-health'
+  properties: {
+    workspaceId: workspace.id
+    logs: [{ categoryGroup: 'allLogs', enabled: true }]
+  }
+}
 resource nativeRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
   name: guid(resourceGroup().id, 'sentinel-incident-enrichment-read')
   properties: {

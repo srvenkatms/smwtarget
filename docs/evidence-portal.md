@@ -224,8 +224,14 @@ does not create an alert or establish the native rule's actual execution
 history, and the reason for the missing scheduled detection is unconfirmed.
 The existing workspace returned zero `SentinelHealth` records over the
 queried two hours, so no native execution-history diagnosis was available
-from that store. Native rule-execution diagnostics are needed before
-claiming a root cause or changing approved detection semantics.
+from that store. Follow-up inspection of Sentinel's virtual
+`settings/SentinelHealth` diagnostic scope found no diagnostic settings.
+The retained Sentinel foundation now declares `target-sentinel-health`,
+with the supported `allLogs` category group sent only to the same owned
+workspace. This enables future native rule-execution and audit diagnostics;
+it cannot reconstruct missing historical executions or establish why that
+test produced no alert. These additional diagnostic records use the
+workspace's existing ingestion and retention billing.
 The production query was not widened, no incident was fabricated, and no
 original event, task or notification was replayed.
 
