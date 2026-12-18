@@ -28,18 +28,31 @@ read permissions, reviewed-context/procedure reads and an append-only IQ case
 index writer. Notification and worker output containers have separate writers.
 Only the exact HMI analytic rule can trigger the automation/playbook.
 
-`up` deploys a stateful Logic Apps Standard WS1 host with VNet integration and a
-private, ingress-free worker in `rg-swutgt-sentinel-runtime`. The Sentinel-only
-playbook access restriction is independent of the existing private worker
-boundary. Its generated host-storage credentials stay in Azure app settings;
-the existing evidence account still disallows shared keys and public access.
-The actual reviewed workflow package and worker image must be immutable and
-verified; a successful infrastructure deployment is not E2E acceptance.
+`up` deploys a Consumption Logic App, a private manual Container Apps delivery
+job and a private, ingress-free IQ worker in `rg-swutgt-sentinel-runtime`.
+There is no WS1 plan, Functions/Files host storage, shared key or public worker
+endpoint. `prepare` reads the published `AzureSentinel` and regional
+`AzureConnectors.WestUS3` service-tag address ranges (both IP families) for the
+playbook trigger allowlist. Refresh preparation when published addresses change;
+this is not a cross-region failover design. The Azure-generated native callback
+authorization remains required; CIDRs alone do not authenticate a caller.
+Signed run-content downloads are denied and sensitive trigger/action data is
+secured. The reviewed worker/dispatcher image must be immutable and verified;
+a successful infrastructure deployment is not E2E acceptance.
 
-The playbook starts private dispatch and initial notification independently.
+The playbook uses managed identity to start only the owned delivery job through
+ARM, with no automatic POST/job retry, and waits for its native execution to
+succeed. Its exact custom role permits job read/start/execution-read, not job
+write, stop, secrets-list or wildcard actions. Job-start permission permits
+command/image overrides, so the job deliberately has only the separate delivery
+and registry-pull identities: **never attach the IQ worker identity to it**.
+The delivery job first reads the actual allowed native incident, then attempts
+private queue dispatch and initial notification independently; failure or
+uncertainty in either branch fails the job rather than fabricating success.
 A conditional Blob reservation precedes the one email POST; failed/unknown
-sends are held rather than automatically resent. Queue delivery is at least
-once. Native incident/version, immutable packet paths and an append-only
+sends are recorded and held rather than automatically resent. Durable delivery
+records include the actual job execution and playbook run IDs. Queue delivery is
+at least once. Native incident/version, immutable packet paths and an append-only
 Cosmos case index make redelivery idempotent without repeating inference or
 email. A bounded after-window/ingestion delay prevents claiming future plant
 history was already available. Invalid or repeatedly failing work is retained
@@ -75,26 +88,23 @@ be connected; public DNS answers fail closed rather than enabling public access.
 After a successful deployment interrupted during readiness checking, `resume`
 checks the exact deployed worker image and waits for native workflow readiness
 and verified worker startup evidence before enabling automation. It does not
-redeploy or restart compute. Transient host-runtime timeouts and HTTP 502/503/504
-remain explicit not-ready states; authorization errors are not suppressed.
-Azure also wraps a host `ServiceUnavailable` in one specific HTTP 400 response;
-only that exact documented response is treated as not ready. Other HTTP 400
-responses remain errors. The host declares private content-share routing
-explicitly and permits HTTPS to `AzureFrontDoor.Frontend` for the Microsoft
-workflow extension-bundle feed. Native DNS/service-tag checks showed that the
-feed's resolved address was not in `AzureCloud`; evidence storage remains
-private and the plant-network deny rule stays first.
-The live deployment also exposed an inherited management-group
+redeploy or restart compute. It also checks the delivery image/identity boundary,
+prohibits job secrets/retries and requires the enabled workflow to reference
+the exact pinned image. Transient timeouts and HTTP 502/503/504 remain explicit
+not-ready states; authorization and configuration errors are not suppressed.
+Prepare a fresh keyless lifecycle directory; older Standard/package-based
+receipts remain historical evidence, not valid keyless deployment parameters.
+
+The earlier Standard deployment exposed an inherited management-group
 `StorageAccount_DisableLocalAuth_Modify` policy: it rewrites host storage
 `allowSharedKeyAccess: true` to `false`. A private Files request returned
 `KeyBasedAuthenticationNotPermitted`. Managed identities for the workflow's
 connectors and worker do not remove this Standard host-storage dependency.
-Deployment success therefore does not establish host compatibility. `up`
-checks existing host authentication before allocating compute again, and
-activation checks effective authentication before waiting or enabling automation.
-No exemption, alternative API version or public-storage fallback is applied.
-This tenant requires a governance-approved hosting prerequisite or a
-policy-compatible redesign before native intake can proceed.
+Deployment success therefore did not establish host compatibility. Its empty
+failed runtime was safely removed after complete native storage inventories,
+zero content-share usage and retained proof readback. The approved Consumption/
+job redesign removes that host dependency; no policy exemption, alternative API
+version, storage-key enablement or public-storage fallback is applied.
 The older Azure data v3 VPN profile does not include Blob Storage DNS. Prepare
 a separate v4 profile using the isolated Target Azure config:
 
@@ -106,7 +116,7 @@ Import `.local\operator-vpn\azurevpnconfig-private-sentinel-data-v4.xml` into
 Azure VPN Client and connect **smwtarget swutgt Sentinel data v4**. Existing
 profiles, gateway authentication and provider framing are preserved; preparation
 does not import, connect or change system DNS. Verify the retained account's
-Blob hostname resolves into `10.60.2.0/24` before uploading the playbook package.
+Blob hostname resolves into `10.60.2.0/24` before private publication/receipt reads.
 
 If local Bicep cannot start, the existing `bicep-build.yml` workflow can export
 compiled templates with `publish-artifact=true`. Verify the successful run's
@@ -119,30 +129,28 @@ access. GitHub run `50225671153` produced the verified `63cd72b` templates used
 for a successful native runtime preview on December 18. It did not deploy
 runtime compute or prove Sentinel-to-IQ execution.
 
-`down` first disables only this integration's automation rule, refuses in-flight
-playbook runs, exports completed run/action metadata without signed content links
-to retained private Blob, then removes only the owned Sentinel runtime group.
+`down` first disables only this integration's automation rule and declaratively
+disables the existing playbook. Its native preview must change only workflow
+state, not definition, identities, worker or data resources; otherwise removal
+is held. It refuses in-flight, paginated, incomplete or unknown workflow/job
+execution histories, exports completed run/action and job-execution metadata
+without signed content links to retained private Blob, and verifies readback.
+A final history recheck must find no new work before deleting only the owned
+Sentinel runtime group.
 It verifies that the native workspace, evidence storage and IQ Cosmos account
-still exist. Its private endpoints, temporary host storage and WS1 plan are
-removed; stopping a Standard app alone would **not** stop plan billing.
-If the host never bootstrapped because keys were disabled and its history API
-is unavailable, `down --abort-empty-bootstrap` is a narrowly guarded recovery:
-it requires no automation rules, complete empty native container/queue/table
-inventories and zero reported content-share usage. Share statistics alone are
-not accepted as evidence of emptiness. The proof is saved and independently
-read back from retained private Blob before deleting the exact owned runtime
-group. Any data, pagination, missing metadata, changed readiness/automation or
-failed proof readback prevents deletion. This does not claim that the
-unavailable run-history API returned an empty result or that E2E passed.
-This recovery completed on December 18 after the governance-policy block.
+still exist. Its queue private endpoint, Consumption playbook, manual delivery
+job and worker are removed; retained queues, packets, notifications and case
+index are not deleted. The historical Standard recovery completed on December
+18 after the governance-policy block; its obsolete bootstrap-removal switch
+is not part of the keyless lifecycle.
 The exact runtime group was verified absent and retained workspace, evidence
 storage and IQ Cosmos resources were verified present. No synthetic records
 had been uploaded and no native E2E pass was recorded.
 The dedicated subnet/NSG and identities remain as unbilled metadata. Existing
 platform/data service charges and retained storage charges continue.
-WS1 compute is approximately USD0.24/hour at the inspected West US 3 retail
-rates, plus storage, private endpoints, connectors and worker consumption while
-allocated; this is an estimate, not a hard billing cap.
+The keyless design incurs Consumption actions/connectors, job executions,
+private endpoint and the always-ready worker while allocated, plus retained
+data services; removal is not a promise of zero subscription charges.
 
 While removed there is **no automatic handoff coverage**. Existing queued work
 and saved IQ packets remain; Sentinel may still create native alerts/incidents
@@ -157,7 +165,7 @@ compute-only lifecycle is not a backup/export/restore policy.
 
 Acceptance requires fresh synthetic HMI failures **with plant/health data**,
 actual Azure ingestion, an analytics-generated native incident, a genuine
-playbook run and notification receipt, private managed-identity dispatch,
+playbook run, successful native delivery job and notification receipt, private managed-identity dispatch,
 native enrichment and an independently verified saved IQ case/packet. Preparing
 fixtures, creating a manual incident, deployment success or ACS submission
 alone does not pass that test.

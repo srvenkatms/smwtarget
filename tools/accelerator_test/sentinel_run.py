@@ -251,6 +251,8 @@ def notification(azure, settings, credential, case_id):
     if status != 200:
         raise ValueError(f"Initial notification receipt read failed: HTTP {status}")
     submitted = json.loads(raw)
+    if submitted["status"] != "submitted-not-recipient-delivery":
+        raise ValueError("Initial notification failed or is uncertain; no automatic resend")
     location = urlsplit(submitted["operationLocation"])
     endpoint = urlsplit(settings["emailEndpoint"])
     if (location.scheme != "https" or location.hostname != endpoint.hostname or location.port not in (None, 443)
@@ -373,12 +375,23 @@ def execute(cloud, azure, directory, journal, publication_path):
                 run_id = receipt["playbookRunId"]
                 if not re.fullmatch(r"[a-zA-Z0-9-]{1,128}", run_id):
                     raise ValueError("Bounded native playbook run identifier required")
-                run = azure.get(lifecycle.WORKFLOW + "/runs/" + run_id, "2018-11-01")
-                journal.step("dispatch", "passed", playbookRun={"name": run_id, "status": run["properties"]["status"]})
+                run = azure.get(lifecycle.WORKFLOW + "/runs/" + run_id, lifecycle.WORKFLOW_API)
+                delivery = None
+                if mail:
+                    execution = mail["submission"]["dispatchExecutionName"]
+                    if not re.fullmatch(r"job-swutgt-sentinel-dispatch-[a-z0-9-]{1,34}", execution):
+                        raise ValueError("Exact private delivery execution required")
+                    delivery = azure.get(lifecycle.DISPATCH + "/executions/" + execution, "2025-07-01")
+                    if delivery["properties"]["status"] in ("Failed", "Stopped"):
+                        raise ValueError("Private delivery failed; inspect retained records without resending")
+                if run["properties"]["status"] == "Succeeded" and delivery and delivery["properties"]["status"] == "Succeeded":
+                    journal.step("dispatch", "passed", playbookRun={"name": run_id, "status": "Succeeded"},
+                                 dispatchExecution={"name": execution, "status": "Succeeded"})
                 journal.step("context", "passed", contextVerification=verified, workerReceipt=receipt,
                              caseIndexVerified=True)
                 if (ingestion["complete"] and mail and mail["serviceSucceeded"]
                         and run["properties"]["status"] == "Succeeded"
+                        and delivery and delivery["properties"]["status"] == "Succeeded"
                         and mail["submission"]["playbookRunId"] == run_id):
                     lifecycle.record(journal.directory, "native-iq-packet", packet)
                     journal.save(status="intake-passed", intakeVerified=True)

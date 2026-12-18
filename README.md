@@ -306,9 +306,11 @@ dispatch were not yet implemented at that preparation checkpoint; see the
 
 **On-demand Sentinel integration:** the new
 [`sentinel_lifecycle.py`](scripts/sentinel_lifecycle.py) separates disposable
-Logic Apps Standard/private-worker compute from retained Sentinel, Blob and IQ
-resources. The stateful managed-identity playbook independently reserves an
-initial notification and dispatches a non-expiring private queue message.
+keyless Consumption playbook/private-worker compute from retained Sentinel, Blob
+and IQ resources. The managed-identity playbook starts and observes a private
+Container Apps delivery job, which independently reserves an initial notification
+and dispatches a non-expiring private queue message. It needs no WS1 plan, Azure
+Files host share or storage keys.
 The worker re-reads the exact native incident, alerts and entities, joins reviewed
 IQ context with actual process/audit/health history, and saves an immutable packet
 plus a Cosmos case index before acknowledging work. It does not expose a public
@@ -323,8 +325,9 @@ against an existing Azure incident, and the tested worker image is published
 privately. The v4 VPN profile adds the required Blob DNS namespace. The runtime
 was provisioned and its private worker ran, but inherited governance policy
 forces host storage keys off, preventing this Logic Apps Standard host from
-starting. Automation and actual E2E acceptance remain gated; this hosting
-design requires a governance-approved prerequisite or a policy-compatible redesign.
+starting. The user approved a policy-compatible hosting redesign, now implemented
+in source; tenant policy is unchanged. Automation and actual E2E acceptance
+remain gated until the new Consumption/job runtime is genuinely verified.
 The empty failed runtime was removed after its native storage inventories were
 checked and the proof was saved/read back in retained Blob. Retained workspace,
 evidence storage and IQ Cosmos resources were verified present.

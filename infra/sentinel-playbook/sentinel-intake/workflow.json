@@ -1,176 +1,136 @@
 {
-  "kind": "Stateful",
-  "definition": {
-    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
-    "contentVersion": "1.0.0.0",
-    "triggers": {
-      "Sentinel_incident": {
-        "type": "ApiConnectionWebhook",
-        "inputs": {
-          "host": {
-            "connection": {
-              "referenceName": "sentinel"
-            }
-          },
-          "body": {
-            "callback_url": "@{listCallbackUrl()}"
-          },
-          "path": "/incident-creation"
-        }
-      }
-    },
-    "actions": {
-      "Validate_exact_Target_incident": {
-        "type": "If",
-        "expression": "@and(startsWith(toLower(coalesce(triggerBody()?['object']?['id'], '')), toLower(concat(appsetting('SENTINEL_WORKSPACE_RESOURCE_ID'), '/providers/Microsoft.SecurityInsights/incidents/'))), equals(triggerBody()?['object']?['properties']?['title'], 'Target lab: repeated failed local HMI sign-ins'), equals(toLower(string(coalesce(triggerBody()?['object']?['properties']?['relatedAnalyticRuleIds'], json('[]')))), toLower(string(createArray(appsetting('SENTINEL_RULE_ID'))))))",
-        "actions": {
-          "Dispatch_private_worker": {
-            "type": "Http",
-            "inputs": {
-              "method": "POST",
-              "uri": "@concat('https://', appsetting('SENTINEL_STORAGE_ACCOUNT'), '.queue.core.windows.net/sentinel-dispatch/messages?messagettl=-1')",
-              "headers": {
-                "x-ms-version": "2023-11-03",
-                "Content-Type": "application/xml"
-              },
-              "body": "<QueueMessage><MessageText>@{base64(string(outputs('Dispatch_contract')))}</MessageText></QueueMessage>",
-              "authentication": {
-                "type": "ManagedServiceIdentity",
-                "identity": "@appsetting('SENTINEL_IDENTITY')",
-                "audience": "https://storage.azure.com/"
-              },
-              "retryPolicy": {
-                "type": "none"
-              }
-            },
-            "runAfter": {
-              "Dispatch_contract": ["Succeeded"]
-            }
-          },
-          "Dispatch_contract": {
-            "type": "Compose",
-            "inputs": {
-              "schemaVersion": "1",
-              "utilityId": "utility-demo-001",
-              "incidentResourceId": "@concat(appsetting('SENTINEL_WORKSPACE_RESOURCE_ID'), '/providers/Microsoft.SecurityInsights/incidents/', last(split(triggerBody()['object']['id'], '/')))",
-              "playbookRunId": "@workflow()['run']['name']"
-            },
-            "runAfter": {}
-          },
-          "Reserve_initial_notification": {
-            "type": "Http",
-            "inputs": {
-              "method": "PUT",
-              "uri": "@concat('https://', appsetting('SENTINEL_STORAGE_ACCOUNT'), '.blob.core.windows.net/sentinel-notifications/', last(split(triggerBody()['object']['id'], '/')), '/reservation.json')",
-              "headers": {
-                "x-ms-version": "2023-11-03",
-                "x-ms-blob-type": "BlockBlob",
-                "If-None-Match": "*",
-                "Content-Type": "application/json"
-              },
-              "body": {
-                "status": "reserved-no-automatic-resend",
-                "incidentResourceId": "@triggerBody()['object']['id']",
-                "playbookRunId": "@workflow()['run']['name']",
-                "reservedAt": "@utcNow()"
-              },
-              "authentication": {
-                "type": "ManagedServiceIdentity",
-                "identity": "@appsetting('SENTINEL_IDENTITY')",
-                "audience": "https://storage.azure.com/"
-              },
-              "retryPolicy": {
-                "type": "none"
-              }
-            },
-            "runAfter": {}
-          },
-          "Submit_initial_notification": {
-            "type": "Http",
-            "inputs": {
-              "method": "POST",
-              "uri": "@concat(appsetting('SENTINEL_EMAIL_ENDPOINT'), '/emails:send?api-version=2023-03-31')",
-              "headers": {
-                "Content-Type": "application/json",
-                "Operation-Id": "@last(split(triggerBody()['object']['id'], '/'))"
-              },
-              "body": {
-                "senderAddress": "@appsetting('SENTINEL_SENDER_ADDRESS')",
-                "recipients": {
-                  "to": [{"address": "@appsetting('SENTINEL_RECIPIENT')"}]
-                },
-                "userEngagementTrackingDisabled": true,
-                "content": {
-                  "subject": "Target POC: Sentinel detected failed HMI sign-ins - human review required",
-                  "plainText": "@concat('SYNTHETIC UTILITY LAB - native Sentinel detection.', '\\nIncident: ', triggerBody()['object']['id'], '\\nRule: ', appsetting('SENTINEL_RULE_ID'), '\\nPlaybook run: ', workflow()['run']['name'], '\\nSentinel detected suspicious failed sign-ins, not confirmed compromise, root cause or plant impact. Private IQ evidence collection is dispatched independently of this email. Native investigation and human review remain required. No equipment action has been taken.')"
-                }
-              },
-              "authentication": {
-                "type": "ManagedServiceIdentity",
-                "identity": "@appsetting('SENTINEL_IDENTITY')",
-                "audience": "https://communication.azure.com"
-              },
-              "retryPolicy": {
-                "type": "none"
-              }
-            },
-            "operationOptions": "DisableAsyncPattern",
-            "runAfter": {
-              "Reserve_initial_notification": ["Succeeded"]
-            }
-          },
-          "Save_initial_notification_receipt": {
-            "type": "Http",
-            "inputs": {
-              "method": "PUT",
-              "uri": "@concat('https://', appsetting('SENTINEL_STORAGE_ACCOUNT'), '.blob.core.windows.net/sentinel-notifications/', last(split(triggerBody()['object']['id'], '/')), '/submission.json')",
-              "headers": {
-                "x-ms-version": "2023-11-03",
-                "x-ms-blob-type": "BlockBlob",
-                "If-None-Match": "*",
-                "Content-Type": "application/json"
-              },
-              "body": {
-                "status": "submitted-not-recipient-delivery",
-                "incidentResourceId": "@triggerBody()['object']['id']",
-                "playbookRunId": "@workflow()['run']['name']",
-                "httpStatus": "@outputs('Submit_initial_notification')['statusCode']",
-                "response": "@outputs('Submit_initial_notification')?['body']",
-                "operationLocation": "@coalesce(outputs('Submit_initial_notification')?['headers']?['Operation-Location'], outputs('Submit_initial_notification')?['headers']?['operation-location'], '')",
-                "submittedAt": "@utcNow()"
-              },
-              "authentication": {
-                "type": "ManagedServiceIdentity",
-                "identity": "@appsetting('SENTINEL_IDENTITY')",
-                "audience": "https://storage.azure.com/"
-              },
-              "retryPolicy": {
-                "type": "none"
-              }
-            },
-            "runAfter": {
-              "Submit_initial_notification": ["Succeeded"]
-            }
-          }
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "2.0.0.0",
+  "parameters": {
+    "$connections": {"type": "Object"},
+    "workspaceResourceId": {"type": "String"},
+    "ruleId": {"type": "String"},
+    "dispatchJobId": {"type": "String"},
+    "runtimeImage": {"type": "String"},
+    "deliveryIdentityId": {"type": "String"},
+    "deliveryClientId": {"type": "String"},
+    "deliverySettings": {"type": "Object"}
+  },
+  "triggers": {
+    "Sentinel_incident": {
+      "type": "ApiConnectionWebhook",
+      "inputs": {
+        "host": {
+          "connection": {"name": "@parameters('$connections')['sentinel']['connectionId']"}
         },
-        "else": {
+        "body": {"callback_url": "@{listCallbackUrl()}"},
+        "path": "/incident-creation"
+      },
+      "runtimeConfiguration": {"secureData": {"properties": ["outputs"]}}
+    }
+  },
+  "actions": {
+    "Validate_exact_Target_incident": {
+      "type": "If",
+      "expression": "@and(startsWith(toLower(coalesce(triggerBody()?['object']?['id'], '')), toLower(concat(parameters('workspaceResourceId'), '/providers/Microsoft.SecurityInsights/incidents/'))), equals(triggerBody()?['object']?['properties']?['title'], 'Target lab: repeated failed local HMI sign-ins'), equals(toLower(string(coalesce(triggerBody()?['object']?['properties']?['relatedAnalyticRuleIds'], json('[]')))), toLower(string(createArray(parameters('ruleId'))))))",
+      "actions": {
+        "Dispatch_contract": {
+          "type": "Compose",
+          "inputs": {
+            "schemaVersion": "1",
+            "utilityId": "utility-demo-001",
+            "incidentResourceId": "@concat(parameters('workspaceResourceId'), '/providers/Microsoft.SecurityInsights/incidents/', last(split(triggerBody()['object']['id'], '/')))",
+            "playbookRunId": "@workflow()['run']['name']"
+          },
+          "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}},
+          "runAfter": {}
+        },
+        "Start_private_delivery": {
+          "type": "Http",
+          "inputs": {
+            "method": "POST",
+            "uri": "@concat('https://management.azure.com', parameters('dispatchJobId'), '/start?api-version=2025-07-01')",
+            "headers": {"Content-Type": "application/json"},
+            "body": {
+              "containers": [{
+                "name": "sentinel-dispatch",
+                "image": "@parameters('runtimeImage')",
+                "command": ["python", "-m", "target.sentinel_dispatch"],
+                "resources": {"cpu": 0.25, "memory": "0.5Gi"},
+                "env": [
+                  {"name": "AZURE_CLIENT_ID", "value": "@parameters('deliveryClientId')"},
+                  {"name": "SENTINEL_DELIVERY_SETTINGS", "value": "@string(parameters('deliverySettings'))"},
+                  {"name": "SENTINEL_DISPATCH_MESSAGE", "value": "@base64(string(outputs('Dispatch_contract')))"}
+                ]
+              }]
+            },
+            "authentication": {
+              "type": "ManagedServiceIdentity",
+              "identity": "@parameters('deliveryIdentityId')",
+              "audience": "https://management.azure.com/"
+            },
+            "retryPolicy": {"type": "none"}
+          },
+          "runtimeConfiguration": {"secureData": {"properties": ["inputs"]}},
+          "runAfter": {"Dispatch_contract": ["Succeeded"]}
+        },
+        "Wait_for_delivery": {
+          "type": "Until",
+          "expression": "@contains(createArray('Succeeded', 'Failed', 'Stopped'), body('Read_delivery_execution')?['properties']?['status'])",
+          "limit": {"count": 60, "timeout": "PT10M"},
           "actions": {
-            "Reject_out_of_scope_incident": {
-              "type": "Terminate",
+            "Read_delivery_execution": {
+              "type": "Http",
               "inputs": {
-                "runStatus": "Failed",
-                "runError": {
-                  "code": "OutsideTargetScope",
-                  "message": "Only the exact approved Target HMI Sentinel rule may dispatch."
+                "method": "GET",
+                "uri": "@concat('https://management.azure.com', parameters('dispatchJobId'), '/executions/', body('Start_private_delivery')['name'], '?api-version=2025-07-01')",
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "identity": "@parameters('deliveryIdentityId')",
+                  "audience": "https://management.azure.com/"
                 }
               },
               "runAfter": {}
+            },
+            "Delivery_poll_delay": {
+              "type": "Wait",
+              "inputs": {"interval": {"count": 10, "unit": "Second"}},
+              "runAfter": {"Read_delivery_execution": ["Succeeded"]}
             }
-          }
+          },
+          "runAfter": {"Start_private_delivery": ["Succeeded"]}
         },
-        "runAfter": {}
-      }
-    },
-    "outputs": {}
-  }
+        "Require_successful_delivery": {
+          "type": "If",
+          "expression": "@equals(body('Read_delivery_execution')?['properties']?['status'], 'Succeeded')",
+          "actions": {},
+          "else": {
+            "actions": {
+              "Delivery_failed_or_uncertain": {
+                "type": "Terminate",
+                "inputs": {
+                  "runStatus": "Failed",
+                  "runError": {
+                    "code": "DeliveryNotVerified",
+                    "message": "The private delivery job did not succeed. Inspect its durable records; do not automatically resend."
+                  }
+                },
+                "runAfter": {}
+              }
+            }
+          },
+          "runAfter": {"Wait_for_delivery": ["Succeeded"]}
+        }
+      },
+      "else": {
+        "actions": {
+          "Reject_out_of_scope_incident": {
+            "type": "Terminate",
+            "inputs": {
+              "runStatus": "Failed",
+              "runError": {"code": "OutsideTargetScope", "message": "Only the exact approved Target HMI Sentinel rule may dispatch."}
+            },
+            "runAfter": {}
+          }
+        }
+      },
+      "runAfter": {}
+    }
+  },
+  "outputs": {}
 }

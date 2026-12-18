@@ -5,7 +5,7 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existin
   name: 'law-target-full-d1fe7993eaa1c'
 }
 var nativeId = '${workspace.id}/providers/Microsoft.SecurityInsights'
-var workflowId = '${resourceId('rg-swutgt-sentinel-runtime', 'Microsoft.Web/sites', 'la-swutgt-sentinel')}/hostruntime/runtime/webhooks/workflow/api/management/workflows/sentinel-intake'
+var workflowId = resourceId('rg-swutgt-sentinel-runtime', 'Microsoft.Logic/workflows', 'la-swutgt-sentinel')
 resource detection 'Microsoft.SecurityInsights/alertRules@2024-03-01' = if (enabled) {
   name: guid(workspace.id, 'hmi-repeated-login-failure-v1')
   scope: workspace
