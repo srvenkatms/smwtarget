@@ -318,10 +318,12 @@ Source implementation is not a passed Azure test. See the
 The actual-intake runner and read-only simulation progress view distinguish
 native detection/dispatch/IQ receipts from preparation and from the separately
 gated AI/advisory stages. As of the December 18 deployment attempt, the retained
-foundation is deployed and the native incident/alert/entity reader was checked
-against an existing Azure incident, but local Target private DNS/VPN
-connectivity is unavailable. Image publication stopped before
-pushing; no new Sentinel runtime compute or E2E success is claimed.
+foundation is deployed, the native incident/alert/entity reader was checked
+against an existing Azure incident, and the tested worker image is published
+privately. The v4 VPN profile adds the required Blob DNS namespace, but the
+local VPN has repeatedly lost private connectivity. A verified GitHub-compiled
+IaC artifact also avoids local compiler memory exhaustion. No new Sentinel
+runtime compute or E2E success is claimed.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
