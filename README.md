@@ -360,10 +360,13 @@ intake, not a hard real-time detection guarantee. A Monitoring pause is never
 implicitly lifted by source, image or foundation updates.
 On December 18, explicit event-only activation deployed reviewed configuration
 `3`, pinned Monitoring Agent `4`, and ready app revision
-`ca-swutgt-evidence--0000057` from tested source `35b3340`. Ordinary periodic
+`ca-swutgt-evidence--0000058` from tested source `85eb4d5`. Ordinary periodic
 Monitoring and its downstream email opt-in remain disabled; the Sentinel-owned
 initial notification is separate. Only the configured native HMI detection
 rule is currently connected, not every tenant alert.
+**Latest live acceptance remains blocked:** all synthetic input was ingested,
+but no matching native Sentinel incident was observed within the bounded
+25-minute test. The latest image's successful AI assessment is not yet verified.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision

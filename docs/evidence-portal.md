@@ -149,10 +149,12 @@ unchanged.
 
 If a Sentinel evaluation exceeds the existing 32,000-byte initial model-input
 budget, repeated observation metadata is represented losslessly in
-`evaluation.observationEncoding` source/measurement tables. Every
-`evaluation.observations[].id` and value remains present; zero-based source and
-measurement indices preserve every original timestamp, provenance field,
-asset, tag, unit and quality. Decoding yields the identical original ordered
+`evaluation.observationEncoding` source/measurement/provenance tables.
+`shared-metadata-v2` declares the field order of observation and source rows.
+Every original observation ID and value remains present; zero-based joins
+preserve every original timestamp, provenance field, asset, tag, unit and
+quality. Full reviewed procedure content is retained too.
+Decoding yields the identical original ordered
 observation list. Server validation, IQ authorization and final citations still
 use the original full evaluation, not the factored model representation.
 No readings or native findings are sampled or truncated, and inputs that still
@@ -163,14 +165,14 @@ worker poll (15 seconds by default), rather than the next published Monitoring
 interval. Detection-rule scheduling, the existing after-window/ingestion delay,
 Azure delivery, an occupied lease, capacity, budget, pauses or missing evidence
 can add latency or hold work. This is event-driven near-real-time processing,
-not hard real-time or an end-to-end latency SLA. The December 18 native intake
-acceptance predates this handoff and does not establish a native AI task trace.
+not hard real-time or an end-to-end latency SLA. Earlier intake-only acceptance
+predates this handoff and does not establish a native AI task trace.
 
-**December 18 event-only deployment:** exact tested source `35b3340` is privately
+**December 18 event-only deployment:** exact tested source `85eb4d5` is privately
 published as runtime digest
-`sha256:1cb3ab0d934fbcf1a1dc5927aa36e4619629db01ac6dee6814a1602dd5720bed`.
-The evidence/Monitoring app is ready as `ca-swutgt-evidence--0000057` and intake
-as `ca-swutgt-sentinel-worker--0000002`; the Consumption workflow and reviewed
+`sha256:cd8d772d6700e4b267dd02cfef4554aaa1515e98f54b04f1b984ad14f5ee267b`.
+The evidence/Monitoring app is ready as `ca-swutgt-evidence--0000058` and intake
+as `ca-swutgt-sentinel-worker--0000003`; the Consumption workflow and reviewed
 exact-rule automation are enabled. Independent readback verified the new
 retained queue and all three narrow sender/processor/packet-reader grants.
 Explicit activation selects published version `3`, pinned Monitoring Agent `4`,
@@ -198,6 +200,46 @@ as `insufficient-evidence`: all three required current measurements were stale.
 No new assessment reservation or model invocation was made for that task.
 Incident-window evidence being complete is not proof of fresh current plant
 telemetry; the parked site VMs do not provide a continuing live feed.
+
+Run `2a29eb06-cea2-4aad-b86c-e3fbae53cca0` supplied separately recorded fresh
+synthetic telemetry and passed native intake, but task
+`e1331ec4-7fd6-5aef-94fc-4a3a1aeaf1a5` still exceeded the pre-HTTP input bound:
+the actual reviewed commissioning procedure adds approximately 9 KB that the
+earlier fixture did not represent. Its three failed reservations and original
+notification remain retained and unreplayed. Source `85eb4d5` extends the
+lossless encoding to row tables and shared provenance, and adds a full-size
+reviewed-procedure regression. Neither the procedure nor any observation is
+removed, and the original byte budgets remain unchanged.
+
+**Latest live acceptance is blocked, not passed:** run
+`a1a4cea7-14ae-4447-bc15-f34ec3125784` on source `85eb4d5` ingested all 67
+original records and separately supplied bounded fresh synthetic telemetry,
+but timed out after the 25-minute native-intake deadline. No matching native
+`SecurityAlert`, new/updated incident or new Monitoring task was observed.
+The rule remained enabled with its unchanged five-minute frequency/window.
+All five audit events were ingested within 13-34 seconds of observation;
+a read-only evaluation of the same rule with the historical clock anchored
+at `2026-12-18T17:58:37Z` returns the five matching failures. That diagnostic
+does not create an alert or establish the native rule's actual execution
+history, and the reason for the missing scheduled detection is unconfirmed.
+The existing workspace returned zero `SentinelHealth` records over the
+queried two hours, so no native execution-history diagnosis was available
+from that store. Native rule-execution diagnostics are needed before
+claiming a root cause or changing approved detection semantics.
+The production query was not widened, no incident was fabricated, and no
+original event, task or notification was replayed.
+
+Final readback verified that previous Sentinel tasks, ordinary task IDs/statuses
+and the periodic evidence checkpoint were unchanged. Assessment reservations
+remained six for December 18, including the two earlier budget-failed tasks;
+this is not an HTTP model-call counter. The supplemental feed has stopped.
+The event-only deployment remains active, with periodic work and downstream
+Monitoring notifications disabled. A successful live AI assessment on this
+latest image is **not yet verified**. Source `85eb4d5` passed 2,738 local tests
+(two skipped, nine deselected) and the complete
+[exact-source validation workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50348393429),
+including Bicep, UI and actual OpenPLC checks; those passes do not replace the
+blocked native acceptance.
 
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
