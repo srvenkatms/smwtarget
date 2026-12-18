@@ -356,9 +356,15 @@ to the existing assessment pipeline. Shared leases, bounded retries, daily
 model budget, evidence validation, notification controls and human review still
 apply. `scheduledEnabled: false` supports security-event-only operation without
 admitting or executing ordinary periodic tasks. This is near-real-time after
-intake, not a hard real-time detection guarantee. The existing live Monitoring
-pause is not implicitly lifted, and the earlier passed intake run does not
-prove this new AI handoff. See [configuration and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
+intake, not a hard real-time detection guarantee. A Monitoring pause is never
+implicitly lifted by source, image or foundation updates.
+On December 18, explicit event-only activation deployed reviewed configuration
+`3`, pinned Monitoring Agent `4`, and ready app revision
+`ca-swutgt-evidence--0000057` from tested source `35b3340`. Ordinary periodic
+Monitoring and its downstream email opt-in remain disabled; the Sentinel-owned
+initial notification is separate. Only the configured native HMI detection
+rule is currently connected, not every tenant alert.
+See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.

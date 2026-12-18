@@ -166,6 +166,39 @@ can add latency or hold work. This is event-driven near-real-time processing,
 not hard real-time or an end-to-end latency SLA. The December 18 native intake
 acceptance predates this handoff and does not establish a native AI task trace.
 
+**December 18 event-only deployment:** exact tested source `35b3340` is privately
+published as runtime digest
+`sha256:1cb3ab0d934fbcf1a1dc5927aa36e4619629db01ac6dee6814a1602dd5720bed`.
+The evidence/Monitoring app is ready as `ca-swutgt-evidence--0000057` and intake
+as `ca-swutgt-sentinel-worker--0000002`; the Consumption workflow and reviewed
+exact-rule automation are enabled. Independent readback verified the new
+retained queue and all three narrow sender/processor/packet-reader grants.
+Explicit activation selects published version `3`, pinned Monitoring Agent `4`,
+`enabled: true`, `scheduledEnabled: false` and a 15-second queue poll.
+The existing Monitoring downstream `notificationsEnabled` flag remains false.
+The Sentinel-owned initial notification, private data networking and all
+protected identity/ingress/agent bindings are unchanged. Manual follow-up
+operations now require an explicit worker pause, as before.
+
+The first native synthetic run `3b89bfb5-4fb5-46e8-86ed-3e711da7460a` passed
+all 67-record intake checks. Its immutable packet produced priority event task
+`e39bedf6-3abb-5e69-ba89-294e2b10de6e`, proving the new handoff rather than
+periodic admission. Packet `retrievedAt` and task `admittedAt` are application
+timestamps, not a storage-server persistence-to-model latency measurement.
+That first task is **not a successful assessment**: all three attempts hit the
+32,000-byte pre-HTTP input bound and expired without a model HTTP invocation.
+The failed task and its three budget reservations remain unchanged; neither
+it nor its original notification is reset or replayed. The corrected image
+uses the lossless representation above, not a larger input budget.
+
+The corrected deployment's next native run
+`4829b86c-c49c-49e2-8378-11cf122fc6f4` also passed all five intake stages.
+It admitted event task `5f834320-e941-5387-8f94-88aecfa0a422`, which completed
+as `insufficient-evidence`: all three required current measurements were stale.
+No new assessment reservation or model invocation was made for that task.
+Incident-window evidence being complete is not proof of fresh current plant
+telemetry; the parked site VMs do not provide a continuing live feed.
+
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 
@@ -195,6 +228,9 @@ workers' configured event mode and durable Sentinel tasks without pausing them.
 It verifies the complete installed source set and returns a read-only Cosmos
 snapshot; it does not start a worker, enqueue work or invoke a model. Its
 assessment and follow-up operations still require paused automatic workers.
+The native intake journal's `modelCalls: 0` counts only that runner's direct
+calls. Automatic Monitoring task execution is observed separately; that intake
+counter must not be presented as a count of the background worker's calls.
 
 `publish` consumes the owner-requested `export-evidence-image` artifact from
 the existing validation workflow. It verifies the successful source run,
@@ -379,6 +415,20 @@ and ACS service outcome. Existing unrelated history is not relabelled as test
 data. The old portal's installed-source guard is preserved: this separate test
 verifies the new immutable worker image and its actual reviewed-policy startup
 binding instead of claiming the old portal contains new code.
+
+When separately checking the automatic Monitoring handoff in this parked-VM
+lab, `--keep-current-telemetry` explicitly adds synthetic **current** process
+and health polls while the bounded intake runner waits. These are new
+real-clock records, not re-dated historical evidence or actual equipment
+readings. They begin after the incident-window fixture ends, use distinct
+run-derived event IDs, contain no new HMI failures, and are recorded separately
+from the original 67-record acceptance. At most thirteen six-record batches
+can be submitted, at two-minute intervals, within the same 25-minute runner.
+Every submission intent is retained before upload; an uncertain upload stops
+the run and cannot be replayed. The feed stops when the runner exits.
+This option neither invokes the model directly nor relaxes a freshness,
+quality, budget or pause gate. A successful AI result still requires separate
+readback of the actual durable Monitoring task; an intake pass is insufficient.
 
 The observer automatically refreshes actual stages, including explicit
 connectivity blocks; it never uploads data, replays a run or invokes models.

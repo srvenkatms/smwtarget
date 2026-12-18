@@ -1,6 +1,6 @@
 """One actual synthetic Azure Sentinel-to-IQ intake; never fabricates incidents or model results."""
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 import hashlib
 import http.client
@@ -20,7 +20,7 @@ from azure.monitor.ingestion import LogsIngestionClient
 from defusedxml.ElementTree import fromstring
 
 from .cloud import Cloud
-from .scenarios import sentinel_failed_logins_with_plant, validate_hmi_plant_records, STREAM, UTILITY
+from .scenarios import normal_operation, sentinel_failed_logins_with_plant, validate_hmi_plant_records, STREAM, UTILITY
 from .sentinel import inspect_sentinel
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -292,6 +292,30 @@ def upload_due(cloud, journal, plan):
     journal.save(uploadedEventIds=journal.value["uploadedEventIds"] + [row["EventId"] for row in rows])
 
 
+def upload_current_telemetry(cloud, journal, plan, policy, now):
+    feed = journal.value.get("currentTelemetry")
+    if not feed or feed["enabled"] is not True:
+        return
+    history_end = max(utc(row["ObservedAt"]) for row in plan["records"])
+    batches = feed["batches"]
+    if (now < history_end + timedelta(seconds=30)
+            or batches and now < utc(batches[-1]["observedAt"]) + timedelta(seconds=120)):
+        return
+    if len(batches) >= 13:
+        raise ValueError("Bounded current synthetic telemetry feed exhausted; do not extend or replay it")
+    identifier = str(uuid.uuid5(uuid.UUID(plan["runId"]), f"current-telemetry:{len(batches)}"))
+    current = normal_operation(identifier, now.replace(microsecond=0), policy)
+    if min(utc(row["ObservedAt"]) for row in current["records"]) <= history_end:
+        raise ValueError("Current telemetry must be separate from immutable incident-window evidence")
+    lifecycle.record(journal.directory, f"current-telemetry-{len(batches)}-submission",
+                     {"status": "submitted-outcome-unknown", "plan": current})
+    cloud.upload(current)
+    journal.save(currentTelemetry={**feed, "batches": batches + [{
+        "runId": identifier, "observedAt": current["records"][-1]["ObservedAt"],
+        "uploadedEventIds": [row["EventId"] for row in current["records"]],
+    }]})
+
+
 def case_index(settings, credential, case_id, key):
     connection = PrivateConnection(urlsplit(settings["workerSettings"]["cosmosEndpoint"]).hostname,
                                    timeout=20, context=ssl.create_default_context())
@@ -371,7 +395,7 @@ def delivery_proof(azure, settings, case_id, run_id, submission):
     return {"execution": delivery, "queueDelivery": receipt}
 
 
-def execute(cloud, azure, directory, journal, publication_path):
+def execute(cloud, azure, directory, journal, publication_path, *, keep_current_telemetry=False):
     value = lifecycle.load(directory)
     settings = value["settings"]
     digest = lifecycle.publication(publication_path)
@@ -405,13 +429,16 @@ def execute(cloud, azure, directory, journal, publication_path):
     plan = sentinel_failed_logins_with_plant(
         journal.value["runId"], datetime.now(timezone.utc).replace(microsecond=0), binding["policy"])
     validate_hmi_plant_records(plan["records"], plan["runId"], sentinel=True)
-    journal.save(status="running", plan=plan, readiness=readiness, workerImage=worker["properties"]["template"]["containers"][0]["image"])
+    journal.save(status="running", plan=plan, readiness=readiness,
+                 workerImage=worker["properties"]["template"]["containers"][0]["image"],
+                 currentTelemetry={"enabled": keep_current_telemetry, "batches": []})
     journal.step("ingestion", "running")
     credential = Credential(azure)
     storage, native = PrivateStorage(settings["storageAccount"], credential), FullSentinelSource(credential)
     deadline, case_id, packet, receipt, verified = time.monotonic() + 1500, None, None, None, None
     while time.monotonic() < deadline:
         upload_due(cloud, journal, plan)
+        upload_current_telemetry(cloud, journal, plan, binding["policy"], datetime.now(timezone.utc))
         ingestion = observe(cloud, plan)
         journal.save(ingestion=ingestion)
         if ingestion["complete"]:
@@ -517,13 +544,17 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--resume-preflight", action="store_true",
                         help="Resume only a saved connectivity block that has never generated or uploaded records")
+    parser.add_argument("--keep-current-telemetry", action="store_true",
+                        help="Separately submit bounded synthetic process/health polls while awaiting native intake; "
+                             "never refresh historical timestamps or bypass Monitoring freshness checks")
     args = parser.parse_args()
     os.environ["AZURE_CONFIG_DIR"] = str(args.azure_config_dir.resolve(strict=True))
     journal = Journal(args.output, resume_preflight=args.resume_preflight)
     try:
         azure = AzureRead(args.cli_python.resolve(strict=True))
         execute(Cloud(args.cli_python, args.azure_config_dir), azure,
-                args.integration_directory.resolve(), journal, args.publication)
+                args.integration_directory.resolve(), journal, args.publication,
+                keep_current_telemetry=args.keep_current_telemetry)
     except (RuntimeError, ValueError, OSError, KeyError, TypeError, AzureError, http.client.HTTPException) as error:
         journal.save(status="failed", error={"type": type(error).__name__, "message": str(error)[:2000]})
         raise

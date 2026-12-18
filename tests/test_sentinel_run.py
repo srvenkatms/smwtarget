@@ -192,3 +192,60 @@ def test_actual_job_and_queue_proof_must_correlate_with_the_native_playbook(monk
     else:
         proof = run.delivery_proof(Azure(), {"storageAccount": "retained"}, CASE, submission["playbookRunId"], submission)
         assert proof["queueDelivery"] == receipt and proof["execution"]["properties"]["status"] == "Succeeded"
+
+
+def current_telemetry_journal(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    (tmp_path / ".local").mkdir()
+    journal = run.Journal(tmp_path / ".local" / "fresh-sentinel")
+    journal.save(currentTelemetry={"enabled": True, "batches": []})
+    return journal
+
+
+def test_current_telemetry_is_opt_in_separate_real_clock_bounded_and_not_historical_replay(tmp_path, monkeypatch):
+    journal = current_telemetry_journal(tmp_path, monkeypatch)
+    plan, _, _, _ = saved_packet()
+    original = deepcopy(plan)
+    history_end = NOW + timedelta(minutes=5)
+    uploads = []
+    cloud = SimpleNamespace(upload=lambda current: uploads.append(deepcopy(current)))
+    journal.save(currentTelemetry={"enabled": False, "batches": []})
+    run.upload_current_telemetry(cloud, journal, plan, configuration(UTILITY), history_end + timedelta(seconds=30))
+    assert not uploads
+    journal.save(currentTelemetry={"enabled": True, "batches": []})
+    for offset in (0, 29, 30, 149, 150):
+        run.upload_current_telemetry(cloud, journal, plan, configuration(UTILITY), history_end + timedelta(seconds=offset))
+    assert len(uploads) == 2 and plan == original
+    assert len({row["EventId"] for current in uploads for row in current["records"]}) == 12
+    assert len(journal.value["uploadedEventIds"]) == 0
+    for index, current in enumerate(uploads):
+        assert json.loads(
+            (journal.directory / f"current-telemetry-{index}-submission.json").read_text())["plan"] == current
+        assert all(row["Simulation"] is True and datetime.fromisoformat(row["ObservedAt"]) > history_end
+                   for row in current["records"])
+        assert {row["Kind"] for row in current["records"]} == {"process", "hmi-health"}
+    for index in range(2, 13):
+        run.upload_current_telemetry(cloud, journal, plan, configuration(UTILITY),
+                                     history_end + timedelta(seconds=30 + 120 * index))
+    assert len(uploads) == 13
+    with pytest.raises(ValueError, match="Bounded current"):
+        run.upload_current_telemetry(cloud, journal, plan, configuration(UTILITY),
+                                     history_end + timedelta(seconds=30 + 120 * 13))
+    assert len(uploads) == 13
+
+
+def test_uncertain_current_telemetry_upload_retains_intent_and_cannot_replay(tmp_path, monkeypatch):
+    journal = current_telemetry_journal(tmp_path, monkeypatch)
+    plan, _, _, _ = saved_packet()
+    calls = []
+    def upload(current):
+        calls.append(current)
+        raise TimeoutError("uncertain submission")
+    cloud = SimpleNamespace(upload=upload)
+    instant = NOW + timedelta(minutes=6)
+    with pytest.raises(TimeoutError, match="uncertain"):
+        run.upload_current_telemetry(cloud, journal, plan, configuration(UTILITY), instant)
+    assert len(calls) == 1 and not journal.value["currentTelemetry"]["batches"]
+    with pytest.raises(FileExistsError):
+        run.upload_current_telemetry(cloud, journal, plan, configuration(UTILITY), instant)
+    assert len(calls) == 1
