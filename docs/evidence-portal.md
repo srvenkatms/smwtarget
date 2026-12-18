@@ -110,6 +110,10 @@ the exact pinned image. Transient timeouts and HTTP 502/503/504 remain explicit
 not-ready states; authorization and configuration errors are not suppressed.
 Prepare a fresh keyless lifecycle directory; older Standard/package-based
 receipts remain historical evidence, not valid keyless deployment parameters.
+Keep the connector's supported `Microsoft_Sentinel_incident` trigger name and
+`azuresentinel` connection binding: Microsoft documents that renaming Sentinel
+triggers breaks integration. Automation uses `Contains` for the related-rule
+collection, and analytics custom-detail keys must not exceed 20 characters.
 
 The earlier Standard deployment exposed an inherited management-group
 `StorageAccount_DisableLocalAuth_Modify` policy: it rewrites host storage

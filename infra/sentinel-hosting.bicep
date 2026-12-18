@@ -133,7 +133,7 @@ resource playbook 'Microsoft.Logic/workflows@2019-05-01' = {
     parameters: {
       '$connections': {
         value: {
-          sentinel: {
+          azuresentinel: {
             connectionId: connector.id
             connectionName: connector.name
             id: subscriptionResourceId('Microsoft.Web/locations/managedApis', 'westus3', 'azuresentinel')
