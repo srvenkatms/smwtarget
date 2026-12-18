@@ -1,7 +1,9 @@
+from copy import deepcopy
 import hashlib
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import urllib.error
 
 import pytest
@@ -191,13 +193,65 @@ def test_quiesce_rejects_unrelated_or_unreviewed_workflow_changes(tmp_path, monk
     _, _, image, _, _ = runtime()
     class Azure:
         def get(self, *_args, **_kwargs):
-            return {"properties": {"state": "Enabled", "parameters": {"runtimeImage": {"value": image}}}}
+            return workflow(image)
     monkeypatch.setattr(lifecycle, "runtime_parameters", lambda *_, **kw: {})
     monkeypatch.setattr(lifecycle, "deploy", lambda *_, **kw: {"changes": [{
         "changeType": "Modify", "resourceId": lifecycle.WORKFLOW, "delta": [{"path": "properties.definition"}],
         "after": {"properties": {"state": "Disabled"}}}]})
     with pytest.raises(ValueError, match="more than"):
         lifecycle.quiesce(Azure(), tmp_path, tmp_path, {})
+
+
+def workflow(image):
+    return {
+        "id": lifecycle.WORKFLOW, "location": "westus3", "tags": {"component": "sentinel-runtime"},
+        "identity": {"type": "UserAssigned", "userAssignedIdentities": {
+            lifecycle.DATA + "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-swutgt-sentinel-playbook":
+                {"principalId": "native-computed"}}},
+        "properties": {"state": "Enabled", "parameters": {"runtimeImage": {"value": image}},
+                       "definition": {"actions": {"retained": {}}}, "accessControl": {"triggers": {}},
+                       "endpointsConfiguration": {"workflow": {"outgoingIpAddresses": []}}},
+    }
+
+
+@pytest.mark.parametrize("drift", [False, True])
+def test_quiesce_deploys_only_existing_workflow_and_preserves_every_supported_writable_property(
+        tmp_path, monkeypatch, drift):
+    _, _, image, _, _ = runtime()
+    before = workflow(image)
+    after = deepcopy(before)
+    after["properties"]["state"] = "Disabled"
+    if drift:
+        after["properties"]["definition"] = {}
+    reads = iter([before, after])
+    azure = SimpleNamespace(get=lambda *_args, **_kwargs: next(reads))
+    calls = []
+
+    def deploy(_azure, _operation, entrypoint, parameters, **kwargs):
+        assert entrypoint == "sentinel-runtime"
+        assert parameters["quiesceOnly"] is True
+        assert parameters["workflowSnapshot"]["properties"]["definition"] == before["properties"]["definition"]
+        calls.append(kwargs.get("preview", False))
+        return {"changes": [{"changeType": "Modify", "resourceId": lifecycle.WORKFLOW,
+                             "delta": [{"path": "properties.state"}],
+                             "after": {"properties": {"state": "Disabled"}}}]}
+
+    monkeypatch.setattr(lifecycle, "runtime_parameters", lambda *_, **kw: {})
+    monkeypatch.setattr(lifecycle, "deploy", deploy)
+    if drift:
+        with pytest.raises(ValueError, match="retained definition"):
+            lifecycle.quiesce(azure, tmp_path, tmp_path, {})
+    else:
+        lifecycle.quiesce(azure, tmp_path, tmp_path, {})
+    assert calls == [True, False]
+
+
+def test_quiesce_refuses_unrecognized_workflow_features():
+    _, _, image, _, _ = runtime()
+    native = workflow(image)
+    native["properties"]["integrationAccount"] = {"id": "unreviewed"}
+    with pytest.raises(ValueError, match="supported existing properties"):
+        lifecycle.workflow_snapshot(native)
 
 
 def test_failed_history_readback_prevents_compute_removal(monkeypatch):

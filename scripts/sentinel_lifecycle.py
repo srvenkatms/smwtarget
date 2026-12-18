@@ -389,6 +389,24 @@ def runtime_parameters(directory, value, digest, *, enabled=True):
     }
 
 
+def workflow_snapshot(workflow):
+    properties = workflow["properties"]
+    writable = {"state", "definition", "parameters", "accessControl"}
+    computed = {"provisioningState", "createdTime", "changedTime", "version", "accessEndpoint",
+                "endpointsConfiguration"}
+    identity = workflow["identity"]
+    expected_identity = DATA + "/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-swutgt-sentinel-playbook"
+    if (workflow.get("id", "").casefold() != WORKFLOW.casefold() or workflow.get("location") != "westus3"
+            or workflow.get("tags", {}).get("component") != "sentinel-runtime"
+            or set(properties) - writable - computed or not writable <= set(properties)
+            or identity.get("type") != "UserAssigned"
+            or set(identity.get("userAssignedIdentities", {})) != {expected_identity}):
+        raise ValueError("Only the exact owned workflow and supported existing properties may be quiesced")
+    return {"location": workflow["location"], "tags": workflow["tags"],
+            "identity": {"type": "UserAssigned", "userAssignedIdentities": {expected_identity: {}}},
+            "properties": {key: properties[key] for key in writable}}
+
+
 def quiesce(azure, directory, operation, value):
     workflow = azure.get(WORKFLOW, WORKFLOW_API, missing=True)
     if workflow is None or workflow["properties"]["state"] == "Disabled":
@@ -397,6 +415,8 @@ def quiesce(azure, directory, operation, value):
     if not re.fullmatch(r"acrtgtyrdoxikwabeak\.azurecr\.io/target-runtime@sha256:[a-f0-9]{64}", image):
         raise ValueError("Only the owned pinned runtime may be quiesced")
     parameters = runtime_parameters(directory, value, image.split("@")[1], enabled=False)
+    snapshot = workflow_snapshot(workflow)
+    parameters.update(quiesceOnly=True, workflowSnapshot=snapshot)
     preview = deploy(azure, operation, "sentinel-runtime", parameters, preview=True)
     for change in preview["changes"]:
         if change["changeType"] in ("Ignore", "NoChange"):
@@ -407,8 +427,9 @@ def quiesce(azure, directory, operation, value):
                 or change["after"]["properties"]["state"] != "Disabled"):
             raise ValueError("Quiesce would change more than the existing workflow state; removal held")
     deploy(azure, operation, "sentinel-runtime", parameters)
-    if azure.get(WORKFLOW, WORKFLOW_API)["properties"]["state"] != "Disabled":
-        raise ValueError("Workflow intake could not be disabled; removal held")
+    expected = {**snapshot, "properties": {**snapshot["properties"], "state": "Disabled"}}
+    if workflow_snapshot(azure.get(WORKFLOW, WORKFLOW_API)) != expected:
+        raise ValueError("Workflow state or retained definition/settings differ; removal held")
 
 
 def status(azure):

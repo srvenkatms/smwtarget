@@ -9,6 +9,8 @@ param playbookIdentity object
 param sentinelPrincipalId string
 param runtimeDigest string
 param workflowEnabled bool = true
+param quiesceOnly bool = false
+param workflowSnapshot object = {}
 @minLength(1)
 @maxLength(1000)
 param callerCidrs array
@@ -19,7 +21,7 @@ resource runtime 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   location: 'westus3'
   tags: { managedBy: 'smwtarget', environment: 'swutgt-phase1', component: 'sentinel-runtime' }
 }
-module hosting 'sentinel-hosting.bicep' = {
+module hosting 'sentinel-hosting.bicep' = if (!quiesceOnly) {
   name: 'target-sentinel-hosting'
   scope: runtime
   params: {
@@ -32,5 +34,10 @@ module hosting 'sentinel-hosting.bicep' = {
     workflowEnabled: workflowEnabled
   }
 }
-output workflowId string = hosting.outputs.workflowId
-output dispatchJobId string = hosting.outputs.dispatchJobId
+module workflowState 'sentinel-workflow-state.bicep' = if (quiesceOnly) {
+  name: 'target-sentinel-workflow-state'
+  scope: runtime
+  params: { snapshot: workflowSnapshot }
+}
+output workflowId string = quiesceOnly ? workflowState!.outputs.workflowId : hosting!.outputs.workflowId
+output dispatchJobId string = quiesceOnly ? '${runtime.id}/providers/Microsoft.App/jobs/job-swutgt-sentinel-dispatch' : hosting!.outputs.dispatchJobId
