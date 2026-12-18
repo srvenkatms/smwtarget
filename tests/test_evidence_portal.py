@@ -49,6 +49,10 @@ def test_image_rollout_preview_rejects_changes_to_existing_runtime_settings():
         {"path": "0", "children": [{"path": "image", "propertyChangeType": "Modify"}]}]}
     change = {"changeType": "Modify", "delta": [delta]}
     assert portal.image_only_rollout_change(change)
+    change["delta"].append({
+        "path": "properties.template.containers[0].resources.ephemeralStorage",
+        "propertyChangeType": "NoEffect", "before": None, "after": "1Gi"})
+    assert portal.image_only_rollout_change(change)
     delta["children"][0]["children"].append(
         {"path": "env", "propertyChangeType": "Delete"})
     assert not portal.image_only_rollout_change(change)

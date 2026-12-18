@@ -68,6 +68,8 @@ def generation_rollout_features(variables):
 def image_only_rollout_change(change):
     def leaves(items, prefix=""):
         for item in items:
+            if item.get("propertyChangeType") == "NoEffect":
+                continue
             path = item["path"]
             if prefix and not path.startswith(prefix + "."):
                 path = prefix + "." + path
