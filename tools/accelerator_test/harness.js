@@ -600,6 +600,18 @@
     const uploaded = run.uploadedEventIds.length;
     const mail = run.notification;
     const context = run.contextVerification;
+    const playbook = run.playbookRun, execution = run.dispatchExecution, queue = run.queueDelivery;
+    const runtimeResource = "/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/resourceGroups/rg-swutgt-sentinel-runtime/providers/";
+    const dispatchVerified = passed("dispatch") &&
+      playbook?.status === "Succeeded" && typeof playbook.name === "string" &&
+      /^[a-zA-Z0-9-]{1,128}$/.test(playbook.name) &&
+      playbook.workflowResourceId === runtimeResource + "Microsoft.Logic/workflows/la-swutgt-sentinel" &&
+      execution?.status === "Succeeded" && typeof execution.name === "string" && execution.name.length <= 128 &&
+      /^job-swutgt-sentinel-dispatch-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(execution.name) &&
+      execution.jobResourceId === runtimeResource + "Microsoft.App/jobs/job-swutgt-sentinel-dispatch" &&
+      queue?.status === "queue-accepted" && typeof queue.messageId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(queue.messageId) &&
+      queue.playbookRunId === playbook.name && queue.dispatchExecutionName === execution.name;
     status.textContent = message;
     flowStatus.hidden = false;
     flowStatus.textContent = message;
@@ -608,7 +620,10 @@
     document.getElementById("inspector").textContent = details.textContent;
     document.querySelector(".badge").textContent = "ACTUAL AZURE SENTINEL / SYNTHETIC UTILITY INPUTS";
     document.querySelector(".map-note").textContent =
-      "RECORDED AZURE RECEIPTS over a proposed keyless design. Consumption/job hosting is not verified by this diagram or by older playbook receipts. Unobserved hops remain unverified, including queue acknowledgment. ACS and queue delivery are independent; AI, confirmed compromise, proven cyber-to-plant causation, human approval and equipment actions are not implied.";
+      (dispatchVerified
+        ? "CORRELATED NATIVE RECEIPTS: Consumption workflow run, private dispatch-job execution and queue acceptance verified for this recorded run. "
+        : "RECORDED AZURE RECEIPTS over a proposed keyless design. Consumption/job/queue hops are not verified by older, missing or mismatched receipts. ") +
+      "Unobserved hops remain unverified, including queue acknowledgment and genuine review. ACS and queue delivery are independent; AI, confirmed compromise, proven cyber-to-plant causation, human approval and equipment actions are not implied.";
     readable.replaceChildren(element("p", message), table(["Actual stage", "Recorded evidence"], [
       ["Run", run.runId],
       ["Last observed", utc(run.observedAt)],
@@ -616,7 +631,12 @@
       ["Log Analytics", `${run.ingestion?.queryable ?? 0}/67 exact records confirmed queryable.`],
       ["Native Sentinel incident", run.caseId || "Not observed"],
       ["Native playbook", run.playbookRun ? `${run.playbookRun.name}: ${run.playbookRun.status}` : "Not observed"],
-      ["Hosting design", "Consumption Logic App -> managed-identity ARM start -> private Container Apps dispatch job. Replacement not yet deployed/verified; tenant policy unchanged. A playbook run alone does not verify this redesign."],
+      ["Hosting design", dispatchVerified
+        ? `Correlated native Consumption run ${playbook.name} and private Container Apps execution ${execution.name} verified. Tenant policy unchanged; this does not verify queue acknowledgment or review.`
+        : "Consumption Logic App -> managed-identity ARM start -> private Container Apps dispatch job. Replacement hosting not verified by this receipt; tenant policy unchanged. A playbook run alone does not verify this redesign."],
+      ["Private queue delivery", dispatchVerified
+        ? `Queue accepted message ${queue.messageId}; playbook run and dispatch execution match. Queue acknowledgment remains unverified.`
+        : "Not independently verified: exact successful workflow/job resources and correlated queue-acceptance receipt required."],
       ["Independent deliveries", "Initial ACS notification and private storage queue delivery have separate outcomes. Email failure must not block worker intake; no queue acknowledgment is inferred from packet persistence."],
       ["Initial email", mail ? `ACS ${mail.serviceOperation.status}; inbox receipt unverified.` : "Not observed"],
       ["IQ evidence", context ? `${context.plantRecords} plant, ${context.auditRecords} audit and ${context.healthRecords} health records matched; ` +
@@ -669,7 +689,14 @@
       setNode(`s-${id}`, `${label}: ${verified ? "verified" : failed ? "failed" : "not verified"}`,
         verified ? "done" : failed ? "error" : "waiting");
     }
-    setNode("s-playbook", passed("dispatch") ? "Run seen / hosting unverified" : "Hosting not independently verified", "waiting");
+    setNode("s-playbook", dispatchVerified ? "Native Consumption run verified" :
+      passed("dispatch") ? "Run seen / hosting unverified" : "Hosting not independently verified", dispatchVerified ? "done" : "waiting");
+    setNode("s-job", dispatchVerified ? "Native job execution verified" : "Job execution not verified", dispatchVerified ? "done" : "waiting");
+    setNode("s-queue", dispatchVerified ? "Queue acceptance verified" : "Queue delivery not verified", dispatchVerified ? "done" : "waiting");
+    if (dispatchVerified) {
+      document.getElementById("s-e-start").classList.add("visited");
+      document.getElementById("s-e-queue").classList.add("visited");
+    }
     setNode("s-human", "Genuine review outstanding", "waiting");
     for (const [edge, key] of [["detect", "detection"], ["incident", "detection"], ["mail", "notification"], ["join", "context"]]) {
       if (passed(key)) document.getElementById(`s-e-${edge}`).classList.add("visited");

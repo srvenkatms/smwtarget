@@ -132,7 +132,7 @@ test("native Sentinel intake reads actual progress without generating or inventi
   assert.equal(ui.timers.length, 1);
 });
 
-test("Sentinel receipts verify only evidenced intake stages, never the redesigned hosting or review", async () => {
+test("coarse Sentinel receipts verify evidenced intake stages, not redesigned hosting or review", async () => {
   const run = {scenario: "sentinel", mode: "actual-azure-intake", runId: "recorded-run",
     status: "running", uploadedEventIds: ["one"], caseId: "native-incident",
     playbookRun: {name: "recorded-playbook", status: "Succeeded"},
@@ -156,12 +156,88 @@ test("Sentinel receipts verify only evidenced intake stages, never the redesigne
     assert.equal(ui.node(id).classList.contains("visited"), false, id);
   }
   assert.match(ui.node("s-playbook").label.textContent, /hosting unverified/);
-  assert.match(ui.node("actual-readable-panel").textContent, /Replacement not yet deployed\/verified/);
+  assert.match(ui.node("actual-readable-panel").textContent, /Replacement hosting not verified by this receipt/);
   assert.match(ui.node("actual-readable-panel").textContent, /ACS Failed/);
   assert.match(ui.node("notice-count").textContent, /Failed/);
   assert.equal(ui.node("confirm-delivery").hidden, true);
   assert.equal(ui.requests.length, 2);
   assert.equal(ui.requests[0].options.method, undefined);
+});
+
+function sentinelDispatchRun() {
+  const resource = "/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/resourceGroups/rg-swutgt-sentinel-runtime/providers/";
+  return {
+    scenario: "sentinel", mode: "actual-azure-intake", runId: "native-run", status: "running",
+    uploadedEventIds: [], steps: [{id: "dispatch", status: "passed"}, {id: "notification", status: "failed"}],
+    playbookRun: {name: "085-native-run", status: "Succeeded",
+      workflowResourceId: resource + "Microsoft.Logic/workflows/la-swutgt-sentinel"},
+    dispatchExecution: {name: "job-swutgt-sentinel-dispatch-native-suffix", status: "Succeeded",
+      jobResourceId: resource + "Microsoft.App/jobs/job-swutgt-sentinel-dispatch"},
+    queueDelivery: {status: "queue-accepted", messageId: "22222222-2222-4222-8222-222222222222",
+      playbookRunId: "085-native-run", dispatchExecutionName: "job-swutgt-sentinel-dispatch-native-suffix"},
+    notification: {serviceSucceeded: false, serviceOperation: {status: "Failed"}}
+  };
+}
+
+test("exact correlated native receipts evidence Consumption/job/queue hops independently of failed ACS", async () => {
+  const run = sentinelDispatchRun();
+  const ui = harness([run, run], {sentinelExecutionEnabled: true});
+  await ui.node("show-result").click();
+  for (const id of ["s-playbook", "s-job", "s-queue"]) {
+    assert.equal(ui.node(id).classList.contains("done"), true, id);
+    assert.match(ui.node(id).label.textContent, /verified/);
+  }
+  for (const id of ["s-e-start", "s-e-queue"]) assert.equal(ui.node(id).classList.contains("visited"), true, id);
+  for (const id of ["s-automation", "s-worker", "s-ack", "s-human"]) {
+    assert.equal(ui.node(id).classList.contains("done"), false, id);
+  }
+  for (const id of ["s-e-playbook", "s-e-ack", "s-e-review"]) {
+    assert.equal(ui.node(id).classList.contains("visited"), false, id);
+  }
+  assert.equal(ui.node("s-notice").classList.contains("error"), true);
+  assert.match(ui.node(".map-note").textContent, /CORRELATED NATIVE RECEIPTS/);
+  assert.match(ui.node("actual-readable-panel").textContent, /Queue accepted message 22222222/);
+  assert.match(ui.node("actual-readable-panel").textContent, /Queue acknowledgment remains unverified/);
+  assert.equal(ui.requests.length, 2);
+  assert.ok(ui.requests.every(request => request.options.method === undefined));
+});
+
+test("missing, malformed or mismatched native dispatch receipts cannot verify hosting or queue hops", async () => {
+  const changes = [
+    ["playbookRun"], ["dispatchExecution"], ["queueDelivery"],
+    ...["name", "status", "workflowResourceId"].map(key => ["playbookRun", key]),
+    ...["name", "status", "jobResourceId"].map(key => ["dispatchExecution", key]),
+    ...["status", "messageId", "playbookRunId", "dispatchExecutionName"].map(key => ["queueDelivery", key]),
+    ["playbookRun", "workflowResourceId", "/wrong/workflow"],
+    ["dispatchExecution", "jobResourceId", "/wrong/job"],
+    ["playbookRun", "status", "Running"], ["dispatchExecution", "status", "Failed"],
+    ["queueDelivery", "status", "pending"],
+    ["queueDelivery", "playbookRunId", "different-native-run"],
+    ["queueDelivery", "dispatchExecutionName", "job-swutgt-sentinel-dispatch-other"],
+    ["queueDelivery", "messageId", "not-a-guid"],
+    ["queueDelivery", "messageId", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"],
+    ["queueDelivery", "messageId", ["22222222-2222-4222-8222-222222222222"]],
+    ["playbookRun", "name", ["085-native-run"]],
+    ["dispatchExecution", "name", "other-job-native-suffix"],
+    ["dispatchExecution", "name", "job-swutgt-sentinel-dispatch-"],
+    ["steps", 0, {id: "dispatch", status: "pending"}]
+  ];
+  for (const [section, field, value] of changes) {
+    const run = sentinelDispatchRun();
+    if (field === undefined) delete run[section];
+    else if (value === undefined) delete run[section][field];
+    else run[section][field] = value;
+    const ui = harness([run, run], {sentinelExecutionEnabled: true});
+    await ui.node("show-result").click();
+    const reason = `${section}.${field}: ${JSON.stringify(value)}`;
+    for (const id of ["s-playbook", "s-job", "s-queue", "s-ack", "s-human"]) {
+      assert.equal(ui.node(id).classList.contains("done"), false, `${id}: ${reason}`);
+    }
+    for (const id of ["s-e-start", "s-e-queue", "s-e-ack", "s-e-review"]) {
+      assert.equal(ui.node(id).classList.contains("visited"), false, `${id}: ${reason}`);
+    }
+    assert.match(ui.node("actual-readable-panel").textContent, /Replacement hosting not verified by this receipt/, reason);
+  }
 });
 
 test("HMI progress reads real receipts, exposes held stages and never regenerates on refresh", async () => {
