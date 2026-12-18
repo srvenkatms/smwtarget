@@ -32,6 +32,7 @@ from .utility_config import configuration_digest, encoded, integer
 LOG = logging.getLogger(__name__)
 CONTAINER = "sentinel-iq"
 QUEUE = "sentinel-dispatch"
+MONITORING_QUEUE = "sentinel-monitoring"
 MAX_BYTES = 1_200_000
 
 
@@ -137,16 +138,22 @@ class FullSentinelSource:
 class PrivateStorage:
     """Fixed queue and Blob paths, address-pinned private TLS, no SDK retry or public fallback."""
 
-    def __init__(self, account, credential):
+    def __init__(self, account, credential, *, queue=QUEUE):
         if not isinstance(account, str) or not re.fullmatch(r"sttgt[a-z0-9]{3,19}", account):
             raise ValueError("Owned Target storage account required")
+        if queue not in (QUEUE, MONITORING_QUEUE):
+            raise ValueError("Dedicated Sentinel transport queue required")
         self.account, self.credential = account, credential
+        self.queue = queue
 
     def request(self, service, method, path, *, value=None, headers=None):
-        if (service not in ("blob", "queue") or method not in ("GET", "PUT", "DELETE")
-                or not path.startswith("/" + (CONTAINER if service == "blob" else QUEUE) + "/")):
+        sending = service == "queue" and method == "POST"
+        if (service not in ("blob", "queue") or method not in ("GET", "PUT", "DELETE", "POST")
+                or service == "blob" and method == "POST"
+                or (sending and path != f"/{MONITORING_QUEUE}/messages?messagettl=-1")
+                or not sending and not path.startswith("/" + (CONTAINER if service == "blob" else self.queue) + "/")):
             raise ValueError("Only the dedicated private Sentinel transport is admitted")
-        payload = encoded(value).encode() if value is not None else None
+        payload = value if isinstance(value, bytes) else encoded(value).encode() if value is not None else None
         if payload is not None and len(payload) > MAX_BYTES:
             raise ValueError("IQ packet exceeds capacity; no truncation")
         connection = PrivateConnection(f"{self.account}.{service}.core.windows.net", timeout=20,
@@ -157,7 +164,8 @@ class PrivateStorage:
             connection.request(method, path, body=payload, headers={
                 "Authorization": "Bearer " + token, "x-ms-version": "2023-11-03",
                 "x-ms-date": format_datetime(datetime.now(timezone.utc), usegmt=True),
-                **({"Content-Type": "application/json", "x-ms-blob-type": "BlockBlob"} if payload else {}),
+                **({"Content-Type": "application/xml"} if sending else
+                   {"Content-Type": "application/json", "x-ms-blob-type": "BlockBlob"} if payload else {}),
                 **(headers or {}),
             })
             response = connection.getresponse()
@@ -183,7 +191,7 @@ class PrivateStorage:
         return json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
 
     def receive(self):
-        status, raw = self.request("queue", "GET", f"/{QUEUE}/messages?numofmessages=1&visibilitytimeout=180")
+        status, raw = self.request("queue", "GET", f"/{self.queue}/messages?numofmessages=1&visibilitytimeout=180")
         if status != 200:
             raise IntakeUnavailable(f"Private dispatch receive returned HTTP {status}")
         root = fromstring(raw)
@@ -202,11 +210,27 @@ class PrivateStorage:
         return result
 
     def acknowledge(self, message):
-        path = (f"/{QUEUE}/messages/{canonical_guid(message['MessageId'])}"
+        path = (f"/{self.queue}/messages/{canonical_guid(message['MessageId'])}"
                 "?popreceipt=" + quote(message["PopReceipt"], safe=""))
         status, _ = self.request("queue", "DELETE", path)
         if status != 204:
             raise IntakeUnavailable("Queue acknowledgement failed; saved IQ packet remains authoritative")
+
+    def send_monitoring(self, reference):
+        from .sentinel_monitoring import checked_reference
+
+        checked_reference(reference)
+        raw = base64.b64encode(encoded(reference).encode()).decode("ascii")
+        status, response = self.request(
+            "queue", "POST", f"/{MONITORING_QUEUE}/messages?messagettl=-1",
+            value=f"<QueueMessage><MessageText>{raw}</MessageText></QueueMessage>".encode())
+        if status != 201:
+            raise IntakeUnavailable(f"Monitoring handoff returned HTTP {status}; intake acknowledgement held")
+        root = fromstring(response)
+        messages = root.findall("QueueMessage")
+        if root.tag != "QueueMessagesList" or len(messages) != 1:
+            raise IntakeUnavailable("Monitoring queue outcome uncertain; duplicate-safe redelivery required")
+        return canonical_guid(messages[0].findtext("MessageId"))
 
     def failed_attempts(self, message):
         identifier = canonical_guid(message["MessageId"])
@@ -330,6 +354,13 @@ class SentinelWorker:
         if actual != receipt:
             raise ValueError("Saved intake receipt differs; queue acknowledgement held")
         self.index.save(case_id, key, receipt)
+        from .sentinel_monitoring import packet_reference
+
+        reference = packet_reference(saved, receipt, self.configuration)
+        outbox = self.storage.create(f"monitoring-outbox/{case_id}/{key}.json", reference)
+        if outbox != reference:
+            raise ValueError("Monitoring outbox differs; intake acknowledgement held")
+        self.storage.send_monitoring(reference)
         self.storage.acknowledge(message)
         return receipt
 

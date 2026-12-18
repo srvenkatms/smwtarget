@@ -75,8 +75,11 @@ def prepare(azure, directory, configuration_version, configuration_sha256):
         raise ValueError("Owned ready private evidence app required")
     env = {item["name"]: item["value"] for item in properties["template"]["containers"][0]["env"]}
     monitoring = json.loads(env["EVIDENCE_MONITORING_RUNTIME"])
-    if monitoring["enabled"] is not False:
-        raise ValueError("Unrelated global Monitoring must remain paused")
+    if monitoring["enabled"] is not False and not (
+            monitoring.get("scheduledEnabled") is False
+            and monitoring.get("sentinelStorageAccount") == "sttgtyrdoxikwabeak"
+            and monitoring["configurationVersion"] == configuration_version):
+        raise ValueError("Unrelated periodic Monitoring must remain paused")
     registry = properties["configuration"]["registries"][0]
     storage, cosmos = "sttgtyrdoxikwabeak", "cosmos-target-yrdoxikwabeak"
     for kind, name in (("Microsoft.Storage/storageAccounts", storage),
@@ -91,6 +94,7 @@ def prepare(azure, directory, configuration_version, configuration_sha256):
         raise ValueError("Existing isolated worker environment differs")
     settings = {
         "storageAccount": storage, "cosmosAccount": cosmos,
+        "evidencePrincipalId": app["identity"]["principalId"],
         "workspaceName": WORKSPACE.rsplit("/", 1)[-1], "workspaceResourceId": WORKSPACE,
         "ruleId": WORKSPACE + "/providers/Microsoft.SecurityInsights/alertRules/cc350529-ac4a-5943-9c92-5922b5d79f58",
         "communicationName": "acs-swutgt-dlxxjyctu7epe",
@@ -199,6 +203,17 @@ def deploy(azure, directory, entry, parameters, *, preview=False):
 
 def common():
     return {"allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION}
+
+
+def monitoring_principal(azure, value):
+    app = azure.get(PLATFORM + "/providers/Microsoft.App/containerApps/ca-swutgt-evidence", "2025-07-01")
+    principal = value["settings"].get("evidencePrincipalId")
+    if (app.get("tags", {}).get("managedBy") != "smwtarget"
+            or not isinstance(principal, str)
+            or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", principal)
+            or app.get("identity", {}).get("principalId") != principal):
+        raise ValueError("Re-prepare the exact existing Monitoring identity before granting queue or packet access")
+    return principal
 
 
 def blob_request(azure, account, method, name, payload=None):
@@ -585,7 +600,8 @@ def down(azure, directory, confirmation):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("prepare", "foundation", "publish", "preview", "up", "resume", "status", "down"))
+    parser.add_argument("operation", choices=("prepare", "foundation", "publish", "preview", "up", "resume", "status", "down",
+                                              "monitoring"))
     parser.add_argument("--cli-python", type=Path, required=True)
     parser.add_argument("--azure-config", type=Path, required=True)
     parser.add_argument("--directory", type=Path, required=True)
@@ -598,6 +614,8 @@ def main():
     parser.add_argument("--configuration-version", type=int)
     parser.add_argument("--configuration-sha256")
     parser.add_argument("--approve-costs", action="store_true")
+    parser.add_argument("--enable-monitoring", action="store_true",
+                        help="Explicitly activate Sentinel-event-only Monitoring; regular periodic work stays paused")
     parser.add_argument("--confirmation")
     args = parser.parse_args()
     directory = args.directory.resolve()
@@ -622,11 +640,25 @@ def main():
         operation = directory / ("resume-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
         operation.mkdir()
         result = activate(azure, operation, load(directory), publication(args.publication))
+    elif args.operation == "monitoring":
+        if args.publication is None:
+            parser.error("Monitoring wiring requires the exact tested private image publication receipt")
+        import evidence_portal
+
+        value = load(directory)
+        monitoring_principal(azure, value)
+        publication(args.publication)
+        published = json.loads(args.publication.read_text(encoding="utf-8"))
+        published["sourceSha"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        operation = directory / ("monitoring-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+        result = evidence_portal.rollout_current_generation(
+            azure, operation, published, sentinel_settings=value["settings"], enable_sentinel=args.enable_monitoring)
     else:
         value = load(directory)
         operation = directory / (args.operation + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
         operation.mkdir()
         if args.operation == "foundation":
+            monitoring_principal(azure, value)
             identity_parameters = {**common(), "integrationApproved": True}
             deploy(azure, operation, "sentinel-identities", identity_parameters, preview=True)
             identity_result = deploy(azure, operation, "sentinel-identities", identity_parameters)["outputs"]

@@ -32,7 +32,7 @@ class MonitoringRuntime:
     def __init__(self, configuration, cosmos_endpoint, credential, context, *, iq_reader=None, clock=None):
         expected = {"enabled", "configurationVersion", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
-        optional = {"pollSeconds", "notificationsEnabled"}
+        optional = {"pollSeconds", "notificationsEnabled", "sentinelStorageAccount", "scheduledEnabled"}
         if (not isinstance(configuration, dict) or set(configuration) - optional != expected
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["configurationVersion"]) is not int
@@ -44,10 +44,13 @@ class MonitoringRuntime:
                 or type(configuration.get("pollSeconds", 15)) is not int
                 or not 5 <= configuration.get("pollSeconds", 15) <= 60
                 or type(configuration.get("notificationsEnabled", False)) is not bool
+                or type(configuration.get("scheduledEnabled", True)) is not bool
+                or not configuration.get("scheduledEnabled", True) and not configuration.get("sentinelStorageAccount")
                 or configuration.get("notificationsEnabled", False) and not configuration["enabled"]
                 or context is None):
             raise ValueError("Explicit scoped runtime, reviewed-version selection and pinned agent required for activation")
         self.enabled, self.configuration_version = configuration["enabled"], configuration["configurationVersion"]
+        self.scheduled_enabled = configuration.get("scheduledEnabled", True)
         self.poll_seconds = configuration.get("pollSeconds", 15)
         self.notifications_enabled = configuration.get("notificationsEnabled", False)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -57,6 +60,11 @@ class MonitoringRuntime:
                                      sender_address=configuration["senderAddress"], recipient=RECIPIENT)
         self.workflow = None
         self.assessor = None
+        self.sentinel_source = None
+        if "sentinelStorageAccount" in configuration:
+            from .sentinel_monitoring import SentinelMonitoringSource
+
+            self.sentinel_source = SentinelMonitoringSource(configuration["sentinelStorageAccount"], credential)
         if configuration["agentVersion"]:
             assessor = FoundryAssessor(configuration["agentEndpoint"], credential,
                                         agent_version=configuration["agentVersion"], workspace=context.workspace,
@@ -65,7 +73,8 @@ class MonitoringRuntime:
             if self.configuration_version:
                 self.workflow = MonitoringWorkflow(
                     store, RuntimeContext(context, RECIPIENT), assessor, utility=UTILITY,
-                    configuration_version=self.configuration_version, recipient=RECIPIENT, clock=self.clock)
+                    configuration_version=self.configuration_version, recipient=RECIPIENT, clock=self.clock,
+                    sentinel_source=self.sentinel_source, scheduled=configuration.get("scheduledEnabled", True))
 
     def start(self):
         if not self.enabled:
@@ -120,6 +129,10 @@ class MonitoringRuntime:
                 "visibility": {"status": "paused", "summary":
                     "Monitoring is paused. Select an independently published policy and reviewed context/procedure sources "
                     "before activating a version-pinned runtime. No automated evaluations or notifications are running."}}
+        if self.sentinel_source is not None:
+            body["worker"].update(scheduledEnabled=self.scheduled_enabled, sentinelEventsEnabled=self.enabled)
+            if not self.enabled:
+                body["visibility"]["summary"] += " Sentinel-triggered Monitoring is also paused; saved work remains queued."
         if self.workflow is None:
             return body
         raw = self.workflow.signals(utility, minutes)

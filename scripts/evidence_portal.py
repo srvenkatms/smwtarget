@@ -65,7 +65,7 @@ def generation_rollout_features(variables):
     return result
 
 
-def image_only_rollout_change(change):
+def rollout_change_paths(change):
     def leaves(items, prefix=""):
         for item in items:
             if item.get("propertyChangeType") == "NoEffect":
@@ -79,8 +79,12 @@ def image_only_rollout_change(change):
             else:
                 yield path
 
+    return set(leaves(change.get("delta", [])))
+
+
+def image_only_rollout_change(change):
     return (change["changeType"] == "Modify" and bool(change.get("delta"))
-            and all(path == "properties.template.containers.0.image" for path in leaves(change["delta"])))
+            and rollout_change_paths(change) == {"properties.template.containers.0.image"})
 
 
 def generation_rollout_properties(before):
@@ -94,7 +98,31 @@ def generation_rollout_properties(before):
             "configuration": configuration, "template": deepcopy(props["template"])}
 
 
-def rollout_current_generation(azure, directory, publication):
+def sentinel_monitoring_properties(before, settings, *, enabled):
+    if type(enabled) is not bool:
+        raise ValueError("Explicit Sentinel Monitoring activation state required")
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    matches = [index for index, item in enumerate(entries) if item["name"] == "EVIDENCE_MONITORING_RUNTIME"]
+    if len(matches) != 1 or before["identity"]["principalId"] != settings["evidencePrincipalId"]:
+        raise ValueError("One existing runtime and the exact foundation-granted Monitoring identity required")
+    index = matches[0]
+    current = json.loads(entries[index]["value"])
+    if not current.get("agentVersion"):
+        raise ValueError("An existing immutable Monitoring agent pin is required")
+    configured = {**current, "enabled": enabled, "scheduledEnabled": False,
+                  "configurationVersion": settings["workerSettings"]["worker"]["configurationVersion"],
+                  "sentinelStorageAccount": settings["storageAccount"]}
+    entries[index]["value"] = json.dumps(configured, separators=(",", ":"), allow_nan=False)
+    if enabled:
+        snapshot["template"]["scale"]["minReplicas"] = 1
+    return snapshot, {
+        f"properties.template.containers.0.env.{index}.value",
+        *(["properties.template.scale.minReplicas"] if enabled else []),
+    }
+
+
+def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False):
     """Update only the existing app; preserve its identities, private ingress and grants."""
     import replacement_lifecycle as recovery
     import replacement_pair as pair
@@ -170,6 +198,11 @@ def rollout_current_generation(azure, directory, publication):
         **generation_rollout_features(variables),
         "retainedAppProperties": generation_rollout_properties(before),
     }
+    allowed_paths = {"properties.template.containers.0.image"}
+    if sentinel_settings is not None:
+        snapshot, paths = sentinel_monitoring_properties(before, sentinel_settings, enabled=enable_sentinel)
+        values["retainedAppProperties"] = snapshot
+        allowed_paths.update(paths)
     directory.mkdir(parents=True, exist_ok=False)
     recovery.record(directory, "portal-before", before)
     parameter_path = recovery.parameters(directory, "rollout", values)
@@ -190,16 +223,20 @@ def rollout_current_generation(azure, directory, publication):
         if (change["changeType"] not in ("Create", "Modify", "Deploy")
                 or change["resourceId"].casefold() not in allowed):
             raise ValueError("Portal rollout preview contains an out-of-scope change")
-        if change["resourceId"].casefold() == identifier.casefold() and not image_only_rollout_change(change):
-            raise ValueError("Portal rollout preview would change more than the tested image")
+        if change["resourceId"].casefold() == identifier.casefold():
+            paths = rollout_change_paths(change)
+            if change["changeType"] != "Modify" or not paths or not paths <= allowed_paths:
+                raise ValueError("Portal rollout preview would change more than the explicitly admitted bindings")
     result = azure.invoke(*args[:2], "create", *args[2:], timeout=600)
     recovery.record(directory, "deployment-result", result)
     if result["properties"]["provisioningState"] != "Succeeded":
         raise RuntimeError("Portal rollout did not succeed")
-    return verify_generation_rollout(azure, directory, before, publication)
+    return verify_generation_rollout(
+        azure, directory, before, publication,
+        expected_template=values["retainedAppProperties"]["template"] if sentinel_settings is not None else None)
 
 
-def verify_generation_rollout(azure, directory, before, publication, *, timeout=300):
+def verify_generation_rollout(azure, directory, before, publication, *, timeout=300, expected_template=None):
     """Read back an admitted rollout without repeating the deployment."""
     import replacement_lifecycle as recovery
     identifier = recovery.subscription_resource(
@@ -207,9 +244,10 @@ def verify_generation_rollout(azure, directory, before, publication, *, timeout=
     if before["id"].casefold() != identifier.casefold():
         raise ValueError("Expected owned portal rollout baseline")
     props = before["properties"]
-    variables = {item["name"]: item["value"] for item in props["template"]["containers"][0]["env"]}
+    template = props["template"] if expected_template is None else expected_template
+    variables = {item["name"]: item["value"] for item in template["containers"][0]["env"]}
     expected_variables = {**variables, "EVIDENCE_REPLACEMENT_GENERATION": "r1"}
-    expected_template = deepcopy(props["template"])
+    expected_template = deepcopy(template)
     expected_template["containers"][0].update(
         image=publication["image"],
         env=[{"name": name, "value": value} for name, value in expected_variables.items()])

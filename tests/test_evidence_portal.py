@@ -59,6 +59,34 @@ def test_image_rollout_preview_rejects_changes_to_existing_runtime_settings():
     assert not portal.image_only_rollout_change({"changeType": "Modify"})
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_sentinel_monitoring_wiring_preserves_pins_notifications_identity_and_unrelated_bindings(enabled):
+    runtime = {"enabled": False, "configurationVersion": 0, "agentVersion": "4",
+               "agentEndpoint": "owned-agent", "notificationsEnabled": False, "recipient": "approved-recipient"}
+    before = {"identity": {"principalId": READER}, "properties": {
+        "environmentId": "owned-environment", "workloadProfileName": "Consumption",
+        "configuration": {"secrets": [], "ingress": {"fqdn": "provider-only", "external": True}},
+        "template": {"scale": {"minReplicas": 0, "maxReplicas": 1}, "containers": [{
+            "image": "immutable-tested-image", "env": [
+                {"name": "EVIDENCE_MONITORING_RUNTIME", "value": json.dumps(runtime)},
+                {"name": "EVIDENCE_MONITORING_FOLLOWUP", "value": "unchanged-independent-gate"},
+            ]}]},
+    }}
+    original = deepcopy(before)
+    snapshot, paths = portal.sentinel_monitoring_properties(before, {
+        "evidencePrincipalId": READER, "storageAccount": "sttgtyrdoxikwabeak",
+        "workerSettings": {"worker": {"configurationVersion": 3}},
+    }, enabled=enabled)
+    configured = json.loads(snapshot["template"]["containers"][0]["env"][0]["value"])
+    assert configured == {**runtime, "enabled": enabled, "configurationVersion": 3,
+                          "sentinelStorageAccount": "sttgtyrdoxikwabeak", "scheduledEnabled": False}
+    assert before == original
+    assert snapshot["template"]["containers"][0]["env"][1] == before["properties"]["template"]["containers"][0]["env"][1]
+    assert snapshot["template"]["scale"]["minReplicas"] == (1 if enabled else 0)
+    assert "properties.template.containers.0.env.0.value" in paths
+    assert ("properties.template.scale.minReplicas" in paths) is enabled
+
+
 def test_image_rollout_snapshot_preserves_native_defaults_without_mutating_current_settings():
     before = {"properties": {
         "environmentId": "owned-environment", "workloadProfileName": "Consumption",

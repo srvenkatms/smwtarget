@@ -495,11 +495,11 @@ def from_environment():
     if followup_settings:
         from .monitoring_followup import create_followup
         configured = json.loads(followup_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
-        if (not assignments or runtime_settings is None or runtime_settings.get("enabled") is not False
+        if (not assignments or runtime_settings is None
                 or not isinstance(configured, dict)
                 or any(configured.get(key) != runtime_settings.get(key) for key in (
                     "agentEndpoint", "emailEndpoint", "senderAddress", "recipient"))):
-            raise ValueError("Manual follow-up requires paused global Monitoring and the same owned project/email bindings")
+            raise ValueError("Manual follow-up requires the same owned Monitoring project/email bindings")
         def workers_paused():
             monitoring_worker = app.config["MONITORING_RUNTIME"]
             cyber_worker = app.config.get("CYBER_IMPACT_RUNTIME")

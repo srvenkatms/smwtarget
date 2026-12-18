@@ -177,6 +177,15 @@ class FoundryAssessor:
                                    configuration_version=published["version"], workspace=self.workspace)
         packet = {"configuration": policy, "evaluation": request,
                   "relationships": joined["context"]["relationships"], "knowledge": joined["knowledge"]}
+        if "sentinelEvidence" in joined:
+            from .sentinel_monitoring import checked_reference
+
+            reference = checked_reference(joined["sentinelEvidence"]["reference"])
+            if (reference["utilityId"] != utility
+                    or reference["configurationVersion"] != published["version"]
+                    or reference["configurationSha256"] != published["contentSha256"]):
+                raise AssessmentUnavailable("Sentinel context differs from the admitted Monitoring evaluation")
+            packet["sentinelEvidence"] = deepcopy(joined["sentinelEvidence"])
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}], "store": False,
                 "max_output_tokens": 1200}

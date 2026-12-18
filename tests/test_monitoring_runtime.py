@@ -1,6 +1,7 @@
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -46,6 +47,34 @@ def test_unselected_or_paused_runtime_never_starts_from_a_signals_read(monkeypat
     assert "No automated evaluations or notifications" in body["visibility"]["summary"]
     with pytest.raises(RuntimeError, match="paused"):
         instance.tick_once()
+
+
+def test_paused_sentinel_handoff_never_connects_or_activates_from_a_reader(monkeypatch):
+    import socket
+
+    monkeypatch.setattr(socket.socket, "connect",
+                        lambda *_: pytest.fail("A paused event consumer must not connect"))
+    instance, _, _, calls = runtime(
+        monkeypatch, configurationVersion=3, scheduledEnabled=False,
+        sentinelStorageAccount="sttgtyrdoxikwabeak")
+    instance.start()
+    assert instance.thread is None and instance.sentinel_source is not None
+    instance.signals(UTILITY, 15)
+    assert calls == ["read"]
+    with pytest.raises(RuntimeError, match="paused"):
+        instance.tick_once()
+
+
+def test_sentinel_event_only_configuration_is_bound_to_existing_workflow(monkeypatch):
+    arguments = []
+    monkeypatch.setattr("target.monitoring_runtime.MonitoringWorkflow",
+                        lambda *a, **k: arguments.append(k) or SimpleNamespace())
+    instance = MonitoringRuntime(configuration(
+        enabled=True, configurationVersion=3, scheduledEnabled=False,
+        sentinelStorageAccount="sttgtyrdoxikwabeak"),
+        "https://cosmos-target-fixture.documents.azure.com", None, SimpleNamespace(workspace=WORKSPACE))
+    assert arguments[0]["sentinel_source"] is instance.sentinel_source
+    assert arguments[0]["scheduled"] is False
 
 
 def test_normalized_signals_keep_preliminary_status_citations_and_visibility_separate(monkeypatch):
@@ -134,6 +163,8 @@ def test_worker_start_and_stop_are_explicit_and_reader_never_ticks(monkeypatch):
     {"pollSeconds": True}, {"pollSeconds": 4}, {"pollSeconds": 61},
     {"notificationsEnabled": True}, {"notificationsEnabled": "false"},
     {"unknownWorkerFlag": False},
+    {"scheduledEnabled": "false"}, {"scheduledEnabled": False},
+    {"sentinelStorageAccount": "foreign"}, {"sentinelStorageAccount": ""},
 ])
 def test_runtime_activation_cannot_infer_policy_or_expand_recipient(monkeypatch, changes):
     with pytest.raises(ValueError):
@@ -172,6 +203,38 @@ def test_actual_paused_image_environment_constructs_without_network_or_worker(mo
     runtime.start()
     assert runtime.thread is None
     assert runtime.signals(UTILITY, 15)["visibility"]["status"] == "paused"
+
+
+def test_event_enabled_app_can_start_but_manual_followup_keeps_its_pause_gate(monkeypatch):
+    import socket
+    import sys
+    import verify_evidence_image
+    from target.evidence_api import from_environment
+    from target.monitoring_followup import CASE_ID
+
+    commands = []
+    monkeypatch.setattr(sys, "argv", ["verify", "--image", "fixture"])
+    monkeypatch.setattr(verify_evidence_image.subprocess, "run", lambda command, **kwargs: commands.append(command))
+    verify_evidence_image.main()
+    for index, value in enumerate(commands[0]):
+        if value == "--env":
+            key, value = commands[0][index + 1].split("=", 1)
+            monkeypatch.setenv(key, value)
+    configured = json.loads(os.environ["EVIDENCE_MONITORING_RUNTIME"])
+    configured.update(enabled=True, configurationVersion=3, scheduledEnabled=False,
+                      sentinelStorageAccount="sttgtyrdoxikwabeak")
+    followup = {key: configured[key] for key in ("agentEndpoint", "emailEndpoint", "senderAddress", "recipient")}
+    followup.update(enabled=True, configurationVersion=3, caseId=CASE_ID,
+                    historicalAgentVersion="1", coachAgentVersion="3",
+                    coordinatorAgentVersion="2", exposureAgentVersion="2")
+    monkeypatch.setenv("EVIDENCE_MONITORING_RUNTIME", json.dumps(configured))
+    monkeypatch.setenv("EVIDENCE_MONITORING_FOLLOWUP", json.dumps(followup))
+    monkeypatch.setattr(socket.socket, "connect", lambda *_: pytest.fail("Construction cannot call services"))
+    app = from_environment()
+    assert app.config["MONITORING_RUNTIME"].enabled
+    assert app.config["MONITORING_FOLLOWUP"].paused() is False
+    with pytest.raises(RuntimeError, match="paused"):
+        app.config["MONITORING_FOLLOWUP"]._paused()
 
 
 def test_checked_in_worker_configuration_is_paused_and_constructs_without_network(monkeypatch):

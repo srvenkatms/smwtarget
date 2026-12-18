@@ -345,6 +345,21 @@ Tenant policy and private data access remain unchanged. The v4 VPN profile
 includes Blob DNS; verified GitHub-compiled IaC avoids local compiler memory
 exhaustion.
 
+**Proactive Sentinel-to-Monitoring handoff:** after the packet, receipt and case
+index are durable, intake now writes an immutable reference-only outbox and sends
+it to the private `sentinel-monitoring` queue before acknowledging intake.
+An explicitly configured, enabled regular Monitoring worker can admit that
+reference as a priority task without waiting for its periodic assessment slot
+or requiring changed process measurements. It verifies the exact saved packet
+hash and reviewed configuration/context, and supplies native Sentinel findings
+to the existing assessment pipeline. Shared leases, bounded retries, daily
+model budget, evidence validation, notification controls and human review still
+apply. `scheduledEnabled: false` supports security-event-only operation without
+admitting or executing ordinary periodic tasks. This is near-real-time after
+intake, not a hard real-time detection guarantee. The existing live Monitoring
+pause is not implicitly lifted, and the earlier passed intake run does not
+prove this new AI handoff. See [configuration and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
+
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
 Coordinator, Operator Coach and historical-impact definitions were reconciled

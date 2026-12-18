@@ -38,6 +38,37 @@ resource queue 'Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-0
   parent: queueService
   name: 'sentinel-dispatch'
 }
+resource monitoringQueue 'Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01' = {
+  parent: queueService
+  name: 'sentinel-monitoring'
+}
+resource monitoringSender 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(monitoringQueue.id, worker.id, 'sentinel-monitoring-send')
+  scope: monitoringQueue
+  properties: {
+    principalId: workerIdentity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'c6a89b2d-59bc-44d0-9896-0f6e12d7b80a')
+  }
+}
+resource monitoringReceiver 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(monitoringQueue.id, settings.evidencePrincipalId, 'sentinel-monitoring-process')
+  scope: monitoringQueue
+  properties: {
+    principalId: settings.evidencePrincipalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '8a0f0c08-91a1-4084-bc3d-661d67233fed')
+  }
+}
+resource monitoringPacketReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(iq.id, settings.evidencePrincipalId, 'sentinel-monitoring-packet-read')
+  scope: iq
+  properties: {
+    principalId: settings.evidencePrincipalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1')
+  }
+}
 var blobContributor = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
 var principals = [workerIdentity.principalId, playbookIdentity.principalId]
 resource iqGrant 'Microsoft.Authorization/roleAssignments@2022-04-01' = {

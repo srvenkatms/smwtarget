@@ -26,7 +26,7 @@ param monitoringRuntime object = {}
 param monitoringFollowup object = {}
 param cyberReviewAssignments object = {}
 param cyberImpactRuntime object = {}
-@description('Independently read existing app properties for a strictly image-only rollout.')
+@description('Independently read app snapshot; the lifecycle enforces an exact image-only or explicitly approved Monitoring-binding diff.')
 param retainedAppProperties object = {}
 
 var target = loadJsonContent('../config/environment.json')

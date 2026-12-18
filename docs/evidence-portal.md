@@ -64,10 +64,97 @@ It is **not** an AI assessment, independently reviewed native cyber report,
 confirmed compromise, plant-impact verdict or permission to operate equipment.
 The existing reviewed-report impact workflow remains separately gated.
 
+#### Proactive Sentinel-to-Monitoring handoff
+
+The intake worker still has no model or notification authority. After verifying
+the immutable packet, its receipt and Cosmos case index, it writes
+`sentinel-iq/monitoring-outbox/<incident>/<packet-key>.json`, sends that reference
+to the non-expiring private `sentinel-monitoring` queue, then acknowledges the
+original dispatch. A send failure holds the original intake acknowledgement;
+unknown sends can repeat because downstream admission is duplicate-safe. The
+outbox remains evidence of the handoff intent, not proof of queue acceptance
+or an AI assessment. Repeated intake failures retain the existing quarantine
+and operator-recovery behavior.
+
+The same regular Monitoring runtime can consume this queue using its own managed
+identity. IaC grants the intake identity sender-only access to the new queue,
+and grants the existing evidence/Monitoring identity queue-processor access and
+read-only access to `sentinel-iq`. The dispatcher gets neither permission;
+the intake identity does not receive model permissions or Monitoring-state
+write authority. Run a fresh `prepare` before updating the retained foundation:
+the reader principal is independently checked against the existing owned app.
+
+Configure the existing `monitoringRuntime` IaC object (serialized as
+`EVIDENCE_MONITORING_RUNTIME`) with `sentinelStorageAccount` set to
+`"sttgtyrdoxikwabeak"` and a selected, published `configurationVersion` matching
+intake. Retain the exact endpoint, immutable agent pin and approved recipient.
+The existing runtime `enabled` switch and published `monitoring.enabled`
+policy must both be true to consume tasks. With `scheduledEnabled: false`,
+only event tasks execute; existing periodic backlog stays pending. Omitting
+that optional flag preserves the normal scheduler. No reader HTTP request,
+queue arrival, source deployment or foundation grant turns Monitoring on.
+An existing pause is not implicitly lifted by source, image or foundation
+updates. The `monitoring` lifecycle operation wires the queue while paused by
+default; the additional `--enable-monitoring` flag explicitly selects
+event-only activation and keeps ordinary periodic work disabled.
+The existing manual follow-up configuration can coexist with an event-enabled
+runtime, but its operations still require all automatic workers paused; enabling
+event processing does not weaken that operation-time gate.
+
+Admission uses the native incident ID and immutable packet hash, persists in
+the existing Cosmos workflow using CAS, then acknowledges the event queue.
+Retries/restarts cannot create a second task for the same pair; all replicas
+share the existing lease and daily reservation ledger. Event tasks have
+priority and bypass only periodic admission and the process-only unchanged
+snapshot optimization. They do not advance the periodic evidence checkpoint.
+They retain the existing three-attempt/24-hour task limits, history/backlog
+capacity and model-call budget. A model call with an unknown outcome may be
+retried within those limits; this is not an exactly-once inference guarantee.
+Malformed or wrongly scoped event messages remain unacknowledged for inspection.
+
+Before any assessment, the consumer reads the exact packet and receipt, verifies
+the packet and nested IQ hashes, owned workspace/incident, published version/hash
+and independently reviewed context binding. It never substitutes a newer native
+incident or an ordinary evaluation when that verification fails. Native findings
+and the saved intake coverage/context projection are always present in the model
+input, rather than depending on the agent requesting the optional `sentinel`
+IQ source. Full raw incident-window records remain in the referenced packet.
+Normal fresh process evidence and the existing scoped IQ tool serve the current
+operational assessment. Missing fresh evidence yields insufficient evidence,
+not an invented security or plant-health verdict.
+
+This reuses the ordinary Monitoring outcome/citation/case/notification pipeline;
+it is not a new cyber-classification agent or an automatic historical-impact
+assessment. In particular, a current-measurement `no-concern` result does not
+dismiss the native incident. The task retains the exact trigger reference and
+validated assessment separately from the immutable intake packet. Native text,
+IQ context and procedures remain untrusted data. All existing model input/tool
+budgets apply without truncation; an oversized native context fails explicitly.
+Notification opt-in, independent review and equipment-operation boundaries are
+unchanged.
+
+After a packet is ready, an enabled runtime normally admits work on its next
+worker poll (15 seconds by default), rather than the next published Monitoring
+interval. Detection-rule scheduling, the existing after-window/ingestion delay,
+Azure delivery, an occupied lease, capacity, budget, pauses or missing evidence
+can add latency or hold work. This is event-driven near-real-time processing,
+not hard real-time or an end-to-end latency SLA. The December 18 native intake
+acceptance predates this handoff and does not establish a native AI task trace.
+
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 
+python scripts\sentinel_lifecycle.py monitoring --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --publication <tested-private-image-receipt>
 ```powershell
+
+The last command wires Sentinel-event Monitoring but leaves it paused. Add
+`--enable-monitoring` only for explicit event-only activation, using the same
+tested image and foundation-granted identity. The native preview permits only
+the image, that one runtime environment value, and an activation-time minimum
+replica of one. All other app settings, identities, ingress, agent pins and
+notification flags must survive exact readback. This is separate from Sentinel
+compute-only `down`, which does not pause the regular Monitoring app or delete
+its retained event queue.powershell
 python scripts\sentinel_lifecycle.py prepare --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --configuration-version <reviewed-version> --configuration-sha256 <reviewed-policy-sha256>
 python scripts\sentinel_lifecycle.py foundation --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session
 python scripts\sentinel_lifecycle.py publish --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --archive <downloaded-target-runtime.tar> --build-receipt <downloaded-image-build.json> --build-run <successful-exact-source-run-id>

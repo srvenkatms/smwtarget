@@ -13,6 +13,7 @@ from .monitoring_state import (
     MAX_STATUS_CHECKS, MAX_PROCESSED_OBSERVATIONS, WorkflowUnavailable, valid_service_status,
 )
 from .utility_config import configuration_digest, encoded, identifier, integer, validate_configuration
+from .sentinel_monitoring import checked_reference
 
 LEASE_SECONDS = 120
 MAX_ATTEMPTS = 3
@@ -46,7 +47,7 @@ class MonitoringWorkflow:
     """
 
     def __init__(self, store, context_provider, assessor, *, utility, configuration_version,
-                 recipient, clock=None):
+                 recipient, clock=None, sentinel_source=None, scheduled=True):
         self.store, self.context_provider, self.assessor = store, context_provider, assessor
         self.utility = identifier(utility)
         integer(configuration_version, 1, 2_147_483_647)
@@ -54,6 +55,39 @@ class MonitoringWorkflow:
             raise ValueError("An explicit server-approved monitoring recipient is required")
         self.configuration_version, self.recipient = configuration_version, recipient
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        if type(scheduled) is not bool:
+            raise ValueError("Explicit scheduled Monitoring setting required")
+        self.sentinel_source, self.scheduled = sentinel_source, scheduled
+
+    def _ingest_sentinel(self, now, published):
+        message = self.sentinel_source.receive()
+        if message is None:
+            return
+        reference = checked_reference(self.sentinel_source.reference(message))
+        if (reference["utilityId"] != self.utility
+                or reference["configurationVersion"] != self.configuration_version
+                or reference["configurationSha256"] != published["contentSha256"]
+                or utc(reference["createdAt"]) > now + timedelta(seconds=30)):
+            raise ValueError("Sentinel task differs from the selected Monitoring runtime")
+        task_id = _identity("sentinel-monitoring", self.utility, reference["incidentResourceId"],
+                            reference["packetSha256"])
+        def admit(document):
+            existing = document["tasks"].get(task_id)
+            if existing is not None:
+                if existing.get("sentinelTrigger") != reference:
+                    raise ValueError("Existing Sentinel task differs; no overwrite")
+                return
+            if (len(document["tasks"]) >= MAX_TASKS
+                    or sum(task["status"] not in TERMINAL for task in document["tasks"].values()) >= MAX_BACKLOG):
+                raise WorkflowCapacity("Monitoring history/backlog full; Sentinel message not acknowledged")
+            document["tasks"][task_id] = {
+                "id": task_id, "configurationVersion": self.configuration_version,
+                "slot": reference["createdAt"], "admittedAt": now.isoformat(),
+                "status": "pending", "attempts": 0, "lease": None, "attemptToken": None,
+                "assessmentStatus": "pending", "error": None, "sentinelTrigger": reference,
+            }
+        self.store.mutate(self.utility, admit)
+        self.sentinel_source.acknowledge(message)
 
     def _joined(self, version):
         joined = deepcopy(self.context_provider.read(self.utility, version))
@@ -72,7 +106,7 @@ class MonitoringWorkflow:
         scheduler = document["scheduler"].get(key)
         if scheduler and scheduler["intervalSeconds"] != interval:
             raise ValueError("A published version cannot change cadence")
-        next_slot = scheduler["lastSlot"] + interval if scheduler else slot
+        next_slot = scheduler["lastSlot"] + interval if scheduler and "lastSlot" in scheduler else slot
         active = sum(task["status"] not in TERMINAL for task in document["tasks"].values())
         if (document["visibility"] and document["visibility"]["status"] == "backlog-full"
                 and active < MAX_BACKLOG):
@@ -100,8 +134,11 @@ class MonitoringWorkflow:
         if lease and utc(lease["until"]) > now:
             return
         document["lease"] = None
-        for task in sorted(document["tasks"].values(), key=lambda item: (item["slot"], item["id"])):
+        for task in sorted(document["tasks"].values(), key=lambda item: (
+                "sentinelTrigger" not in item, item["slot"], item["id"])):
             if task["status"] in TERMINAL:
+                continue
+            if not self.scheduled and "sentinelTrigger" not in task:
                 continue
             if (task["attempts"] >= MAX_ATTEMPTS
                     or (now - utc(task["slot"])).total_seconds() > TASK_MAX_AGE_SECONDS):
@@ -210,9 +247,16 @@ class MonitoringWorkflow:
             self.store.mutate(self.utility, lambda doc: doc.update(
                 visibility=_visibility("disabled", now)))
             return {"status": "disabled", "taskId": None}
+        if self.sentinel_source is not None:
+            self._ingest_sentinel(now, joined["configuration"])
         token = str(uuid.uuid4())
         def admit_and_claim(document):
-            self._admit(document, now, policy)
+            document["scheduler"].setdefault(
+                str(self.configuration_version), {"intervalSeconds": policy["monitoring"]["intervalSeconds"]})
+            event_pending = any("sentinelTrigger" in task and task["status"] not in TERMINAL
+                                for task in document["tasks"].values())
+            if self.scheduled and not event_pending:
+                self._admit(document, now, policy)
             self._claim(document, now, token)
         document = self.store.mutate(self.utility, admit_and_claim)
         lease = document["lease"]
@@ -231,6 +275,11 @@ class MonitoringWorkflow:
             if not policy["monitoring"]["enabled"]:
                 result, status, details = None, "disabled", []
             else:
+                if "sentinelTrigger" in task:
+                    if self.sentinel_source is None:
+                        raise RuntimeError("Sentinel task transport is not configured; no unbound assessment")
+                    joined["sentinelEvidence"] = self.sentinel_source.load(
+                        task["sentinelTrigger"], joined, self.context_provider.workspace)
                 gaps = evidence_gaps(request, policy)
                 age = (now - utc(request["evaluatedAt"])).total_seconds()
                 if age < -30 or age > policy["monitoring"]["freshnessSeconds"]:
@@ -240,7 +289,10 @@ class MonitoringWorkflow:
                     result, status = None, "insufficient-evidence"
                     details = gaps or [{"code": "context-not-ready"}]
                 else:
-                    progress, counts, unchanged = self._evidence_progress(document, request, joined)
+                    if "sentinelTrigger" in task:
+                        unchanged = False
+                    else:
+                        progress, counts, unchanged = self._evidence_progress(document, request, joined)
                     if unchanged:
                         result, status, details = None, "no-new-evidence", [counts]
                     else:
@@ -283,6 +335,11 @@ class MonitoringWorkflow:
                 document["scheduler"][str(task["configurationVersion"])]["evidenceProgress"] = progress
             document["tasks"][task_id].update(status="completed", assessmentStatus=status,
                                              lease=None, completedAt=finished.isoformat())
+            if "sentinelTrigger" in task:
+                document["tasks"][task_id]["assessment"] = deepcopy(result)
+                document["tasks"][task_id]["assessmentScope"] = (
+                    "Current monitored plant measurements with hash-bound native Sentinel context; "
+                    "not incident dismissal, cyber causation or historical impact approval.")
             if counts is not None:
                 document["tasks"][task_id]["evidenceCounts"] = counts
             document["lease"] = None

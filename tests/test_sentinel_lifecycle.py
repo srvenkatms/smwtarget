@@ -11,6 +11,16 @@ import pytest
 import sentinel_lifecycle as lifecycle
 
 
+def test_monitoring_queue_permissions_require_current_owned_portal_identity():
+    principal = "b08e1273-e0e4-43e8-9c5a-d6b8f0708ffb"
+    app = {"tags": {"managedBy": "smwtarget"}, "identity": {"principalId": principal}}
+    azure = SimpleNamespace(get=lambda *_: deepcopy(app))
+    value = {"settings": {"evidencePrincipalId": principal}}
+    assert lifecycle.monitoring_principal(azure, value) == principal
+    app["identity"]["principalId"] = "00000000-0000-4000-8000-000000000001"
+    with pytest.raises(ValueError, match="Re-prepare"):
+        lifecycle.monitoring_principal(azure, value)
+
 def test_native_callback_allowlist_collapses_only_exact_published_services():
     class Azure:
         def get(self, identifier, version):

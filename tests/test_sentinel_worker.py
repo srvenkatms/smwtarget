@@ -24,7 +24,7 @@ def message(**changes):
 
 class Storage:
     def __init__(self):
-        self.blobs, self.acknowledged, self.next = {}, [], None
+        self.blobs, self.acknowledged, self.next, self.monitoring = {}, [], None, []
 
     def create(self, name, value):
         return deepcopy(self.blobs.setdefault(name, deepcopy(value)))
@@ -34,6 +34,10 @@ class Storage:
 
     def receive(self):
         return self.next
+
+    def send_monitoring(self, reference):
+        self.monitoring.append(deepcopy(reference))
+        return "01807c0c-6ba9-4584-a991-85379e80ab47"
 
     def failed_attempts(self, msg):
         prefix = f"failures/{msg['MessageId']}/"
@@ -110,7 +114,8 @@ def test_duplicate_delivery_keeps_original_packet_and_case_index():
     first = runtime.process(message())
     second = runtime.process(message(playbookRunId="different-native-run"))
     assert first == second
-    assert len(storage.blobs) == 2 and len(index.saved) == 1
+    assert len(storage.blobs) == 3 and len(index.saved) == 1
+    assert storage.monitoring[0] == storage.monitoring[1]
     assert second["playbookRunId"] == "085852323183479123"
 
 
@@ -147,7 +152,34 @@ def test_index_failure_retains_queue_and_immutable_packet_for_safe_redelivery():
     assert len(storage.blobs) == 2 and not storage.acknowledged
     index.save = original
     assert runtime.process(message())["status"] == "iq-evidence-saved"
-    assert len(storage.blobs) == 2 and len(index.saved) == 1
+    assert len(storage.blobs) == 3 and len(index.saved) == 1
+
+
+def test_monitoring_handoff_follows_packet_receipt_and_case_index_before_intake_ack():
+    runtime, storage, index, _ = worker()
+    def send(reference):
+        assert len(index.saved) == 1 and not storage.acknowledged
+        assert reference["packetBlob"].removeprefix(s.CONTAINER + "/") in storage.blobs
+        assert reference["packetBlob"].replace(s.CONTAINER + "/packets/", "receipts/") in storage.blobs
+        assert any(name.startswith("monitoring-outbox/") for name in storage.blobs)
+        storage.monitoring.append(reference)
+    storage.send_monitoring = send
+    runtime.process(message())
+    assert len(storage.monitoring) == len(storage.acknowledged) == 1
+
+
+def test_monitoring_queue_failure_is_retried_without_replacing_saved_packet_or_index():
+    runtime, storage, index, _ = worker()
+    send = storage.send_monitoring
+    storage.send_monitoring = lambda _: (_ for _ in ()).throw(s.IntakeUnavailable("queue unavailable"))
+    with pytest.raises(s.IntakeUnavailable, match="queue unavailable"):
+        runtime.process(message())
+    original = deepcopy(storage.blobs)
+    assert len(index.saved) == 1 and not storage.acknowledged
+    storage.send_monitoring = send
+    runtime.process(message())
+    assert storage.blobs == original and len(index.saved) == 1
+    assert len(storage.monitoring) == len(storage.acknowledged) == 1
 
 
 def test_poison_message_is_archived_as_failure_not_silently_discarded():

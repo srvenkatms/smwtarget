@@ -36,6 +36,29 @@ def test_pinned_prompt_agent_receives_reviewed_context_not_an_existing_alert():
     assert json.loads(sent[0]["input"][0]["content"])["relationships"] == joined["context"]["relationships"]
 
 
+def test_sentinel_trigger_is_guaranteed_in_model_input_not_left_to_optional_iq_source_selection():
+    from test_sentinel_monitoring import reference
+
+    model, joined, _, response = assessment()
+    ref = reference()
+    ref["configurationSha256"] = joined["configuration"]["contentSha256"]
+    joined["sentinelEvidence"] = {
+        "reference": ref, "nativeFindings": {"incident": {"title": "Failed HMI sign-ins"}},
+        "limitations": ["Native findings are context, not proven cyber causation."],
+    }
+    sent = []
+    model._invoke = lambda raw: sent.append(json.loads(raw)) or response
+    result = model.evaluate(joined)
+    assert result["outcome"] == "potential-concern"
+    payload = json.loads(sent[0]["input"][0]["content"])
+    assert payload["sentinelEvidence"] == joined["sentinelEvidence"]
+    assert payload["evaluation"]["observations"] == joined["evaluation"]["observations"]
+    joined["sentinelEvidence"]["reference"]["configurationSha256"] = "0" * 64
+    with pytest.raises(AssessmentUnavailable, match="Sentinel context differs"):
+        model.evaluate(joined)
+    assert len(sent) == 1
+
+
 @pytest.mark.parametrize("damage", ["unreviewed", "stale", "partial", "maintenance"])
 def test_visibility_or_maintenance_gap_never_calls_model_or_claims_healthy(damage):
     model, joined, _, _ = assessment()
