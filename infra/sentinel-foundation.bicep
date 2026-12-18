@@ -15,6 +15,15 @@ resource data 'Microsoft.Resources/resourceGroups@2024-03-01' existing = {
 resource platform 'Microsoft.Resources/resourceGroups@2024-03-01' existing = {
   name: 'rg-swutgt-platform'
 }
+module health 'sentinel-health.bicep' = {
+  name: 'target-sentinel-health'
+  scope: data
+  params: {
+    allowedTenantId: allowedTenantId
+    allowedSubscriptionId: allowedSubscriptionId
+    integrationApproved: integrationApproved
+  }
+}
 module foundation 'sentinel-storage.bicep' = {
   name: 'target-sentinel-retained-foundation'
   scope: data

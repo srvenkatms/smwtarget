@@ -232,6 +232,13 @@ workspace. This enables future native rule-execution and audit diagnostics;
 it cannot reconstruct missing historical executions or establish why that
 test produced no alert. These additional diagnostic records use the
 workspace's existing ingestion and retention billing.
+For an existing deployment, the separately compiled `sentinel-health`
+resource-group entry point enables only this setting, without reapplying
+storage containers, identities, or RBAC. Deploy it incrementally in
+`rg-swutgt-u001-data`, with the exact configured `allowedTenantId`,
+`allowedSubscriptionId`, and explicit `integrationApproved=true`, after
+reviewing its what-if. The full Sentinel foundation includes the same
+guarded entry point for recreation.
 The production query was not widened, no incident was fabricated, and no
 original event, task or notification was replayed.
 

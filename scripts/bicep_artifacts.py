@@ -18,7 +18,7 @@ TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-a
              "evidence-email-egress", "monitoring-agent-update", "evidence-foundry-egress",
              "monitoring-invocation-access", "procedure-library-access", "monitoring-model-update",
              "native-security-read-access", "evidence-native-security-egress",
-             "sentinel-identities", "sentinel-foundation", "sentinel-runtime", "sentinel-automation")
+             "sentinel-identities", "sentinel-foundation", "sentinel-health", "sentinel-runtime", "sentinel-automation")
 MANIFEST = "bicep-build.json"
 MAX_TEMPLATE_BYTES = 8 * 1024 ** 2
 

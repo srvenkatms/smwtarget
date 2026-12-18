@@ -92,6 +92,7 @@ jobs:
           bicep build infra/replacement-access.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-access.json"
           bicep build infra/sentinel-identities.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-identities.json"
           bicep build infra/sentinel-foundation.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-foundation.json"
+          bicep build infra/sentinel-health.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-health.json"
           bicep build infra/sentinel-runtime.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-runtime.json"
           bicep build infra/sentinel-automation.bicep --outfile "$RUNNER_TEMP/target-bicep-build/sentinel-automation.json"
           bicep build tools/accelerator_test/operator-access.bicep --stdout > /dev/null
