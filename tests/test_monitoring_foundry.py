@@ -105,6 +105,8 @@ def test_sentinel_history_fits_existing_budget_without_losing_any_observation_me
                           "request": "r" * 246, "association": "a" * 208, "contentSha256": "d" * 64},
         "limitations": ["Current measurements do not dismiss the native security incident.", "l" * 600],
     }
+    joined["knowledge"] = [{"documentId": "commissioning-handback", "status": "approved", "version": "1.0",
+                            "document": {"content": "p" * 9000}}]
     original = deepcopy(joined)
     candidate = {"outcome": "no-concern", "severity": "none", "summary": "No configured process-limit exceedance.",
                  "evidenceIds": [item["id"] for item in observations[:3]]}
@@ -119,15 +121,23 @@ def test_sentinel_history_fits_existing_budget_without_losing_any_observation_me
     packet = json.loads(json.loads(sent[0])["input"][0]["content"])
     wire = packet["evaluation"]
     metadata = wire.pop("observationEncoding")
+    assert metadata["format"] == "shared-metadata-v2"
+    source_rows = [dict(zip(metadata["sourceFields"], row, strict=True)) for row in metadata["sources"]]
+    restored_sources = [{
+        "observedAt": row["observedAt"], "ingestedAt": row["ingestedAt"],
+        "provenance": {**metadata["provenance"][row["provenanceIndex"]], "recordId": row["recordId"]},
+    } for row in source_rows]
     restored = [
         {"id": item["id"], "value": item["value"],
-         **metadata["sources"][item["sourceIndex"]],
+         **restored_sources[item["sourceIndex"]],
          **metadata["measurements"][item["measurementIndex"]]}
-        for item in wire["observations"]
+        for row in wire["observations"]
+        for item in [dict(zip(metadata["observationFields"], row, strict=True))]
     ]
     assert restored == observations
     wire["observations"] = restored
     assert wire == evaluation and packet["sentinelEvidence"] == joined["sentinelEvidence"]
+    assert packet["knowledge"] == joined["knowledge"]
     assert len(metadata["sources"]) == 31 and len(metadata["measurements"]) == 3
     del joined["sentinelEvidence"]
     with pytest.raises(AssessmentUnavailable, match="budget"):

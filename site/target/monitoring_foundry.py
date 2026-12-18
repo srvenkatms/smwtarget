@@ -66,8 +66,8 @@ def _http_failure(reply):
 
 def _factored_evaluation(request):
     """Share repeated metadata without dropping observations, times or provenance."""
-    sources, measurements, observations = [], [], []
-    source_indices, measurement_indices = {}, {}
+    sources, measurements, observations, provenance = [], [], [], []
+    source_indices, measurement_indices, provenance_indices = {}, {}, {}
     for observation in request["observations"]:
         indices = []
         for fields, entries, positions in (
@@ -79,16 +79,26 @@ def _factored_evaluation(request):
                 positions[signature] = len(entries)
                 entries.append(metadata)
             indices.append(positions[signature])
-        observations.append({"id": observation["id"], "value": observation["value"],
-                             "sourceIndex": indices[0], "measurementIndex": indices[1]})
+        observations.append([observation["id"], observation["value"], *indices])
+    source_rows = []
+    for source in sources:
+        shared = {key: value for key, value in source["provenance"].items() if key != "recordId"}
+        signature = encoded(shared)
+        if signature not in provenance_indices:
+            provenance_indices[signature] = len(provenance)
+            provenance.append(shared)
+        source_rows.append([source["observedAt"], source["ingestedAt"], source["provenance"]["recordId"],
+                            provenance_indices[signature]])
     result = {key: deepcopy(value) for key, value in request.items() if key != "observations"}
     result["observations"] = observations
     result["observationEncoding"] = {
-        "format": "shared-metadata-v1", "sources": sources, "measurements": measurements,
-        "meaning": "Zero-based indices. Restore each observation by combining its id/value with "
-                   "sources[sourceIndex] and measurements[measurementIndex]. These tables preserve "
-                   "all original observation fields, quality, timestamps and provenance. "
-                   "Final citations must still use observations[].id, never an index.",
+        "format": "shared-metadata-v2", "sources": source_rows, "measurements": measurements,
+        "provenance": provenance,
+        "observationFields": ["id", "value", "sourceIndex", "measurementIndex"],
+        "sourceFields": ["observedAt", "ingestedAt", "recordId", "provenanceIndex"],
+        "meaning": "Rows follow the declared field order. Sources use the indexed shared provenance "
+                   "plus recordId. Measurements merge into each observation. All joins are zero-based. "
+                   "Cite original observation IDs, never indices.",
     }
     return result
 
