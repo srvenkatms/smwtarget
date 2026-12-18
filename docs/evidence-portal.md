@@ -150,7 +150,11 @@ for a successful native runtime preview on December 18. It did not deploy
 runtime compute or prove Sentinel-to-IQ execution.
 
 `down` first disables only this integration's automation rule and declaratively
-disables the existing playbook. Its native preview must change only workflow
+disables the existing playbook through the isolated workflow-state module,
+preserving an independently read definition, parameters, identity and access
+controls. It does not redeploy the worker, job, RBAC or private networking merely
+to pause the playbook; provider-populated defaults on those resources must not
+be reset during quiescence. Its native preview must change only workflow
 state, not definition, identities, worker or data resources; otherwise removal
 is held. It refuses in-flight, paginated, incomplete or unknown workflow/job
 execution histories, exports completed run/action and job-execution metadata
@@ -163,6 +167,56 @@ job and worker are removed; retained queues, packets, notifications and case
 index are not deleted. The historical Standard recovery completed on December
 18 after the governance-policy block; its obsolete bootstrap-removal switch
 is not part of the keyless lifecycle.
+
+The first keyless live run on December 18 genuinely created incident
+`186a58b8-ed1b-40bd-a990-d2f88864207e`, invoked its native playbook and private
+delivery job, and saved all 67 exact records plus the matching Cosmos index.
+Its notification reservation remains held: the original multiline summary
+failed the real sender's single-line validation before HTTP submission.
+The corrected dispatcher uses the existing sender contract, with a regression
+that exercises the actual sender rather than mocking away validation.
+This partial run is not relabeled successful or automatically replayed.
+Native incident-alert ARM responses do not contain the analytics custom
+details. The actual runner therefore queries only the incident's exact native
+`SystemAlertId` values in this workspace's `SecurityAlert` table and checks
+structured `Custom Details.ReportedAddress` plus `Analytic Rule Ids`.
+A marker appearing only in query text, an unrelated alert, another workspace
+or a forged top-level `customDetails` field cannot establish correlation.
+
+The fresh corrected run `7cb89ed5-4af2-4acf-b8f0-94318a4750c9`
+**passed actual Azure intake** at `2026-12-18T07:52:40Z`. Native incident
+`ea0e49dc-6bd2-474d-941a-051ad0b7064d` automatically invoked workflow run
+`08584040266978283041470075210CU25` and private Azure job execution
+`job-swutgt-sentinel-dispatch-n21m6ss`; both succeeded. Independent ACS operation
+`2982d091-c9db-5675-afbe-55627f0da398` reported `Succeeded`, not independently
+confirmed inbox receipt. The actual queue-delivery record, immutable worker
+packet and Cosmos index correlated to that same native workflow/job/incident.
+All **31 process + 5 HMI audit + 31 collection-health records** matched their
+submitted IDs, observed times and payloads; IQ reported no source errors or
+coverage gaps. Packet SHA-256:
+`63fefca618c38708a1b17f3d4ebcc73fc7c9179652537b04e7a2774243a7e73c`.
+The read-only actual-progress diagram rendered these recorded native outcomes
+while leaving unproven queue acknowledgment, native/human review and all AI
+stages unverified. The run made zero model calls, real HMI requests or equipment
+actions. This is native Sentinel-to-IQ **intake acceptance**, not an advisory
+workflow, reviewed cyber report, operational-impact verdict or final email.
+
+The approved **compute-only lifecycle** then completed against those actual
+records. The runtime group was removed only after automation/workflow quiescence,
+complete native inventory checks and private history export/readback. With
+compute absent, an independent read verified the same packet SHA-256, all 67
+records and matching Cosmos index. Declarative recreation restored the exact
+tested image, enabled workflow and single exact-rule automation, with ready
+ingress-free worker revision `ca-swutgt-sentinel-worker--k70mgnj`.
+At `2026-12-18T08:03:40Z`, another independent read confirmed unchanged retained
+data, no workflow replay after recreation, and preservation of the first failed
+notification's reservation without a submission record. The successful intake
+journal was also saved and read back under retained private Blob
+`sentinel-iq/playbook-history/synthetic-acceptance-7cb89ed5-4af2-4acf-b8f0-94318a4750c9/`.
+This verifies recreation/readiness and evidence retention; it does not claim
+another synthetic incident or email was executed after recreation. Full
+environment/data-group destruction still deletes retained evidence unless it
+has a separately approved and verified export/restore policy.
 The exact runtime group was verified absent and retained workspace, evidence
 storage and IQ Cosmos resources were verified present. No synthetic records
 had been uploaded and no native E2E pass was recorded.

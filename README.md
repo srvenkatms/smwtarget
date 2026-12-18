@@ -315,24 +315,35 @@ The worker re-reads the exact native incident, alerts and entities, joins review
 IQ context with actual process/audit/health history, and saves an immutable packet
 plus a Cosmos case index before acknowledging work. It does not expose a public
 worker, invoke models, approve a cyber report or bypass human review.
-Source implementation is not a passed Azure test. See the
+See the
 [on-demand deployment/removal contract](docs/evidence-portal.md#on-demand-sentinel-runtime).
 The actual-intake runner and read-only simulation progress view distinguish
 native detection/dispatch/IQ receipts from preparation and from the separately
-gated AI/advisory stages. As of the December 18 deployment attempt, the retained
-foundation is deployed, the native incident/alert/entity reader was checked
-against an existing Azure incident, and the tested worker image is published
-privately. The v4 VPN profile adds the required Blob DNS namespace. The runtime
-was provisioned and its private worker ran, but inherited governance policy
-forces host storage keys off, preventing this Logic Apps Standard host from
-starting. The user approved a policy-compatible hosting redesign, now implemented
-in source; tenant policy is unchanged. Automation and actual E2E acceptance
-remain gated until the new Consumption/job runtime is genuinely verified.
-The empty failed runtime was removed after its native storage inventories were
-checked and the proof was saved/read back in retained Blob. Retained workspace,
-evidence storage and IQ Cosmos resources were verified present.
-Verified GitHub-compiled IaC avoids local compiler memory exhaustion. No
-Sentinel-to-IQ E2E success is claimed.
+gated AI/advisory stages. On December 18, the policy-compatible Consumption/job
+runtime and one exact-rule native automation rule were deployed and enabled.
+The first genuine synthetic run created a native incident, automatically
+started the private Azure delivery job, and independently verified all 67
+process/audit/health records in its saved IQ packet and Cosmos case index.
+The email branch failed local single-line summary validation before its HTTP
+send; its durable reservation remains held and is not replayed. That defect
+and the test's native-alert correlation were corrected. Fresh run
+`7cb89ed5-4af2-4acf-b8f0-94318a4750c9` passed native intake at 07:52 UTC:
+Sentinel incident creation, automatic playbook/private-job execution, initial
+ACS service success, all 67 saved records and the matching Cosmos index.
+Inbox receipt, AI assessment and genuine human review are not implied.
+Compute-only removal and recreation also completed: native histories were
+retained, the original packet hash and Cosmos index survived, and the private
+worker/workflow/exact-rule automation are ready and enabled again. This does
+not promise evidence survival after deleting the retained data groups.
+Azure's incident-alert ARM response omits custom details, so the actual runner
+independently correlates exact linked `SecurityAlert` IDs and native custom
+details rather than searching serialized incident metadata.
+The live simulation includes the Sentinel/private-IQ flow, but labels its
+design demonstration separately from actual Azure receipts.
+The earlier incompatible Standard host was removed without a policy exemption.
+Tenant policy and private data access remain unchanged. The v4 VPN profile
+includes Blob DNS; verified GitHub-compiled IaC avoids local compiler memory
+exhaustion.
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
