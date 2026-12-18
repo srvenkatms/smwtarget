@@ -26,6 +26,8 @@ param monitoringRuntime object = {}
 param monitoringFollowup object = {}
 param cyberReviewAssignments object = {}
 param cyberImpactRuntime object = {}
+@description('Independently read existing app properties for a strictly image-only rollout.')
+param retainedAppProperties object = {}
 
 var target = loadJsonContent('../config/environment.json')
 var approved = rolloutApproved && tenant().tenantId == allowedTenantId && subscription().subscriptionId == allowedSubscriptionId
@@ -49,6 +51,7 @@ module app 'evidence-app.bicep' = {
     iqCosmosEndpoint: settings.iqCosmosEndpoint
     iqContextVersion: settings.iqContextVersion
     replacementGeneration: replacementGeneration
+    retainedAppProperties: retainedAppProperties
     configurationEditors: configurationEditors
     enableConfigurationPublishing: enableConfigurationPublishing
     enableMonitoringContext: enableMonitoringContext

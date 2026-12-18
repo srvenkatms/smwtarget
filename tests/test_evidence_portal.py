@@ -55,6 +55,29 @@ def test_image_rollout_preview_rejects_changes_to_existing_runtime_settings():
     assert not portal.image_only_rollout_change({"changeType": "Modify"})
 
 
+def test_image_rollout_snapshot_preserves_native_defaults_without_mutating_current_settings():
+    before = {"properties": {
+        "environmentId": "owned-environment", "workloadProfileName": "Consumption",
+        "latestReadyRevisionName": "provider-only-read-metadata",
+        "configuration": {"ingress": {"fqdn": "provider-only-hostname",
+                                     "traffic": [{"latestRevision": True, "weight": 100}]}},
+        "template": {"scale": {"cooldownPeriod": 300, "pollingInterval": 30},
+                     "containers": [{"image": "old-pinned-image", "env": [
+                         {"name": "EVIDENCE_MONITORING_RUNTIME", "value": '{"enabled":false}'}],
+                         "probes": [{"type": "Liveness"}, {"type": "Startup"}]}]}}}
+    original = deepcopy(before)
+    snapshot = portal.generation_rollout_properties(before)
+    assert snapshot["template"] == before["properties"]["template"]
+    assert snapshot["configuration"]["ingress"]["traffic"] == [{"latestRevision": True, "weight": 100}]
+    assert "fqdn" not in snapshot["configuration"]["ingress"]
+    assert "latestReadyRevisionName" not in snapshot
+    snapshot["template"]["containers"][0]["image"] = "new-pinned-image"
+    assert before == original
+    before["properties"]["configuration"]["secrets"] = [{"name": "cannot-read-back-secret-value"}]
+    with pytest.raises(ValueError, match="secretless"):
+        portal.generation_rollout_properties(before)
+
+
 @pytest.mark.parametrize("outcome", ["ready", "delayed", "drift", "failed", "timeout"])
 def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, monkeypatch, outcome):
     import replacement_lifecycle as recovery

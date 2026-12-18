@@ -45,6 +45,8 @@ param cyberReviewAssignments object = {}
 param cyberImpactRuntime object = {}
 @allowed(['', 'r1', 'r2', 'r3'])
 param replacementGeneration string = ''
+@description('Image-only rollout snapshot of an existing owned app; empty uses the declarative initial configuration.')
+param retainedAppProperties object = {}
 
 var validDigest = startsWith(runtimeDigest, 'sha256:') && length(filter(range(7, 64), i => !contains('0123456789abcdef', substring(runtimeDigest, i, 1)))) == 0
 var image = validDigest ? '${registryName}.azurecr.io/target-runtime@${runtimeDigest}' : fail('A validated immutable sha256 image digest is required.')
@@ -61,7 +63,11 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
     type: 'SystemAssigned, UserAssigned'
     userAssignedIdentities: { '${pullIdentityId}': {} }
   }
-  properties: {
+  properties: !empty(retainedAppProperties) ? union(retainedAppProperties, {
+    template: union(retainedAppProperties.template, {
+      containers: [union(retainedAppProperties.template.containers[0], { image: image })]
+    })
+  }) : {
     environmentId: environment.id
     workloadProfileName: 'Consumption'
     configuration: {

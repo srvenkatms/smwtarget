@@ -1,5 +1,6 @@
 """Explicitly approved private evidence hosting and owned-API access through IaC."""
 import argparse
+from copy import deepcopy
 import ipaddress
 import json
 import os
@@ -80,6 +81,17 @@ def image_only_rollout_change(change):
             and all(path == "properties.template.containers.0.image" for path in leaves(change["delta"])))
 
 
+def generation_rollout_properties(before):
+    props = before["properties"]
+    configuration = deepcopy(props["configuration"])
+    if configuration.get("secrets") or len(props["template"]["containers"]) != 1:
+        raise ValueError("Image-only rollout requires the existing secretless single-container portal")
+    if configuration.get("ingress"):
+        configuration["ingress"].pop("fqdn", None)
+    return {"environmentId": props["environmentId"], "workloadProfileName": props["workloadProfileName"],
+            "configuration": configuration, "template": deepcopy(props["template"])}
+
+
 def rollout_current_generation(azure, directory, publication):
     """Update only the existing app; preserve its identities, private ingress and grants."""
     import replacement_lifecycle as recovery
@@ -154,6 +166,7 @@ def rollout_current_generation(azure, directory, publication):
             "iqContextVersion": variables["EVIDENCE_IQ_CONTEXT_VERSION"],
         },
         **generation_rollout_features(variables),
+        "retainedAppProperties": generation_rollout_properties(before),
     }
     directory.mkdir(parents=True, exist_ok=False)
     recovery.record(directory, "portal-before", before)
@@ -194,6 +207,10 @@ def verify_generation_rollout(azure, directory, before, publication, *, timeout=
     props = before["properties"]
     variables = {item["name"]: item["value"] for item in props["template"]["containers"][0]["env"]}
     expected_variables = {**variables, "EVIDENCE_REPLACEMENT_GENERATION": "r1"}
+    expected_template = deepcopy(props["template"])
+    expected_template["containers"][0].update(
+        image=publication["image"],
+        env=[{"name": name, "value": value} for name, value in expected_variables.items()])
     deadline = time.monotonic() + timeout
     while True:
         after = azure.get(identifier, "2025-07-01")
@@ -204,6 +221,7 @@ def verify_generation_rollout(azure, directory, before, publication, *, timeout=
                 or after["tags"] != before["tags"]
                 or actual["environmentId"] != props["environmentId"]
                 or actual["configuration"] != props["configuration"]
+                or actual["template"] != expected_template
                 or len(containers) != 1
                 or containers[0]["image"] != publication["image"]
                 or len(containers[0]["env"]) != len(expected_variables)

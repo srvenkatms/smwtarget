@@ -37,7 +37,7 @@
             "incidentResourceId": "@concat(parameters('workspaceResourceId'), '/providers/Microsoft.SecurityInsights/incidents/', last(split(triggerBody()['object']['id'], '/')))",
             "playbookRunId": "@workflow()['run']['name']"
           },
-          "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}},
+          "runtimeConfiguration": {"secureData": {"properties": ["inputs"]}},
           "runAfter": {}
         },
         "Start_private_delivery": {
