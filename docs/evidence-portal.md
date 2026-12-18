@@ -134,6 +134,10 @@ read back from retained private Blob before deleting the exact owned runtime
 group. Any data, pagination, missing metadata, changed readiness/automation or
 failed proof readback prevents deletion. This does not claim that the
 unavailable run-history API returned an empty result or that E2E passed.
+This recovery completed on December 18 after the governance-policy block.
+The exact runtime group was verified absent and retained workspace, evidence
+storage and IQ Cosmos resources were verified present. No synthetic records
+had been uploaded and no native E2E pass was recorded.
 The dedicated subnet/NSG and identities remain as unbilled metadata. Existing
 platform/data service charges and retained storage charges continue.
 WS1 compute is approximately USD0.24/hour at the inspected West US 3 retail

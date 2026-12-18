@@ -325,6 +325,9 @@ was provisioned and its private worker ran, but inherited governance policy
 forces host storage keys off, preventing this Logic Apps Standard host from
 starting. Automation and actual E2E acceptance remain gated; this hosting
 design requires a governance-approved prerequisite or a policy-compatible redesign.
+The empty failed runtime was removed after its native storage inventories were
+checked and the proof was saved/read back in retained Blob. Retained workspace,
+evidence storage and IQ Cosmos resources were verified present.
 Verified GitHub-compiled IaC avoids local compiler memory exhaustion. No
 Sentinel-to-IQ E2E success is claimed.
 
