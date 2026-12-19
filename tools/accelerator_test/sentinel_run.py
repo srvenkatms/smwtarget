@@ -316,35 +316,6 @@ def upload_current_telemetry(cloud, journal, plan, policy, now):
     }]})
 
 
-def verify_native_schedule(cloud, now):
-    """Reject a stale native schedule before creating a cohort or any upload intent."""
-    rule = RULE_RESOURCE_ID.rsplit("/", 1)[-1]
-    rows = cloud.evidence._query(f"""
-SentinelHealth
-| where TimeGenerated > ago(30m)
-| where tostring(column_ifexists("SentinelResourceId", "")) has "{rule}"
-| top 1 by TimeGenerated desc
-| extend Details=parse_json(ExtendedProperties)
-| project EventId=tostring(Details.CorrelationId), ObservedAt=TimeGenerated,
-    IngestedAt=ingestion_time(), Source="sentinel", Kind="health",
-    Payload=tostring(pack("status", Status, "queryEnd", Details.QueryEndTimeUTC)), ResourceId=""
-""")
-    if len(rows) != 1 or len(rows[0]) != 7 or rows[0][3:5] != ["sentinel", "health"]:
-        raise ValueError("One current native scheduling-health receipt required before submission")
-    event, observed, ingested, _, _, payload, _ = rows[0]
-    canonical_guid(event)
-    value = json.loads(payload)
-    end = utc(value["queryEnd"])
-    receipt = {"correlationId": event, "observedAt": observed, "ingestedAt": ingested,
-               "queryEnd": end.isoformat(), "status": value["status"],
-               "queryLagSeconds": (now - end).total_seconds()}
-    if (value["status"] != "Success" or not 0 <= (now - utc(observed)).total_seconds() <= 600
-            or not 0 <= receipt["queryLagSeconds"] <= 600):
-        raise ValueError("Native schedule is unavailable or more than ten minutes behind; "
-                         "no synthetic cohort submitted. Inspect Sentinel health before another run.")
-    return receipt
-
-
 def case_index(settings, credential, case_id, key):
     connection = PrivateConnection(urlsplit(settings["workerSettings"]["cosmosEndpoint"]).hostname,
                                    timeout=20, context=ssl.create_default_context())
@@ -455,7 +426,6 @@ def execute(cloud, azure, directory, journal, publication_path, *, keep_current_
             or configuration_digest(binding["policy"]) != configuration["configurationSha256"]):
         raise ValueError("The native worker's published configuration differs")
     cloud.inspect_transport()
-    journal.save(nativeSchedule=verify_native_schedule(cloud, datetime.now(timezone.utc)))
     plan = sentinel_failed_logins_with_plant(
         journal.value["runId"], datetime.now(timezone.utc).replace(microsecond=0), binding["policy"])
     validate_hmi_plant_records(plan["records"], plan["runId"], sentinel=True)

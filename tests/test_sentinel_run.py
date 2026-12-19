@@ -249,26 +249,3 @@ def test_uncertain_current_telemetry_upload_retains_intent_and_cannot_replay(tmp
     with pytest.raises(FileExistsError):
         run.upload_current_telemetry(cloud, journal, plan, configuration(UTILITY), instant)
     assert len(calls) == 1
-
-
-@pytest.mark.parametrize("lag", [0, 300, 600, 601, 5400, -1])
-def test_native_schedule_rejects_delayed_or_future_query_before_submission(lag):
-    rows = [[RUN, NOW.isoformat(), NOW.isoformat(), "sentinel", "health",
-             json.dumps({"status": "Success", "queryEnd": (NOW - timedelta(seconds=lag)).isoformat()}), ""]]
-    cloud = SimpleNamespace(evidence=SimpleNamespace(_query=lambda query: rows))
-    if 0 <= lag <= 600:
-        assert run.verify_native_schedule(cloud, NOW)["queryLagSeconds"] == lag
-    else:
-        with pytest.raises(ValueError, match="no synthetic cohort submitted"):
-            run.verify_native_schedule(cloud, NOW)
-
-
-@pytest.mark.parametrize("change", ["missing", "stale-health", "failed"])
-def test_native_schedule_requires_current_successful_health(change):
-    rows = [[RUN, (NOW - timedelta(seconds=601 if change == "stale-health" else 0)).isoformat(),
-             NOW.isoformat(), "sentinel", "health",
-             json.dumps({"status": "Failure" if change == "failed" else "Success",
-                         "queryEnd": NOW.isoformat()}), ""]]
-    cloud = SimpleNamespace(evidence=SimpleNamespace(_query=lambda query: [] if change == "missing" else rows))
-    with pytest.raises(ValueError):
-        run.verify_native_schedule(cloud, NOW)
