@@ -36,8 +36,9 @@ def _failed_logins_with_plant(run_id, end, policy, *, sentinel):
     template = json.loads(normal_operation(run_id, end, policy)["records"][0]["Payload"])
     namespace = uuid.UUID(run_id)
     start = end - timedelta(minutes=15)
-    activity_start = start + timedelta(seconds=580 if sentinel else 300)
-    audit_times = [activity_start + timedelta(seconds=index * (5 if sentinel else 75)) for index in range(5)]
+    activity_start = start + timedelta(seconds=600 if sentinel else 300)
+    # One synthetic instant prevents five distinct attempts straddling a scheduled window.
+    audit_times = [activity_start + timedelta(seconds=index * (0 if sentinel else 75)) for index in range(5)]
     records = []
 
     def append(kind, index, at, payload):
@@ -98,7 +99,12 @@ def validate_hmi_plant_records(records, run_id, *, sentinel=False):
     start = datetime.fromisoformat(families["process"][0]["ObservedAt"])
     if start.utcoffset() != timedelta(0):
         raise ValueError("Synthetic history must use explicit UTC timestamps")
-    audit_times = [start + timedelta(seconds=(580 + index * 5 if sentinel else 300 + index * 75))
+    # Keep the original staged cadence readable for retained, immutable test receipts.
+    simultaneous = sentinel and all(
+        row["ObservedAt"] == (start + timedelta(seconds=600)).isoformat()
+        for row in families["hmi-audit"])
+    audit_times = [start + timedelta(seconds=(600 if simultaneous else
+                                              580 + index * 5 if sentinel else 300 + index * 75))
                    for index in range(5)]
     for kind, rows in families.items():
         for index, row in enumerate(rows):

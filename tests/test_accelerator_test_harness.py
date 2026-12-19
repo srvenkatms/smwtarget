@@ -86,7 +86,13 @@ def test_sentinel_fixture_fits_actual_five_minute_rule_and_stages_real_after_win
     audits = [row for row in parts["initial"] if row["Kind"] == "hmi-audit"]
     assert len(audits) == 5
     assert all(NOW - timedelta(minutes=5) < utc(row["TimeGenerated"]) <= NOW for row in audits)
-    assert utc(audits[-1]["ObservedAt"]) - utc(audits[0]["ObservedAt"]) == timedelta(seconds=20)
+    assert {utc(row["ObservedAt"]) for row in audits} == {NOW}
+    for boundary in (NOW - timedelta(microseconds=1), NOW, NOW + timedelta(microseconds=1)):
+        counts = [sum(boundary - timedelta(minutes=5) < utc(row["ObservedAt"]) <= boundary
+                      for row in audits),
+                  sum(boundary < utc(row["ObservedAt"]) <= boundary + timedelta(minutes=5)
+                      for row in audits)]
+        assert sorted(counts) == [0, 5]
     assert due_records(plan, NOW) == parts["initial"]
     assert len(due_records(plan, NOW + timedelta(minutes=5))) == 67
     assert all(utc(row["ObservedAt"]) > NOW for row in parts["after"])
@@ -99,6 +105,22 @@ def test_sentinel_fixture_fits_actual_five_minute_rule_and_stages_real_after_win
     for row in parts["initial"]:
         normalize([row["EventId"], row["ObservedAt"], NOW.isoformat(), row["Source"],
                    row["Kind"], row["Payload"], ""], WORKSPACE, NOW)
+
+
+def test_retained_staggered_sentinel_burst_remains_readable_without_rewriting_it():
+    plan = sentinel_failed_logins_with_plant(RUN, NOW, configuration(UTILITY))
+    audits = [row for row in plan["records"] if row["Kind"] == "hmi-audit"]
+    for index, row in enumerate(audits):
+        row["ObservedAt"] = row["TimeGenerated"] = (NOW - timedelta(seconds=20 - 5 * index)).isoformat()
+    plan["records"].sort(key=lambda row: (row["ObservedAt"], row["Kind"]))
+    before = deepcopy(plan["records"])
+    context = validate_hmi_plant_records(plan["records"], RUN, sentinel=True)
+    assert context["activityStart"] == (NOW - timedelta(seconds=20)).isoformat()
+    assert context["activityEnd"] == NOW.isoformat()
+    assert plan["records"] == before
+    audits[2]["ObservedAt"] = audits[2]["TimeGenerated"] = (NOW - timedelta(seconds=9)).isoformat()
+    with pytest.raises(ValueError, match="cadence differs"):
+        validate_hmi_plant_records(plan["records"], RUN, sentinel=True)
 
 
 def test_sentinel_preflight_reads_actual_rule_and_exposes_missing_automation():

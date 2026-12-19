@@ -465,6 +465,24 @@ last evaluation, workflow task/notification summaries, scheduler and case count
 unchanged. Private verification is no longer blocked; a successful fresh
 indexed Monitoring assessment remains unverified.
 
+The external harness now generates the five distinct synthetic failed-login
+event/request identities at one observed instant, so they cannot split across
+two scheduled five-minute windows. The original staggered cadence remains
+readable for retained receipts; no stored evidence is rewritten. The 67-record
+plant/health/audit contract and real-time after-history submission are unchanged.
+Before generating a cohort or any upload intent, the runner also requires a
+current successful native scheduling-health receipt with a query end no more
+than ten minutes behind. That leaves room within its unchanged 25-minute bound
+for downstream intake. Missing, failed, stale or future scheduling health blocks
+submission explicitly rather than consuming another test.
+
+Focused boundary and health-preflight regressions cover both sides of an exact
+window boundary, retained original timestamps, the ten-minute limit and the
+observed 90-minute lag. A live read-only preflight rejected the currently delayed
+schedule as intended, without a new cohort, upload, model request or rule change.
+This repairs the harness's boundary handling and premature submission, not the
+underlying native scheduling delay or the still-unverified model assessment.
+
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 
