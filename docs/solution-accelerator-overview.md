@@ -10,6 +10,7 @@ coordinate an evidence-grounded response while keeping equipment control local.
 [Solution overview](#solution-overview) |
 [Architecture](#solution-architecture) |
 [Physical architecture](#physical-architecture) |
+[Costs and utility isolation](#costs-and-utility-isolation) |
 [Getting started](#getting-started) |
 [Documentation](#supporting-documentation)
 
@@ -469,6 +470,170 @@ physical components in the diagram.
 **The key boundary:** early warnings can reach authorized responders immediately;
 operational recommendations pass through human approval before release to
 operators. Equipment actions remain with authorized local staff.
+
+## Costs and utility isolation
+
+### Cost model: platform overhead plus each utility's consumption
+
+**Planning review: December 19, 2026; USD public retail, not an invoice or
+all-inclusive quote.** The current deployment serves one simulated utility.
+It is not a proven multi-customer service. Separate the real-site accelerator
+from the Azure-emulated plant lab: a real utility does not need Azure copies
+of its PLC, HMI and operator desktop simply to use the accelerator.
+
+Use this allocation model:
+
+```text
+Monthly total = shared platform + sum(each utility's dedicated resources and usage)
+Allocated utility cost = agreed share of platform + that utility's metered usage
+```
+
+Shared capacity is **step-fixed**, not unlimited: gateway connections, model
+quota, Search units, worker replicas and throughput eventually require
+additional capacity. An equal platform split is suitable for a planning
+example; production chargeback should attribute log GB, tokens, storage,
+requests and dedicated capacity to the responsible utility.
+
+| Cost component | Billing behavior | Sharing decision |
+|---|---|---|
+| Cloud VPN gateway, DNS resolver/zones and shared network infrastructure | Provisioned hourly/monthly floor; connection, traffic and query charges can add usage | Share within an approved trust/residency boundary and supported capacity. Each site still needs its own isolated tunnel/routes and local connectivity. |
+| Container Registry Premium | Registry-day floor plus extra storage/replication/build usage | Share immutable software images; never embed customer secrets or private utility documents in shared images. |
+| Container Apps API, workers and dispatch jobs | Allocated vCPU/GiB-seconds, HTTP requests and any applicable environment/network fees | A shared runtime is a future design option, not current multi-utility acceptance. Always-on worker replicas create a floor even at low incident volume. |
+| Foundry prompt agents and Global Standard model | Primarily input/output tokens for the current tool configuration; retries and repeated tool transcripts also consume tokens | Software definitions/model capacity can be shared, but evidence, authorization, workflow state and usage budgets must remain utility-scoped. This is not a provisioned-throughput reservation. |
+| Log Analytics and Sentinel | Billable ingested GB and applicable retention/other features | Prefer a separate workspace per independent utility/customer. A workspace need not have an idle capacity commitment; do not buy a commitment tier without volume evidence. |
+| Blob, queues and Cosmos serverless | Retained GB, requests/transactions and Cosmos RUs; backups/versions add retained data | Pool only where the trust model permits. Independent utility storage boundaries and scoped identities provide stronger isolation than a shared partition/prefix alone. |
+| AI Search | Search-unit hours even if no advisory search runs; extra features can add usage | The deployed Basic foundation is provisioned. Sharing requires enforced index/document authorization; that multi-utility search path is not implemented. |
+| Site edge, firewall and local hosts | Hardware/support/connectivity, licensed hosts and any Azure-emulated equivalents | Utility-specific. Do not assign the lab's Azure site gateway/firewall/VM copies to every real utility by default. |
+| Entra, Defender and operations | Licensing/eligible protected resources, support, incident response, backup/DR and CI | Identify each customer's entitlements explicitly. Foundry tokens and Azure infrastructure do not include these obligations. |
+
+### Concrete retail planning inputs
+
+The following is a **partial shared-platform subtotal**, using the deployed
+tiers, 730 hours/month for hourly meters and 730/24 days for daily meters.
+It deliberately excludes the emulated site's second VPN gateway.
+
+| Shared component | Rate/basis | Monthly USD |
+|---|---|---:|
+| One cloud VpnGw1AZ | $0.21/hour | $153.30 |
+| One DNS Private Resolver inbound endpoint | $180/endpoint-month | $180.00 |
+| One Premium registry | $1.6666/day | $50.69 |
+| One Basic Search unit | $0.101/hour; one replica and partition | $73.73 |
+| Twelve private DNS zones | $0.50/zone-month, first pricing band | $6.00 |
+| **Known shared subset, not total platform cost** | | **$463.72** |
+
+Add private-endpoint hours/traffic, the Container Apps managed load balancer,
+public IPs, API/worker/job compute and requests, Cosmos/Blob/queue operations
+and storage, secret storage, backup, extended retention, licensing, support,
+CI and any HA/DR capacity. Subscription free grants/benefits are not
+repeated for every utility. Search replicas, worker replicas and dedicated
+customer resources can make this subtotal grow; the single-replica lab is
+not a production-availability design.
+
+For an explicitly hypothetical utility, assume **1 billable GB/day** for
+30 usage days and **48 assessments/day**, each using an aggregate 35,000
+uncached input and 2,000 output tokens across its model/tool exchange.
+At the retrieved Sentinel simplified pay-as-you-go meter of **$4.30/GB**
+and GPT-4.1-mini Global prices of **$0.40/million input tokens** and
+**$1.60/million output tokens**, the known usage is **$129.00 logs +
+$24.77 model = $153.77/month**. These are assumptions, not measured utility
+volumes or the current worker schedule. Actual token totals include retries,
+repeated history/procedure input and all participating agents.
+
+| Utilities sharing the unchanged example subset | Shared subset per utility | Example logs/model per utility | **Incomplete subtotal per utility/month** |
+|---:|---:|---:|---:|
+| 1 | $463.72 | $153.77 | $617.49 |
+| 10 | $46.37 | $153.77 | $200.14 |
+| 50 | $9.27 | $153.77 | $163.04 |
+
+These are allocation arithmetic, **not quotes or proof that existing capacity
+supports 10 or 50 utilities**. The omitted costs above must be priced before
+offering an all-in price. If Sentinel simplified pricing applies, do not add
+the separate Log Analytics ingestion price again for the same included data.
+Classic billing, retention, eligible free sources and additional features must
+be checked against the customer's actual meters; a current zero Sentinel
+charge does not prove it will remain free.
+
+The collector normally produces one process record and one HMI-health record
+per roughly ten-second cycle, plus actual HMI audit events. At a hypothetical
+1,000 billable bytes/record, those two periodic records alone would be about
+0.52 GB in 30 days, not 1 GB/day. Selected Windows/Linux/security and diagnostic
+logs can dominate the volume. Measure `_BilledSize` by utility, source and
+table rather than treating JSON size or polling frequency as billed GB.
+The relay's two-second **queue check** uploads nothing when empty; it does not
+multiply the collector's sampling rate or create five copies of every record.
+
+### Current lab costs versus production costs
+
+Read-only inspection found two allocated VpnGw1AZ gateways, one DNS inbound
+resolver, one Premium registry, one Basic Search unit, seven private endpoints,
+twelve private DNS zones and the private Container Apps environment. Six
+D2s_v4 VMs are deallocated: four utility roles plus two retained prior-generation
+HMI/edge machines. Their retained disks still cost money. The site firewall
+has no allocated IP configurations; its full active deployment fee must not
+be attributed to the parked state. Eighteen one-shot reconciliation containers
+were terminated, not eighteen always-running services.
+
+If active for 730 hours, the emulated site's additional VPN gateway alone
+adds $153.30. An allocated Standard firewall adds $912.50 at the retrieved
+$1.25/hour base rate, before data/capacity charges. The four active utility
+roles, at the observed D2s_v4 PAYG rates for three Linux machines and one
+Windows machine, add $347.48 before disks and other charges. These are
+**lab-emulation additions**, not unavoidable accelerator charges for every
+physical utility. No resource was resized, removed or newly licensed for
+this cost review. VM parking alone is not zero-cost shutdown; the configured
+$1,500 budget is an alert, not an enforced spending cap. The historical
+`scripts/cost_estimate.py --hours` candidate subtotal is not this current
+inventory's full estimate.
+
+### How utility data is isolated
+
+**Current implementation:** the evidence runtime is explicitly bound to
+`utility-demo-001` and one workspace. It validates delegated Entra tokens
+(issuer, tenant, audience, authorized client, role/scope and actor), checks
+server-side utility assignments, rejects other-utility evidence routes,
+filters Log Analytics records by utility and validates returned source scope.
+Cosmos point reads pin the utility partition and published context version.
+Workflow/configuration/procedure boundaries preserve utility identifiers,
+source hashes and independent review authority. Negative unit tests exercise
+foreign utility routes and partitions; these are not a live multi-tenant
+penetration-test certification.
+
+Private endpoints, private DNS/TLS and managed identities restrict access to
+the core stores. **A private network is not cross-customer authorization.**
+Cosmos `/utilityId` partitions, Blob path prefixes and Log Analytics `UtilityId`
+columns organize data; none alone restricts an identity that has broader
+account/container/workspace permissions. Resource-group separation also needs
+correctly scoped RBAC and review of inherited roles. The current Foundry
+endpoint is publicly addressable with Entra authorization and controlled
+egress; the `GlobalStandard` model deployment must not be presented as
+West-US-3-only inference or as a completely private-endpoint-only system.
+
+For independently owned utilities, the recommended starting design is:
+**share the software/control plane, but isolate each utility's data plane**.
+Use separate workspace/Sentinel boundaries, utility-specific ingestion
+identities and rules that bind source identity to utility attribution,
+separately scoped Blob containers/accounts and Cosmos containers/accounts as
+required, and per-utility execution/notification identities, queues, budgets,
+recipients and approved knowledge. Do not let a caller choose another
+utility merely by changing a request path, query parameter, partition or
+collector-supplied label. Add server-enforced Search authorization before
+sharing retrieval. Review administrators, exports, backups, logs, deletion,
+data residency and provider retention as part of the same boundary.
+
+Multiple configuration assignments in Setup are not evidence that these
+multi-utility ingestion, runtime, data-plane and lifecycle controls have been
+implemented. Live cross-utility negative tests and capacity/restore tests are
+required before offering that service.
+
+Public pricing/billing references:
+[Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices),
+[DNS](https://azure.microsoft.com/pricing/details/dns/),
+[VPN Gateway](https://azure.microsoft.com/pricing/details/vpn-gateway/),
+[Container Registry](https://azure.microsoft.com/pricing/details/container-registry/),
+[AI Search](https://azure.microsoft.com/pricing/details/search/),
+[Sentinel billing](https://learn.microsoft.com/azure/sentinel/billing),
+[Azure OpenAI pricing](https://azure.microsoft.com/pricing/details/azure-openai/),
+[Container Apps billing](https://learn.microsoft.com/azure/container-apps/billing).
 
 ## Getting started
 

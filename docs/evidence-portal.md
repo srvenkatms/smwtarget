@@ -399,7 +399,28 @@ The default remains the legacy original-ID protocol for existing pinned agents
 and historical adapters. Activation requires both a reconciled definition-hash
 receipt and its explicit immutable version/protocol pin through the guarded
 Bicep rollout, without changing worker activation or notification gates.
-Live acceptance of this indexed protocol is still pending.
+Tested source `9b2ac92b58b7c2c39e7d67073a4fe684a2ce7389` passed all
+2,771 local tests (two skipped, nine deselected), complete exact-source CI
+`50456531039` and Bicep build `50456533468`. The source-verified declarative
+reconciler created immutable Monitoring version `5`, definition SHA-256
+`1f767588ed312bb58fd4128e3ec75b8c08bd272c81cd9a0e84dd4cd6de0bdc01`.
+The guarded rollout deployed ready evidence revision `61` with that explicit
+version/protocol pin, and ready intake revision `6` plus matching private
+dispatch/playbook image. No grants, periodic activation, notification opt-ins
+or assessment budgets were added or widened.
+
+The VPN disconnected during post-deployment private readback. ARM independently
+confirmed the submitted resources ready, exact image digests, enabled native
+automation and unchanged runtime gates; the deployment was not replayed.
+After another human reconnect, actual Monitor/Blob/Cosmos private DNS and trusted
+TLS succeeded. Installed source hashes, agent version `5`, every prior Sentinel
+task, workflow summaries/notification records, scheduler and reservation counts
+were unchanged before starting a new cohort. The fresh native run
+`3b996085-9521-481c-aaf8-7f4f327c4d5d` is still being observed; a successful
+actual AI assessment is not yet claimed. The observer permits expected workflow
+document revision/hash and new-task/last-evaluation updates rather than treating
+them as mutations of historical tasks. It checks the separate notification
+opt-in, not merely whether an email sender object is configured.
 
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:

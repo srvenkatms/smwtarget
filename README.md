@@ -10,6 +10,7 @@ access, infrastructure as code, traceable case processing, and human review.
 [Solution overview](#solution-overview) |
 [Business scenario](#business-scenario) |
 [Architecture](#solution-architecture) |
+[Costs and utility isolation](docs/solution-accelerator-overview.md#costs-and-utility-isolation) |
 [Get started](#get-started) |
 [Readiness](#implementation-and-readiness) |
 [Documentation](#supporting-documentation)
@@ -381,8 +382,12 @@ After human VPN reconnection, another fresh run passed all native intake stages,
 but Monitoring still rejected foreign citations and its last attempt hit a
 model rate limit. A wire-only indexed citation protocol now maps short `rN`
 references strictly to original admitted evidence, with a matching immutable
-agent definition and explicit runtime opt-in. That protocol still needs its
-tested rollout and fresh live acceptance. Earlier failed runs remain retained;
+agent definition and explicit runtime opt-in. Tested source `9b2ac92` is now
+deployed in ready evidence revision `61` and intake revision `6`, with immutable
+Monitoring agent version `5` and the indexed protocol explicitly pinned.
+Private DNS/TLS and unchanged pre-existing workflow records were verified after
+another human VPN reconnection. Fresh live assessment acceptance remains in
+progress. Earlier failed runs remain retained;
 successful live AI assessment is not yet confirmed.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
