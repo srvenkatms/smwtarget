@@ -324,13 +324,18 @@ end-to-end AI assessment is still **not verified**. The cohort's separate
 current telemetry feed stopped when intake completed; no equipment actions
 or actual HMI sign-ins were performed.
 
-The application now narrows the Responses API's structured result schema
-after a successful IQ read: final citations must come from the exact admitted
-evaluation observation IDs, not generated IDs, IQ reading IDs or incident IDs.
-This additional schema is included only in subsequent tool-exchange requests,
-so the initial 32,000-byte request is not enlarged; the existing 128,000-byte
-transcript guard still applies. Independent result membership, freshness,
-coverage and outcome validation remain mandatory. A rejected outside-window
+The application now validates Monitoring's result inside the existing IQ
+exchange. If a candidate fails and a model turn remains, an explicit rejection
+supplies the exact admitted observation IDs for correction; the rejected
+candidate is never accepted or converted into a result. The entire result
+validator runs again on the corrected answer, including membership, freshness,
+coverage and outcome checks. This uses only the existing maximum of three
+model requests per assessment; it cannot add a fourth request or reread IQ
+as part of citation correction. The initial 32,000-byte request is not enlarged,
+and the existing 128,000-byte transcript guard still applies before each send.
+No request-level `text` schema override is used: that field is incompatible
+with pinned-agent invocation. The inherited historical Plant exchange retains
+its original validation and wire protocol. A rejected outside-window
 selection returns an explicit tool error containing the exact allowed bounds
 and remaining call count, without reading any backend or substituting evidence.
 It consumes one of the same two function-call slots. An assessment still

@@ -372,8 +372,8 @@ same limit for the retained native fixture. The fix is deployed in ready
 revision `ca-swutgt-evidence--0000059` from source `268efc9`; a fresh successful
 live AI assessment remains unverified. After VPN reconnection, a fresh run
 passed native intake and reached model answers, but those answers failed
-citation validation; another attempt selected an outside window. Request-bound
-structured citations and explicit bounded window-rejection recovery are the
+citation validation; another attempt selected an outside window. Bounded
+validation feedback and explicit window-rejection recovery are the
 next correction. Earlier failed runs remain retained.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 

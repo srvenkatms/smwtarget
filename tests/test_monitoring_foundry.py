@@ -115,7 +115,7 @@ def test_sentinel_history_fits_existing_budget_without_losing_any_observation_me
     model._invoke = lambda raw: sent.append(raw) or response
     if with_iq:
         model.iq_reader = SimpleNamespace(utility=UTILITY, workspace=WORKSPACE)
-        model._with_iq = lambda body, tool: model._invoke(encoded(body).encode())
+        model._with_iq = lambda body, tool, *, result_validator: result_validator(model._invoke(encoded(body).encode()))
     assert model.evaluate(joined)["outcome"] == "no-concern"
     assert len(sent[0]) <= 32000 and joined == original
     packet = json.loads(json.loads(sent[0])["input"][0]["content"])
@@ -391,10 +391,7 @@ def test_monitoring_calls_real_unified_reader_and_returns_output_in_same_bounded
     assert sent[0]["parallel_tool_calls"] is False
     assert all(item["store"] is False and "previous_response_id" not in item for item in sent)
     assert all("tools" not in item for item in sent)
-    assert "text" not in sent[0]
-    citation_schema = sent[1]["text"]["format"]["schema"]["properties"]["evidenceIds"]["items"]
-    assert citation_schema == {
-        "type": "string", "enum": [item["id"] for item in joined["evaluation"]["observations"]]}
+    assert all("text" not in item for item in sent)
     output = sent[1]["input"][-1]
     package = json.loads(output["output"])
     assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
@@ -444,6 +441,57 @@ def test_outside_window_returns_explicit_error_and_cannot_bypass_read_or_call_bu
     }
     assert len(reader.evidence.calls) == int(valid_second_read)
     assert len(sent) == 3 and sent[-1]["tool_choice"] == "none"
+
+
+@pytest.mark.parametrize("reference", ["[reading-not-an-admitted-id]", "reading-not-an-admitted-id"])
+@pytest.mark.parametrize("corrected", [True, False])
+def test_invalid_citation_can_only_be_corrected_in_an_unspent_model_turn(reference, corrected):
+    model, joined, reader, _, call, _ = iq_assessment()
+    candidate = {"outcome": "potential-concern", "severity": "medium", "summary": "Fixture human review.",
+                 "evidenceIds": [reference]}
+    rejected = {"status": "completed", "output": [{
+        "type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": json.dumps(candidate)}]}]}
+    accepted = deepcopy(rejected)
+    if corrected:
+        candidate["evidenceIds"] = [joined["evaluation"]["observations"][0]["id"]]
+        accepted["output"][0]["content"][0]["text"] = json.dumps(candidate)
+    responses = [{"status": "completed", "output": [call]}, rejected, accepted]
+    sent = []
+    model._invoke = lambda raw: sent.append(json.loads(raw)) or responses.pop(0)
+    if corrected:
+        assert model.evaluate(joined)["evidenceIds"] == candidate["evidenceIds"]
+    else:
+        with pytest.raises(AssessmentUnavailable, match="validation"):
+            model.evaluate(joined)
+    assert len(sent) == 3 and len(reader.evidence.calls) == 1
+    feedback = json.loads(sent[2]["input"][-1]["content"])
+    assert feedback["status"] == "rejected-not-accepted"
+    assert feedback["allowedEvidenceIds"] == [item["id"] for item in joined["evaluation"]["observations"]]
+    assert sent[2]["tool_choice"] == "none"
+    assert all("text" not in request and "tools" not in request for request in sent)
+
+
+def test_citation_correction_cannot_expand_the_transcript_budget(monkeypatch):
+    import target.monitoring_foundry as module
+    model, joined, reader, _, call, _ = iq_assessment()
+    sent = []
+
+    def invoke(raw):
+        sent.append(raw)
+        if len(sent) == 1:
+            return {"status": "completed", "output": [call]}
+        monkeypatch.setattr(module, "MAX_TRANSCRIPT_BYTES", len(raw) + 10)
+        return {"status": "completed", "output": [{
+            "type": "message", "role": "assistant", "content": [{
+                "type": "output_text", "text": json.dumps({
+                    "outcome": "potential-concern", "severity": "medium",
+                    "summary": "Fixture.", "evidenceIds": ["reading-foreign"]})}]}]}
+
+    model._invoke = invoke
+    with pytest.raises(AssessmentUnavailable, match="transcript"):
+        model.evaluate(joined)
+    assert len(sent) == 2 and len(reader.evidence.calls) == 1
 
 
 def restore_iq_rows(wire):
@@ -643,6 +691,7 @@ def test_partial_iq_source_cannot_be_turned_into_no_concern():
     responses = [{"status": "completed", "output": [call]},
                  {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
                      {"type": "output_text", "text": json.dumps(candidate)}]}]}]
+    responses.append(deepcopy(responses[-1]))
     model._invoke = lambda raw: responses.pop(0)
     with pytest.raises(AssessmentUnavailable, match="validation"):
         model.evaluate(joined)

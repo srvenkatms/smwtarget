@@ -250,28 +250,32 @@ class FoundryAssessor:
         if len(payload) > 32000:
             raise AssessmentUnavailable("Approved IQ snapshot exceeds the model input budget; no truncation fallback")
         iq_tool = MonitoringIQTool(self.iq_reader, joined, request) if self.iq_reader is not None else None
-        response = self._with_iq(body, iq_tool) if iq_tool is not None else self._invoke(payload)
-        try:
-            if response["status"] != "completed":
-                raise ValueError("Agent response was not completed")
-            output = response["output"]
-            if (not isinstance(output, list) or len(output) != 1
-                    or output[0]["type"] != "message" or output[0]["role"] != "assistant"
-                    or len(output[0]["content"]) != 1 or output[0]["content"][0]["type"] != "output_text"):
-                raise ValueError("Only one bounded assistant result is permitted; no tool execution")
-            candidate = json.loads(output[0]["content"][0]["text"],
-                                   parse_constant=invalid_constant, object_pairs_hook=unique_fields)
-            if not isinstance(candidate, dict) or set(candidate) != {"outcome", "severity", "summary", "evidenceIds"}:
-                raise ValueError("Agent result shape differs")
-            if iq_tool is not None and candidate["outcome"] == "no-concern" and iq_tool.partial:
-                raise ValueError("Partial Unified IQ evidence cannot support no-concern")
-            result.update(candidate)
-            return validate_result(result, request, utility, configuration=policy,
-                                   configuration_version=published["version"], workspace=self.workspace)
-        except (ValueError, KeyError, TypeError) as error:
-            raise AssessmentUnavailable("Agent result failed scope, citation or outcome validation") from error
 
-    def _with_iq(self, body, tool):
+        def validated(response):
+            try:
+                if response["status"] != "completed":
+                    raise ValueError("Agent response was not completed")
+                output = response["output"]
+                if (not isinstance(output, list) or len(output) != 1
+                        or output[0]["type"] != "message" or output[0]["role"] != "assistant"
+                        or len(output[0]["content"]) != 1 or output[0]["content"][0]["type"] != "output_text"):
+                    raise ValueError("Only one bounded assistant result is permitted; no tool execution")
+                candidate = json.loads(output[0]["content"][0]["text"],
+                                       parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+                if not isinstance(candidate, dict) or set(candidate) != {"outcome", "severity", "summary", "evidenceIds"}:
+                    raise ValueError("Agent result shape differs")
+                if iq_tool is not None and candidate["outcome"] == "no-concern" and iq_tool.partial:
+                    raise ValueError("Partial Unified IQ evidence cannot support no-concern")
+                result.update(candidate)
+                return validate_result(result, request, utility, configuration=policy,
+                                       configuration_version=published["version"], workspace=self.workspace)
+            except (ValueError, KeyError, TypeError) as error:
+                raise AssessmentUnavailable("Agent result failed scope, citation or outcome validation") from error
+
+        return (self._with_iq(body, iq_tool, result_validator=validated)
+                if iq_tool is not None else validated(self._invoke(payload)))
+
+    def _with_iq(self, body, tool, *, result_validator=None):
         body = deepcopy(body)
         body.update(parallel_tool_calls=False, tool_choice={"type": "function", "name": TOOL_NAME})
         seen = set()
@@ -288,7 +292,28 @@ class FoundryAssessor:
                 if call["type"] != "function_call":
                     if not tool.calls:
                         raise ValueError("Monitoring must read Unified IQ before returning an assessment")
-                    return response
+                    if result_validator is None:
+                        return response
+                    try:
+                        return result_validator(response)
+                    except AssessmentUnavailable:
+                        if turn == MAX_TOOL_CALLS:
+                            raise
+                        body["input"].extend([
+                            {"role": "assistant", "content": call["content"][0]["text"]},
+                            {"role": "user", "content": encoded({
+                                "status": "rejected-not-accepted",
+                                "reason": "The answer failed scope, citation or outcome validation.",
+                                "allowedEvidenceIds": [item["id"] for item in tool.evaluation["observations"]],
+                                "partialIQ": tool.partial,
+                                "instruction": "Return one corrected outcome/severity/summary/evidenceIds JSON object. "
+                                    "Copy citation strings exactly from allowedEvidenceIds, not IQ reading/event IDs "
+                                    "or incident IDs. Do not combine IDs in one string. Preserve the evidence and gaps; "
+                                    "partial IQ cannot support no-concern. Do not invent a healthy result.",
+                            })},
+                        ])
+                        body["tool_choice"] = "none"
+                        continue
                 if (turn == MAX_TOOL_CALLS or call["name"] != TOOL_NAME
                         or call.get("status", "completed") != "completed"
                         or not isinstance(call["call_id"], str)
@@ -299,6 +324,8 @@ class FoundryAssessor:
                 try:
                     result = tool.read(call["arguments"])
                 except IQWindowRejected:
+                    if result_validator is None:
+                        raise
                     result = encoded({
                         "status": "error", "code": "window-outside-admitted-evaluation",
                         "backendReadPerformed": False,
@@ -307,30 +334,14 @@ class FoundryAssessor:
                         "instruction": "No evidence was returned. Copy these exact bounds for a permitted read; "
                                        "do not round timestamps or widen the window.",
                     })
-                else:
-                    body["text"] = {"format": {
-                        "type": "json_schema", "name": "monitoring_bound_result", "strict": True,
-                        "schema": {
-                            "type": "object", "additionalProperties": False,
-                            "properties": {
-                                "outcome": {"type": "string", "enum": [
-                                    "no-concern", "potential-concern", "insufficient-evidence"]},
-                                "severity": {"type": "string", "enum": [
-                                    "none", "low", "medium", "high", "critical"]},
-                                "summary": {"type": "string"},
-                                "evidenceIds": {"type": "array", "items": {
-                                    "type": "string", "enum": [
-                                        item["id"] for item in tool.evaluation["observations"]]}},
-                            },
-                            "required": ["outcome", "severity", "summary", "evidenceIds"],
-                        },
-                    }}
                 body["input"].extend([
                     {"type": "function_call", "name": TOOL_NAME,
                      "call_id": call["call_id"], "arguments": call["arguments"]},
                     {"type": "function_call_output", "call_id": call["call_id"], "output": result},
                 ])
                 body["tool_choice"] = "none" if len(seen) == MAX_TOOL_CALLS else "auto"
+            except AssessmentUnavailable:
+                raise
             except (ValueError, KeyError, TypeError, RuntimeError, AzureError, OSError) as error:
                 raise AssessmentUnavailable("Monitoring IQ tool exchange failed; no substituted evidence") from error
         raise AssessmentUnavailable("Monitoring IQ function-call budget exhausted")
