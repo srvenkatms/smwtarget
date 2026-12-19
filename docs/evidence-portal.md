@@ -416,11 +416,31 @@ After another human reconnect, actual Monitor/Blob/Cosmos private DNS and truste
 TLS succeeded. Installed source hashes, agent version `5`, every prior Sentinel
 task, workflow summaries/notification records, scheduler and reservation counts
 were unchanged before starting a new cohort. The fresh native run
-`3b996085-9521-481c-aaf8-7f4f327c4d5d` is still being observed; a successful
-actual AI assessment is not yet claimed. The observer permits expected workflow
-document revision/hash and new-task/last-evaluation updates rather than treating
-them as mutations of historical tasks. It checks the separate notification
-opt-in, not merely whether an email sender object is configured.
+`3b996085-9521-481c-aaf8-7f4f327c4d5d` independently read back all 67 exact
+labelled synthetic records and submitted six bounded current-telemetry batches.
+It then ended with the configured native-intake observation timeout, with no
+correlated incident recorded; the separate read-only assessment observer also
+timed out without obtaining an actual validated assessment. This is not a new
+model-assessment rejection or proof that the indexed repair succeeded.
+
+Follow-up diagnostics found no connected operator VPN; an explicitly scoped
+Azure CLI VM-inventory read also timed out. The five audit events were ingested
+together at 07:10:54 UTC, with observed times 07:10:27 through 07:10:47 UTC.
+Native scheduling/window correlation needs further read-only investigation;
+neither its cause nor any later cloud outcome is established. The attempted
+query-window diagnostic did not run because its transport preflight timed out.
+Do not attribute the missing incident to the VPN merely because the subsequent
+operator connection was lost: native cloud processing does not depend on it.
+No cohort, task or deployment was replayed, and no detection window, evidence
+validation or budget was weakened.
+
+Acceptance is blocked until human VPN reconnection and inspection of this
+retained journal and actual native/task state before any new submission.
+The observer permits expected workflow document revision/hash and new-task/
+last-evaluation updates rather than treating them as mutations of historical
+tasks. It checks the separate notification opt-in, not merely whether an email
+sender object is configured. Post-run preservation and reservation readback
+remain unverified while the private connection is unavailable.
 
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:

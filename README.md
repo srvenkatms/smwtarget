@@ -386,8 +386,12 @@ agent definition and explicit runtime opt-in. Tested source `9b2ac92` is now
 deployed in ready evidence revision `61` and intake revision `6`, with immutable
 Monitoring agent version `5` and the indexed protocol explicitly pinned.
 Private DNS/TLS and unchanged pre-existing workflow records were verified after
-another human VPN reconnection. Fresh live assessment acceptance remains in
-progress. Earlier failed runs remain retained;
+another human VPN reconnection. The latest labelled synthetic run read back all
+67 submitted records but ended with a native-incident correlation timeout; it
+did not establish a successful Monitoring assessment. The operator VPN
+disconnected again before follow-up private verification. Acceptance is blocked
+until human VPN reconnection and read-only inspection of the retained run,
+not replay or another deployment. Earlier failed runs remain retained;
 successful live AI assessment is not yet confirmed.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
