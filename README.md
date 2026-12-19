@@ -364,9 +364,12 @@ On December 18, explicit event-only activation deployed reviewed configuration
 Monitoring and its downstream email opt-in remain disabled; the Sentinel-owned
 initial notification is separate. Only the configured native HMI detection
 rule is currently connected, not every tenant alert.
-**Latest live acceptance remains blocked:** all synthetic input was ingested,
-but no matching native Sentinel incident was observed within the bounded
-25-minute test. The latest image's successful AI assessment is not yet verified.
+**Latest live acceptance remains blocked:** a subsequent native incident did
+invoke the worker and Monitoring task, but all three assessment attempts
+rejected IQ Reader's response above the separate 64,000-byte tool limit.
+Lossless model-facing row encoding preserves the complete result within the
+same limit for the retained native fixture; deployment and a fresh successful
+live AI assessment remain unverified. Earlier failed runs remain retained.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision

@@ -34,6 +34,52 @@ TOOL = {
 }
 
 
+def _record_table(records):
+    fields = sorted({key for record in records for key in record})
+    shared = {
+        key: deepcopy(records[0][key]) for key in fields
+        if all(key in record for record in records)
+        and len({encoded(record[key]) for record in records}) == 1
+    }
+    fields = [key for key in fields if key not in shared]
+    rows = [[deepcopy(record.get(key)) for key in fields] for record in records]
+    dictionaries = {}
+    for column, key in enumerate(fields):
+        values, indices, positions = [], [], {}
+        for row in rows:
+            signature = encoded(row[column])
+            if signature not in positions:
+                positions[signature] = len(values)
+                values.append(row[column])
+            indices.append(positions[signature])
+        if len(encoded({"values": values, "indices": indices}).encode()) < len(
+                encoded([row[column] for row in rows]).encode()):
+            dictionaries[key] = values
+            for row, index in zip(rows, indices):
+                row[column] = index
+    table = {"fields": fields, "shared": shared, "dictionaries": dictionaries, "rows": rows}
+    missing = [[index, key] for index, record in enumerate(records) for key in fields if key not in record]
+    if missing:
+        table["missing"] = missing
+    return table
+
+
+def _factored_read(result):
+    wire = deepcopy(result)
+    wire["evidence"] = {family: _record_table(records) for family, records in result["evidence"].items()}
+    wire["observations"] = _record_table(result["observations"])
+    wire["modelEncoding"] = {
+        "format": "shared-field-rows-v1",
+        "meaning": "Evidence families and observations are lossless row tables. Each row follows fields; "
+                   "a dictionary field's cell is a zero-based index into dictionaries[field], otherwise "
+                   "it is the original value. Merge shared fields into every row. Then remove only fields "
+                   "listed in missing as [rowIndex, field]. Preserve row order and original IDs. "
+                   "contentSha256 identifies the original package reconstructed after removing modelEncoding, "
+                   "not this encoded representation. All other fields, including knowledge and gaps, are unchanged.",
+    }
+    return wire
+
+
 class MonitoringIQTool:
     def __init__(self, reader, joined, evaluation):
         published = joined["configuration"]
@@ -83,6 +129,8 @@ class MonitoringIQTool:
                     {key: value for key, value in result.items() if key != "contentSha256"})):
             raise ValueError("Unified IQ result differs from the authorized Monitoring binding")
         output = encoded(result)
+        if len(output.encode()) > MAX_TOOL_BYTES:
+            output = encoded(_factored_read(result))
         if len(output.encode()) > MAX_TOOL_BYTES:
             raise ValueError("Monitoring IQ tool output exceeds 64000 bytes; no silent truncation")
         self.partial |= result["status"] != "available" or bool(result["gaps"] or result["sourceErrors"])

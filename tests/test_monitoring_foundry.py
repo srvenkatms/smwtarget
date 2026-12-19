@@ -401,6 +401,125 @@ def test_monitoring_calls_real_unified_reader_and_returns_output_in_same_bounded
     assert store.read(UTILITY) == before
 
 
+def restore_iq_rows(wire):
+    def restore(table):
+        records = [
+            {**deepcopy(table["shared"]), **{
+                key: deepcopy(table["dictionaries"][key][value]
+                              if key in table["dictionaries"] else value)
+                for key, value in zip(table["fields"], row, strict=True)}}
+            for row in table["rows"]
+        ]
+        for index, key in table.get("missing", []):
+            del records[index][key]
+        return records
+
+    result = deepcopy(wire)
+    del result["modelEncoding"]
+    result["observations"] = restore(wire["observations"])
+    result["evidence"] = {family: restore(table) for family, table in wire["evidence"].items()}
+    return result
+
+
+def test_full_sentinel_iq_history_and_procedure_reach_model_with_existing_byte_limits():
+    from datetime import timedelta
+    from target.evidence import normalize
+    from target.utility_config import configuration_digest, encoded
+    from test_evidence import process_row
+    from test_iq_read import setup_reader
+    from test_monitoring_context import NOW
+    from test_sentinel_monitoring import reference
+    from test_utility_configuration import ACTOR, APPROVER
+
+    reader, store, policy, control, _ = setup_reader()
+    policy["assets"][0]["limits"].append(
+        {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.2, "maximum": 4})
+    policy["assets"].append({
+        "id": "pump-01", "label": "Pump", "type": "Pump",
+        "limits": [{"tag": "PumpState", "unit": "boolean", "minimum": 0, "maximum": 1}],
+    })
+    policy["playbooks"] = [{"documentId": "tank-procedure", "version": "1.0.0"}]
+    reader.context.knowledge = SimpleNamespace(read=lambda *_: {
+        "utilityId": UTILITY, "documentId": "tank-procedure", "version": "1.0.0",
+        "approvalVerified": True, "content": "Reviewed fixture procedure. " * 330,
+        "contentSha256": "a" * 64,
+    })
+    store.change(UTILITY, ACTOR, "save", 3, policy)
+    store.change(UTILITY, APPROVER, "approve", 4)
+    store.change(UTILITY, ACTOR, "publish", 5)
+    control["rows"] = [process_row(NOW - timedelta(seconds=index * 30), NOW) for index in range(31)]
+    reader.evidence.records["process"] = [normalize(row, WORKSPACE, NOW) for row in control["rows"]]
+    reader.evidence.records["health"] = [
+        reader.evidence.record("hmi-health", "hmi", NOW - timedelta(seconds=index * 30),
+                               {"auditCursor": 5}) for index in range(31)]
+    reader.evidence.records["audit"] = [
+        reader.evidence.record("hmi-audit", "hmi", NOW - timedelta(seconds=index * 5), {
+            **reader.evidence.records["audit"][0]["payload"],
+            "path": "/login", "method": "POST", "result": 401, "source": "synthetic-test-fixture",
+        }) for index in range(5)]
+    joined = reader.context.read(UTILITY, 2)
+    ref = reference()
+    ref.update(configurationVersion=2, configurationSha256=configuration_digest(policy))
+    joined["sentinelEvidence"] = {
+        "reference": ref, "nativeFindings": {"incident": {"description": "n" * 2900}},
+        "limitations": ["Current process observations cannot dismiss a native security incident."],
+    }
+    original, packages = deepcopy(joined), []
+    read = reader.read
+    def capture(*args):
+        package = read(*args)
+        packages.append(deepcopy(package))
+        return package
+    reader.read = capture
+    arguments = encoded({
+        "sourceFamilies": ["process", "audit", "health"],
+        "windowStart": joined["evaluation"]["windowStart"], "windowEnd": joined["evaluation"]["windowEnd"],
+    })
+    candidate = {"outcome": "potential-concern", "severity": "medium", "summary": "Fixture needs human review.",
+                 "evidenceIds": [joined["evaluation"]["observations"][0]["id"]]}
+    responses = [
+        {"status": "completed", "output": [{
+            "type": "function_call", "name": "utility_iq_read", "call_id": "call_full_history",
+            "arguments": arguments, "status": "completed"}]},
+        {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": encoded(candidate)}]}]},
+    ]
+    model = FoundryAssessor(ENDPOINT, None, agent_version="4", workspace=WORKSPACE, iq_reader=reader)
+    sent = []
+    model._invoke = lambda raw: sent.append(raw) or responses.pop(0)
+    assert model.evaluate(joined)["outcome"] == "potential-concern"
+    assert len(sent) == 2 and len(sent[0]) <= 32_000 and len(sent[1]) <= 128_000
+    output = json.loads(sent[1])["input"][-1]["output"]
+    wire = json.loads(output)
+    package = packages[0]
+    assert len(encoded(package).encode()) > 64_000 >= len(output.encode())
+    assert len(package["observations"]) == 93
+    assert {family: len(rows) for family, rows in package["evidence"].items()} == {
+        "process": 31, "health": 31, "audit": 5}
+    assert len(encoded(package["knowledge"]).encode()) >= 9000
+    restored = restore_iq_rows(wire)
+    assert restored == package and joined == original
+    assert restored["contentSha256"] == configuration_digest(
+        {key: value for key, value in restored.items() if key != "contentSha256"})
+
+
+def test_iq_row_encoding_preserves_empty_sources_missing_fields_nulls_and_numeric_types():
+    from target.monitoring_iq import _factored_read
+
+    original = {
+        "evidence": {"sentinel": [], "process": [
+            {"id": "one", "value": True, "optional": None},
+            {"id": "two", "value": 1},
+            {"id": "three", "value": 1.0, "optional": False},
+        ]},
+        "observations": [], "gaps": [{"code": "partial"}], "sourceErrors": ["sentinel-unavailable"],
+    }
+    restored = restore_iq_rows(_factored_read(original))
+    assert restored == original
+    assert [type(row["value"]) for row in restored["evidence"]["process"]] == [bool, int, float]
+    assert "optional" not in restored["evidence"]["process"][1]
+
+
 @pytest.mark.parametrize("damage", ["utility", "version", "assets", "endpoint", "extra", "window", "duplicates", "malformed"])
 def test_iq_tool_rejects_model_scope_expansion_before_reading_any_backend(damage):
     _, joined, reader, _, call, tool = iq_assessment()

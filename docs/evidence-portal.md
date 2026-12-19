@@ -211,7 +211,7 @@ lossless encoding to row tables and shared provenance, and adds a full-size
 reviewed-procedure regression. Neither the procedure nor any observation is
 removed, and the original byte budgets remain unchanged.
 
-**Latest live acceptance is blocked, not passed:** run
+**Earlier native-detection timeout, not a passed acceptance:** run
 `a1a4cea7-14ae-4447-bc15-f34ec3125784` on source `85eb4d5` ingested all 67
 original records and separately supplied bounded fresh synthetic telemetry,
 but timed out after the 25-minute native-intake deadline. No matching native
@@ -242,7 +242,7 @@ guarded entry point for recreation.
 The production query was not widened, no incident was fabricated, and no
 original event, task or notification was replayed.
 
-Final readback verified that previous Sentinel tasks, ordinary task IDs/statuses
+Readback after that timeout verified that previous Sentinel tasks, ordinary task IDs/statuses
 and the periodic evidence checkpoint were unchanged. Assessment reservations
 remained six for December 18, including the two earlier budget-failed tasks;
 this is not an HTTP model-call counter. The supplemental feed has stopped.
@@ -253,6 +253,39 @@ latest image is **not yet verified**. Source `85eb4d5` passed 2,738 local tests
 [exact-source validation workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50348393429),
 including Bicep, UI and actual OpenPLC checks; those passes do not replace the
 blocked native acceptance.
+
+**Subsequent native handoff and confirmed assessment failure:** run
+`5125ee3b-b12d-4f44-8614-a5cceac0af51` independently produced native incident
+`99ac4cef-38d8-4635-af09-0f97801253a2` and Monitoring task
+`ba589227-32fb-55c2-b5b5-19d430307aae`. The local test runner failed when
+its VPN/private DNS connection was lost, so that runner remains failed.
+Independent cloud records nevertheless prove incident-to-worker-to-task delivery.
+All three assessment attempts then failed after IQ Reader returned its result:
+the canonical result exceeded Monitoring's separate 64,000-byte tool-output
+limit and was rejected before being returned to the model. This is distinct
+from the earlier pre-HTTP initial-input failure. The task expired; its history,
+three reservations and original notification are not reset or replayed.
+December 18 assessment reservations increased to nine, not nine proven model
+HTTP calls. Human reconnection restored private DNS/TLS; the reason for the
+original VPN disconnection is not established. Newly enabled Sentinel health
+diagnostics subsequently returned execution records, but do not reconstruct
+the earlier missing detection.
+
+The application now validates the original IQ binding/hash before attempting
+lossless model-facing `shared-field-rows-v1` encoding of oversized tool results.
+Evidence and observation tables retain every original field, value, ID and row
+order; shared fields and optional per-column dictionaries remove repetition.
+Missing fields remain distinguishable from explicit nulls. The representation
+explains its joins and that `contentSha256` identifies the reconstructed
+canonical IQ package, not the wire representation. Knowledge, reviewed context,
+coverage, gaps, source errors and limitations are unchanged. Ordinary smaller
+results keep the original format. The 64,000-byte tool limit, 128,000-byte
+transcript limit and two-call budget remain enforced; results still exceeding
+the limit fail explicitly rather than being truncated or sampled.
+A retained native 98,901-byte IQ result encodes to 54,608 bytes, and the focused
+regression exercises the full real-reader/tool exchange with 67 raw records,
+93 mapped observations and a full-size procedure. These are offline checks:
+deployment and a fresh successful live AI assessment remain unverified.
 
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
