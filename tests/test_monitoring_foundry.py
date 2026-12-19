@@ -60,7 +60,8 @@ def test_sentinel_trigger_is_guaranteed_in_model_input_not_left_to_optional_iq_s
 
 
 @pytest.mark.parametrize("with_iq", [False, True])
-def test_sentinel_history_fits_existing_budget_without_losing_any_observation_metadata(with_iq):
+@pytest.mark.parametrize("citation_encoding", ["original-id", "observation-index-v1"])
+def test_sentinel_history_fits_existing_budget_without_losing_any_observation_metadata(with_iq, citation_encoding):
     from datetime import datetime, timedelta
     import hashlib
     import uuid
@@ -68,6 +69,7 @@ def test_sentinel_history_fits_existing_budget_without_losing_any_observation_me
     from test_sentinel_monitoring import reference
 
     model, joined, _, response = assessment()
+    model.citation_encoding = citation_encoding
     policy = joined["configuration"]["configuration"]
     policy["assets"][0]["limits"].append(
         {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.5, "maximum": 2})
@@ -109,14 +111,17 @@ def test_sentinel_history_fits_existing_budget_without_losing_any_observation_me
                             "document": {"content": "p" * 9000}}]
     original = deepcopy(joined)
     candidate = {"outcome": "no-concern", "severity": "none", "summary": "No configured process-limit exceedance.",
-                 "evidenceIds": [item["id"] for item in observations[:3]]}
+                 "evidenceIds": ([f"r{index}" for index in range(3)] if citation_encoding == "observation-index-v1"
+                                 else [item["id"] for item in observations[:3]])}
     response["output"][0]["content"][0]["text"] = json.dumps(candidate)
     sent = []
     model._invoke = lambda raw: sent.append(raw) or response
     if with_iq:
         model.iq_reader = SimpleNamespace(utility=UTILITY, workspace=WORKSPACE)
         model._with_iq = lambda body, tool, *, result_validator: result_validator(model._invoke(encoded(body).encode()))
-    assert model.evaluate(joined)["outcome"] == "no-concern"
+    result = model.evaluate(joined)
+    assert result["outcome"] == "no-concern"
+    assert result["evidenceIds"] == [item["id"] for item in observations[:3]]
     assert len(sent[0]) <= 32000 and joined == original
     packet = json.loads(json.loads(sent[0])["input"][0]["content"])
     wire = packet["evaluation"]
@@ -154,6 +159,20 @@ def test_oversized_sentinel_text_still_fails_without_truncation_or_budget_increa
     joined["sentinelEvidence"] = {"reference": ref, "nativeFindings": {"description": "x" * 32000}}
     model._invoke = lambda raw: pytest.fail("Oversized native evidence must not reach Foundry")
     with pytest.raises(AssessmentUnavailable, match="budget"):
+        model.evaluate(joined)
+
+
+@pytest.mark.parametrize("references", [
+    ["r1"], ["r-1"], ["r00"], ["r0,r1"], ["reading-foreign"], ["r0", "r0"],
+    [True], [0], [["r0"]], "r0",
+])
+def test_indexed_citations_reject_unknown_noncanonical_and_duplicate_references(references):
+    model, joined, candidate, response = assessment()
+    model.citation_encoding = "observation-index-v1"
+    candidate["evidenceIds"] = references
+    response["output"][0]["content"][0]["text"] = json.dumps(candidate)
+    model._invoke = lambda raw: response
+    with pytest.raises(AssessmentUnavailable, match="validation"):
         model.evaluate(joined)
 
 
@@ -514,7 +533,8 @@ def restore_iq_rows(wire):
     return result
 
 
-def test_full_sentinel_iq_history_and_procedure_reach_model_with_existing_byte_limits():
+@pytest.mark.parametrize("citation_encoding", ["original-id", "observation-index-v1"])
+def test_full_sentinel_iq_history_and_procedure_reach_model_with_existing_byte_limits(citation_encoding):
     from datetime import timedelta
     from target.evidence import normalize
     from target.utility_config import configuration_digest, encoded
@@ -569,7 +589,8 @@ def test_full_sentinel_iq_history_and_procedure_reach_model_with_existing_byte_l
         "windowStart": joined["evaluation"]["windowStart"], "windowEnd": joined["evaluation"]["windowEnd"],
     })
     candidate = {"outcome": "potential-concern", "severity": "medium", "summary": "Fixture needs human review.",
-                 "evidenceIds": [joined["evaluation"]["observations"][0]["id"]]}
+                 "evidenceIds": (["r0"] if citation_encoding == "observation-index-v1"
+                                 else [joined["evaluation"]["observations"][0]["id"]])}
     responses = [
         {"status": "completed", "output": [{
             "type": "function_call", "name": "utility_iq_read", "call_id": "call_full_history",
@@ -577,10 +598,13 @@ def test_full_sentinel_iq_history_and_procedure_reach_model_with_existing_byte_l
         {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
             {"type": "output_text", "text": encoded(candidate)}]}]},
     ]
-    model = FoundryAssessor(ENDPOINT, None, agent_version="4", workspace=WORKSPACE, iq_reader=reader)
+    model = FoundryAssessor(ENDPOINT, None, agent_version="4", workspace=WORKSPACE, iq_reader=reader,
+                           citation_encoding=citation_encoding)
     sent = []
     model._invoke = lambda raw: sent.append(raw) or responses.pop(0)
-    assert model.evaluate(joined)["outcome"] == "potential-concern"
+    result = model.evaluate(joined)
+    assert result["outcome"] == "potential-concern"
+    assert result["evidenceIds"] == [joined["evaluation"]["observations"][0]["id"]]
     assert len(sent) == 2 and len(sent[0]) <= 32_000 and len(sent[1]) <= 128_000
     output = json.loads(sent[1])["input"][-1]["output"]
     wire = json.loads(output)
@@ -594,6 +618,33 @@ def test_full_sentinel_iq_history_and_procedure_reach_model_with_existing_byte_l
     assert restored == package and joined == original
     assert restored["contentSha256"] == configuration_digest(
         {key: value for key, value in restored.items() if key != "contentSha256"})
+
+
+def test_indexed_deployment_smoke_uses_the_pinned_schema_without_request_overrides(monkeypatch):
+    import io
+    import foundry_reconcile
+
+    requests = []
+    def invoke(request, timeout):
+        body = json.loads(request.data)
+        requests.append(body)
+        packet = json.loads(body["input"][0]["content"])
+        assert packet["citationEncoding"]["source"] == "evaluation.observations"
+        assert body["tool_choice"] == "none" and "text" not in body and "tools" not in body
+        rows = packet["evaluation"]["observations"]
+        outcome = ("insufficient-evidence" if not rows else
+                   "potential-concern" if rows[0]["value"] == 98 else "no-concern")
+        candidate = {"outcome": outcome, "severity": "medium" if outcome == "potential-concern" else "none",
+                     "summary": "Synthetic fixture only.", "evidenceIds": ["r0"] if rows else []}
+        return io.BytesIO(json.dumps({
+            "id": f"fixture-{len(requests)}", "status": "completed", "output": [{
+                "type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": json.dumps(candidate)}]}]}).encode())
+    monkeypatch.setattr(foundry_reconcile, "urlopen", invoke)
+    result = foundry_reconcile.smoke(ENDPOINT, "5", "fixture", citation_encoding="observation-index-v1")
+    assert len(requests) == 3 and result["liveUtilityAcceptance"] is False
+    assert [item["outcome"] for item in result["results"]] == [
+        "potential-concern", "no-concern", "insufficient-evidence"]
 
 
 def test_iq_row_encoding_preserves_empty_sources_missing_fields_nulls_and_numeric_types():

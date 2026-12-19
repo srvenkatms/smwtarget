@@ -32,7 +32,7 @@ class MonitoringRuntime:
     def __init__(self, configuration, cosmos_endpoint, credential, context, *, iq_reader=None, clock=None):
         expected = {"enabled", "configurationVersion", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
-        optional = {"pollSeconds", "notificationsEnabled", "sentinelStorageAccount", "scheduledEnabled"}
+        optional = {"pollSeconds", "notificationsEnabled", "sentinelStorageAccount", "scheduledEnabled", "citationEncoding"}
         if (not isinstance(configuration, dict) or set(configuration) - optional != expected
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["configurationVersion"]) is not int
@@ -45,6 +45,7 @@ class MonitoringRuntime:
                 or not 5 <= configuration.get("pollSeconds", 15) <= 60
                 or type(configuration.get("notificationsEnabled", False)) is not bool
                 or type(configuration.get("scheduledEnabled", True)) is not bool
+                or configuration.get("citationEncoding", "original-id") not in ("original-id", "observation-index-v1")
                 or not configuration.get("scheduledEnabled", True) and not configuration.get("sentinelStorageAccount")
                 or configuration.get("notificationsEnabled", False) and not configuration["enabled"]
                 or context is None):
@@ -68,7 +69,8 @@ class MonitoringRuntime:
         if configuration["agentVersion"]:
             assessor = FoundryAssessor(configuration["agentEndpoint"], credential,
                                         agent_version=configuration["agentVersion"], workspace=context.workspace,
-                                        iq_reader=iq_reader)
+                                        iq_reader=iq_reader,
+                                        citation_encoding=configuration.get("citationEncoding", "original-id"))
             self.assessor = assessor
             if self.configuration_version:
                 self.workflow = MonitoringWorkflow(

@@ -49,6 +49,13 @@ def test_unselected_or_paused_runtime_never_starts_from_a_signals_read(monkeypat
         instance.tick_once()
 
 
+def test_indexed_citation_mode_is_explicit_and_does_not_activate_a_paused_runtime(monkeypatch):
+    instance, _, _, calls = runtime(monkeypatch, citationEncoding="observation-index-v1")
+    assert instance.assessor.citation_encoding == "observation-index-v1"
+    instance.start()
+    assert instance.thread is None and not calls
+
+
 def test_paused_sentinel_handoff_never_connects_or_activates_from_a_reader(monkeypatch):
     import socket
 
@@ -163,6 +170,7 @@ def test_worker_start_and_stop_are_explicit_and_reader_never_ticks(monkeypatch):
     {"pollSeconds": True}, {"pollSeconds": 4}, {"pollSeconds": 61},
     {"notificationsEnabled": True}, {"notificationsEnabled": "false"},
     {"unknownWorkerFlag": False},
+    {"citationEncoding": True}, {"citationEncoding": "unrecognized"},
     {"scheduledEnabled": "false"}, {"scheduledEnabled": False},
     {"sentinelStorageAccount": "foreign"}, {"sentinelStorageAccount": ""},
 ])

@@ -779,3 +779,27 @@ def test_monitoring_signal_validation_rejects_wrong_scope_and_false_healthy_inte
     with pytest.raises((AssessmentUnavailable, SourceUnavailable, ValueError)):
         model.evaluate_signal(finding, joined)
     assert len(calls) == (1 if damage in ("healthy", "foreign-citation") else 0)
+
+
+@pytest.mark.parametrize("reference", ["r0", "r00", "r999"])
+def test_indexed_security_signal_cites_only_its_original_admitted_records(reference):
+    impact, _, review, _ = setup()
+    candidate = {"outcome": "potential-concern", "severity": "medium",
+                 "summary": "Repeated local failures require human review.", "evidenceIds": [reference]}
+    model, calls = monitoring_signal(impact, candidate)
+    model.citation_encoding = "observation-index-v1"
+    admit(impact)
+    case = impact.failed_signins.status()["cases"][0]
+    finding = case["sourceFinding"]
+    joined = review.context.read_signal_context(UTILITY, case["configurationVersion"])
+    if reference == "r0":
+        result = model.evaluate_signal(finding, joined)
+        assert result["evidenceIds"] == [finding["records"][0]["eventId"]]
+    else:
+        with pytest.raises(AssessmentUnavailable, match="signal result"):
+            model.evaluate_signal(finding, joined)
+    assert len(calls) == 1
+    packet = json.loads(calls[0]["input"][0]["content"])
+    assert packet["sourceFinding"] == finding
+    assert packet["citationEncoding"]["source"] == "sourceFinding.records"
+    assert calls[0]["tool_choice"] == "none"

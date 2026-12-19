@@ -110,6 +110,39 @@ def test_image_rollout_snapshot_preserves_native_defaults_without_mutating_curre
         portal.generation_rollout_properties(before)
 
 
+@pytest.mark.parametrize("damage", [None, "hash", "name", "version"])
+def test_indexed_agent_rollout_changes_only_the_hash_bound_pin_and_protocol(damage):
+    import hashlib
+
+    manifest = json.loads((lifecycle.ROOT / "config" / "monitoring-agent.json").read_text())
+    receipt = {"name": manifest["name"], "version": "5", "definitionSha256": hashlib.sha256(
+        json.dumps(manifest["definition"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
+    runtime = {"enabled": False, "agentVersion": "4", "scheduledEnabled": False,
+               "notificationsEnabled": False, "configurationVersion": 3}
+    before = {"properties": {
+        "environmentId": "owned", "workloadProfileName": "Consumption", "configuration": {"secrets": []},
+        "template": {"scale": {"minReplicas": 1}, "containers": [{
+            "image": "unchanged-tested-image", "env": [
+                {"name": "EVIDENCE_MONITORING_RUNTIME", "value": json.dumps(runtime)},
+                {"name": "EVIDENCE_MONITORING_FOLLOWUP", "value": "unchanged"},
+            ]}]},
+    }}
+    original = deepcopy(before)
+    if damage:
+        receipt[{"hash": "definitionSha256", "name": "name", "version": "version"}[damage]] = "foreign"
+        with pytest.raises(ValueError, match="exact reconciled"):
+            portal.monitoring_agent_properties(before, receipt)
+    else:
+        snapshot, paths = portal.monitoring_agent_properties(before, receipt)
+        expected = deepcopy(before["properties"])
+        expected["template"]["containers"][0]["env"][0]["value"] = json.dumps({
+            **runtime, "agentVersion": "5", "citationEncoding": "observation-index-v1"},
+            separators=(",", ":"))
+        assert snapshot == expected
+        assert paths == {"properties.template.containers.0.env.0.value"}
+    assert before == original
+
+
 @pytest.mark.parametrize("outcome", ["ready", "delayed", "drift", "failed", "timeout"])
 def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, monkeypatch, outcome):
     import replacement_lifecycle as recovery

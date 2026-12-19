@@ -367,6 +367,40 @@ approved VPN, followed by verified private DNS/TLS and a new bounded cohort,
 is still required for live acceptance. The earlier expired task, reservations
 and notification remain historical and must not be replayed.
 
+After human reconnection and successful private DNS/trusted-TLS verification,
+run `3dc12567-205b-4d1b-8d9b-eef8df2bb4a9` passed all five native intake
+stages for incident `88b1104b-a0cc-4ce6-bba5-394489ff1610`. All 67 original
+records, native alert, playbook/private dispatch, IQ packet and case index were
+verified; the separate current telemetry feed stopped normally. However, task
+`960e38e1-c240-518e-a975-89657a18e743` expired after three attempts. Direct
+revision-60 logs show two final candidates rejected for non-admitted citations,
+followed by HTTP 429 `rate_limit_exceeded`. No successful AI assessment exists
+for this run. December 19 reservations increased from three to six; old tasks,
+cases, notifications and the periodic scheduler checkpoint were independently
+verified unchanged. The overall workflow document revision/hash and its
+new-task summary did change as expected; those are not immutable across a new
+task. A read-only observer initially asserted those aggregate fields too
+strictly; independent record-level inspection established the actual failure.
+
+The next correction changes **only model-facing citation representation**.
+The full original IDs, observations, ordering, values, provenance and IQ
+digests remain in the input and retained evidence. With explicit runtime
+`citationEncoding: observation-index-v1`, the matching immutable Monitoring
+definition returns short `r0`, `r1`, etc. references into the exact admitted
+source rows. The application maps only those canonical in-range references
+back to the original IDs before running the unchanged membership, duplicate,
+freshness, coverage and outcome validator. Unknown, malformed, raw-ID,
+out-of-range and duplicate references fail closed. Ordinary observations and
+security-signal records have separate explicit source paths; IQ reading IDs
+and native incident IDs never acquire citation authority through this map.
+No provider request-level schema override, evidence truncation, query-window
+widening, model-capacity increase or larger byte/call/daily budget is used.
+The default remains the legacy original-ID protocol for existing pinned agents
+and historical adapters. Activation requires both a reconciled definition-hash
+receipt and its explicit immutable version/protocol pin through the guarded
+Bicep rollout, without changing worker activation or notification gates.
+Live acceptance of this indexed protocol is still pending.
+
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 

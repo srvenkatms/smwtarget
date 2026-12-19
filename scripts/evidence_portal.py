@@ -122,10 +122,39 @@ def sentinel_monitoring_properties(before, settings, *, enabled):
     }
 
 
-def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False):
+def monitoring_agent_properties(before, receipt):
+    import hashlib
+
+    manifest = json.loads((lifecycle.ROOT / "config" / "monitoring-agent.json").read_text(encoding="utf-8"))
+    digest = hashlib.sha256(json.dumps(
+        manifest["definition"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if (not isinstance(receipt, dict) or receipt.get("name") != manifest["name"]
+            or receipt.get("definitionSha256") != digest
+            or not isinstance(receipt.get("version"), str)
+            or not re.fullmatch(r"[1-9][0-9]{0,8}", receipt["version"])
+            or manifest.get("citationEncoding") != "observation-index-v1"):
+        raise ValueError("The exact reconciled Monitoring definition and immutable version receipt are required")
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    matches = [index for index, item in enumerate(entries) if item["name"] == "EVIDENCE_MONITORING_RUNTIME"]
+    if len(matches) != 1:
+        raise ValueError("One existing Monitoring runtime is required")
+    index = matches[0]
+    current = json.loads(entries[index]["value"])
+    if not isinstance(current, dict) or not current.get("agentVersion"):
+        raise ValueError("An existing pinned Monitoring runtime is required")
+    configured = {**current, "agentVersion": receipt["version"], "citationEncoding": manifest["citationEncoding"]}
+    entries[index]["value"] = json.dumps(configured, separators=(",", ":"), allow_nan=False)
+    return snapshot, {f"properties.template.containers.0.env.{index}.value"}
+
+
+def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False,
+                               monitoring_agent=None):
     """Update only the existing app; preserve its identities, private ingress and grants."""
     import replacement_lifecycle as recovery
     import replacement_pair as pair
+    if sentinel_settings is not None and monitoring_agent is not None:
+        raise ValueError("Agent protocol changes and Sentinel activation require separate reviewed rollouts")
     active = session.read(lifecycle.replacement_binding_path())
     plan_path = session.safe_path(active["planPath"])
     if not plan_path.is_relative_to(lifecycle.ROOT / ".local"):
@@ -203,6 +232,13 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
         snapshot, paths = sentinel_monitoring_properties(before, sentinel_settings, enabled=enable_sentinel)
         values["retainedAppProperties"] = snapshot
         allowed_paths.update(paths)
+    if monitoring_agent is not None:
+        snapshot, paths = monitoring_agent_properties(before, monitoring_agent)
+        values["retainedAppProperties"] = snapshot
+        values["monitoringRuntime"] = json.loads(next(
+            item["value"] for item in snapshot["template"]["containers"][0]["env"]
+            if item["name"] == "EVIDENCE_MONITORING_RUNTIME"))
+        allowed_paths.update(paths)
     directory.mkdir(parents=True, exist_ok=False)
     recovery.record(directory, "portal-before", before)
     parameter_path = recovery.parameters(directory, "rollout", values)
@@ -233,7 +269,8 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
         raise RuntimeError("Portal rollout did not succeed")
     return verify_generation_rollout(
         azure, directory, before, publication,
-        expected_template=values["retainedAppProperties"]["template"] if sentinel_settings is not None else None)
+        expected_template=(values["retainedAppProperties"]["template"]
+                           if sentinel_settings is not None or monitoring_agent is not None else None))
 
 
 def verify_generation_rollout(azure, directory, before, publication, *, timeout=300, expected_template=None):

@@ -106,20 +106,42 @@ def _factored_evaluation(request):
 
 
 class FoundryAssessor:
-    def __init__(self, endpoint, credential, *, agent_version, workspace, iq_reader=None):
+    def __init__(self, endpoint, credential, *, agent_version, workspace, iq_reader=None,
+                 citation_encoding="original-id"):
         parsed = urlsplit(endpoint)
         if (parsed.scheme != "https" or not parsed.hostname
                 or not re.fullmatch(r"ai-swutgt-[a-z0-9-]+\.services\.ai\.azure\.com", parsed.hostname)
                 or parsed.path != "/api/projects/target-monitoring"
                 or parsed.port not in (None, 443) or parsed.username or parsed.password
                 or parsed.query or parsed.fragment
-                or not isinstance(agent_version, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", agent_version)):
+                or not isinstance(agent_version, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", agent_version)
+                or citation_encoding not in ("original-id", "observation-index-v1")):
             raise ValueError("An exact owned Foundry project and immutable agent version are required")
         self.host, self.path, self.credential = parsed.hostname, parsed.path, credential
         self.agent_version, self.workspace = agent_version, workspace
+        self.citation_encoding = citation_encoding
         if iq_reader is not None and (iq_reader.utility != UTILITY or iq_reader.workspace != workspace):
             raise ValueError("Monitoring's Unified IQ reader must match its assigned utility/workspace")
         self.iq_reader = iq_reader
+
+    def _citation_metadata(self, ids, source):
+        if self.citation_encoding == "original-id":
+            return {}
+        return {"citationEncoding": {
+            "format": self.citation_encoding, "source": source, "count": len(ids),
+            "meaning": "evidenceIds contains r0 for the first source row, r1 for the second, etc. "
+                       "Rows retain their original order. Never return raw or IQ IDs.",
+        }}
+
+    def _original_citations(self, candidate, ids):
+        if self.citation_encoding == "original-id":
+            return candidate
+        allowed = {f"r{index}": reference for index, reference in enumerate(ids)}
+        if (not isinstance(candidate, dict) or not isinstance(candidate.get("evidenceIds"), list)
+                or any(not isinstance(reference, str) or reference not in allowed
+                       for reference in candidate["evidenceIds"])):
+            raise ValueError("Indexed citations must reference only admitted source rows")
+        return {**candidate, "evidenceIds": [allowed[reference] for reference in candidate["evidenceIds"]]}
 
     def prepare_signal(self, finding, joined):
         """Interpret admitted login evidence, never substitute for plant assessment."""
@@ -160,6 +182,8 @@ class FoundryAssessor:
         packet = {"kind": "security-signal", "sourceFinding": finding, "configuration": policy,
                   "context": joined["context"], "utilityIQ": iq,
                   "assessmentScope": "Local failed-login concern only; plant impact is assessed separately."}
+        packet.update(self._citation_metadata([record["eventId"] for record in finding["records"]],
+                                             "sourceFinding.records"))
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}], "store": False,
@@ -180,6 +204,7 @@ class FoundryAssessor:
                 raise ValueError("Only a literal signal assessment without tools is admitted")
             candidate = json.loads(output["content"][0]["text"], parse_constant=invalid_constant,
                                    object_pairs_hook=unique_fields)
+            candidate = self._original_citations(candidate, [record["eventId"] for record in finding["records"]])
             ids = {record["eventId"] for record in finding["records"]}
             if (not isinstance(candidate, dict)
                     or set(candidate) != {"outcome", "severity", "summary", "evidenceIds"}
@@ -218,6 +243,8 @@ class FoundryAssessor:
                                    configuration_version=published["version"], workspace=self.workspace)
         packet = {"configuration": policy, "evaluation": request,
                   "relationships": joined["context"]["relationships"], "knowledge": joined["knowledge"]}
+        packet.update(self._citation_metadata([item["id"] for item in request["observations"]],
+                                             "evaluation.observations"))
         if "sentinelEvidence" in joined:
             from .sentinel_monitoring import checked_reference
 
@@ -264,6 +291,7 @@ class FoundryAssessor:
                                        parse_constant=invalid_constant, object_pairs_hook=unique_fields)
                 if not isinstance(candidate, dict) or set(candidate) != {"outcome", "severity", "summary", "evidenceIds"}:
                     raise ValueError("Agent result shape differs")
+                candidate = self._original_citations(candidate, [item["id"] for item in request["observations"]])
                 if iq_tool is not None and candidate["outcome"] == "no-concern" and iq_tool.partial:
                     raise ValueError("Partial Unified IQ evidence cannot support no-concern")
                 result.update(candidate)
@@ -304,7 +332,9 @@ class FoundryAssessor:
                             {"role": "user", "content": encoded({
                                 "status": "rejected-not-accepted",
                                 "reason": "The answer failed scope, citation or outcome validation.",
-                                "allowedEvidenceIds": [item["id"] for item in tool.evaluation["observations"]],
+                                "allowedEvidenceIds": [
+                                    f"r{index}" if self.citation_encoding == "observation-index-v1" else item["id"]
+                                    for index, item in enumerate(tool.evaluation["observations"])],
                                 "partialIQ": tool.partial,
                                 "instruction": "Return one corrected outcome/severity/summary/evidenceIds JSON object. "
                                     "Copy citation strings exactly from allowedEvidenceIds, not IQ reading/event IDs "

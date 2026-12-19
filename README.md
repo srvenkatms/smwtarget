@@ -377,8 +377,13 @@ validation feedback and explicit window-rejection recovery are now deployed in
 ready evidence revision `60` and intake revision `5`, using tested source
 `2f7224c`. Fresh native acceptance stopped before generating/uploading any
 records because the operator VPN was disconnected and private DNS unavailable.
-Earlier failed runs remain retained; successful live AI assessment is not yet
-confirmed.
+After human VPN reconnection, another fresh run passed all native intake stages,
+but Monitoring still rejected foreign citations and its last attempt hit a
+model rate limit. A wire-only indexed citation protocol now maps short `rN`
+references strictly to original admitted evidence, with a matching immutable
+agent definition and explicit runtime opt-in. That protocol still needs its
+tested rollout and fresh live acceptance. Earlier failed runs remain retained;
+successful live AI assessment is not yet confirmed.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision

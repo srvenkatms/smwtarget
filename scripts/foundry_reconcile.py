@@ -61,8 +61,10 @@ def reconcile(endpoint, manifest, token, *, request=None):
     return {"name": name, "version": created["version"], "definitionSha256": digest, "changed": True}
 
 
-def smoke(endpoint, version, token):
+def smoke(endpoint, version, token, *, citation_encoding="original-id"):
     """Three synthetic deployment checks; no utility reads, cases or notifications."""
+    if citation_encoding not in ("original-id", "observation-index-v1"):
+        raise ValueError("An explicit supported citation encoding is required")
     now = datetime.now(timezone.utc)
     receipts = []
     for label, value, outcome in (("concern", 98, "potential-concern"),
@@ -85,6 +87,12 @@ def smoke(endpoint, version, token):
                     "observedAt": (now - timedelta(seconds=10)).isoformat()}]},
             "relationships": [], "knowledge": [],
         }
+        if citation_encoding == "observation-index-v1":
+            packet["citationEncoding"] = {
+                "format": citation_encoding, "source": "evaluation.observations",
+                "count": len(packet["evaluation"]["observations"]),
+                "meaning": "evidenceIds contains r0 for the first source row, r1 for the second, etc.",
+            }
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": version},
                 "input": [{"role": "user", "content": json.dumps(packet)}], "store": False,
                 "max_output_tokens": 400, "tool_choice": "none"}
@@ -112,7 +120,8 @@ def smoke(endpoint, version, token):
             raise RuntimeError("Deployment smoke did not return one assistant result")
         result = json.loads(output[0]["content"][0]["text"])
         if (set(result) != {"outcome", "severity", "summary", "evidenceIds"} or result["outcome"] != outcome
-                or any(reference != "fixture-reading" for reference in result["evidenceIds"])
+                or any(reference != ("r0" if citation_encoding == "observation-index-v1" else "fixture-reading")
+                       for reference in result["evidenceIds"])
                 or value is None and result["evidenceIds"]
                 or outcome != "insufficient-evidence" and not result["evidenceIds"]
                 or outcome != "potential-concern" and result["severity"] != "none"):
@@ -140,7 +149,8 @@ if __name__ == "__main__":
                 raise
             time.sleep(15)
     print("TARGET_AGENT_DEFINITION=" + json.dumps(result, sort_keys=True), flush=True)
-    result["smoke"] = (smoke(endpoint, result["version"], json.loads(auth)["accessToken"])
+    result["smoke"] = (smoke(endpoint, result["version"], json.loads(auth)["accessToken"],
+                             citation_encoding=manifest.get("citationEncoding", "original-id"))
                        if manifest["name"] == "target-monitoring" else {
                            "performed": False,
                            "reason": "Impact/coaching requires separately admitted case evidence and approved context.",
