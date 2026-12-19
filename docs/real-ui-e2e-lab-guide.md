@@ -107,6 +107,18 @@ fixture**, a `file://` page, or `127.0.0.1`. They are not this live test.
 Stop on a certificate warning; do not bypass TLS verification or expose a
 private service publicly.
 
+Before a private-data simulation rerun, connect **smwtarget swutgt Sentinel
+data v4** in Azure VPN Client and complete any Entra/MFA prompt. Opening a
+dashboard does not connect the VPN. The prepared profile uses resolver
+`10.60.3.4`; Monitor, Blob, and Cosmos must resolve exclusively into
+`10.60.2.0/24`, and the actual ingestion endpoint must pass private TLS.
+If the VPN disconnects, public DNS answers or a name-resolution error are
+connectivity failures, not evidence that the simulation or detector failed.
+Reconnect the approved profile and repeat read-only connectivity checks;
+do not change global DNS, add hosts-file overrides, enable public endpoints,
+or replay an uncertain upload. Use a fresh run only after checking the prior
+run's retained outcome. Restored DNS is not end-to-end simulation acceptance.
+
 ## Last verified configuration: December 14, 2026
 
 This is a checkpoint, not a claim that tomorrow's runtime is already active.
