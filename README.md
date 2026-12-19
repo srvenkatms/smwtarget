@@ -373,8 +373,12 @@ revision `ca-swutgt-evidence--0000059` from source `268efc9`; a fresh successful
 live AI assessment remains unverified. After VPN reconnection, a fresh run
 passed native intake and reached model answers, but those answers failed
 citation validation; another attempt selected an outside window. Bounded
-validation feedback and explicit window-rejection recovery are the
-next correction. Earlier failed runs remain retained.
+validation feedback and explicit window-rejection recovery are now deployed in
+ready evidence revision `60` and intake revision `5`, using tested source
+`2f7224c`. Fresh native acceptance stopped before generating/uploading any
+records because the operator VPN was disconnected and private DNS unavailable.
+Earlier failed runs remain retained; successful live AI assessment is not yet
+confirmed.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision

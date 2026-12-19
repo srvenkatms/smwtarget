@@ -340,9 +340,32 @@ selection returns an explicit tool error containing the exact allowed bounds
 and remaining call count, without reading any backend or substituting evidence.
 It consumes one of the same two function-call slots. An assessment still
 requires an actual successful IQ read; repeated rejected requests fail closed.
-These model-contract changes require their own tested-image rollout and fresh
-native acceptance. The expired task, its reservations and notification must
-not be replayed.
+These model-contract changes passed all 2,747 local offline tests, with two
+platform skips and nine separately marked real-PLC tests deselected.
+The [complete exact-source workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50451113282)
+for `2f7224c08dd3f6c1601e94dd9ab043777ba6bdbe` also passed unit/IaC,
+browser UI, constrained disconnected listener, runner prerequisites and actual
+OpenPLC checks. Its verified private image
+`sha256:6be9cb8810ac8f2ec30c7053e08d0fb51f0d6bfaf66ab09381be44837303c5ae`
+was deployed with ready evidence revision `ca-swutgt-evidence--0000060` and
+intake revision `ca-swutgt-sentinel-worker--0000005`. Identity, ingress,
+configuration 3, agent 4, prior tasks/reservations, ordinary workflow records,
+notification controls and disabled periodic processing were independently
+verified unchanged. Intake, dispatch and playbook use the same tested image.
+The automation CLI wait timed out after submission; read-only ARM inspection
+confirmed the exact submitted parameter values and successful deployment.
+The mutation was **not replayed**. Native detection semantics remain unchanged;
+rule metadata was refreshed.
+
+Fresh acceptance run `b2ed8a45-b33d-4ce4-85e3-7b48d8fc954e` then stopped in
+preflight: the operator VPN had disconnected (`rasdial`: no connections),
+Monitor/Blob/Cosmos names resolved publicly, and the managed private resolver
+was unreachable. No plan, telemetry, upload intent or uploaded record was
+created for that run. It is not a new successful native or AI test.
+Private-network protection was not bypassed. A human reconnect to the existing
+approved VPN, followed by verified private DNS/TLS and a new bounded cohort,
+is still required for live acceptance. The earlier expired task, reservations
+and notification remain historical and must not be replayed.
 
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
