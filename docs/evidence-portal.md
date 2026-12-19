@@ -486,6 +486,36 @@ Focused boundary regressions cover both sides of an exact window boundary and
 retained original timestamps. This repairs the harness's boundary handling;
 successful fresh indexed model assessment still requires actual live acceptance.
 
+**Fresh live acceptance verified (2026-12-19):** corrected synthetic run
+`e368a8e3-0d53-45f0-9363-378696a3b0e3` passed ingestion (all 67 exact records),
+native detection, initial notification service, private dispatch and IQ
+context/index verification for incident `df08f4c7-4939-49d6-97bb-47877ecd9d43`.
+Its native alert used query end 14:40:27.4550458 UTC; Monitoring task
+`040ea5c3-e851-5fa5-b6da-ae981e164e76` completed at 14:47:49.594620 UTC
+on its first attempt, with immutable agent `5` and the indexed protocol.
+The actual saved validated assessment was `potential-concern`, severity `medium`,
+with no gaps and 29 original `reading-` citations. Independent saved-evidence
+verification recomputed these identities from exact synthetic process event
+UUIDs and approved asset/tag mappings; none were wire aliases.
+
+The read-only observer initially rejected this successful result because its
+overbroad `startswith("r")` alias check also matched legitimate `reading-` IDs.
+Only that observer check was corrected to reject exact `rN` aliases. The
+retained actual task/result was verified without another model call or task
+replay. Prior full Sentinel tasks, task/notification summaries and the periodic
+scheduler were unchanged. December 19 reservations increased from six to seven,
+exactly the new task's single attempt; no other day's count changed.
+Local proof is retained under
+`.local\sentinel-indexed-window-fixed-proof-20261219\verified-assessment.json`,
+with the original observer error and native intake journal preserved.
+
+The assessment identifies suspicious repeated HMI sign-ins and requests human
+review; its text does not establish cyber causation or historical plant impact.
+This is a successful fresh synthetic Sentinel-to-Monitoring acceptance, not
+actual equipment actions, real HMI sign-ins, recipient inbox receipt or the
+complete five-agent advisory workflow. Downstream Monitoring notification opt-in
+and periodic processing remain disabled.
+
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 

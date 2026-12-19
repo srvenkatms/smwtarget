@@ -392,9 +392,17 @@ did not establish a successful Monitoring assessment. After another human VPN
 reconnection, trusted private connectivity and read-only native health/query
 inspection confirmed that the five audit events straddled a scheduled window:
 one login in the first window and four in the next, below the five-login threshold.
-No new Monitoring task was admitted; previous tasks, reservations, notifications
-and scheduler were unchanged. The retained cohort was not replayed. Earlier failed runs remain retained;
-successful live AI assessment is not yet confirmed.
+No new Monitoring task was admitted for that cohort; it was not replayed.
+The subsequent window-fixed synthetic run `e368a8e3-0d53-45f0-9363-378696a3b0e3`
+passed all five native intake stages for incident `df08f4c7-4939-49d6-97bb-47877ecd9d43`.
+Monitoring task `040ea5c3-e851-5fa5-b6da-ae981e164e76` completed on its first
+attempt at 14:47:49 UTC with a validated `potential-concern`, medium-severity
+assessment and 29 verified original reading citations. Prior tasks, notification
+summaries and periodic scheduler were unchanged; exactly one new assessment
+reservation was used. The earlier 90-minute gap was delayed health-log publication,
+not demonstrated alert-processing delay. This verifies the fresh synthetic
+Sentinel-to-Monitoring path, not real equipment actions, cyber causation,
+recipient inbox delivery or the complete five-agent advisory workflow.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision
