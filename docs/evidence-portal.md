@@ -442,6 +442,29 @@ tasks. It checks the separate notification opt-in, not merely whether an email
 sender object is configured. Post-run preservation and reservation readback
 remain unverified while the private connection is unavailable.
 
+**Subsequent read-only recovery (2026-12-19):** after human VPN reconnection,
+Monitor, Blob and Cosmos resolved to their approved private addresses and
+trusted TLS succeeded. The native incident inventory contained no later
+incident for this cohort, and the actual Monitoring task set remained unchanged.
+Native health records confirm query end times 07:10:27.4550458 and
+07:15:27.4550458 UTC, both with zero threshold-matching results. Read-only
+execution of the same query at those exact times, exposing this cohort's
+pre-threshold count, returned one and four failed logins respectively. The burst
+straddled the five-minute boundary; neither window contained the required five
+events. This explains why this cohort did not create a native incident, not a
+failure of the new indexed model protocol.
+
+The health records were emitted at 08:40:27 and 08:45:27 UTC, approximately
+90 minutes after their query end times; that observed lag also exceeds the
+harness's 25-minute observation bound. Its cause is not established. Future
+acceptance needs a synthetic burst wholly inside an actual scheduled window
+and an explicit treatment of observed native processing latency, without
+weakening detection or assessment validation or replaying this retained cohort.
+Post-run readback verified the prior full Sentinel tasks, daily reservations,
+last evaluation, workflow task/notification summaries, scheduler and case count
+unchanged. Private verification is no longer blocked; a successful fresh
+indexed Monitoring assessment remains unverified.
+
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 

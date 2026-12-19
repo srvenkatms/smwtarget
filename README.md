@@ -388,10 +388,12 @@ Monitoring agent version `5` and the indexed protocol explicitly pinned.
 Private DNS/TLS and unchanged pre-existing workflow records were verified after
 another human VPN reconnection. The latest labelled synthetic run read back all
 67 submitted records but ended with a native-incident correlation timeout; it
-did not establish a successful Monitoring assessment. The operator VPN
-disconnected again before follow-up private verification. Acceptance is blocked
-until human VPN reconnection and read-only inspection of the retained run,
-not replay or another deployment. Earlier failed runs remain retained;
+did not establish a successful Monitoring assessment. After another human VPN
+reconnection, trusted private connectivity and read-only native health/query
+inspection confirmed that the five audit events straddled a scheduled window:
+one login in the first window and four in the next, below the five-login threshold.
+No new Monitoring task was admitted; previous tasks, reservations, notifications
+and scheduler were unchanged. The retained cohort was not replayed. Earlier failed runs remain retained;
 successful live AI assessment is not yet confirmed.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
