@@ -11,6 +11,12 @@ TOOL_NAME = "utility_iq_read"
 MAX_TOOL_CALLS = 2
 MAX_TOOL_BYTES = 64_000
 MAX_TRANSCRIPT_BYTES = 128_000
+
+
+class IQWindowRejected(ValueError):
+    """A model-selected window was rejected before any backend read."""
+
+
 TOOL = {
     "type": "function", "name": TOOL_NAME,
     "description": (
@@ -113,7 +119,7 @@ class MonitoringIQTool:
             values["windowStart"], values["windowEnd"], utc(request["evaluatedAt"]))
         if (utc(selection["windowStart"]) < utc(request["windowStart"])
                 or utc(selection["windowEnd"]) > utc(request["windowEnd"])):
-            raise ValueError("Monitoring IQ cannot expand the server-authorized evaluation window")
+            raise IQWindowRejected("Monitoring IQ cannot expand the server-authorized evaluation window")
         self.calls += 1
         result = self.reader.read(
             UTILITY, request["configurationVersion"], self.assets, selection["sourceFamilies"],

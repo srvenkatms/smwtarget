@@ -391,6 +391,10 @@ def test_monitoring_calls_real_unified_reader_and_returns_output_in_same_bounded
     assert sent[0]["parallel_tool_calls"] is False
     assert all(item["store"] is False and "previous_response_id" not in item for item in sent)
     assert all("tools" not in item for item in sent)
+    assert "text" not in sent[0]
+    citation_schema = sent[1]["text"]["format"]["schema"]["properties"]["evidenceIds"]["items"]
+    assert citation_schema == {
+        "type": "string", "enum": [item["id"] for item in joined["evaluation"]["observations"]]}
     output = sent[1]["input"][-1]
     package = json.loads(output["output"])
     assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
@@ -399,6 +403,47 @@ def test_monitoring_calls_real_unified_reader_and_returns_output_in_same_bounded
     assert package["contentSha256"] and package["configuration"]["version"] == 1
     assert {item[1] for item in reader.evidence.calls} == {"process"}
     assert store.read(UTILITY) == before
+
+
+@pytest.mark.parametrize("valid_second_read", [True, False])
+def test_outside_window_returns_explicit_error_and_cannot_bypass_read_or_call_budget(valid_second_read):
+    from datetime import timedelta
+    from target.evidence import utc
+
+    model, joined, reader, _, call, _ = iq_assessment()
+    valid = deepcopy(call)
+    valid["call_id"] = "call_second"
+    values = json.loads(call["arguments"])
+    values["windowStart"] = (
+        utc(joined["evaluation"]["windowStart"]) - timedelta(microseconds=1)).isoformat()
+    call["arguments"] = json.dumps(values)
+    if not valid_second_read:
+        valid["arguments"] = call["arguments"]
+    candidate = {"outcome": "potential-concern", "severity": "medium", "summary": "Fixture human review.",
+                 "evidenceIds": [joined["evaluation"]["observations"][0]["id"]]}
+    responses = [
+        {"status": "completed", "output": [call]},
+        {"status": "completed", "output": [valid]},
+        {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": json.dumps(candidate)}]}]},
+    ]
+    sent = []
+    model._invoke = lambda raw: sent.append(json.loads(raw)) or responses.pop(0)
+    if valid_second_read:
+        assert model.evaluate(joined)["outcome"] == "potential-concern"
+    else:
+        with pytest.raises(AssessmentUnavailable, match="tool exchange"):
+            model.evaluate(joined)
+    rejection = json.loads(sent[1]["input"][-1]["output"])
+    assert rejection == {
+        "status": "error", "code": "window-outside-admitted-evaluation", "backendReadPerformed": False,
+        "windowStart": joined["evaluation"]["windowStart"], "windowEnd": joined["evaluation"]["windowEnd"],
+        "remainingCalls": 1,
+        "instruction": "No evidence was returned. Copy these exact bounds for a permitted read; "
+                       "do not round timestamps or widen the window.",
+    }
+    assert len(reader.evidence.calls) == int(valid_second_read)
+    assert len(sent) == 3 and sent[-1]["tool_choice"] == "none"
 
 
 def restore_iq_rows(wire):

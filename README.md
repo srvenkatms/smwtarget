@@ -370,8 +370,11 @@ rejected IQ Reader's response above the separate 64,000-byte tool limit.
 Lossless model-facing row encoding preserves the complete result within the
 same limit for the retained native fixture. The fix is deployed in ready
 revision `ca-swutgt-evidence--0000059` from source `268efc9`; a fresh successful
-live AI assessment remains unverified. New cloud work and live tests were
-paused for the operator's network disconnection. Earlier failed runs remain retained.
+live AI assessment remains unverified. After VPN reconnection, a fresh run
+passed native intake and reached model answers, but those answers failed
+citation validation; another attempt selected an outside window. Request-bound
+structured citations and explicit bounded window-rejection recovery are the
+next correction. Earlier failed runs remain retained.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision

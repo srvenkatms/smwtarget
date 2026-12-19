@@ -12,7 +12,9 @@ from azure.core.exceptions import AzureError
 from .case_handoff import unique_fields
 from .evidence import UTILITY, invalid_constant, normalize, utc
 from .monitoring_contract import evidence_gaps, validate_input, validate_result
-from .monitoring_iq import MAX_TOOL_BYTES, MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQTool, TOOL, TOOL_NAME
+from .monitoring_iq import (
+    IQWindowRejected, MAX_TOOL_BYTES, MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQTool, TOOL, TOOL_NAME,
+)
 from .utility_config import configuration_digest, encoded, identifier, validate_configuration
 
 LOG = logging.getLogger(__name__)
@@ -294,13 +296,41 @@ class FoundryAssessor:
                         or call["call_id"] in seen):
                     raise ValueError("Unexpected, duplicate or over-budget IQ function call")
                 seen.add(call["call_id"])
-                result = tool.read(call["arguments"])
+                try:
+                    result = tool.read(call["arguments"])
+                except IQWindowRejected:
+                    result = encoded({
+                        "status": "error", "code": "window-outside-admitted-evaluation",
+                        "backendReadPerformed": False,
+                        "windowStart": tool.evaluation["windowStart"], "windowEnd": tool.evaluation["windowEnd"],
+                        "remainingCalls": MAX_TOOL_CALLS - len(seen),
+                        "instruction": "No evidence was returned. Copy these exact bounds for a permitted read; "
+                                       "do not round timestamps or widen the window.",
+                    })
+                else:
+                    body["text"] = {"format": {
+                        "type": "json_schema", "name": "monitoring_bound_result", "strict": True,
+                        "schema": {
+                            "type": "object", "additionalProperties": False,
+                            "properties": {
+                                "outcome": {"type": "string", "enum": [
+                                    "no-concern", "potential-concern", "insufficient-evidence"]},
+                                "severity": {"type": "string", "enum": [
+                                    "none", "low", "medium", "high", "critical"]},
+                                "summary": {"type": "string"},
+                                "evidenceIds": {"type": "array", "items": {
+                                    "type": "string", "enum": [
+                                        item["id"] for item in tool.evaluation["observations"]]}},
+                            },
+                            "required": ["outcome", "severity", "summary", "evidenceIds"],
+                        },
+                    }}
                 body["input"].extend([
                     {"type": "function_call", "name": TOOL_NAME,
                      "call_id": call["call_id"], "arguments": call["arguments"]},
                     {"type": "function_call_output", "call_id": call["call_id"], "output": result},
                 ])
-                body["tool_choice"] = "none" if tool.calls == MAX_TOOL_CALLS else "auto"
+                body["tool_choice"] = "none" if len(seen) == MAX_TOOL_CALLS else "auto"
             except (ValueError, KeyError, TypeError, RuntimeError, AzureError, OSError) as error:
                 raise AssessmentUnavailable("Monitoring IQ tool exchange failed; no substituted evidence") from error
         raise AssessmentUnavailable("Monitoring IQ function-call budget exhausted")

@@ -305,6 +305,40 @@ that preview or the ready Monitoring revision with a passed end-to-end test.
 Preserve expired tasks, reservations and notifications; resume with read-only
 live-state inspection rather than repeating an uncertain mutation.
 
+After explicit VPN reconnection, private DNS and trusted TLS were reverified.
+The reviewed intake/delivery image update completed with ready intake revision
+`ca-swutgt-sentinel-worker--0000004`. Detection settings were unchanged;
+redeployment refreshed only the native rule's `etag` and `lastModifiedUtc`
+metadata. Run `b29aac15-0356-483b-9caf-fd00913ae110` then passed all five
+native intake stages, including all 67 original records, genuine alert/incident,
+private dispatch, saved IQ packet/index and initial ACS service success
+(not independent inbox receipt). It admitted task
+`c39d2115-1f92-58a6-9f4f-cc6d68630d86` for incident
+`b2c9cf73-c793-4948-8d30-dbfbbde54818`. Separate fixed read-only inspection
+confirmed that task expired after three attempts. Direct application logs
+prove that attempts one and three passed the IQ tool exchange and reached final
+model-result validation, where invalid citation identifier formats were rejected.
+Attempt two requested a window outside the admitted evaluation.
+Thus the output-size correction worked on this live path, but successful
+end-to-end AI assessment is still **not verified**. The cohort's separate
+current telemetry feed stopped when intake completed; no equipment actions
+or actual HMI sign-ins were performed.
+
+The application now narrows the Responses API's structured result schema
+after a successful IQ read: final citations must come from the exact admitted
+evaluation observation IDs, not generated IDs, IQ reading IDs or incident IDs.
+This additional schema is included only in subsequent tool-exchange requests,
+so the initial 32,000-byte request is not enlarged; the existing 128,000-byte
+transcript guard still applies. Independent result membership, freshness,
+coverage and outcome validation remain mandatory. A rejected outside-window
+selection returns an explicit tool error containing the exact allowed bounds
+and remaining call count, without reading any backend or substituting evidence.
+It consumes one of the same two function-call slots. An assessment still
+requires an actual successful IQ read; repeated rejected requests fail closed.
+These model-contract changes require their own tested-image rollout and fresh
+native acceptance. The expired task, its reservations and notification must
+not be replayed.
+
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:
 
