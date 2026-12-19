@@ -284,8 +284,26 @@ transcript limit and two-call budget remain enforced; results still exceeding
 the limit fail explicitly rather than being truncated or sampled.
 A retained native 98,901-byte IQ result encodes to 54,608 bytes, and the focused
 regression exercises the full real-reader/tool exchange with 67 raw records,
-93 mapped observations and a full-size procedure. These are offline checks:
-deployment and a fresh successful live AI assessment remain unverified.
+93 mapped observations and a full-size procedure. These are offline checks,
+not evidence of a successful live AI assessment.
+
+**December 19 rollout and operator-requested pause:** source `268efc9` passed
+2,740 local tests (two skipped, nine deselected) and the complete
+[exact-source validation workflow](https://github.com/srvenkatms/smwtarget/actions/runs/50422915432),
+including UI, limited listener and actual OpenPLC checks. The exact tested
+image was privately published as
+`sha256:c51026e60ca115073702895bfa26931e6abc2971331992adb21461e182de5eb3`.
+The guarded image-only evidence/Monitoring rollout completed and readback
+verified ready revision `ca-swutgt-evidence--0000059`, preserving identity,
+private ingress, configuration, template settings and existing grants.
+The operator then needed to disconnect from the network: no fresh synthetic
+cohort was started, and further cloud work/live acceptance is paused.
+The Sentinel intake/delivery image update was only previewed, not applied;
+its preview includes provider-reported RBAC, diagnostics and private-endpoint
+differences that require inspection before any application. Do not equate
+that preview or the ready Monitoring revision with a passed end-to-end test.
+Preserve expired tasks, reservations and notifications; resume with read-only
+live-state inspection rather than repeating an uncertain mutation.
 
 Run commands with the repository virtual environment, the explicit CLI Python
 and isolated Target Azure config directory:

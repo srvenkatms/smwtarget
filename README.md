@@ -368,8 +368,10 @@ rule is currently connected, not every tenant alert.
 invoke the worker and Monitoring task, but all three assessment attempts
 rejected IQ Reader's response above the separate 64,000-byte tool limit.
 Lossless model-facing row encoding preserves the complete result within the
-same limit for the retained native fixture; deployment and a fresh successful
-live AI assessment remain unverified. Earlier failed runs remain retained.
+same limit for the retained native fixture. The fix is deployed in ready
+revision `ca-swutgt-evidence--0000059` from source `268efc9`; a fresh successful
+live AI assessment remains unverified. New cloud work and live tests were
+paused for the operator's network disconnection. Earlier failed runs remain retained.
 See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision
