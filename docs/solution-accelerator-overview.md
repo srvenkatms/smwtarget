@@ -475,27 +475,44 @@ operators. Equipment actions remain with authorized local staff.
 
 ### Ballpark running costs
 
-**USD public-retail planning reference, December 19, 2026; approximate
-subtotals, not all-in quotes.**
+**USD planning reference, December 20, 2026; rounded estimates including
+continuous polling, not an invoice or all-in quote.**
 
 | Cost | Ballpark | Basis |
 |---|---:|---|
-| Standard single-utility cloud accelerator | **About $620/month + extras** | About $464 shared infrastructure + $154 example usage |
-| Fixed/shared platform | **About $464/month total** | Cloud VPN, private DNS/resolver, registry and Basic Search |
-| Shared across 10 utilities | **About $200/utility/month + extras** | About $46 allocated platform + $154 example usage; capacity/isolation need validation |
-| Per AI assessment request | **About $0.02 in model tokens** | GPT-4.1-mini: 35,000 input + 2,000 output tokens across the exchange; not a complete five-agent investigation |
+| Standard single-utility cloud accelerator | **About $730/month** | $464 base + $40 continuous workers + $60 network/storage allowance + $10 transaction/workflow allowance + $154 example usage |
+| Fixed/shared platform including workers | **About $565/month total** | VPN, DNS, registry, Search, two continuously allocated containers and network/storage allowance |
+| Shared across 10 utilities | **About $220/utility/month** | About $56 shared platform + $164 usage/operations; capacity/isolation need validation |
+| Per AI assessment request | **About $0.02 in model tokens, plus allocated infrastructure** | GPT-4.1-mini: 35,000 input + 2,000 output tokens across the exchange; not a complete five-agent investigation |
 | Sentinel log ingestion | **About $4.30/GB** | Simplified PAYG including applicable Log Analytics ingestion; do not count it twice |
-| Full Azure-emulated POC, running 24/7 | **About $2,030/month + extras** | Single-utility example plus four site VMs, site VPN and Standard firewall |
+| Full Azure-emulated POC, running 24/7 | **About $2,140/month** | Cloud estimate plus four site VMs (including collector/relay), site VPN and Standard firewall |
 
 Example usage is **1 GB/day of logs and 48 assessments/day** for 30 days.
 The POC uses 730 active hours/month; a real site does not need the lab's
 Azure copies of its PLC, HMI and desktop. Parking VMs reduces compute charges,
 but retained services/disks still cost money.
 
-**Extras:** application/worker compute, private endpoints, storage/disks,
-traffic, retention/backup, support and applicable Entra, Defender or Perception
-licensing/consumption. Retries and larger model/tool exchanges increase the
-per-request figure. Shared infrastructure does not mean shared customer data.
+**Polling included:** collector reads every ~10 seconds; relay checks its local
+outbox every ~2 seconds (no upload when empty). Their compute is part of the
+site host, not an extra per-poll Azure fee. Uploaded records are included in
+the assumed log volume, not added twice. The $40 worker estimate prices two
+0.25-vCPU/0.5-GiB containers continuously at active Consumption rates for 730
+hours, before free grants: $0.000024/vCPU-second and $0.000003/GiB-second.
+This covers the API/Monitoring host and Sentinel intake worker without double
+counting their cohosted loops; polling does not invoke AI on every check.
+
+The **$10/utility/month allowance** covers queue/Blob/Cosmos polling transactions
+and playbook/job executions, not a measured bill. A 15-second loop alone makes
+about 173,000 checks per 30 days; multiple loops and requests per check add more.
+The **$60 shared allowance** covers private endpoints, load balancer/IPs,
+light storage and traffic. Both allowances need adjustment to actual usage;
+POC disks can also consume this allowance. These replace previously omitted
+operating costs, not verified fixed Azure tariffs.
+
+**Still excluded:** physical site hardware/connectivity, support, substantial
+retention/backup or HA/DR, and applicable Entra, Defender or Perception
+licensing/consumption. More replicas, retries, traffic, storage or larger model
+exchanges increase costs. Shared infrastructure does not mean shared customer data.
 
 ### How utility data is isolated
 
