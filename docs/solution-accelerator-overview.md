@@ -84,19 +84,37 @@ Plant data supports the cybersecurity investigation; this is not a general
 plant-optimisation or predictive-maintenance system. An unusual reading may
 justify investigation, but it does not by itself prove a cyberattack.
 
-### What needs to change at the utility site
+### Utility-site readiness
 
-Cloud monitoring does not replace basic protection at the plant. Each utility
-should assess its existing environment and address the gaps that apply:
+The solution includes a site-side collector/relay and private connectivity to
+Azure. These are part of the overall setup, not components the utility is
+expected to have already. Cloud monitoring does not replace plant security.
+
+#### Prerequisites and solution setup
+
+- **Identify the data.** Agree which plant readings, operator actions and
+  host/network logs will be collected. Confirm approved read-only access, asset
+  mappings and timestamps, and record any missing sources.
+- **Install the collector/relay.** Place it in a controlled edge or DMZ zone to
+  collect and forward the agreed data, with bounded buffering during outages.
+- **Establish a private tunnel to Azure.** Configure a site-to-site VPN,
+  restricted routes and firewall rules, and private endpoints/DNS for the Azure
+  ingestion services. Configure and verify both the site and Azure ends.
+- **Keep access and operations safe.** Protect collector credentials and use
+  least-privilege identities. Require MFA for human remote access. Collection
+  must not send equipment commands; local plant control must work without Azure.
+
+#### Recommended security improvements
+
+Assess each site's risks and address the applicable gaps:
 
 - **Separate the networks.** Keep office systems, remote-access services and
   plant-control systems in controlled network zones. Allow only the connections
   needed for approved operations.
 - **Secure access.** Remove direct internet exposure from plant equipment and
-  administration interfaces. Use named accounts, appropriate permissions, and
-  controlled remote access with MFA where supported. Older equipment may need
-  protection through a secured access gateway rather than changes to the device
-  itself.
+  administration interfaces. Replace default/shared credentials with named
+  accounts and least-privilege access. Use MFA-protected remote access; older
+  equipment may need a secured access gateway rather than direct changes.
 - **Protect workstations and controllers.** Use supported endpoint protection
   on compatible workstations, harden device configurations, and apply
   vendor-approved updates. Test changes with the operations team before
@@ -108,12 +126,11 @@ should assess its existing environment and address the gaps that apply:
   essential systems, test restoration, and establish incident-response and
   continuity procedures that staff can follow.
 
-These controls must be implemented and verified for each site; deploying cloud
-components does not automatically secure an existing plant. They reduce exposure
-and improve the evidence available during an investigation, but do not guarantee
-that attacks cannot occur. CISA's [water-sector guidance][water-cisa-2023]
-provides supporting recommendations on remote access, MFA, passwords and
-controller-configuration backups.
+Plan and verify changes with plant operators to avoid disruption. Controls
+required by applicable obligations or the site's risk assessment are mandatory.
+The private tunnel protects the collection path; it does not secure every plant
+device. These measures reduce cyberattack risk but cannot guarantee prevention.
+CISA's [water-sector guidance][water-cisa-2023] provides supporting recommendations.
 
 ### How plant evidence reaches Azure
 
