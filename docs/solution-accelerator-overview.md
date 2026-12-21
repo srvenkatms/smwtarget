@@ -46,8 +46,8 @@ are opportunistic: a utility can be affected because its equipment is accessible
 not because attackers specifically selected its community. An attack does not
 have to begin with the plant controller. A compromised office computer, operator
 workstation or remote-access account can create a route toward operational
-systems when protections are weak. [CISA's water-sector alert][water-cisa-2023]
-and [WaterISAC's Aliquippa advisory][water-aliquippa] explain why internet exposure,
+systems when protections are weak. [CISA's water-sector alert](https://www.cisa.gov/news-events/alerts/2023/11/28/exploitation-unitronics-plcs-used-water-and-wastewater-systems)
+and [WaterISAC's Aliquippa advisory](https://www.waterisac.org/tlpclear-water-utility-control-system-cyber-incident-advisory-icsscada-incident-municipal) explain why internet exposure,
 passwords and controlled remote access matter.
 
 The challenge is not simply detecting an unusual login. The utility needs to
@@ -63,10 +63,10 @@ must not be treated as the same outcome.
 
 | Incident | What was reported | Why it matters here | Source |
 |---|---|---|---|
-| **Maroochy Shire, Australia - February-April 2000** | Unauthorised interference with a wastewater control system disrupted pumping operations and caused raw sewage to be released into the community. | Control-system access and operator visibility need protection; cyber incidents can have physical and environmental consequences. | [MITRE case summary][water-maroochy] |
-| **Municipal Water Authority of Aliquippa, United States - November 2023** | A remote booster-station controller was compromised. The authority took the affected system offline and operated it manually. CISA reported no known risk to drinking water or water supply at the time. | Remove unnecessary internet exposure, protect remote access and retain a workable local operating and recovery path. Manual operation is not evidence that water was contaminated. | [WaterISAC incident advisory][water-aliquippa]; [CISA alert][water-cisa-2023] |
-| **Southern Water, United Kingdom - disclosed January 2024, updated February 2024** | The operator confirmed data theft from part of its IT environment, affecting customer and employee information. Its update stated that operations and services to customers had not been impacted. | Protecting customer and staff information is part of water-sector cybersecurity, even when treatment and supply continue operating. An IT breach must not automatically be described as a plant-control compromise. | [Southern Water customer update][water-southern-2024] |
-| **Small water utility, Denmark - December 2024** | Denmark's Centre for Cyber Security reported that attackers manipulated water pressure, interrupting household supply; increased pressure also caused a pipe to burst. The assessment linked the incident to weak security at the plant. | Even a small utility can face operational disruption. Security records and plant-pressure history help establish what changed, while recovery still depends on protected local systems and staff. | [Official water-sector threat assessment, February 2025, p. 9][water-denmark-2024] |
+| **Maroochy Shire, Australia - February-April 2000** | Unauthorised interference with a wastewater control system disrupted pumping operations and caused raw sewage to be released into the community. | Control-system access and operator visibility need protection; cyber incidents can have physical and environmental consequences. | [MITRE case summary](https://attack.mitre.org/campaigns/C0020/) |
+| **Municipal Water Authority of Aliquippa, United States - November 2023** | A remote booster-station controller was compromised. The authority took the affected system offline and operated it manually. CISA reported no known risk to drinking water or water supply at the time. | Remove unnecessary internet exposure, protect remote access and retain a workable local operating and recovery path. Manual operation is not evidence that water was contaminated. | [WaterISAC incident advisory](https://www.waterisac.org/tlpclear-water-utility-control-system-cyber-incident-advisory-icsscada-incident-municipal); [CISA alert](https://www.cisa.gov/news-events/alerts/2023/11/28/exploitation-unitronics-plcs-used-water-and-wastewater-systems) |
+| **Southern Water, United Kingdom - disclosed January 2024, updated February 2024** | The operator confirmed data theft from part of its IT environment, affecting customer and employee information. Its update stated that operations and services to customers had not been impacted. | Protecting customer and staff information is part of water-sector cybersecurity, even when treatment and supply continue operating. An IT breach must not automatically be described as a plant-control compromise. | [Southern Water customer update](https://www.southernwater.co.uk/latest-news/cyber-attack-update-for-customers/) |
+| **Small water utility, Denmark - December 2024** | Denmark's Centre for Cyber Security reported that attackers manipulated water pressure, interrupting household supply; increased pressure also caused a pipe to burst. The assessment linked the incident to weak security at the plant. | Even a small utility can face operational disruption. Security records and plant-pressure history help establish what changed, while recovery still depends on protected local systems and staff. | [Official water-sector threat assessment, February 2025, p. 9](https://samsik.dk/wp-content/uploads/2026/01/20250204_-the-cyber-threat-against-the-danish-water-sector-february-2025-.pdf) |
 
 These examples show why the solution must connect **cybersecurity evidence,
 plant context and human response**, rather than assuming every alert is a
@@ -146,12 +146,6 @@ depend on a cloud assessment being available.
 Once the evidence reaches Azure, the layers described below combine it with
 approved utility knowledge and security signals, flag potential incidents,
 support deeper investigation and present findings for human review.
-
-[water-maroochy]: https://attack.mitre.org/campaigns/C0020/
-[water-aliquippa]: https://www.waterisac.org/tlpclear-water-utility-control-system-cyber-incident-advisory-icsscada-incident-municipal
-[water-cisa-2023]: https://www.cisa.gov/news-events/alerts/2023/11/28/exploitation-unitronics-plcs-used-water-and-wastewater-systems
-[water-southern-2024]: https://www.southernwater.co.uk/latest-news/cyber-attack-update-for-customers/
-[water-denmark-2024]: https://samsik.dk/wp-content/uploads/2026/01/20250204_-the-cyber-threat-against-the-danish-water-sector-february-2025-.pdf
 
 ## Solution architecture
 
