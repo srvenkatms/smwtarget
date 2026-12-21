@@ -168,7 +168,7 @@ deployment.
 | Utility operations | **This is where the water plant runs and operators control the equipment.**<br>At the plant:<br>1. Sensors measure things such as tank level and pump status.<br>2. Controllers (PLCs) run the local equipment logic.<br>3. Operators use local screens (HMI) to view readings and make authorized changes.<br>4. Plant readings and recorded operator actions become evidence for later review.<br>**Equipment control stays at the plant, not with the cloud agents.** |
 | Collection and connectivity | **The edge collector/relay and supporting log-collection services carry site evidence to the cloud without giving the cloud control of equipment.**<br>This layer:<br>1. Collects selected plant readings, equipment status, HMI login attempts, operator actions, host logs, remote-access records, and firewall events through approved collection paths.<br>2. Buffers records when needed before forwarding them.<br>3. Sends them through approved private connections.<br>4. Keeps cloud collection read-only; it does not send equipment commands back to the plant.<br>**Its job is to move records, not operate the plant.** |
 | Evidence and governed knowledge (Azure data sources) | **Stores collected evidence and the reviewed utility knowledge used by IQ.**<br>1. **Log Analytics Workspace:** collected plant readings, equipment status, operator activity, host logs and network events.<br>2. **Azure Blob Storage:** evidence files, approved documents and procedures, published context snapshots and investigation artifacts.<br>3. **Azure Cosmos DB:** structured utility context, cases, workflow state and human-review records.<br>4. **Azure AI Search:** an index for finding approved source content.<br>Authorized staff use Setup to enter equipment details, relationships, source mappings, operating limits and procedure references, review supporting documents, and approve and publish versioned knowledge for IQ.<br>**Collected evidence, approved knowledge and case/assessment records remain distinct. Drafts are not approved knowledge, and each assessment references the published versions it used.** |
-| Utility IQ - context and orchestration | **IQ gathers the information the Monitoring Agent needs, then asks it to assess that information.**<br>At each configured interval, IQ:<br>1. Gets the approved plant details: equipment, relationships, normal operating limits and procedures.<br>2. Gets plant readings and activity records from Log Analytics, plus security alerts from Sentinel, for the selected time window.<br>3. Checks whether information is missing or outdated and clearly marks those gaps.<br>4. Gives this information to the Monitoring Agent and starts the assessment.<br>**IQ prepares the information. The agent explains what it may mean.** This is the proposed design, not a claim that the combined retrieval is already implemented. |
+| Utility IQ - context and orchestration | **Supplies the agentic layer with approved utility knowledge and relevant evidence.** Builds a source-referenced context package for a **Utility ID + time window**, flags missing or stale information, and initiates the assessment.<br>**IQ prepares context; agents assess it; the application workflow manages cases and human review.** See IQ Knowledgebase below for the intended design and source coverage. |
 | Advisory agents | **These AI agents assess the information IQ supplies and help people understand what to review next.**<br>Each has a different job:<br>1. Monitoring assesses the supplied plant and security evidence for concerns.<br>2. Historical Plant Assessment looks at plant readings around an event.<br>3. Operator Coach identifies relevant approved procedures and guidance.<br>4. Response Coordinator helps summarize the case and suggest human follow-up.<br>5. Exposure Assessor highlights gaps in the supplied evidence and visibility.<br>**They run in Microsoft Foundry, outside IQ, and point back to the evidence they used. They do not control equipment or approve their own recommendations.** |
 | Application workflow and case management | **This part manages the assessment process and keeps the investigation record up to date.**<br>It:<br>1. Checks each agent response and the evidence references it includes.<br>2. Connects related findings to cases without creating duplicates.<br>3. Tracks processing progress, execution limits and retries, and stores case and workflow records in Cosmos DB.<br>4. Handles notifications and records human reviews, decisions and outcomes.<br>**It sits outside IQ: IQ prepares the information, while this part manages the processing and case history.** |
 | Utility workspace | **This is the application people use to set up the utility and work on investigations.**<br>Authorized users can:<br>1. Use Setup to enter plant details, map evidence sources and provide documents.<br>2. Review, approve and publish that knowledge back into IQ.<br>3. Open an investigation to see its timeline, evidence and suggested guidance.<br>4. Record decisions, assign follow-up and track outcomes.<br>**People remain responsible for approving knowledge and deciding what action to take.** |
@@ -176,15 +176,41 @@ deployment.
 
 ## Role of IQ layer
 
-In this design, IQ prepares the information the Monitoring Agent needs. It brings
-together approved plant details and procedures, plant readings from Log Analytics,
-and security alerts from Sentinel. At each configured interval, it flags missing
-or outdated information and asks the agent to assess what is available.
-
-The Setup UI supplies reviewed and published utility knowledge. IQ prepares the
-inputs; agents assess them, and the separate workflow manages cases and follow-up.
+IQ is the knowledge and context layer serving the agents. It assembles the
+information needed for an assessment; agents interpret that information, while
+the separate application workflow manages cases and human review.
 
 ### IQ Knowledgebase
+
+IQ brings approved utility knowledge and relevant evidence together into a
+**source-referenced context package** for the agentic layer. This describes the
+intended architecture, not a claim that every source integration, retrieval path
+or scheduled assessment is implemented or enabled.
+
+#### Data sources
+
+| Source | What IQ uses |
+|---|---|
+| **Log Analytics Workspace** | Plant readings, equipment status, operator activity, host logs and network events for the selected utility and time window. |
+| **Azure Cosmos DB** | Published equipment details, relationships, source mappings and operating limits, plus relevant case history and human-review records. |
+| **Azure Blob Storage** | Approved documents and procedures, published context snapshots and relevant evidence artifacts. |
+| **Azure AI Search** | An index for locating approved source content; retrieved content retains its source and version references. |
+| **Sentinel and supported Defender interfaces** | Relevant incidents, alerts and findings where access and integration are available. Native evidence can remain in those services. |
+
+#### Building context for agents
+
+IQ selects the authorized utility and investigation time window, retrieves
+relevant records, and maps them to equipment and published utility knowledge.
+It flags missing or stale information and supplies the agents with the evidence,
+source references and knowledge versions used. Agents receive scoped context,
+not unrestricted access to every utility's data.
+
+The context scope is **Utility ID + start time + end time**, not a single
+timestamp or a unique package identifier. An event timestamp can anchor the
+window. Each package also has its own identifier, creation timestamp and
+published knowledge-version references so assessments remain traceable.
+
+#### Governed and runtime knowledge
 
 The IQ Knowledgebase brings together two types of knowledge:
 
