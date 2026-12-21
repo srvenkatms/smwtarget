@@ -130,7 +130,6 @@ Plan and verify changes with plant operators to avoid disruption. Controls
 required by applicable obligations or the site's risk assessment are mandatory.
 The private tunnel protects the collection path; it does not secure every plant
 device. These measures reduce cyberattack risk but cannot guarantee prevention.
-CISA's [water-sector guidance][water-cisa-2023] provides supporting recommendations.
 
 ### How plant evidence reaches Azure
 
