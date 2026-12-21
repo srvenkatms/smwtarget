@@ -24,9 +24,12 @@ param procedureLibrary object = {}
 param responseCoordinator object = {}
 param monitoringRuntime object = {}
 param monitoringFollowup object = {}
+param syntheticData object = {}
+@description('Independently read existing portal system identity. Required for synthetic opt-in so what-if can resolve the exact DCR-scoped assignment before mutation.')
+param syntheticPrincipalId string = ''
 param cyberReviewAssignments object = {}
 param cyberImpactRuntime object = {}
-@description('Independently read app snapshot; the lifecycle enforces an exact image-only or explicitly approved Monitoring-binding diff.')
+@description('Independently read app snapshot; the lifecycle enforces an exact image-only or explicitly approved Monitoring/lab-binding diff.')
 param retainedAppProperties object = {}
 
 var target = loadJsonContent('../config/environment.json')
@@ -62,8 +65,19 @@ module app 'evidence-app.bicep' = {
     responseCoordinator: responseCoordinator
     monitoringRuntime: monitoringRuntime
     monitoringFollowup: monitoringFollowup
+    syntheticData: syntheticData
     cyberReviewAssignments: cyberReviewAssignments
     cyberImpactRuntime: cyberImpactRuntime
+  }
+}
+resource data 'Microsoft.Resources/resourceGroups@2024-03-01' existing = {
+  name: target.resourceGroups[1]
+}
+module syntheticAccess 'evidence-synthetic-access.bicep' = if (!empty(syntheticData)) {
+  name: 'evidence-synthetic-access'
+  scope: data
+  params: {
+    principalId: empty(syntheticPrincipalId) ? fail('Explicit existing portal system principal required for synthetic ingestion.') : syntheticPrincipalId
   }
 }
 output queryPrincipalId string = app.outputs.queryPrincipalId

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import math
 import uuid
+from target.synthetic_data import fixture
 
 UTILITY = "utility-demo-001"
 STREAM = "Custom-TargetEvidence"
@@ -130,62 +131,6 @@ def validate_hmi_plant_records(records, run_id, *, sentinel=False):
             "activityStart": audit_times[0].isoformat(), "activityEnd": audit_times[-1].isoformat(),
             "durationSeconds": 900, "sampleCadenceSeconds": 30,
             "processRecords": 31, "healthRecords": 31, "auditRecords": 5}
-
-
-def fixture(scenario, run_id, end, policy):
-    """Generate only the bounded source families required by an admitted test."""
-    if scenario not in EXPECTED_OUTCOMES:
-        raise ValueError("Only normal, missing-readings and low-chlorine concern fixtures are admitted")
-    namespace = uuid.UUID(run_id)
-    if str(namespace) != run_id or end.utcoffset() != timedelta(0):
-        raise ValueError("A canonical run UUID and explicit UTC time are required")
-    if policy["utilityId"] != UTILITY:
-        raise ValueError("Only the existing isolated lab utility is admitted")
-    chlorine = [limit for asset in policy["assets"] if asset["id"] == "tank-01"
-                for limit in asset["limits"] if limit["tag"] == "ClResidual"]
-    if scenario == "concern" and (len(chlorine) != 1 or chlorine[0]["minimum"] <= 0):
-        raise ValueError("A published positive tank chlorine minimum is required for the low-chlorine test")
-    records = []
-    for index in range(3):
-        payload = {
-            "TankLevelPct": 50 + index * .6, "ClResidual": 1.0, "FlowPctPerMin": 3.6,
-            "PumpLowSetpoint": 30, "PumpHighSetpoint": 70, "ClDoseSetpoint": 1.0,
-            "PumpOverride": 0, "Mode": 0, "PumpState": 1, "DoseRate": 1.0,
-        }
-        if scenario == "concern":
-            payload["ClResidual"] = chlorine[0]["minimum"] / 2
-        if scenario != "gap":
-            for asset in policy["assets"]:
-                for limit in asset["limits"]:
-                    value = payload.get(limit["tag"])
-                    if scenario == "concern" and asset["id"] == "tank-01" and limit["tag"] == "ClResidual":
-                        continue
-                    if (value is None or not limit["minimum"] <= value <= limit["maximum"]):
-                        raise ValueError("Normal fixture is outside a published operating limit; review the fixture, not the policy")
-        observed = (end - timedelta(seconds=(2 - index) * 10)).isoformat()
-        for source, kind, body in (
-                ("plant", "process", payload),
-                ("hmi", "hmi-health", {"auditCursor": 0})):
-            if scenario == "gap" and source == "plant":
-                continue
-            records.append({
-                "TimeGenerated": observed, "ObservedAt": observed,
-                "EventId": str(uuid.uuid5(namespace, f"{source}:{index}")),
-                "UtilityId": UTILITY, "Source": source, "Kind": kind,
-                "Payload": json.dumps(body, allow_nan=False, sort_keys=True),
-                "Simulation": True, "SchemaVersion": "1",
-            })
-    return {
-        "runId": run_id, "scenario": scenario, "synthetic": True,
-        "createdAt": datetime.now(timezone.utc).isoformat(),
-        "utilityId": UTILITY, "stream": STREAM, "records": records,
-        "processEventIds": [r["EventId"] for r in records if r["Kind"] == "process"],
-        "healthEventIds": [r["EventId"] for r in records if r["Kind"] == "hmi-health"],
-        "expectedOutcome": EXPECTED_OUTCOMES[scenario],
-        "scope": ("Synthetic low chlorine; real bounded case/notification test; no equipment actions"
-                  if scenario == "concern" else
-                  "Process assessment only; not a security all-clear or collector-connectivity test"),
-    }
 
 
 def validate_records(plan):

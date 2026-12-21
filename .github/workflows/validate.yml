@@ -35,7 +35,7 @@ jobs:
       - name: Check read-only cloud dashboard freshness and scope
         run: node --test tests/evidence-ui.test.cjs tests/utility-admin-ui.test.cjs tests/monitoring-followup-ui.test.cjs tests/cyber-review-ui.test.cjs tests/investigations-ui.test.cjs tests/procedure-library-ui.test.cjs tests/response-coordinator-ui.test.cjs
       - name: Check isolated accelerator test harness controls
-        run: node --test tests/accelerator-harness-ui.test.cjs
+        run: node --test tests/accelerator-harness-ui.test.cjs tests/synthetic-data-ui.test.cjs
       - run: python scripts/publish_context.py seed/context.json
   actual-openplc:
     runs-on: ubuntu-latest

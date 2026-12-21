@@ -16,6 +16,51 @@ VERIFY_ACCESS = portal.verify_access
 VERIFY_HOSTING = portal.verify_hosting
 
 
+def test_synthetic_rollout_adds_only_opted_in_lab_permission_and_exact_endpoint():
+    configured = {"endpoint": "https://dce-target-ya5d.westus3-1.ingest.monitor.azure.com",
+                  "ruleId": "dcr-" + "a" * 32, "configurationVersion": 3}
+    grants = {"role:Target.ApproverPublisher": {"utility-demo-001": ["view", "edit", "publish"]},
+              READER: {"utility-other": ["view"]}}
+    before = {"properties": {
+        "environmentId": "owned", "workloadProfileName": "Consumption", "configuration": {"secrets": []},
+        "template": {"scale": {"minReplicas": 1}, "containers": [{
+            "image": "immutable", "env": [
+                {"name": "EVIDENCE_CONFIGURATION_EDITORS", "value": json.dumps(grants)},
+                {"name": "EVIDENCE_MONITORING_RUNTIME", "value": '{"enabled":true,"scheduledEnabled":false}'},
+            ]}]}}}
+    original = deepcopy(before)
+    snapshot, paths = portal.synthetic_rollout_properties(before, configured)
+    entries = snapshot["template"]["containers"][0]["env"]
+    actual = json.loads(entries[0]["value"])
+    assert actual["role:Target.ApproverPublisher"]["utility-demo-001"] == ["view", "edit", "publish", "test-generate"]
+    assert actual[READER] == grants[READER]
+    assert entries[1] == before["properties"]["template"]["containers"][0]["env"][1]
+    assert json.loads(entries[2]["value"]) == configured
+    assert "properties.template.containers.0.env.2" in paths
+    assert before == original
+    with pytest.raises(ValueError, match="not replayed"):
+        portal.synthetic_rollout_properties({"properties": snapshot}, configured)
+
+
+@pytest.mark.parametrize("damage", [None, "principal", "role", "scope", "type", "unsupported"])
+def test_synthetic_grant_preview_accepts_only_existing_identity_and_exact_dcr_write_scope(damage):
+    change = {"changeType": "Create", "resourceId": (
+        f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+        "/providers/Microsoft.Insights/dataCollectionRules/dcr-target-evidence"
+        "/providers/Microsoft.Authorization/roleAssignments/11111111-2222-4333-8444-555555555555"),
+        "after": {"properties": {"principalId": READER, "roleDefinitionId": (
+            f"/subscriptions/{lifecycle.SUBSCRIPTION}/providers/Microsoft.Authorization/roleDefinitions/"
+            "3913510d-42f4-4e42-8a64-420c390055eb")}}}
+    if damage in ("principal", "role", "type"):
+        change["after"]["properties"][{"principal": "principalId", "role": "roleDefinitionId",
+                                       "type": "principalType"}[damage]] = "foreign"
+    elif damage == "scope":
+        change["resourceId"] = change["resourceId"].replace("dcr-target-evidence", "unrelated")
+    elif damage == "unsupported":
+        change["changeType"] = "Unsupported"
+    assert portal.synthetic_ingestion_change(change, READER) is (damage is None)
+
+
 def test_image_rollout_preserves_paused_runtime_budgets_and_context_grants():
     runtime = {"enabled": False, "agentVersion": "7", "configurationVersion": 3,
                "budget": {"maximumCases": 1}}
@@ -57,6 +102,7 @@ def test_image_rollout_preview_rejects_changes_to_existing_runtime_settings():
         {"path": "env", "propertyChangeType": "Delete"})
     assert not portal.image_only_rollout_change(change)
     assert not portal.image_only_rollout_change({"changeType": "Modify"})
+    assert portal.rollout_change_paths({"delta": None}) == set()
 
 
 @pytest.mark.parametrize("enabled", [False, True])

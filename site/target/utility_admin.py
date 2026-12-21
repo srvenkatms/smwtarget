@@ -22,7 +22,7 @@ from .monitoring_followup import FollowupUnavailable
 
 LOG = logging.getLogger(__name__)
 PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc", "approve-own",
-               "procedure-view", "procedure-upload", "procedure-review", "procedure-publish"}
+               "procedure-view", "procedure-upload", "procedure-review", "procedure-publish", "test-generate"}
 
 
 def checked_assignments(assignments):
@@ -52,7 +52,7 @@ def checked_assignments(assignments):
 
 def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=False,
                      cloud_publication=False, base_path="", cyber_review_enabled=False, procedures=None,
-                     monitoring_followup=None):
+                     monitoring_followup=None, synthetic_data=None):
     """Opt-in administration; publication is explicit and never activates runtime."""
     if cloud_publication and (not cloud_drafts or not getattr(store, "publication_enabled", False)):
         raise ValueError("Cloud publication requires an explicitly enabled cloud store")
@@ -62,6 +62,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
     app.config["MONITORING_FOLLOWUP"] = monitoring_followup
+    app.config["SYNTHETIC_DATA"] = synthetic_data
     app.config["MAX_CONTENT_LENGTH"] = 65536
     publication_scope = ("cloud-configuration" if cloud_publication else
                          "cloud-draft" if cloud_drafts else "local-development")
@@ -160,6 +161,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                                monitoring_supported=getattr(store, "monitoring_supported", False),
                                cyber_review_enabled=cyber_review_enabled,
                                monitoring_followup_enabled=app.config["MONITORING_FOLLOWUP"] is not None,
+                               synthetic_data_enabled=app.config["SYNTHETIC_DATA"] is not None,
                                procedures_enabled=procedures is not None,
                                poc_self_approval=cloud_publication and any(
                                    "approve-own-poc" in permissions
@@ -194,6 +196,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                        publicationScope=publication_scope, runtimeActivation="not-connected",
                        cyberReviewEnabled=cyber_review_enabled,
                        monitoringFollowupEnabled=app.config["MONITORING_FOLLOWUP"] is not None,
+                       syntheticDataEnabled=app.config["SYNTHETIC_DATA"] is not None,
                        procedureLibraryEnabled=procedures is not None,
                        combinedContextPublication=cloud_publication,
                        basePath=base_path, redirectUri=settings.origin + base_path + "/",
@@ -205,6 +208,31 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
             {"utilityId": utility, "permissions": list(permissions)}
             for utility, permissions in sorted(g.grants.items())
         ], runtimeActivation="not-connected")
+
+    @app.route("/api/configuration/utilities/<utility>/synthetic-data", methods=["GET", "POST"])
+    def synthetic_tests(utility):
+        from .evidence import UTILITY
+        from .evidence_query import SourceUnavailable
+        assigned(utility, "test-generate")
+        source = app.config["SYNTHETIC_DATA"]
+        if source is None or utility != UTILITY:
+            abort(403, "Synthetic generation is not enabled for this utility")
+        if request.args:
+            abort(400, "Synthetic tests do not accept query parameters")
+        try:
+            if request.method == "POST":
+                value = procedure_body("runId previousRunId scenario confirmed")
+                return jsonify(utilityId=utility, run=source.start(g.actor, value)), 202
+            return jsonify(source.read())
+        except (WorkflowConflict, WorkflowCapacity) as error:
+            LOG.warning("Synthetic submission held: %s", error)
+            abort(409, str(error))
+        except (WorkflowUnavailable, SourceUnavailable) as error:
+            LOG.exception("Synthetic test storage/ingestion unavailable; no replay")
+            abort(503, str(error))
+        except (ValueError, TypeError, UnicodeError):
+            LOG.warning("Rejected synthetic input; body not logged")
+            abort(400, "One exact bounded synthetic scenario and canonical run IDs are required")
 
     @app.route("/api/configuration/utilities/<utility>/procedures", methods=["GET", "POST"])
     def procedure_library(utility):

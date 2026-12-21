@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="{{ admin_base }}/static/utility_admin.css">
   {% if procedures_enabled %}<script src="{{ admin_base }}/static/procedure_library.js" defer></script>{% endif %}
   {% if monitoring_followup_enabled %}<script src="{{ admin_base }}/static/monitoring_followup.js" defer></script>{% endif %}
+  {% if synthetic_data_enabled %}<script src="{{ admin_base }}/static/synthetic_data.js" defer></script>{% endif %}
   <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
 <body data-admin-base="{{ admin_base }}">
@@ -46,6 +47,27 @@
       <p class="help">Each utility has its own equipment, limits and notification preferences.</p>
     </section>
     <p id="status" role="status" aria-live="polite">Getting the page ready...</p>
+    {% if synthetic_data_enabled %}
+    <section id="synthetic-data" hidden aria-labelledby="synthetic-heading">
+      <h2 id="synthetic-heading">Azure test data</h2>
+      <p>This writes labelled synthetic records to the real lab evidence pipeline, not to equipment.
+        Existing monitoring, Sentinel and notification policies may consume them. This button does not
+        directly invoke an agent, send email or start a Perception investigation.</p>
+      <label>Scenario <select id="synthetic-scenario" disabled>
+        <option value="normal">Normal plant readings</option>
+        <option value="gap">HMI health only (does not erase existing plant readings)</option>
+        <option value="concern">Low chlorine</option>
+      </select></label>
+      <label><input id="synthetic-confirm" type="checkbox" disabled> I authorize one real synthetic lab batch
+        and understand that enabled downstream services may process it.</label>
+      <button id="synthetic-generate" type="button" disabled>Generate test data</button>
+      <button id="synthetic-read" type="button" disabled>Show ingestion result</button>
+      <p id="synthetic-status" role="status" aria-live="polite">Sign in and select the assigned lab utility.</p>
+      <pre id="synthetic-result"></pre>
+      <p>At most 4 runs per UTC day, at least one minute apart; 64 receipts retained without eviction.
+        An uncertain submission is held, never retried. Ingestion confirmation is not an AI assessment.</p>
+    </section>
+    {% endif %}
     <form id="configuration">
       <fieldset id="editor" disabled>
         <legend class="sr-only">Utility settings</legend>

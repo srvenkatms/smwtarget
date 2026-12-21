@@ -822,12 +822,87 @@ requests. This is simulation acceptance, not live agent, ingestion or email
 acceptance. The image-only Bicep rollout preserved app settings, identity,
 private networking, scaling, probes and all six deallocated site VM states.
 
+## Optional Azure test-data section
+
+The private Setup page supports a separately opted-in **Azure test data** section.
+It is **not the browser-only simulation** and is **not enabled by an image-only
+update**. Activation requires `syntheticData` in `infra/evidence-rollout.bicep`,
+the existing private DCE and immutable evidence DCR, a pinned published utility
+configuration, and explicit `test-generate` permission. The guarded activation
+adds this permission only to the existing `Target.ApproverPublisher` lab-utility
+binding; other administrators and utilities remain denied.
+
+After activation, sign in at `/administration/`, select `utility-demo-001`, and
+use **Generate test data**. Normal and low-chlorine batches contain three plant
+and three HMI-health records; health-only contains three HMI-health records and
+does not erase older readings. All are `Simulation=true`, use the unchanged
+collector schema, and share their fixture implementation with the local harness.
+**Show ingestion result** performs exact-ID/content readback, not an AI
+assessment. These buttons do not create an HMI sign-in burst, invoke agents,
+start Perception, send email, operate equipment or change scheduler settings.
+Enabled downstream services can independently consume the real lab records;
+the confirmation explains this before each submission.
+
+The new authenticated administration route is separate from the existing
+read-only evidence APIs. This opt-in deliberately adds **Monitoring Metrics
+Publisher on the single evidence DCR** to the existing portal system identity;
+it does not preserve a read-only identity for the whole hosting process.
+There is no subscription/RG-wide ingestion role, tenant role, public endpoint,
+new always-on worker, CLI subprocess or console bridge exposed to the browser.
+`infra/evidence-synthetic-access.bicep` declares the exact grant.
+
+Each run reserves a separate Cosmos `monitoring-workflow` document named
+`synthetic-tests` before ingestion, using conditional creation/replacement.
+There are at most four runs per UTC day, one minute between runs and 64 retained
+receipts; nothing is evicted. Losing concurrent requests cannot upload.
+Uncertain upload or receipt-write outcomes remain held after restart, with no
+automatic retry or replay. GET/page loads never submit data. Readback searches
+the last 24 hours; an old receipt is not a permanent Log Analytics retention
+guarantee. Existing task, case, notification and scheduler documents are not
+modified by the generator. Normal environment destruction also destroys this
+journal unless separately exported and restored; no retention claim overrides
+the teardown/data-loss policy.
+
+Reproduce the opt-in only after privately publishing the exact successful
+CI-tested image, using a new `.local` receipt directory:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\synthetic_activation.py `
+  --cli-python "C:\Program Files\Microsoft SDKs\Azure\CLI2\python.exe" `
+  --azure-config .local\azure-admin-auth-ecaea45 `
+  --publication <verified-private-publication.json> `
+  --directory .local\azure-synthetic-activation `
+  --configuration-version 3 `
+  --approval-reference <explicit-lab-ingestion-approval> --enable-lab-ingestion
+```
+
+The lifecycle checks tenant/subscription, exact image provenance and private
+DCE/DCR bindings, previews only the admitted app/environment-value changes and
+single DCR-scoped grant, then verifies the existing identity/network/probes/
+scaling and unrelated settings remain unchanged. It does not generate a batch
+as a deployment side effect. A failed or interrupted activation must be
+inspected using its saved preview/deployment/portal receipts, not replayed.
+Removing the feature setting alone does not revoke the Azure role; deliberate
+deactivation must remove both the permission/configuration and the exact
+recorded DCR role assignment. Routine image rollouts preserve this opt-in.
+
+**December 21 deployment status:** source implementation, focused validation
+and a read-only Azure what-if are complete; the preview resolved only two app
+environment-value changes and the exact DCR-scoped ingestion grant. No create
+deployment or synthetic batch was executed. Activation remains blocked by
+disconnected operator VPN/private registry DNS (the registry resolves publicly
+outside the approved connection). Reconnect **smwtarget swutgt Sentinel data v4**
+with MFA before private image publication and browser verification. Do not
+infer this section is live from a checked-in flag, compiled template, preview
+or rendered local page.
+
 ## Separate accelerator test harness
 
 `tools/accelerator_test` is an operator-run, loopback-only harness, not a feature
 of the production Container App. It reuses the canonical visualization without
-adding generator routes, test imports, configuration overrides or trace hooks
-to `site/target`. The existing deployed Setup simulation remains browser-only.
+copying its local CLI/console bridge into `site/target`. The separately gated
+Azure section above shares only the bounded fixture, not this harness's
+assessment/case/email runner. The existing Setup simulation remains browser-only.
 The harness package is excluded from Docker build context and is not copied by
 the runtime Dockerfile.
 

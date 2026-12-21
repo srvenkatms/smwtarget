@@ -48,6 +48,11 @@ Microsoft Foundry IQ**.
 | Human-centered investigations | Review a case timeline, citations, complete approved procedure text, and explicit processing gaps |
 | Reproducible operation | Bicep/Python lifecycle, pinned software, scoped identities, guarded startup/parking, and explicit destruction/data-loss boundaries |
 
+An [optional Azure test-data section](docs/evidence-portal.md#optional-azure-test-data-section)
+adds authenticated, bounded synthetic ingestion to Setup after a separate
+IaC activation. It is not the browser-only simulation or the local harness's
+agent/email runner; source availability does not establish live deployment.
+
 These are scoped implementation capabilities, not a claim that every connector,
 agent path, or production operating condition has passed live acceptance.
 

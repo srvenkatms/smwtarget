@@ -37,6 +37,7 @@ def generation_rollout_features(variables):
         "responseCoordinator": "EVIDENCE_RESPONSE_COORDINATOR",
         "monitoringRuntime": "EVIDENCE_MONITORING_RUNTIME",
         "monitoringFollowup": "EVIDENCE_MONITORING_FOLLOWUP",
+        "syntheticData": "EVIDENCE_SYNTHETIC_DATA",
         "cyberReviewAssignments": "EVIDENCE_CYBER_REVIEW_ASSIGNMENTS",
         "cyberImpactRuntime": "EVIDENCE_CYBER_IMPACT_RUNTIME",
     }
@@ -79,7 +80,7 @@ def rollout_change_paths(change):
             else:
                 yield path
 
-    return set(leaves(change.get("delta", [])))
+    return set(leaves(change.get("delta") or []))
 
 
 def image_only_rollout_change(change):
@@ -148,13 +149,53 @@ def monitoring_agent_properties(before, receipt):
     return snapshot, {f"properties.template.containers.0.env.{index}.value"}
 
 
+def synthetic_rollout_properties(before, configured):
+    from target.synthetic_data import PrivateSyntheticUploader
+    PrivateSyntheticUploader(configured, None)
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    if any(item["name"] == "EVIDENCE_SYNTHETIC_DATA" for item in entries):
+        raise ValueError("Synthetic activation is not replayed; inspect the existing configuration")
+    index = next(i for i, item in enumerate(entries) if item["name"] == "EVIDENCE_CONFIGURATION_EDITORS")
+    grants = json.loads(entries[index]["value"])
+    permissions = grants["role:Target.ApproverPublisher"]["utility-demo-001"]
+    if "view" not in permissions or "test-generate" in permissions:
+        raise ValueError("One existing lab ApproverPublisher binding without generation authority is required")
+    permissions.append("test-generate")
+    entries[index]["value"] = json.dumps(grants, separators=(",", ":"), allow_nan=False)
+    added = len(entries)
+    entries.append({"name": "EVIDENCE_SYNTHETIC_DATA", "value": json.dumps(configured, separators=(",", ":"))})
+    return snapshot, {f"properties.template.containers.0.env.{index}.value",
+                      f"properties.template.containers.0.env.{added}",
+                      f"properties.template.containers.0.env.{added}.name",
+                      f"properties.template.containers.0.env.{added}.value"}
+
+
+def synthetic_ingestion_change(change, principal):
+    prefix = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+              "/providers/Microsoft.Insights/dataCollectionRules/dcr-target-evidence"
+              "/providers/Microsoft.Authorization/roleAssignments/").casefold()
+    after = change.get("after")
+    if not isinstance(after, dict) or not isinstance(after.get("properties"), dict):
+        return False
+    properties = after["properties"]
+    # What-if can omit principalType; the principal ID is bound to the existing system identity.
+    return (change.get("changeType") == "Create"
+            and re.fullmatch(re.escape(prefix) + r"[a-f0-9-]{36}", change.get("resourceId", "").casefold()) is not None
+            and properties.get("principalId") == principal
+            and properties.get("principalType") in (None, "ServicePrincipal")
+            and properties.get("roleDefinitionId", "").casefold() == (
+                f"/subscriptions/{lifecycle.SUBSCRIPTION}/providers/Microsoft.Authorization/"
+                "roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb").casefold())
+
+
 def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False,
-                               monitoring_agent=None):
-    """Update only the existing app; preserve its identities, private ingress and grants."""
+                               monitoring_agent=None, synthetic_settings=None):
+    """Preserve the existing app; only explicit synthetic activation may add one DCR grant."""
     import replacement_lifecycle as recovery
     import replacement_pair as pair
-    if sentinel_settings is not None and monitoring_agent is not None:
-        raise ValueError("Agent protocol changes and Sentinel activation require separate reviewed rollouts")
+    if sum(value is not None for value in (sentinel_settings, monitoring_agent, synthetic_settings)) > 1:
+        raise ValueError("Agent protocol, Sentinel and synthetic activation require separate reviewed rollouts")
     active = session.read(lifecycle.replacement_binding_path())
     plan_path = session.safe_path(active["planPath"])
     if not plan_path.is_relative_to(lifecycle.ROOT / ".local"):
@@ -239,6 +280,25 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
             item["value"] for item in snapshot["template"]["containers"][0]["env"]
             if item["name"] == "EVIDENCE_MONITORING_RUNTIME"))
         allowed_paths.update(paths)
+    if synthetic_settings is not None:
+        dce = azure.get(recovery.subscription_resource(
+            "Microsoft.Insights/dataCollectionEndpoints", "dce-target", lifecycle.GROUPS[1]), "2023-03-11")
+        dcr = azure.get(recovery.subscription_resource(
+            "Microsoft.Insights/dataCollectionRules", "dcr-target-evidence", lifecycle.GROUPS[1]), "2023-03-11")
+        if (dce["properties"]["logsIngestion"]["endpoint"] != synthetic_settings["endpoint"]
+                or dcr["properties"]["immutableId"] != synthetic_settings["ruleId"]
+                or dcr["properties"]["dataCollectionEndpointId"].casefold() != dce["id"].casefold()
+                or dce["properties"]["networkAcls"]["publicNetworkAccess"] != "Disabled"):
+            raise ValueError("Synthetic endpoint/DCR must match the existing private lab bindings")
+        snapshot, paths = synthetic_rollout_properties(before, synthetic_settings)
+        values["retainedAppProperties"] = snapshot
+        values["syntheticData"] = synthetic_settings
+        values["configurationEditors"] = json.loads(next(
+            item["value"] for item in snapshot["template"]["containers"][0]["env"]
+            if item["name"] == "EVIDENCE_CONFIGURATION_EDITORS"))
+        allowed_paths.update(paths)
+    if values.get("syntheticData"):
+        values["syntheticPrincipalId"] = before["identity"]["principalId"]
     directory.mkdir(parents=True, exist_ok=False)
     recovery.record(directory, "portal-before", before)
     parameter_path = recovery.parameters(directory, "rollout", values)
@@ -250,11 +310,20 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
     recovery.record(directory, "what-if", preview)
     allowed = {identifier.casefold(), recovery.subscription_resource(
         "Microsoft.Resources/deployments", "evidence-adopted-app", lifecycle.GROUPS[2]).casefold()}
+    synthetic_enabled = bool(values.get("syntheticData"))
+    role_prefix = recovery.subscription_resource(
+        "Microsoft.Insights/dataCollectionRules", "dcr-target-evidence", lifecycle.GROUPS[1]
+    ).casefold() + "/providers/microsoft.authorization/roleassignments/"
+    if synthetic_enabled:
+        allowed.add(recovery.subscription_resource(
+            "Microsoft.Resources/deployments", "evidence-synthetic-access", lifecycle.GROUPS[1]).casefold())
     if (preview.get("status") != "Succeeded" or preview.get("error")
             or not isinstance(preview.get("changes"), list)):
         raise ValueError("Portal generation preview failed")
     for change in preview["changes"]:
         if change["changeType"] in ("Ignore", "NoChange"):
+            continue
+        if synthetic_enabled and synthetic_ingestion_change(change, before["identity"]["principalId"]):
             continue
         if (change["changeType"] not in ("Create", "Modify", "Deploy")
                 or change["resourceId"].casefold() not in allowed):
@@ -267,10 +336,17 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
     recovery.record(directory, "deployment-result", result)
     if result["properties"]["provisioningState"] != "Succeeded":
         raise RuntimeError("Portal rollout did not succeed")
-    return verify_generation_rollout(
+    verification = verify_generation_rollout(
         azure, directory, before, publication,
         expected_template=(values["retainedAppProperties"]["template"]
-                           if sentinel_settings is not None or monitoring_agent is not None else None))
+                           if any(value is not None for value in (
+                               sentinel_settings, monitoring_agent, synthetic_settings)) else None))
+    if synthetic_enabled:
+        verification["newGrantsCreated"] = any(
+            change["changeType"] == "Create" and change["resourceId"].casefold().startswith(role_prefix)
+            for change in preview["changes"])
+        verification["syntheticDataEnabled"] = True
+    return verification
 
 
 def verify_generation_rollout(azure, directory, before, publication, *, timeout=300, expected_template=None):

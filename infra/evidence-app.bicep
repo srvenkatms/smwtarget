@@ -39,13 +39,15 @@ param responseCoordinator object = {}
 param monitoringRuntime object = {}
 @description('Opt-in bounded manual continuation of one existing Monitoring case. No scheduler; assessment-ready notification follows saved findings, with human review separate.')
 param monitoringFollowup object = {}
+@description('Explicit lab-only synthetic ingestion endpoint, immutable DCR and published version. Separate scoped DCR grant and test-generate assignment are required.')
+param syntheticData object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
 param cyberReviewAssignments object = {}
 @description('Separate historical cyber-impact runtime. Empty is disabled; notification enablement and reviewed source prerequisites remain independent.')
 param cyberImpactRuntime object = {}
 @allowed(['', 'r1', 'r2', 'r3'])
 param replacementGeneration string = ''
-@description('Image-only rollout snapshot of an existing owned app; empty uses the declarative initial configuration.')
+@description('Reviewed rollout snapshot of an existing owned app; empty uses the declarative initial configuration.')
 param retainedAppProperties object = {}
 
 var validDigest = startsWith(runtimeDigest, 'sha256:') && length(filter(range(7, 64), i => !contains('0123456789abcdef', substring(runtimeDigest, i, 1)))) == 0
@@ -122,6 +124,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_RUNTIME', value: enableMonitoringContext ? string(monitoringRuntime) : fail('Monitoring runtime requires the scoped IQ reader.') }
         ], empty(monitoringFollowup) ? [] : [
           { name: 'EVIDENCE_MONITORING_FOLLOWUP', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(monitoringFollowup) : fail('Monitoring follow-up requires reviewed context and explicit administration grants.') }
+        ], empty(syntheticData) ? [] : [
+          { name: 'EVIDENCE_SYNTHETIC_DATA', value: enableConfigurationPublishing && !empty(configurationEditors) ? string(syntheticData) : fail('Synthetic generation requires explicit lab administration and published configuration.') }
         ], empty(cyberReviewAssignments) ? [] : [
           { name: 'EVIDENCE_CYBER_REVIEW_ASSIGNMENTS', value: enableMonitoringContext ? string(cyberReviewAssignments) : fail('Cyber review requires the published and reviewed monitoring-context reader.') }
         ], empty(cyberImpactRuntime) ? [] : [

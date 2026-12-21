@@ -420,6 +420,9 @@ def from_environment():
     procedure_settings = os.environ.get("EVIDENCE_PROCEDURE_LIBRARY", "")
     runtime_settings = os.environ.get("EVIDENCE_MONITORING_RUNTIME", "")
     followup_settings = os.environ.get("EVIDENCE_MONITORING_FOLLOWUP", "")
+    synthetic_settings = os.environ.get("EVIDENCE_SYNTHETIC_DATA", "")
+    if synthetic_settings and (not assignments or not publishing):
+        raise ValueError("Synthetic generation requires explicit cloud administrator assignments and publication")
     if (monitoring not in ("true", "false") or monitoring == "true" and not publishing
             or monitoring != "true" and (
                 review_pins or knowledge_settings or runtime_settings or procedure_settings or native_security or followup_settings)):
@@ -485,6 +488,16 @@ def from_environment():
         admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
                                  cloud_publication=publishing, base_path="/administration", procedures=procedures,
                                  cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))
+        if synthetic_settings:
+            from .synthetic_data import PrivateSyntheticUploader, SyntheticData
+            from .monitoring_state import PrivateWorkflowContainer
+            configured = json.loads(synthetic_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            uploader = PrivateSyntheticUploader(configured, credential)
+            if not any("test-generate" in bindings.get(UTILITY, ()) for bindings in grants.values()):
+                raise ValueError("Synthetic generation requires an explicit initial-utility test-generate assignment")
+            admin.config["SYNTHETIC_DATA"] = SyntheticData(
+                PrivateWorkflowContainer(endpoint, credential, document_id="synthetic-tests"),
+                store, uploader, provider, configured["configurationVersion"])
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
         app.config["UTILITY_ADMIN_ENABLED"] = True
     if runtime_settings is not None:

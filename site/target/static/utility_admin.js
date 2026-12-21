@@ -271,6 +271,7 @@ if (typeof document !== "undefined") (() => {
   let selectedController;
   const procedurePanel = typeof ProcedureManagement === "undefined" ? null : ProcedureManagement.create(document, api, basePath);
   const followupPanel = typeof MonitoringFollowup === "undefined" ? null : MonitoringFollowup.create(document, api, basePath);
+  const syntheticPanel = typeof SyntheticData === "undefined" ? null : SyntheticData.create(document, api, basePath);
   const note = message => { el("status").textContent = message; };
   const saveError = error => {
     const message = error.status === 409 && /changed[.;]?\s+reload/i.test(error.message)
@@ -324,6 +325,7 @@ if (typeof document !== "undefined") (() => {
   function clearFields() {
     procedurePanel?.clear();
     followupPanel?.clear();
+    syntheticPanel?.clear();
     current = null; dirty = false; loaded = false;
     el("configuration").reset();
     el("include-plant-context").checked = false;
@@ -486,6 +488,8 @@ if (typeof document !== "undefined") (() => {
     }
     if (loaded && selection.accepts(ticket) && config?.procedureLibraryEnabled)
       await procedurePanel?.connect(ticket.utility, permissions());
+    if (loaded && selection.accepts(ticket) && config?.syntheticDataEnabled)
+      await syntheticPanel?.connect(ticket.utility, permissions());
     if (loaded && selection.accepts(ticket) && config?.monitoringFollowupEnabled && followupPanel) {
       const target = MonitoringFollowup.target(window.location.hash);
       followupPanel?.connect(ticket.utility, permissions(), target?.utility === ticket.utility ? target.caseId : "");
