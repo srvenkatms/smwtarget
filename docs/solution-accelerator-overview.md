@@ -247,6 +247,47 @@ permitted tool calls, sends notifications, checks responses and saves results.
 This section describes the agreed design; the implementation gaps are listed
 below.
 
+### Model and decision design
+
+The accelerator design uses **GPT-6 Luna (`gpt-6-luna`, version `2026-09-22`)**
+for the five custom agents, with the **Decisions API for Monitoring triage**.
+The requested name `gpt-6.1-luna` is not listed in the checked Microsoft or
+Target account catalogs; `gpt-6-luna` is the verified Luna model identifier.
+**This is the documentation target, not a completed model migration. Code,
+IaC, agent versions and deployed model settings remain unchanged.**
+
+| Agent | Model / API in the design | Boundary |
+|---|---|---|
+| Monitoring | `gpt-6-luna`, Decisions API, alongside deterministic checks | Classify a bounded evidence window as no concern, potential concern or insufficient evidence, and prioritize review. Threshold/freshness checks remain application-controlled; model output cannot suppress a clear deterministic alarm. |
+| Historical Plant Assessment | `gpt-6-luna`, Responses API with bounded IQ reader tools | Investigate the timeline, cite evidence and distinguish observed impact, no observed impact and insufficient evidence without asserting unproven causation. |
+| Operator Coach | `gpt-6-luna`, Responses API with structured outputs | Select exact-version approved procedures and preserve their references; do not generate operating instructions. |
+| Response Coordinator | `gpt-6-luna`, Responses API with structured outputs | Produce a cited advisory brief and suggested human follow-up; application code retains workflow and notification authority. |
+| Exposure Assessor | `gpt-6-luna`, Responses API with structured outputs | Explain application-validated visibility gaps without changing the computed gap list or claiming the plant is secure. |
+| Perception Attack Investigation Agent | Microsoft-managed | Separate security-platform service; this model choice does not select or replace its underlying model. |
+
+Decisions returns typed choices, probabilities or rubric scores, not the current
+written assessment and citation schema. The application preserves the input
+evidence references and validates the decision; any required explanation uses
+a separate bounded Responses call. Missing evidence, refusal, low-confidence
+output or API failure remains explicit and must not become "normal." Calibrate
+decision thresholds against representative cases before activation.
+
+**Availability checked December 22, 2026 (read-only):**
+
+| Check | Result |
+|---|---|
+| Existing Target Foundry account, West US 3 | Advertises `gpt-6-luna / 2026-09-22` as `GenerallyAvailable`, including Global Standard and Data Zone Standard SKUs. |
+| Target subscription quota | Global Standard: limit 1,000, used 0; Data Zone Standard: limit 333, used 0, in the provider's reported allocation units. These are not measured throughput or spending limits. |
+| Platform deployment capacity | Positive for the matching model/version and both Standard SKUs at the time checked; capacity is not reserved by this read. |
+| Decisions API | Microsoft documents `gpt-6-luna` as its supported model. Regional rollout excludes East US 2; model availability alone is not proof of a successful Decisions request in this account. |
+| Actual Target consumption | No Luna deployment or inference request was created. Deployment through IaC, SDK/API adapters, immutable agent pins and end-to-end decision/tool/citation checks remain for the later code change. |
+
+Global Standard resource location does not promise region-bound inference.
+See the [Microsoft model catalog](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure#gpt-6),
+[Decisions API](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/decisions)
+and [model cost assumptions](accelerator-costs.md). These model choices are not
+a measured accuracy or latency guarantee.
+
 ### Agentic layer architecture
 
 ![Agentic layer architecture: Monitoring triggers a historical-assessment handoff and an initial notification; Historical Plant Assessment requests more context through a controlled IQ reader tool; application code enforces access, delivers notifications and saves validated findings for human review.](images/agentic-layer-architecture.png)

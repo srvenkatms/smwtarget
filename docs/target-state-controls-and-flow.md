@@ -31,10 +31,14 @@ physical components in the overview diagram.
 |---|---|---|
 | **1. Register and onboard the utility** | Setup UI in Container Apps; Entra ID; Cosmos DB and Blob | Register utility details, equipment, evidence sources, operating limits, procedures, reviewers and notification recipients. Review and publish the configuration. Network/resource provisioning remains a separate controlled IaC operation. |
 | **2. Collect evidence and build context** | Site collector/relay through VPN; Log Analytics, Sentinel and supported Defender interfaces; Unified IQ API in Container Apps | Gather approved plant and security records. Combine them with published utility knowledge, preserving source references, timestamps and coverage gaps. |
-| **3. Proactively monitor and assess** | Scheduled worker in Container Apps; advisory agents in Foundry | Periodically assess plant and security evidence together. Flag potential concerns, investigate relevant history and draft recommendations grounded in approved procedures. Missing evidence must not mean normal operation; an anomaly does not prove an attack. |
+| **3. Proactively monitor and assess** | Scheduled worker in Container Apps; GPT-6 Luna in Foundry through Decisions and Responses APIs | Use deterministic checks and Decisions-based Monitoring triage; use Responses for Historical Plant Assessment, Operator Coach, Response Coordinator and Exposure Assessor. Investigate relevant history and draft recommendations grounded in approved procedures. Missing evidence must not mean normal operation; an anomaly does not prove an attack. |
 | **4. Notify during the investigation** | Application workflow; Cosmos DB case/outbox records; email service | Send an initial concern notification to authorized responders, followed by an assessment-ready notification to reviewers. Keep preliminary alerts distinct from approved recommendations. |
 | **5. Approve and share with operators** | Reviewer portal; Entra roles; case workflow and notification service | An authorized human approves, rejects or requests changes. Only approved recommendations are released to plant operators. Record the approved version, recipients, acknowledgements and subsequent outcome updates. |
 
 **The key boundary:** early warnings can reach authorized responders immediately;
 operational recommendations pass through human approval before release to
 operators. Equipment actions remain with authorized local staff.
+
+The [model design and availability checks](solution-accelerator-overview.md#model-and-decision-design)
+use the verified identifier `gpt-6-luna / 2026-09-22`, not `gpt-6.1-luna`.
+Model deployment and code/API migration remain separate, deferred work.

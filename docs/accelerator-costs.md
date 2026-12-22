@@ -16,6 +16,11 @@ one collector/forwarder host, one Azure Standard firewall and one Azure
 a second Azure gateway is not assumed. This is a costing configuration, not
 confirmation of deployed topology, capacity or availability.
 
+**Model basis:** this estimate uses `gpt-6-luna / 2026-09-22` and follows the
+[GPT-6 Luna and Decisions design](solution-accelerator-overview.md#model-and-decision-design).
+The model migration is documentation-only so far; it does not change deployed
+code, agent pins or the actual Azure bill.
+
 | Component | Quantity / costing basis | Estimated USD/month |
 |---|---|---:|
 | Collector/forwarder host | One approved DMZ host, OS, local buffer disk and host maintenance. Use existing supported capacity or obtain a dedicated hardware/hosting quote; no PLC/HMI VM charges. | **Quote / allocated host cost** |
@@ -34,29 +39,35 @@ confirmation of deployed topology, capacity or availability.
 | Cosmos DB context and workflow/case records | Serverless: 10 million RUs + 5 GB billed data/index storage | **$3.75** |
 | Cosmos backup storage reserve | 20 GB billed periodic-backup storage at $0.12/GB; not a complete disaster-recovery or independent export plan | **$2.40** |
 | Key Vault | Standard vault, 10,000 secret operations; no separate Standard vault instance fee | **$0.03** |
-| Foundry model consumption | GPT-4.1-mini: 48 model exchanges/day for 30 days, each 35,000 input + 2,000 output tokens, at $0.40/$1.60 per million tokens. This is not 48 complete five-agent investigations/day. | **$24.77** |
+| Foundry reasoning/text consumption | GPT-6 Luna Global Standard, short context: 48 Responses exchanges/day for 30 days, each 35,000 input + 2,000 total billable output tokens (including reasoning), at $0.10/$0.50 per million tokens. Not 48 complete five-agent investigations/day. | **$6.48** |
+| Monitoring decision-model consumption | GPT-6 Luna Decisions API. Budget from its actual reported input/output/reasoning usage and decision frequency; no representative Target Decisions usage has been measured. Separate from the Responses example above and from Perception. | **Variable; not included in priced subtotal** |
 | Queues, playbooks/jobs and email delivery | Explicit usage allowance for queue polling, Logic Apps executions/connectors, dispatch-job compute and Communication Services email; excludes the separately priced Blob/Cosmos operations above | **$10.00 allowance** |
 | Collection-health and process alerts | Two five-minute scheduled-query rules at $1.50/rule-month; their log ingestion is already counted above | **$3.00** |
 | VNets, DMZ subnets, NSGs, routes, managed identities and RBAC | No separate base instance fee for these configuration objects; underlying services, traffic and diagnostics are priced in their own rows | **$0 base fee** |
-| **Priced Azure subtotal** | **Sum of the numeric Azure rows above, including the $10 allowance; before the quoted/variable additions** | **$1,674.81 (about $1,675)** |
+| **Priced Azure subtotal** | **Sum of the numeric Azure rows above, including the $10 allowance; before Decisions consumption and the other quoted/variable additions** | **$1,656.52 (about $1,657)** |
 | Entra ID P1 **or** P2 | P1: $7/user/month; P2: $10/user/month, both paid yearly. Five users would be $35 or $50/month. Do not buy both for the same user; qualifying existing Microsoft 365 plans may already cover them. | **$7 or $10 per uncovered user** |
 | Defender for the collector/accelerator servers | Servers Plan 1: $0.00672/server-hour; Plan 2: $0.02/server-hour. Price only eligible hosts requiring coverage; select one plan, not both. Other Defender workload entitlements require a separate check. | **About $5 or $15 per uncovered server** |
 | Perception Attack Investigation Agent | Outcome-based PAYG; use the tenant estimator for expected investigations/outcomes. Add any missing qualifying Defender P2 workload entitlement; no numeric tenant estimate obtained. | **Variable; estimate pending, not $0** |
 | Other Azure usage or selected production options | Internet/P2S egress, incremental DNS/endpoint/storage capacity, longer log retention/archive/querying, independent exports/restores, extra replicas/DR, build/CI runners or ACR tasks, certificate services and paid Azure support must be priced if used. Dedicated Container Apps profiles/environment private endpoints can add fees not assumed above. | **Usage / selected option; not in subtotal** |
 | One-time collector/DMZ and accelerator setup | Installation, network rules, source integration and commissioning of this solution only; not utility equipment or general plant operations | **Separate implementation quote** |
 
-**Recurring accelerator total:** about **$1,675/month in the priced Azure
+**Recurring accelerator total:** about **$1,657/month in the priced Azure
 scenario**, plus collector/DMZ hosting and firewall costs, uncovered Entra and
-Defender licences, Perception consumption and any selected/unpriced Azure
-options. Quoted and variable rows are **not zero**. This replaces the earlier
+Defender licences, Monitoring Decisions consumption, Perception consumption and
+any selected/unpriced Azure options. Quoted and variable rows are **not zero**.
+This replaces the earlier
 $730 partial baseline; Azure Firewall and networking are now explicit rather
 than left in an incomplete allowance. No second shared-platform subtotal should
 be added to this table.
 
 **Usage and licensing assumptions:** the 30 GB log volume and model exchanges
-are examples, not measured production demand. Five custom agents share the
-configured GPT-4.1-mini deployment; multi-step calls, retries, IQ tool exchanges
-and complete investigations increase token use. Collector polling (~10 seconds)
+are examples, not measured production demand. The five custom agents use
+GPT-6 Luna in the design: Monitoring uses Decisions; the other roles use
+Responses. Multi-step calls, retries, IQ tool exchanges, reasoning tokens and
+complete investigations increase token use. The 2,000-token output assumption
+includes reasoning, not just visible text; longer-context requests have
+different rates. No cache-hit, Flex or provisioned-throughput discount is
+assumed. Collector polling (~10 seconds)
 and local outbox checks (~2 seconds) use the host above, not a per-poll AI call.
 Queue polling and workflow requests consume the allowance: a single 15-second
 loop makes about 173,000 checks in 30 days. Confirm actual Sentinel unified vs
@@ -87,7 +98,10 @@ Public pricing/billing references:
 [Perception cost estimator (sign-in required)](https://aka.ms/perceptioncostestimator).
 Most network/storage rates reuse the [November 19-20 retail review](phase-1.md#explicit-usage-retention-and-security-assumptions);
 Firewall deployment and VPN gateway rates were rechecked December 22, as were
-the security licensing references. Other meters are planning references, not
-a newly retrieved account-specific price sheet.
+the security licensing references. GPT-6 Luna token rates were also retrieved
+December 22 from the retail API's West US 3 `Azure OpenAI GPT6` product,
+`6-luna ShortCo Inp Std Gl` and `6-luna ShortCo Opt Std Gl` meters, per one
+million tokens. Other meters are planning references, not a newly retrieved
+account-specific price sheet.
 Defender server rates above use the nontrial West US 3 `Standard P1 Node` and
 `Standard P2 Node` meters, not the discounted MDATP-benefit meter.

@@ -7,6 +7,13 @@ are unchanged. Perception setup and its dependent demonstration are currently
 parked; non-Perception source work continues without substituting fixtures for
 genuine findings. No restart or new deployment is implied.
 
+**Model design:** the
+[accelerator design](solution-accelerator-overview.md#model-and-decision-design)
+uses `gpt-6-luna / 2026-09-22`, with Monitoring triage through the Decisions API
+and the other custom roles through Responses. This is a documentation target;
+the existing runtime, model deployment, agent pins and dated acceptance records
+have not been migrated or revalidated for Luna.
+
 | Step | Implemented boundary | Still required for live acceptance |
 |---|---|---|
 | 6: evidence/asset contract | Versioned utility/source asset IDs, UTC observation/ingestion times, original record references, units, freshness, delivery and coverage | Review actual asset/host relationships before impact correlation; `seed/context.json` alone is not proof of an approved live mapping |

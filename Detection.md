@@ -6,6 +6,14 @@ visibility. Deterministic rules detect known conditions; Monitoring can also
 identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
+**Current model design (December 22, documentation only):** use
+`gpt-6-luna / 2026-09-22`, with Decisions API triage for Monitoring and
+Responses-based reasoning/structured outputs for the other four custom agents.
+See the [model design and availability checks](docs/solution-accelerator-overview.md#model-and-decision-design).
+No code, IaC, model deployment or agent pin has been migrated. The dated
+deployment and capacity records below describe the earlier model as it
+actually ran; they are not the new design or proof of Luna acceptance.
+
 **December 13 automatic UC-01 integration - deployed, not activated:**
 the explicit bounded runtime connects Monitoring triage to immediate
 security-only Coach guidance; historical plant analysis waits for the actual
@@ -26,8 +34,9 @@ fixture remain recorded; none was converted into successful case evidence.
 This is not live case, approved-procedure or recipient-delivery acceptance.
 Earlier dated checkpoints below remain historical.
 
-**Model capacity and Exposure correction:** the five sequential definitions
-share one GPT-4.1-mini deployment. Direct testing exposed its 10,000-TPM
+**December 13 model capacity and Exposure correction (historical):**
+the five sequential definitions shared one GPT-4.1-mini deployment.
+Direct testing exposed its 10,000-TPM
 limit. The guarded [model-only update](infra/monitoring-model-update.bicep)
 changed only its GlobalStandard capacity to 50 (50,000 TPM, 50 RPM), within
 the verified West US 3 quota; model/version, content policy, app settings,
@@ -812,8 +821,9 @@ readings/no-concern evaluations do not appear as cards. Missing, stale, unreview
 paused, capped or unavailable monitoring visibility remains separate. An empty
 list never establishes utility health. Reading Signals does not invoke a model.
 
-The approved foundation is a new Foundry account/project in West US 3, with a
-public AI endpoint, key authentication disabled and a `gpt-4.1-mini` deployment.
+The historical December 8 foundation used a new Foundry account/project in
+West US 3, with a public AI endpoint, key authentication disabled and a
+`gpt-4.1-mini` deployment.
 The model uses Global Standard capacity; the resource location is not a promise
 of region-bound inference. Private Cosmos, Monitor and Blob access remains with
 the Target worker's identity. Foundry receives bounded admitted context, not PLC
