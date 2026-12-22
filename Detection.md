@@ -7,12 +7,13 @@ identify contextual concerns, notify and continue investigating.
 This document does not deploy rules, enable agents or change plant thresholds.
 
 **Current model design (December 22, documentation only):** use
-`gpt-6-luna / 2026-09-22`, with Decisions API triage for Monitoring and
-Responses-based reasoning/structured outputs for the other four custom agents.
+`Microsoft-Decision-1.1 / 1` through the Microsoft decision API for Monitoring,
+and `gpt-6-luna / 2026-09-22` through Responses for the other four custom agents.
 See the [model design and availability checks](docs/solution-accelerator-overview.md#model-and-decision-design).
-No code, IaC, model deployment or agent pin has been migrated. The dated
+No code, IaC, model deployment or agent pin has been migrated; the current
+`target-monitoring-mini` deployment still uses GPT-4.1-mini. The dated
 deployment and capacity records below describe the earlier model as it
-actually ran; they are not the new design or proof of Luna acceptance.
+actually ran; they are not the new design or proof of either target model's acceptance.
 
 **December 13 automatic UC-01 integration - deployed, not activated:**
 the explicit bounded runtime connects Monitoring triage to immediate

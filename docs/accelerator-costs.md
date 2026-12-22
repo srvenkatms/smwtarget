@@ -16,8 +16,9 @@ one collector/forwarder host, one Azure Standard firewall and one Azure
 a second Azure gateway is not assumed. This is a costing configuration, not
 confirmation of deployed topology, capacity or availability.
 
-**Model basis:** this estimate uses `gpt-6-luna / 2026-09-22` and follows the
-[GPT-6 Luna and Decisions design](solution-accelerator-overview.md#model-and-decision-design).
+**Model basis:** this estimate uses Microsoft-Decision-1.1 for Monitoring and
+`gpt-6-luna / 2026-09-22` for the other four roles, following the
+[model and decision design](solution-accelerator-overview.md#model-and-decision-design).
 The model migration is documentation-only so far; it does not change deployed
 code, agent pins or the actual Azure bill.
 
@@ -40,11 +41,11 @@ code, agent pins or the actual Azure bill.
 | Cosmos backup storage reserve | 20 GB billed periodic-backup storage at $0.12/GB; not a complete disaster-recovery or independent export plan | **$2.40** |
 | Key Vault | Standard vault, 10,000 secret operations; no separate Standard vault instance fee | **$0.03** |
 | Foundry reasoning/text consumption | GPT-6 Luna Global Standard, short context: 48 Responses exchanges/day for 30 days, each 35,000 input + 2,000 total billable output tokens (including reasoning), at $0.10/$0.50 per million tokens. Not 48 complete five-agent investigations/day. | **$6.48** |
-| Monitoring decision-model consumption | GPT-6 Luna Decisions API. Budget from its actual reported input/output/reasoning usage and decision frequency; no representative Target Decisions usage has been measured. Separate from the Responses example above and from Perception. | **Variable; not included in priced subtotal** |
+| Monitoring decision-model consumption | Microsoft-Decision-1.1, model version 1, through the Microsoft decision API. Confirm its own quoted token rates and measured usage/decision frequency; do not substitute Luna token prices. Decision packets must fit its 32K input limit. Separate from the Luna Responses example above and from Perception. | **Variable; not included in priced subtotal** |
 | Queues, playbooks/jobs and email delivery | Explicit usage allowance for queue polling, Logic Apps executions/connectors, dispatch-job compute and Communication Services email; excludes the separately priced Blob/Cosmos operations above | **$10.00 allowance** |
 | Collection-health and process alerts | Two five-minute scheduled-query rules at $1.50/rule-month; their log ingestion is already counted above | **$3.00** |
 | VNets, DMZ subnets, NSGs, routes, managed identities and RBAC | No separate base instance fee for these configuration objects; underlying services, traffic and diagnostics are priced in their own rows | **$0 base fee** |
-| **Priced Azure subtotal** | **Sum of the numeric Azure rows above, including the $10 allowance; before Decisions consumption and the other quoted/variable additions** | **$1,656.52 (about $1,657)** |
+| **Priced Azure subtotal** | **Sum of the numeric Azure rows above, including the $10 allowance; before Microsoft-Decision-1.1 consumption and the other quoted/variable additions** | **$1,656.52 (about $1,657)** |
 | Entra ID P1 **or** P2 | P1: $7/user/month; P2: $10/user/month, both paid yearly. Five users would be $35 or $50/month. Do not buy both for the same user; qualifying existing Microsoft 365 plans may already cover them. | **$7 or $10 per uncovered user** |
 | Defender for the collector/accelerator servers | Servers Plan 1: $0.00672/server-hour; Plan 2: $0.02/server-hour. Price only eligible hosts requiring coverage; select one plan, not both. Other Defender workload entitlements require a separate check. | **About $5 or $15 per uncovered server** |
 | Perception Attack Investigation Agent | Outcome-based PAYG; use the tenant estimator for expected investigations/outcomes. Add any missing qualifying Defender P2 workload entitlement; no numeric tenant estimate obtained. | **Variable; estimate pending, not $0** |
@@ -53,7 +54,7 @@ code, agent pins or the actual Azure bill.
 
 **Recurring accelerator total:** about **$1,657/month in the priced Azure
 scenario**, plus collector/DMZ hosting and firewall costs, uncovered Entra and
-Defender licences, Monitoring Decisions consumption, Perception consumption and
+Defender licences, Microsoft-Decision-1.1 consumption, Perception consumption and
 any selected/unpriced Azure options. Quoted and variable rows are **not zero**.
 This replaces the earlier
 $730 partial baseline; Azure Firewall and networking are now explicit rather
@@ -61,13 +62,14 @@ than left in an incomplete allowance. No second shared-platform subtotal should
 be added to this table.
 
 **Usage and licensing assumptions:** the 30 GB log volume and model exchanges
-are examples, not measured production demand. The five custom agents use
-GPT-6 Luna in the design: Monitoring uses Decisions; the other roles use
+are examples, not measured production demand. Monitoring uses
+Microsoft-Decision-1.1 in the design; the four generative roles use GPT-6 Luna
 Responses. Multi-step calls, retries, IQ tool exchanges, reasoning tokens and
 complete investigations increase token use. The 2,000-token output assumption
 includes reasoning, not just visible text; longer-context requests have
 different rates. No cache-hit, Flex or provisioned-throughput discount is
-assumed. Collector polling (~10 seconds)
+assumed. The 35,000-token Responses example is not a valid input-size assumption
+for Microsoft-Decision-1.1. Collector polling (~10 seconds)
 and local outbox checks (~2 seconds) use the host above, not a per-poll AI call.
 Queue polling and workflow requests consume the allowance: a single 15-second
 loop makes about 173,000 checks in 30 days. Confirm actual Sentinel unified vs
@@ -91,6 +93,7 @@ Public pricing/billing references:
 [AI Search](https://azure.microsoft.com/pricing/details/search/),
 [Sentinel billing](https://learn.microsoft.com/azure/sentinel/billing),
 [Azure OpenAI pricing](https://azure.microsoft.com/pricing/details/azure-openai/),
+[Microsoft-Decision-1.1](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision),
 [Container Apps billing](https://learn.microsoft.com/azure/container-apps/billing),
 [Entra ID plans and prices](https://www.microsoft.com/en-us/security/business/identity-access/microsoft-entra-id#Plansandpricing),
 [Defender for Cloud pricing](https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/),

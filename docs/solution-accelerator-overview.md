@@ -249,42 +249,50 @@ below.
 
 ### Model and decision design
 
-The accelerator design uses **GPT-6 Luna (`gpt-6-luna`, version `2026-09-22`)**
-for the five custom agents, with the **Decisions API for Monitoring triage**.
-The requested name `gpt-6.1-luna` is not listed in the checked Microsoft or
-Target account catalogs; `gpt-6-luna` is the verified Luna model identifier.
-**This is the documentation target, not a completed model migration. Code,
-IaC, agent versions and deployed model settings remain unchanged.**
+The accelerator design uses **Microsoft-Decision-1.1 (model version `1`) for
+Monitoring triage** and **GPT-6 Luna (`gpt-6-luna`, version `2026-09-22`)** for
+the four generative advisory roles. Microsoft-Decision-1.1 is a separate
+Microsoft model, not GPT-6 Luna's OpenAI Decisions API.
+**This is the documentation target, not a completed model migration. The
+deployed model remains GPT-4.1-mini; code, IaC and agent pins are unchanged.**
 
 | Agent | Model / API in the design | Boundary |
 |---|---|---|
-| Monitoring | `gpt-6-luna`, Decisions API, alongside deterministic checks | Classify a bounded evidence window as no concern, potential concern or insufficient evidence, and prioritize review. Threshold/freshness checks remain application-controlled; model output cannot suppress a clear deterministic alarm. |
+| Monitoring | `Microsoft-Decision-1.1`, Microsoft decision API, alongside deterministic checks | Classify a bounded evidence window as no concern, potential concern or insufficient evidence, and prioritize review. Threshold/freshness checks remain application-controlled; model output cannot suppress a clear deterministic alarm. |
 | Historical Plant Assessment | `gpt-6-luna`, Responses API with bounded IQ reader tools | Investigate the timeline, cite evidence and distinguish observed impact, no observed impact and insufficient evidence without asserting unproven causation. |
 | Operator Coach | `gpt-6-luna`, Responses API with structured outputs | Select exact-version approved procedures and preserve their references; do not generate operating instructions. |
 | Response Coordinator | `gpt-6-luna`, Responses API with structured outputs | Produce a cited advisory brief and suggested human follow-up; application code retains workflow and notification authority. |
 | Exposure Assessor | `gpt-6-luna`, Responses API with structured outputs | Explain application-validated visibility gaps without changing the computed gap list or claiming the plant is secure. |
 | Perception Attack Investigation Agent | Microsoft-managed | Separate security-platform service; this model choice does not select or replace its underlying model. |
 
-Decisions returns typed choices, probabilities or rubric scores, not the current
-written assessment and citation schema. The application preserves the input
-evidence references and validates the decision; any required explanation uses
-a separate bounded Responses call. Missing evidence, refusal, low-confidence
-output or API failure remains explicit and must not become "normal." Calibrate
+Microsoft-Decision-1.1 returns typed decisions and numerical scores, not a
+written rationale or the current assessment/citation schema. It uses the
+Microsoft provider's `/providers/microsoft/v1/systemone` endpoint, not
+`/openai/v1/decisions`. The application preserves input evidence references
+and validates the decision; any required written explanation uses a separate
+bounded Luna Responses call. Missing evidence, refusal, low-confidence output
+or API failure remains explicit and must not become "normal." Calibrate
 decision thresholds against representative cases before activation.
+
+The decision model's catalog lists a **32K input limit (32,767 context tokens)**.
+Prepare a bounded decision packet, allowing room for the questions/instructions;
+do not pass the cost example's 35,000-token Luna packet to it or silently
+truncate evidence.
 
 **Availability checked December 22, 2026 (read-only):**
 
 | Check | Result |
 |---|---|
-| Existing Target Foundry account, West US 3 | Advertises `gpt-6-luna / 2026-09-22` as `GenerallyAvailable`, including Global Standard and Data Zone Standard SKUs. |
-| Target subscription quota | Global Standard: limit 1,000, used 0; Data Zone Standard: limit 333, used 0, in the provider's reported allocation units. These are not measured throughput or spending limits. |
-| Platform deployment capacity | Positive for the matching model/version and both Standard SKUs at the time checked; capacity is not reserved by this read. |
-| Decisions API | Microsoft documents `gpt-6-luna` as its supported model. Regional rollout excludes East US 2; model availability alone is not proof of a successful Decisions request in this account. |
-| Actual Target consumption | No Luna deployment or inference request was created. Deployment through IaC, SDK/API adapters, immutable agent pins and end-to-end decision/tool/citation checks remain for the later code change. |
+| Existing Target Foundry account, West US 3 | Advertises `Microsoft-Decision-1.1 / 1` and `gpt-6-luna / 2026-09-22` as `GenerallyAvailable`, including Global Standard and Data Zone Standard SKUs. |
+| Target subscription quota | Decision 1.1: limit 4,500, used 0 for each Standard SKU. Luna: Global Standard limit 1,000, used 0; Data Zone Standard limit 333, used 0. Values are the provider's reported allocation units, not measured throughput or spending limits. |
+| Platform deployment capacity | Positive for both models/versions and both Standard SKUs at the time checked; capacity is not reserved by these reads. |
+| Decision API and routing | Microsoft documents the decision endpoint and Entra authentication. Preferred US regions are West US, South Central US and Central US; other resource regions can route to preferred regions and add latency. West US 3 catalog availability is not a region-local inference or latency guarantee. |
+| Actual Target consumption | Neither target model was deployed or invoked by these checks. Deployment through IaC, separate Microsoft decision and Luna Responses adapters, immutable agent pins and end-to-end decision/tool/citation checks remain for the later code change. |
 
 Global Standard resource location does not promise region-bound inference.
 See the [Microsoft model catalog](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure#gpt-6),
-[Decisions API](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/decisions)
+[Microsoft-Decision-1.1 documentation](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision),
+[Decision model catalog](https://ai.azure.com/catalog/models/Microsoft-Decision-1.1)
 and [model cost assumptions](accelerator-costs.md). These model choices are not
 a measured accuracy or latency guarantee.
 

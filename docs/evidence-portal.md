@@ -9,10 +9,11 @@ genuine findings. No restart or new deployment is implied.
 
 **Model design:** the
 [accelerator design](solution-accelerator-overview.md#model-and-decision-design)
-uses `gpt-6-luna / 2026-09-22`, with Monitoring triage through the Decisions API
-and the other custom roles through Responses. This is a documentation target;
+uses `Microsoft-Decision-1.1 / 1` for Monitoring through the Microsoft decision
+API and `gpt-6-luna / 2026-09-22` for the other roles through Responses.
+This is a documentation target;
 the existing runtime, model deployment, agent pins and dated acceptance records
-have not been migrated or revalidated for Luna.
+have not been migrated or revalidated for either target model.
 
 | Step | Implemented boundary | Still required for live acceptance |
 |---|---|---|
