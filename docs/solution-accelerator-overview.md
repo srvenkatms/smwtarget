@@ -342,21 +342,6 @@ flowchart TB
 These steps describe the logical design, not separate required deployments or
 confirmation that every integration is currently enabled.
 
-### Interactive data-flow simulation
-
-[Open the animated data, decision and notification simulation](simulations/data-decision-simulation.html).
-Choose a scenario, play or single-step the flow, inspect synthetic evidence and
-IQ requests, and watch case decisions and notification delivery evolve.
-The scenarios include a plant anomaly, a security concern without observed
-plant impact, an explained change, missing evidence, normal operation and an
-unavailable historical reader. A delivery-failure option shows investigation
-continuing independently of notification delivery.
-
-This is a **local illustration of the proposed workflow**, using deterministic
-demonstration rules and simulated records, agents and messages. It makes no
-Azure calls, sends no email and controls no equipment. It is not the deferred
-Log Analytics synthetic-data generator or a live end-to-end test.
-
 ## Role of Agentic Layer
 
 The agents help people understand the evidence, review relevant procedures and
