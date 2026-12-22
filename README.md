@@ -10,7 +10,8 @@ access, infrastructure as code, traceable case processing, and human review.
 [Solution overview](#solution-overview) |
 [Business scenario](#business-scenario) |
 [Architecture](#solution-architecture) |
-[Costs and utility isolation](docs/solution-accelerator-overview.md#costs-and-utility-isolation) |
+[Data isolation](docs/solution-accelerator-overview.md#data-isolation) |
+[Costs](docs/accelerator-costs.md) |
 [Get started](#get-started) |
 [Readiness](#implementation-and-readiness) |
 [Documentation](#supporting-documentation)
