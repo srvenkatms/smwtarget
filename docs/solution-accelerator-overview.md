@@ -427,6 +427,46 @@ design, not verified deployment status).
 
 ## Costs and utility isolation
 
+### How utility data is isolated
+
+**Current implementation:** the evidence runtime is explicitly bound to
+`utility-demo-001` and one workspace. It validates delegated Entra tokens
+(issuer, tenant, audience, authorized client, role/scope and actor), checks
+server-side utility assignments, rejects other-utility evidence routes,
+filters Log Analytics records by utility and validates returned source scope.
+Cosmos point reads pin the utility partition and published context version.
+Workflow/configuration/procedure boundaries preserve utility identifiers,
+source hashes and independent review authority. Negative unit tests exercise
+foreign utility routes and partitions; these are not a live multi-tenant
+penetration-test certification.
+
+Private endpoints, private DNS/TLS and managed identities restrict access to
+the core stores. **A private network is not cross-customer authorization.**
+Cosmos `/utilityId` partitions, Blob path prefixes and Log Analytics `UtilityId`
+columns organize data; none alone restricts an identity that has broader
+account/container/workspace permissions. Resource-group separation also needs
+correctly scoped RBAC and review of inherited roles. The current Foundry
+endpoint is publicly addressable with Entra authorization and controlled
+egress; the `GlobalStandard` model deployment must not be presented as
+West-US-3-only inference or as a completely private-endpoint-only system.
+
+For independently owned utilities, the recommended starting design is:
+**share the software/control plane, but isolate each utility's data plane**.
+Use separate workspace/Sentinel boundaries, utility-specific ingestion
+identities and rules that bind source identity to utility attribution,
+separately scoped Blob containers/accounts and Cosmos containers/accounts as
+required, and per-utility execution/notification identities, queues, budgets,
+recipients and approved knowledge. Do not let a caller choose another
+utility merely by changing a request path, query parameter, partition or
+collector-supplied label. Add server-enforced Search authorization before
+sharing retrieval. Review administrators, exports, backups, logs, deletion,
+data residency and provider retention as part of the same boundary.
+
+Multiple configuration assignments in Setup are not evidence that these
+multi-utility ingestion, runtime, data-plane and lifecycle controls have been
+implemented. Live cross-utility negative tests and capacity/restore tests are
+required before offering that service.
+
 ### Ballpark running costs
 
 **USD planning reference, December 20, 2026; rounded estimates including
@@ -467,46 +507,6 @@ operating costs, not verified fixed Azure tariffs.
 retention/backup or HA/DR, and applicable Entra, Defender or Perception
 licensing/consumption. More replicas, retries, traffic, storage or larger model
 exchanges increase costs. Shared infrastructure does not mean shared customer data.
-
-### How utility data is isolated
-
-**Current implementation:** the evidence runtime is explicitly bound to
-`utility-demo-001` and one workspace. It validates delegated Entra tokens
-(issuer, tenant, audience, authorized client, role/scope and actor), checks
-server-side utility assignments, rejects other-utility evidence routes,
-filters Log Analytics records by utility and validates returned source scope.
-Cosmos point reads pin the utility partition and published context version.
-Workflow/configuration/procedure boundaries preserve utility identifiers,
-source hashes and independent review authority. Negative unit tests exercise
-foreign utility routes and partitions; these are not a live multi-tenant
-penetration-test certification.
-
-Private endpoints, private DNS/TLS and managed identities restrict access to
-the core stores. **A private network is not cross-customer authorization.**
-Cosmos `/utilityId` partitions, Blob path prefixes and Log Analytics `UtilityId`
-columns organize data; none alone restricts an identity that has broader
-account/container/workspace permissions. Resource-group separation also needs
-correctly scoped RBAC and review of inherited roles. The current Foundry
-endpoint is publicly addressable with Entra authorization and controlled
-egress; the `GlobalStandard` model deployment must not be presented as
-West-US-3-only inference or as a completely private-endpoint-only system.
-
-For independently owned utilities, the recommended starting design is:
-**share the software/control plane, but isolate each utility's data plane**.
-Use separate workspace/Sentinel boundaries, utility-specific ingestion
-identities and rules that bind source identity to utility attribution,
-separately scoped Blob containers/accounts and Cosmos containers/accounts as
-required, and per-utility execution/notification identities, queues, budgets,
-recipients and approved knowledge. Do not let a caller choose another
-utility merely by changing a request path, query parameter, partition or
-collector-supplied label. Add server-enforced Search authorization before
-sharing retrieval. Review administrators, exports, backups, logs, deletion,
-data residency and provider retention as part of the same boundary.
-
-Multiple configuration assignments in Setup are not evidence that these
-multi-utility ingestion, runtime, data-plane and lifecycle controls have been
-implemented. Live cross-utility negative tests and capacity/restore tests are
-required before offering that service.
 
 Public pricing/billing references:
 [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices),
