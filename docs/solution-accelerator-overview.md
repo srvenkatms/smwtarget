@@ -236,6 +236,106 @@ approval and publication.
 and what was learned during an investigation.** Raw plant and security records
 stay in their source services; runtime records keep references to that evidence.
 
+## Role of Agentic Layer
+
+The agents help people understand the evidence, review relevant procedures and
+decide what needs attention. They do not run the plant. **Monitoring flags a
+potential incident; Historical Plant Assessment investigates it by requesting
+more context from IQ.** The application carries out the handoff, executes
+permitted tool calls, sends notifications, checks responses and saves results.
+This section describes the agreed design; the implementation gaps are listed
+below.
+
+### Agentic layer architecture
+
+![Agentic layer architecture: Monitoring triggers a historical-assessment handoff and an initial notification; Historical Plant Assessment requests more context through a controlled IQ reader tool; application code enforces access, delivers notifications and saves validated findings for human review.](images/agentic-layer-architecture.png)
+
+[Open full-size agent diagram](images/agentic-layer-architecture.png) |
+[Editable vector diagram](images/agentic-layer-architecture.svg)
+
+The boxes show responsibilities. For a validated Monitoring concern, the
+historical-assessment handoff and initial-notification queueing happen together;
+the investigation does not wait for notification delivery. Other follow-up
+stages depend on their required inputs and explicit enablement. Agents remain
+outside IQ, and application code executes the handoffs and controlled tool calls.
+
+### Each agent's job, inputs and results
+
+| Agent and job | Inputs and permitted reads | What the agent returns | How the result is used |
+|---|---|---|---|
+| **Monitoring:** flag a potential incident from plant data, security data, or both | IQ supplies approved plant details, relationships and limits, plus the relevant plant readings and security records for the selected period. | A short assessment, severity and supporting evidence references: no concern, a potential concern, or insufficient evidence. | For a validated new concern, Monitoring triggers an initial potential-incident notification and a handoff to Historical Plant Assessment. The application records the concern, queues delivery and starts the handoff without waiting for the deeper assessment or notification delivery. |
+| **Historical Plant Assessment:** investigate the concern and test the initial finding | Starts with Monitoring's finding, evidence references, utility, affected assets and time window. Calls a controlled, read-only IQ reader tool for plant readings before, during and after the event, operator activity, relevant security records, approved plant knowledge and relevant case history. Can request further context within configured limits. | Findings and evidence references that support, narrow or challenge the original concern, plus remaining gaps. Historical operational outcomes distinguish an observed anomaly, no impact observed in available records, and insufficient evidence. | The application checks and saves the findings and gaps in the case for guidance and human review. No observed plant impact does not clear a security concern, prove cyber causation or establish current plant condition or water safety. |
+| **Operator Coach:** find the approved guidance that fits the case | An assessment, affected equipment and approved procedures. A limited failed-login review can use Monitoring's security triage without waiting for the historical plant assessment. | Selected procedure references, their exact versions and supporting evidence IDs, or a result saying none of the supplied procedures applies. | The application builds the review checklist and attaches the complete approved procedures, including warnings and prerequisites. The agent does not invent or rewrite operating steps. |
+| **Response Coordinator:** prepare a useful case brief | The case's source information, available assessment and Coach references, evidence gaps, and the relevant human coordination state. | A cited summary and suggested human follow-up interval, or a request for more evidence. | The application saves the advisory brief. People still assign ownership, acknowledge findings and decide on follow-up; the agent does not schedule work, send messages or approve a response. |
+| **Exposure Assessor:** explain gaps in the available historical records | Reviewed utility context, evidence references and application-checked coverage for process, audit, health, Windows, Linux, firewall and VPN records. | A plain-language explanation of visibility gaps, preserving the gap list and outcome already calculated by the application. | The application saves the bounded coverage assessment. This is not a vulnerability scan or proof that the plant is secure; complete records in one window do not prove complete auditing. |
+
+### How the agents work together
+
+- **Monitoring flags the concern.** A scheduled cycle supplies IQ's selected
+  evidence. Monitoring identifies a potential incident and returns its
+  explanation, severity and evidence references. A missing-information result
+  must not be presented as a confirmed incident.
+- **Trigger the investigation and initial notification together.** After
+  validating and recording a new concern, the application hands it to Historical
+  Plant Assessment and queues the initial notification. The message says
+  **"Potential incident - assessment pending"**, identifies the utility and
+  affected assets, and links to the case. Historical assessment does not wait
+  for notification delivery or a final finding. Notification failures and retries
+  remain visible, and repeated processing must not create duplicate cases or alerts.
+- **Historical Assessment asks IQ for more context.** The agent decides which
+  additional information it needs and calls the approved IQ reader tool. The
+  application enforces the utility, permitted assets and sources, time window,
+  query size and number of tool calls before executing the read.
+- **Historical Assessment tests the finding.** It examines the returned records
+  and can ask for more within those limits. Its job is not to confirm Monitoring
+  automatically: evidence may support the concern, narrow it or leave it
+  inconclusive. Missing records remain gaps; an unfinished follow-up window
+  stays pending.
+- **Save findings and prepare eligible follow-up.** The application checks the
+  findings and updates the case. Coach selects applicable approved procedures;
+  its limited failed-login guidance can run earlier without claiming plant
+  impact. Response Coordinator receives available case findings for a brief,
+  while Exposure Assessor receives checked historical coverage. These are
+  separate stages, not an unrestricted five-agent conversation.
+- **Keep execution controlled.** Application code checks evidence references,
+  versions and stage prerequisites, tracks attempts and limits, and records
+  failures or uncertain call outcomes instead of inventing a successful result.
+- **People review the outcome.** The workspace presents saved findings and
+  guidance. Human decisions and follow-up are recorded through authorized
+  application actions.
+
+For the monitoring path, the logical handoff is **Monitoring -> Historical Plant
+Assessment -> IQ reader -> Historical Assessment findings**. The initial
+notification runs alongside that investigation. A separately authorized,
+reviewed native report can also be an intake for historical assessment.
+
+Despite its name, **Response Coordinator is an advisory agent, not the software
+that runs the other agents**. The worker and application workflow control that.
+
+### Who reads and who updates records
+
+- **Reading source evidence:** Monitoring receives an IQ-prepared input.
+  Historical Plant Assessment can request more evidence through its read-only
+  IQ reader tool. Application code executes permitted Log Analytics and supported
+  security-source reads; the agent has no unrestricted source credentials,
+  free-form source access or permission to operate equipment.
+- **Reading the IQ Knowledgebase:** the same controlled reader can return
+  approved published plant knowledge and relevant runtime records for the
+  investigation. Other advisory agents receive the selected inputs their stages
+  need, not unrestricted database access or every case in the utility.
+- **Updating runtime knowledge:** the application validates returned results,
+  then writes assessments, case history, workflow progress and notification
+  status to Cosmos DB. Agents return structured results; they do not write to
+  Cosmos DB themselves. Human reviews and decisions are also saved by the
+  application.
+- **Sending the initial notification:** Monitoring's validated concern is the
+  trigger, but the application owns notification records, delivery, retries and
+  duplicate prevention. The message is an early warning, not a confirmed-incident
+  verdict or proof of delivery.
+- **Updating governed knowledge:** agent findings do not publish new plant facts,
+  limits or procedures. Authorized staff must use Setup, review, approval and
+  versioned publication for those changes.
+
 ### Assessment and knowledge-publication flow
 
 The target-state flow connects utility onboarding, evidence collection, proactive
@@ -341,106 +441,6 @@ flowchart TB
 
 These steps describe the logical design, not separate required deployments or
 confirmation that every integration is currently enabled.
-
-## Role of Agentic Layer
-
-The agents help people understand the evidence, review relevant procedures and
-decide what needs attention. They do not run the plant. **Monitoring flags a
-potential incident; Historical Plant Assessment investigates it by requesting
-more context from IQ.** The application carries out the handoff, executes
-permitted tool calls, sends notifications, checks responses and saves results.
-This section describes the agreed design; the implementation gaps are listed
-below.
-
-### Agentic layer architecture
-
-![Agentic layer architecture: Monitoring triggers a historical-assessment handoff and an initial notification; Historical Plant Assessment requests more context through a controlled IQ reader tool; application code enforces access, delivers notifications and saves validated findings for human review.](images/agentic-layer-architecture.png)
-
-[Open full-size agent diagram](images/agentic-layer-architecture.png) |
-[Editable vector diagram](images/agentic-layer-architecture.svg)
-
-The boxes show responsibilities. For a validated Monitoring concern, the
-historical-assessment handoff and initial-notification queueing happen together;
-the investigation does not wait for notification delivery. Other follow-up
-stages depend on their required inputs and explicit enablement. Agents remain
-outside IQ, and application code executes the handoffs and controlled tool calls.
-
-### Each agent's job, inputs and results
-
-| Agent and job | Inputs and permitted reads | What the agent returns | How the result is used |
-|---|---|---|---|
-| **Monitoring:** flag a potential incident from plant data, security data, or both | IQ supplies approved plant details, relationships and limits, plus the relevant plant readings and security records for the selected period. | A short assessment, severity and supporting evidence references: no concern, a potential concern, or insufficient evidence. | For a validated new concern, Monitoring triggers an initial potential-incident notification and a handoff to Historical Plant Assessment. The application records the concern, queues delivery and starts the handoff without waiting for the deeper assessment or notification delivery. |
-| **Historical Plant Assessment:** investigate the concern and test the initial finding | Starts with Monitoring's finding, evidence references, utility, affected assets and time window. Calls a controlled, read-only IQ reader tool for plant readings before, during and after the event, operator activity, relevant security records, approved plant knowledge and relevant case history. Can request further context within configured limits. | Findings and evidence references that support, narrow or challenge the original concern, plus remaining gaps. Historical operational outcomes distinguish an observed anomaly, no impact observed in available records, and insufficient evidence. | The application checks and saves the findings and gaps in the case for guidance and human review. No observed plant impact does not clear a security concern, prove cyber causation or establish current plant condition or water safety. |
-| **Operator Coach:** find the approved guidance that fits the case | An assessment, affected equipment and approved procedures. A limited failed-login review can use Monitoring's security triage without waiting for the historical plant assessment. | Selected procedure references, their exact versions and supporting evidence IDs, or a result saying none of the supplied procedures applies. | The application builds the review checklist and attaches the complete approved procedures, including warnings and prerequisites. The agent does not invent or rewrite operating steps. |
-| **Response Coordinator:** prepare a useful case brief | The case's source information, available assessment and Coach references, evidence gaps, and the relevant human coordination state. | A cited summary and suggested human follow-up interval, or a request for more evidence. | The application saves the advisory brief. People still assign ownership, acknowledge findings and decide on follow-up; the agent does not schedule work, send messages or approve a response. |
-| **Exposure Assessor:** explain gaps in the available historical records | Reviewed utility context, evidence references and application-checked coverage for process, audit, health, Windows, Linux, firewall and VPN records. | A plain-language explanation of visibility gaps, preserving the gap list and outcome already calculated by the application. | The application saves the bounded coverage assessment. This is not a vulnerability scan or proof that the plant is secure; complete records in one window do not prove complete auditing. |
-
-### How the agents work together
-
-- **Monitoring flags the concern.** A scheduled cycle supplies IQ's selected
-  evidence. Monitoring identifies a potential incident and returns its
-  explanation, severity and evidence references. A missing-information result
-  must not be presented as a confirmed incident.
-- **Trigger the investigation and initial notification together.** After
-  validating and recording a new concern, the application hands it to Historical
-  Plant Assessment and queues the initial notification. The message says
-  **"Potential incident - assessment pending"**, identifies the utility and
-  affected assets, and links to the case. Historical assessment does not wait
-  for notification delivery or a final finding. Notification failures and retries
-  remain visible, and repeated processing must not create duplicate cases or alerts.
-- **Historical Assessment asks IQ for more context.** The agent decides which
-  additional information it needs and calls the approved IQ reader tool. The
-  application enforces the utility, permitted assets and sources, time window,
-  query size and number of tool calls before executing the read.
-- **Historical Assessment tests the finding.** It examines the returned records
-  and can ask for more within those limits. Its job is not to confirm Monitoring
-  automatically: evidence may support the concern, narrow it or leave it
-  inconclusive. Missing records remain gaps; an unfinished follow-up window
-  stays pending.
-- **Save findings and prepare eligible follow-up.** The application checks the
-  findings and updates the case. Coach selects applicable approved procedures;
-  its limited failed-login guidance can run earlier without claiming plant
-  impact. Response Coordinator receives available case findings for a brief,
-  while Exposure Assessor receives checked historical coverage. These are
-  separate stages, not an unrestricted five-agent conversation.
-- **Keep execution controlled.** Application code checks evidence references,
-  versions and stage prerequisites, tracks attempts and limits, and records
-  failures or uncertain call outcomes instead of inventing a successful result.
-- **People review the outcome.** The workspace presents saved findings and
-  guidance. Human decisions and follow-up are recorded through authorized
-  application actions.
-
-For the monitoring path, the logical handoff is **Monitoring -> Historical Plant
-Assessment -> IQ reader -> Historical Assessment findings**. The initial
-notification runs alongside that investigation. A separately authorized,
-reviewed native report can also be an intake for historical assessment.
-
-Despite its name, **Response Coordinator is an advisory agent, not the software
-that runs the other agents**. The worker and application workflow control that.
-
-### Who reads and who updates records
-
-- **Reading source evidence:** Monitoring receives an IQ-prepared input.
-  Historical Plant Assessment can request more evidence through its read-only
-  IQ reader tool. Application code executes permitted Log Analytics and supported
-  security-source reads; the agent has no unrestricted source credentials,
-  free-form source access or permission to operate equipment.
-- **Reading the IQ Knowledgebase:** the same controlled reader can return
-  approved published plant knowledge and relevant runtime records for the
-  investigation. Other advisory agents receive the selected inputs their stages
-  need, not unrestricted database access or every case in the utility.
-- **Updating runtime knowledge:** the application validates returned results,
-  then writes assessments, case history, workflow progress and notification
-  status to Cosmos DB. Agents return structured results; they do not write to
-  Cosmos DB themselves. Human reviews and decisions are also saved by the
-  application.
-- **Sending the initial notification:** Monitoring's validated concern is the
-  trigger, but the application owns notification records, delivery, retries and
-  duplicate prevention. The message is an early warning, not a confirmed-incident
-  verdict or proof of delivery.
-- **Updating governed knowledge:** agent findings do not publish new plant facts,
-  limits or procedures. Authorized staff must use Setup, review, approval and
-  versioned publication for those changes.
 
 ## Physical Architecture
 
