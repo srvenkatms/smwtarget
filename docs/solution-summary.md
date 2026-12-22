@@ -9,36 +9,43 @@ plant control or general plant optimisation.
 
 ## How it works
 
-- **Collect:** a read-only site collector/relay forwards selected evidence to
-  Azure over controlled private connectivity, with bounded local buffering.
-- **Understand:** Utility IQ assembles source-referenced evidence and approved,
-  versioned knowledge for an authorized utility and time window, exposing
-  missing or stale information.
-- **Assess:** five advisory roles cover Monitoring triage, Historical Plant
-  Assessment, Operator Coach, Response Coordinator and Exposure Assessor.
-  Application code controls tool access, validates results and manages cases
-  and notifications. Microsoft-managed Perception is a separate, gated integration.
-- **Review:** authorized people publish knowledge and approve recommendations
-  before release to operators. Equipment actions remain with local staff;
-  cloud agents have no equipment-command path.
+1. **Collect and monitor.** A read-only collector/relay sends selected plant
+   readings and HMI activity to Azure through controlled private connectivity,
+   buffering records during outages. Supported host/network feeds add security
+   evidence. Local PLC control and protection operate in real time independently
+   of Azure; cloud monitoring is **near-real-time**, subject to collection,
+   ingestion, detection schedules and processing delays, not a guaranteed
+   instant response. Missing or stale evidence stays visible.
+2. **Detect security concerns.** Microsoft Sentinel analyzes its connected
+   security evidence and creates alerts/incidents when configured rules match.
+   The accelerator's Monitoring role also assesses scoped plant and security
+   evidence for potential concerns. Sentinel detections and deterministic
+   health checks do not depend on an AI assessment completing.
+3. **Investigate with context.** Utility IQ combines evidence for the authorized
+   utility and time window with approved equipment mappings and procedures.
+   Historical Plant Assessment examines observations before, during and after
+   the concern. Operator Coach selects approved guidance, Response Coordinator
+   drafts a case brief, and Exposure Assessor explains visibility gaps.
+   Separately, Microsoft's **Perception Attack Investigation Agent** can
+   investigate supported security incidents when authorized and enabled;
+   reviewed findings can supplement the utility case. It is not continuous
+   plant monitoring, and automatic invocation/result retrieval is not currently
+   integrated with Target.
+4. **Create a case and notify.** For a validated new concern, application
+   workflow creates or correlates a case, preserves evidence references and
+   queues an initial notification to authorized responders while deeper
+   investigation proceeds. It records processing progress, findings and
+   uncertainties, then queues an assessment-ready notification for reviewers.
+   An early alert is not a confirmed attack or approved operating instruction;
+   an email submission is not proof of receipt.
+5. **Approve and follow up.** Authorized people review the case, evidence and
+   exact recommendation version in the portal. Approval releases that version
+   to operators; rejection or requested changes hold it. The application records
+   decisions, acknowledgements and outcomes. Agents cannot approve their own
+   recommendations or command equipment; authorized local staff retain control.
 
-Entra authorization, scoped identities and data access, network controls and
-audit records protect the solution. Multi-utility isolation is a target design,
-not a completed service capability. The documented model target is
-Microsoft-Decision-1.1 for Monitoring and GPT-6 Luna for the other four roles;
-that migration is deferred, and the deployed model remains GPT-4.1-mini.
-The current site is Azure-emulated with actual OpenPLC; implementation and
-individual checks do not establish complete production or end-to-end acceptance.
+**This describes the solution design, not a claim that every integration or
+workflow has completed live acceptance.** Uncertain findings remain uncertain;
+a cybersecurity alert alone does not establish operational impact or water safety.
 
-## Read the solution accelerator document
-
-All links below point only to the solution accelerator overview in `smwtarget`:
-
-| Topic | Link |
-|---|---|
-| Complete solution | [Solution accelerator overview](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md) |
-| Architecture and evidence flow | [Solution architecture](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md#solution-architecture) |
-| Knowledge and context | [Role of IQ](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md#role-of-iq-layer) |
-| Advisory roles and model design | [Role of Agentic Layer](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md#role-of-agentic-layer) |
-| Hosting and connectivity | [Physical architecture](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md#physical-architecture) |
-| Access and isolation boundaries | [Data isolation](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md#data-isolation) |
+Read the [Solution accelerator overview](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md).
