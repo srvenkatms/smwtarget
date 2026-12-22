@@ -237,7 +237,10 @@ subject to verified recipients and case-specific authorization.
 
 ### Logical architecture companion
 
-[Open the Target logical architecture SVG](target-logical-architecture.svg).
+[Open the archived Target logical architecture SVG](archive/target-logical-architecture.svg).
+**This superseded diagram retains the older four-custom-agent design. Use the
+[solution accelerator overview](solution-accelerator-overview.md#solution-architecture)
+for the current logical architecture.**
 This grouped-box view shows local control, collection/transport, four logical
 information/advisory layers, the separately managed Perception blue lane and private
 operator access. It describes the proposed Target,

@@ -1,12 +1,12 @@
 # WaterSupplyInisghtIQ
 
 > **Archived source README, not this repository's deployment status.**
-> Original lab statements and relative links are preserved as reference;
+> Original lab statements are preserved; guide links point to the local archive.
 > use [smwtarget's README](../../README.md) for current scope/status.
 
 Small Water Utility Cyber Lab, **Level 1**: three isolated Azure Sentinel workspaces, synthetic IT/OT telemetry, eleven detection rules, ten scenarios, and an actual OpenPLC process path for Utility A.
 
-**Status: Azure deployed and private readiness verified; full acceptance remains pending.** Post-lockdown schema/content/history/health, private Modbus/HMI reads, bounded network denials and gateway protocol-write rejection passed on 2026-11-05. The preserved local OpenPLC run also passed five integration cases, including a one-hour comparison with 2,727 samples and a five-minute outage/restart. These observations do not certify every deployed scenario, permission or recovery case. Formal acceptance still requires seven real days from verified readiness and three consecutive applicable scenario passes; see the [actual evidence and remaining gates](docs/acceptance.md).
+**Status: Azure deployed and private readiness verified; full acceptance remains pending.** Post-lockdown schema/content/history/health, private Modbus/HMI reads, bounded network denials and gateway protocol-write rejection passed on 2026-11-05. The preserved local OpenPLC run also passed five integration cases, including a one-hour comparison with 2,727 samples and a five-minute outage/restart. These observations do not certify every deployed scenario, permission or recovery case. Formal acceptance still requires seven real days from verified readiness and three consecutive applicable scenario passes; see the [actual evidence and remaining gates](../archive/acceptance.md).
 
 | Utility | Collection tier | Process source |
 |---|---|---|
@@ -14,7 +14,7 @@ Small Water Utility Cyber Lab, **Level 1**: three isolated Azure Sentinel worksp
 | B (`utb`) | Baseline | Synthetic IT telemetry; no process collector |
 | C (`utc`) | OT visibility | Synthetic OT alerts and process model |
 
-The four-agent service, production connectors, association-wide intelligence and Level 2 are **not implemented**. Teams is optional and off by default. See [architecture and Route A/B mapping](docs/architecture.md), [operations](docs/operations.md), and [acceptance requirements](docs/acceptance.md).
+The four-agent service, production connectors, association-wide intelligence and Level 2 are **not implemented**. Teams is optional and off by default. See [architecture and Route A/B mapping](../archive/architecture.md), [operations](../archive/operations.md), and [acceptance requirements](../archive/acceptance.md).
 
 ## Repository
 
@@ -26,7 +26,7 @@ The supplied Python soft PLC remains a **test fixture only**. The deployment bui
 
 The console is deployed in **Azure Container Apps**, with Microsoft Entra sign-in restricted to the configured lab administrator. [Open the Azure console](https://ca-swulab-console.agreeablecliff-486dc8f9.eastus2.azurecontainerapps.io/). Admin settings and bounded synthetic scenario datasets persist in private Azure Blob Storage using a container-scoped managed identity. VPN/private-only access remains a visible, disabled future option. No local server is required for the Azure deployment.
 
-Publish using `.\.venv\Scripts\python.exe scripts\deploy-console.py` with the approved Azure account and existing `deployment-outputs.json`. The publisher provisions an isolated environment, builds and deploys an application-only image, and verifies Entra policy before enabling public HTTPS. The returned URL and deployment state are saved in ignored `console-deployment.json`; see [Azure console operations](docs/operations.md#azure-console).
+Publish using `.\.venv\Scripts\python.exe scripts\deploy-console.py` with the approved Azure account and existing `deployment-outputs.json`. The publisher provisions an isolated environment, builds and deploys an application-only image, and verifies Entra policy before enabling public HTTPS. The returned URL and deployment state are saved in ignored `console-deployment.json`; see [Azure console operations](../archive/operations.md#azure-console).
 
 **The original MCAP console remains synthetic-only.** Its on-demand runs generate cloud datasets, not live PLC/HMI actions or Sentinel scenario injection; the live acceptance harness remains authoritative. Saving Admin settings does not stop VMs, alter timers or deploy Teams.
 
@@ -34,7 +34,7 @@ The separate Route A/B foundation uses `infra/route-ab.bicep` and
 `scripts/provision-route-ab.py`, with its own subscription-scoped authentication
 and ignored `route-ab-deployment.json`. It does not repoint this console or
 overwrite the original lab manifest. See [Route A/B provisioning and its
-application-readiness boundary](docs/operations.md#route-ab-subscription-foundation).
+application-readiness boundary](../archive/operations.md#route-ab-subscription-foundation).
 The separate runtime publisher, `scripts/deploy-route-ab.py`, installs actual
 OpenPLC, private route workers and Route B password-only HTTPS HMI access.
 The CPI console uses `scripts/deploy-console.py --route-ab` and its own
@@ -66,7 +66,7 @@ The manual **Route A-B lifecycle** GitHub Actions workflow uses a protected
 `lab-lifecycle-cpi` environment and Azure OIDC, with no scheduled shutdown.
 It requires default-branch publication, environment variables, federation and
 scoped Azure permissions before it can operate. See
-[commands, GitHub setup and remaining costs](docs/operations.md#route-ab-cost-pause-and-resume).
+[commands, GitHub setup and remaining costs](../archive/operations.md#route-ab-cost-pause-and-resume).
 Managed disks, storage, private endpoints, registry and log retention remain
 billable; this is not a zero-cost shutdown or an original-MCAP shutdown.
 Source changes are synchronized through ordinary Git commits/pushes and CI;
@@ -120,7 +120,7 @@ $env:SWU_OPENPLC_OBSERVATION_SECONDS = "3600"
 
 Run the Bash scripts from Linux or Git Bash with Azure CLI, Python, `jq`, `zip`, and `tar` available. Configure the approved subscription, owner, SSH public key, budget and notification recipients before running `scripts/deploy.sh`. The script provisions infrastructure, publishes the generator, builds/deploys OpenPLC and apps, checks readiness, and removes temporary build egress. It writes `deployment-outputs.json`; preserve that manifest for the harness and scoped teardown.
 
-If no private operator network exists, set `SWULAB_DEPLOY_OPERATOR=true` and provide a protected `SWULAB_SSH_PRIVATE_KEY_FILE` matching the VM public key. The optional private operator uses managed identity, pinned-key Bastion SSH tunnels and restricted Azure HTTPS egress; it has no public IP and does not change the control/test null-route boundary. Its CLI and harness runtimes are isolated. See the [operator bootstrap and invocation instructions](docs/operations.md).
+If no private operator network exists, set `SWULAB_DEPLOY_OPERATOR=true` and provide a protected `SWULAB_SSH_PRIVATE_KEY_FILE` matching the VM public key. The optional private operator uses managed identity, pinned-key Bastion SSH tunnels and restricted Azure HTTPS egress; it has no public IP and does not change the control/test null-route boundary. Its CLI and harness runtimes are isolated. See the [operator bootstrap and invocation instructions](../archive/operations.md).
 
 **Do not deploy on the strength of an existing Azure login.** Private-only Premium Bastion and NAT add ongoing costs. The budget is an alert, not a spending limit; the original monthly cost target is not demonstrated. Review region availability, pricing and private access before authorizing resources.
 

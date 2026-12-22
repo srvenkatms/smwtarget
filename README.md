@@ -145,12 +145,17 @@ without a separately verified export/restore plan.
 | Document | Use |
 |---|---|
 | [Accelerator overview](docs/solution-accelerator-overview.md) | Business value, architecture, key features, user journey, and configuration |
+| [Getting started](docs/getting-started.md) | Registration, configuration review/publication and deliberate activation |
+| [Accelerator costs](docs/accelerator-costs.md) | Current accelerator/collector/DMZ planning assumptions and licensing; not historical lab totals |
 | [Real UI lab guide](docs/real-ui-e2e-lab-guide.md) | Actual HMI-to-agent scenario, acknowledgments, stop conditions, and shutdown |
 | [Phase 1 lifecycle](docs/phase-1.md) | Deployment prerequisites, scoped operations, costs, and acceptance history |
 | [Evidence portal](docs/evidence-portal.md) | Authorization, configuration, procedure publication, and agent/case boundaries |
 | [Document knowledge](docs/document-knowledge.md) | Unreviewed extraction candidates versus approved retrieval knowledge |
+| [Unified IQ Read API](docs/unified-iq-read-api.md) | Bounded evidence/context reads, authorization and existing agent-tool contract |
+| [Target-state controls and flow](docs/target-state-controls-and-flow.md) | Intended site controls, notifications and human-approved guidance |
 | [Detection and agent inventory](Detection.md) | Detection scope, processing stages, and known gaps |
-| [Full Target architecture](docs/target-architecture.md) | Future design, including separately gated native security integrations |
+| [Full Target architecture](docs/target-architecture.md) | Detailed proposals; older agent-count/hosting sections await alignment with the overview |
+| [Documentation archive](docs/archive/README.md) | Legacy source-lab guides and superseded diagram; not current Target instructions |
 | [NOTICE](NOTICE) | Selected runtime reuse and upstream OpenPLC provenance |
 
 ## Design references
@@ -843,8 +848,8 @@ delegation for the allowed subscription. These are **subscription-wide
 permissions**, not an Azure-enforced boundary around the three lab groups.
 No Owner/Contributor, tenant role or managed-identity trust-write grant was made.
 
-Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
-`docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)
+Copied source documents (`docs/archive/architecture.md`, `docs/archive/acceptance.md`,
+`docs/archive/operations.md`, the source README and attack-path DOCX under `docs/reference`)
 describe **legacy Route A/B reference labs**, not Target deployment manifests or
 current acceptance. Original source documents and the scope screenshot are
 preserved. The original Level 1 build-requirements DOCX is **unavailable and was
