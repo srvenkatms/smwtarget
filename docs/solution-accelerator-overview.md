@@ -469,116 +469,76 @@ required before offering that service.
 
 ### Ballpark running costs
 
-**USD planning reference, December 20, 2026; rounded estimates including
-continuous polling, not an invoice or all-in quote. Security licensing and
-consumption additions below were checked December 22, 2026.**
+**Scope: accelerator software/services, collector/forwarder, its DMZ/firewall
+boundary, Azure connectivity and security licensing only.** Existing plant
+equipment, PLC/HMI/operations desktops, utility staffing and general plant
+operating costs are excluded. There are no simulated plant VMs in this estimate.
 
-| Cost | Ballpark | Basis |
-|---|---:|---|
-| Single-utility cloud starting estimate | **About $730/month, before production additions below** | $464 base + $40 continuous workers + $60 network/storage allowance + $10 transaction/workflow allowance + $154 example usage; not a production-sized or all-in quote |
-| Shared-service estimate within that baseline | **About $565/month total** | VPN, DNS, registry, Search, two continuously allocated containers and network/storage allowance; included in $730, not an additional charge |
-| Multi-utility production | **Price after isolation and capacity sizing** | Shared software does not eliminate each utility's protected data stores, ingestion identities, connectivity, retention or operating costs; no validated per-utility production price yet |
-| Per AI assessment request | **About $0.02 in model tokens, plus allocated infrastructure** | GPT-4.1-mini: 35,000 input + 2,000 output tokens across the exchange; not a complete five-agent investigation |
-| Sentinel log ingestion | **About $4.30/GB** | Simplified PAYG including applicable Log Analytics ingestion; do not count it twice |
+**USD planning reference, December 22, 2026; not an invoice or fixed production
+quote.** The reference configuration uses West US 3, 730 service hours/month,
+one collector/forwarder host, one Azure Standard firewall and one Azure
+`VpnGw1AZ` gateway. The physical DMZ firewall supplies the other VPN termination;
+a second Azure gateway is not assumed. This is a costing configuration, not
+confirmation of deployed topology, capacity or availability.
 
-#### Real-site production cost model
+| Component | Quantity / costing basis | Estimated USD/month |
+|---|---|---:|
+| Collector/forwarder host | One approved DMZ host, OS, local buffer disk and host maintenance. Use existing supported capacity or obtain a dedicated hardware/hosting quote; no PLC/HMI VM charges. | **Quote / allocated host cost** |
+| DMZ and physical firewall/VPN peer | Segmentation, firewall appliance/capacity, VPN licence and support needed specifically for the collector boundary. Existing capacity can reduce incremental cost; Azure Firewall does not replace this local boundary. | **Quote / existing entitlement** |
+| Azure Firewall Standard | One at $1.25/hour, plus 100 GB processed at $0.016/GB | **$914.10** |
+| Azure VPN Gateway | One `VpnGw1AZ` at $0.21/hour; included connection allowances assumed | **$153.30** |
+| Azure DNS Private Resolver | One inbound endpoint; no outbound endpoint or forwarding ruleset | **$180.00** |
+| Private DNS zones and queries | Eleven zones, including queue and private app DNS, at $0.50/month + 1 million queries at $0.40/million | **$5.90** |
+| Private endpoints and processing | Seven, including queue dispatch, at $0.01/hour + 200 GB aggregate billed traversals at $0.01/GB | **$53.10** |
+| Azure public IPs and Container Apps networking | Three Standard IPv4 addresses at $0.005/hour + one managed Standard load balancer at $0.025/hour | **$29.20** |
+| Container registry | One ACR Premium, $1.6666/day normalized to 730 hours; images within included storage | **$50.69** |
+| AI Search | One Basic search unit at $0.101/hour; extra replicas/partitions priced separately | **$73.73** |
+| API, orchestration and continuous workers | Two continuously active 0.25-vCPU/0.5-GiB containers, including cohosted Monitoring/intake loops; no separate charge for each custom agent definition | **$39.42** |
+| Log Analytics / Sentinel ingestion | 30 GB/month total, including application, collector, firewall/VPN and diagnostics logs, at the $4.30/GB combined planning rate; do not add Log Analytics ingestion again | **$129.00** |
+| Blob evidence, approved knowledge and case files | 100 GB Hot LRS average billed storage, including versions, plus 100,000 each write/read/other operations | **$2.42** |
+| Cosmos DB context and workflow/case records | Serverless: 10 million RUs + 5 GB billed data/index storage | **$3.75** |
+| Cosmos backup storage reserve | 20 GB billed periodic-backup storage at $0.12/GB; not a complete disaster-recovery or independent export plan | **$2.40** |
+| Key Vault | Standard vault, 10,000 secret operations; no separate Standard vault instance fee | **$0.03** |
+| Foundry model consumption | GPT-4.1-mini: 48 model exchanges/day for 30 days, each 35,000 input + 2,000 output tokens, at $0.40/$1.60 per million tokens. This is not 48 complete five-agent investigations/day. | **$24.77** |
+| Queues, playbooks/jobs and email delivery | Explicit usage allowance for queue polling, Logic Apps executions/connectors, dispatch-job compute and Communication Services email; excludes the separately priced Blob/Cosmos operations above | **$10.00 allowance** |
+| Collection-health and process alerts | Two five-minute scheduled-query rules at $1.50/rule-month; their log ingestion is already counted above | **$3.00** |
+| VNets, DMZ subnets, NSGs, routes, managed identities and RBAC | No separate base instance fee for these configuration objects; underlying services, traffic and diagnostics are priced in their own rows | **$0 base fee** |
+| **Priced Azure subtotal** | **Sum of the numeric Azure rows above, including the $10 allowance; before the quoted/variable additions** | **$1,674.81 (about $1,675)** |
+| Entra ID P1 **or** P2 | P1: $7/user/month; P2: $10/user/month, both paid yearly. Five users would be $35 or $50/month. Do not buy both for the same user; qualifying existing Microsoft 365 plans may already cover them. | **$7 or $10 per uncovered user** |
+| Defender for the collector/accelerator servers | Servers Plan 1: $0.00672/server-hour; Plan 2: $0.02/server-hour. Price only eligible hosts requiring coverage; select one plan, not both. Other Defender workload entitlements require a separate check. | **About $5 or $15 per uncovered server** |
+| Perception Attack Investigation Agent | Outcome-based PAYG; use the tenant estimator for expected investigations/outcomes. Add any missing qualifying Defender P2 workload entitlement; no numeric tenant estimate obtained. | **Variable; estimate pending, not $0** |
+| Other Azure usage or selected production options | Internet/P2S egress, incremental DNS/endpoint/storage capacity, longer log retention/archive/querying, independent exports/restores, extra replicas/DR, build/CI runners or ACR tasks, certificate services and paid Azure support must be priced if used. Dedicated Container Apps profiles/environment private endpoints can add fees not assumed above. | **Usage / selected option; not in subtotal** |
+| One-time collector/DMZ and accelerator setup | Installation, network rules, source integration and commissioning of this solution only; not utility equipment or general plant operations | **Separate implementation quote** |
 
-Production connects to the utility's **existing PLC, HMI and operations
-workstations**; it does not need Azure VMs that imitate those systems. Install
-the collector/relay on an approved DMZ edge host and establish the private
-site-to-Azure connection. Local control remains at the plant; cloud collection
-is read-only.
+**Recurring accelerator total:** about **$1,675/month in the priced Azure
+scenario**, plus collector/DMZ hosting and firewall costs, uncovered Entra and
+Defender licences, Perception consumption and any selected/unpriced Azure
+options. Quoted and variable rows are **not zero**. This replaces the earlier
+$730 partial baseline; Azure Firewall and networking are now explicit rather
+than left in an incomplete allowance. No second shared-platform subtotal should
+be added to this table.
 
-The **$730/month is only a low-volume cloud starting estimate**. A complete
-production budget must add or resize the following, counting existing
-infrastructure and entitlements only where they actually meet the requirements:
+**Usage and licensing assumptions:** the 30 GB log volume and model exchanges
+are examples, not measured production demand. Five custom agents share the
+configured GPT-4.1-mini deployment; multi-step calls, retries, IQ tool exchanges
+and complete investigations increase token use. Collector polling (~10 seconds)
+and local outbox checks (~2 seconds) use the host above, not a per-poll AI call.
+Queue polling and workflow requests consume the allowance: a single 15-second
+loop makes about 173,000 checks in 30 days. Confirm actual Sentinel unified vs
+legacy billing before using the combined ingestion rate. No free grants,
+trial licences, negotiated discounts or spare tenant entitlements are assumed.
+Production sizing, redundancy and recovery requirements can increase the bill.
 
-| Production requirement | What must be budgeted |
-|---|---|
-| Site edge host and installation | Approved hardware or virtual capacity for collector/relay, local offline buffering, OS entitlement, power, patching and replacement/support. Include initial installation and commissioning separately from recurring operation. |
-| Secure connectivity and network enforcement | Site VPN/firewall appliance or supported existing capacity, ISP circuit/data charges, Azure gateway capacity, firewall/egress inspection, private endpoints/DNS and transfer charges. Count the baseline VPN/network allowance once, then price the required capacity and any redundancy. |
-| Cloud capacity and per-utility isolation | API/workflow replicas and concurrency, Search capacity, Cosmos/Blob throughput and storage, ingestion boundaries and identities. Size from measured peak traffic and investigation load; two small containers are not a validated production capacity plan. |
-| Availability and recovery | Agree availability targets and recovery time/data-loss objectives, then price the necessary replicas/zones, redundant site connectivity or edge hosts, backup/export retention, secondary-region services where required, and restore/failover exercises. |
-| Evidence retention and security | Actual log GB/day, retention/archive/query volume, backup storage, Entra/Defender entitlements and Perception consumption below. The example 1 GB/day is a workload assumption, not a production limit or measured site volume. |
-| Operations and support | Health/collection monitoring, alert response and on-call coverage appropriate to the service commitment, incident handling, patching, certificate rotation, access reviews and ongoing operational support. |
-
-**Production total:** the correctly sized cloud bill, incremental site
-infrastructure/connectivity, security licensing/consumption and ongoing
-operations/support. **One-time costs:** site survey, integration, deployment,
-commissioning, security review and recovery/acceptance exercises. Hardware may
-be purchased upfront or amortized, but must not be counted twice.
-
-**No defensible all-in production dollar total is available yet.** It requires
-the site's source/endpoint counts, measured data and investigation volumes,
-retention, isolation boundaries, existing equipment/licences, availability and
-recovery targets, region and support agreement. The baseline is not evidence
-that these production controls have been implemented or accepted.
-
-#### Security licensing and consumption additions
-
-The totals above exclude the following additions. Apply them only where the
-selected capability is needed and not already covered by an existing licence or
-agreement; do not charge again for the same entitlement. Prices exclude taxes
-and agreement-specific discounts. No tenant licensing inventory or Perception
-usage estimate was verified for this calculation.
-
-| Addition | USD planning rate | How to estimate |
-|---|---:|---|
-| Microsoft Entra ID P1 | **$7/user/month, paid yearly** | For users covered by Conditional Access and related P1 features. May already be included in Microsoft 365 E3 or Business Premium. |
-| Microsoft Entra ID P2 (alternative to P1) | **$10/user/month, paid yearly** | Where risk-based identity protection or P2 capabilities are required. Includes P1; do not add both prices. May already be included in Microsoft 365 E5. |
-| Defender for Servers Plan 1 | **About $5/server/month** | West US 3 published meter: $0.00672/server-hour, about $4.91 at 730 billable hours. Count the actual supported production server workloads requiring coverage; do not assume four servers or count PLCs as servers. |
-| Defender for Servers Plan 2 (alternative to Plan 1) | **About $15/server/month** | West US 3 published meter: $0.02/server-hour, $14.60 at 730 billable hours. Includes Plan 1 features; do not add both plans for the same server. |
-| Defender for actual user workstations / other security workloads | **Existing entitlement or separate quote** | Server pricing does not license ordinary user PCs or protect every PLC. Confirm supported OS, endpoint count and the required Defender product; these rates do not cover every Defender workload. |
-| Perception Attack Investigation Agent | **Variable PAYG; estimate pending** | Budget by expected agent outcomes, such as completed investigations, using the tenant's Perception estimator. Add any missing qualifying Defender P2 workload entitlement separately; tenant enablement alone does not mean free use. |
-
-**Production licensing calculation:** count users needing new Entra P1 or P2
-licences and supported servers/endpoints requiring their own Defender coverage.
-For example, five users needing new P1 licences add **$35/month**; server
-coverage then adds about **$5 or $15 per server/month**, depending on the chosen
-plan, before Perception and other missing licences. Use actual production
-counts and existing entitlements, not the number of Azure-emulated site VMs.
-
-Perception's [cost guidance](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-manage-costs)
-uses outcome-based estimates. In Defender, open **Cost & usage > Estimate costs**,
-enter expected monthly investigations and other outcomes, and export the range.
-Its estimator requires tenant access; no defensible dollar amount was obtained
-here. Do not substitute Security Copilot SCU pricing or assume Microsoft 365
-included capacity covers Perception. Confirm qualifying workloads and current
-terms against the [Perception prerequisites](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started).
-A Perception budget sends notifications; it is not a hard spending cap.
-
-#### Base usage assumptions and exclusions
-
-Example usage is **1 GB/day of logs and 48 assessments/day** for 30 days,
-with continuously running services priced at **730 hours/month**. Production
-workloads must be measured and sized separately. No Azure-emulated PLC, HMI
-or operations-desktop VMs are included in this production cost model.
-
-**Polling included:** collector reads every ~10 seconds; relay checks its local
-outbox every ~2 seconds (no upload when empty). Their compute is part of the
-site host, not an extra per-poll Azure fee. Uploaded records are included in
-the assumed log volume, not added twice. The $40 worker estimate prices two
-0.25-vCPU/0.5-GiB containers continuously at active Consumption rates for 730
-hours, before free grants: $0.000024/vCPU-second and $0.000003/GiB-second.
-This covers the API/Monitoring host and Sentinel intake worker without double
-counting their cohosted loops; polling does not invoke AI on every check.
-
-The **$10/utility/month allowance** covers queue/Blob/Cosmos polling transactions
-and playbook/job executions, not a measured bill. A 15-second loop alone makes
-about 173,000 checks per 30 days; multiple loops and requests per check add more.
-The **$60 shared allowance** covers private endpoints, load balancer/IPs,
-light storage and traffic. Both allowances need adjustment to actual usage,
-required production capacity and retention. They are planning allowances, not
-verified fixed Azure tariffs or production service commitments.
-
-**Still excluded from the base totals:** the security additions above, physical
-site hardware/connectivity, support, substantial retention/backup or HA/DR.
-Perception consumption and unquoted security licences remain unpriced, not zero.
-More replicas, retries, traffic, storage or larger model exchanges increase costs.
-Shared infrastructure does not mean shared customer data.
+Use [Perception Cost & usage > Estimate costs](https://aka.ms/perceptioncostestimator)
+to export the outcome-based estimate after the required tenant sign-in.
+[Perception cost guidance](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-manage-costs)
+and [prerequisites](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
+describe its PAYG setup and qualifying workloads. Security Copilot SCU rates
+must not be substituted; a Perception budget is a notification, not a hard cap.
 
 Public pricing/billing references:
 [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices),
+[Azure Firewall](https://azure.microsoft.com/en-us/pricing/details/azure-firewall/),
 [DNS](https://azure.microsoft.com/pricing/details/dns/),
 [VPN Gateway](https://azure.microsoft.com/pricing/details/vpn-gateway/),
 [Container Registry](https://azure.microsoft.com/pricing/details/container-registry/),
@@ -590,6 +550,10 @@ Public pricing/billing references:
 [Defender for Cloud pricing](https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/),
 [Azure retail pricing meters](https://prices.azure.com/api/retail/prices),
 [Perception cost estimator (sign-in required)](https://aka.ms/perceptioncostestimator).
+Most network/storage rates reuse the [November 19-20 retail review](phase-1.md#explicit-usage-retention-and-security-assumptions);
+Firewall deployment and VPN gateway rates were rechecked December 22, as were
+the security licensing references. Other meters are planning references, not
+a newly retrieved account-specific price sheet.
 Defender server rates above use the nontrial West US 3 `Standard P1 Node` and
 `Standard P2 Node` meters, not the discounted MDATP-benefit meter.
 
