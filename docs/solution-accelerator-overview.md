@@ -470,7 +470,8 @@ required before offering that service.
 ### Ballpark running costs
 
 **USD planning reference, December 20, 2026; rounded estimates including
-continuous polling, not an invoice or all-in quote.**
+continuous polling, not an invoice or all-in quote. Security licensing and
+consumption additions below were checked December 22, 2026.**
 
 | Cost | Ballpark | Basis |
 |---|---:|---|
@@ -480,6 +481,42 @@ continuous polling, not an invoice or all-in quote.**
 | Per AI assessment request | **About $0.02 in model tokens, plus allocated infrastructure** | GPT-4.1-mini: 35,000 input + 2,000 output tokens across the exchange; not a complete five-agent investigation |
 | Sentinel log ingestion | **About $4.30/GB** | Simplified PAYG including applicable Log Analytics ingestion; do not count it twice |
 | Full Azure-emulated POC, running 24/7 | **About $2,140/month** | Cloud estimate plus four site VMs (including collector/relay), site VPN and Standard firewall |
+
+#### Security licensing and consumption additions
+
+The totals above exclude the following additions. Apply them only where the
+selected capability is needed and not already covered by an existing licence or
+agreement; do not charge again for the same entitlement. Prices exclude taxes
+and agreement-specific discounts. No tenant licensing inventory or Perception
+usage estimate was verified for this calculation.
+
+| Addition | USD planning rate | How to estimate |
+|---|---:|---|
+| Microsoft Entra ID P1 | **$7/user/month, paid yearly** | For users covered by Conditional Access and related P1 features. May already be included in Microsoft 365 E3 or Business Premium. |
+| Microsoft Entra ID P2 (alternative to P1) | **$10/user/month, paid yearly** | Where risk-based identity protection or P2 capabilities are required. Includes P1; do not add both prices. May already be included in Microsoft 365 E5. |
+| Defender for Servers Plan 1 | **About $5/server/month** | West US 3 published meter: $0.00672/server-hour, about $4.91 at 730 billable hours. Count only supported, licensed server workloads, including the Windows Server demo desktop. |
+| Defender for Servers Plan 2 (alternative to Plan 1) | **About $15/server/month** | West US 3 published meter: $0.02/server-hour, $14.60 at 730 billable hours. Includes Plan 1 features; do not add both plans for the same server. |
+| Defender for actual user workstations / other security workloads | **Existing entitlement or separate quote** | Server pricing does not license ordinary user PCs or protect every PLC. Confirm supported OS, endpoint count and the required Defender product; these rates do not cover every Defender workload. |
+| Perception Attack Investigation Agent | **Variable PAYG; estimate pending** | Budget by expected agent outcomes, such as completed investigations, using the tenant's Perception estimator. Add any missing qualifying Defender P2 workload entitlement separately; tenant enablement alone does not mean free use. |
+
+**Illustrative addition:** five users needing new Entra P1 licences plus four
+servers needing full-month protection adds about **$55/month with Servers Plan 1**
+or **$95/month with Plan 2**, using the rounded rates above. That makes the
+$730 cloud baseline about **$785 or $825/month**, or the $2,140 full POC about
+**$2,195 or $2,235/month**, **before Perception and any other missing licences**.
+These are alternative planning scenarios, not confirmed purchases or an all-in
+production quote. Actual site/server/user counts determine the addition.
+
+Perception's [cost guidance](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-manage-costs)
+uses outcome-based estimates. In Defender, open **Cost & usage > Estimate costs**,
+enter expected monthly investigations and other outcomes, and export the range.
+Its estimator requires tenant access; no defensible dollar amount was obtained
+here. Do not substitute Security Copilot SCU pricing or assume Microsoft 365
+included capacity covers Perception. Confirm qualifying workloads and current
+terms against the [Perception prerequisites](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started).
+A Perception budget sends notifications; it is not a hard spending cap.
+
+#### Base usage assumptions and exclusions
 
 Example usage is **1 GB/day of logs and 48 assessments/day** for 30 days.
 The POC uses 730 active hours/month; a real site does not need the lab's
@@ -503,10 +540,11 @@ light storage and traffic. Both allowances need adjustment to actual usage;
 POC disks can also consume this allowance. These replace previously omitted
 operating costs, not verified fixed Azure tariffs.
 
-**Still excluded:** physical site hardware/connectivity, support, substantial
-retention/backup or HA/DR, and applicable Entra, Defender or Perception
-licensing/consumption. More replicas, retries, traffic, storage or larger model
-exchanges increase costs. Shared infrastructure does not mean shared customer data.
+**Still excluded from the base totals:** the security additions above, physical
+site hardware/connectivity, support, substantial retention/backup or HA/DR.
+Perception consumption and unquoted security licences remain unpriced, not zero.
+More replicas, retries, traffic, storage or larger model exchanges increase costs.
+Shared infrastructure does not mean shared customer data.
 
 Public pricing/billing references:
 [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices),
@@ -516,7 +554,13 @@ Public pricing/billing references:
 [AI Search](https://azure.microsoft.com/pricing/details/search/),
 [Sentinel billing](https://learn.microsoft.com/azure/sentinel/billing),
 [Azure OpenAI pricing](https://azure.microsoft.com/pricing/details/azure-openai/),
-[Container Apps billing](https://learn.microsoft.com/azure/container-apps/billing).
+[Container Apps billing](https://learn.microsoft.com/azure/container-apps/billing),
+[Entra ID plans and prices](https://www.microsoft.com/en-us/security/business/identity-access/microsoft-entra-id#Plansandpricing),
+[Defender for Cloud pricing](https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/),
+[Azure retail pricing meters](https://prices.azure.com/api/retail/prices),
+[Perception cost estimator (sign-in required)](https://aka.ms/perceptioncostestimator).
+Defender server rates above use the nontrial West US 3 `Standard P1 Node` and
+`Standard P2 Node` meters, not the discounted MDATP-benefit meter.
 
 ## Getting started
 
