@@ -271,46 +271,8 @@ outside IQ, and application code executes the handoffs and controlled tool calls
 
 ### How the agents work together
 
-- **Monitoring flags the concern.** A scheduled cycle supplies IQ's selected
-  evidence. Monitoring identifies a potential incident and returns its
-  explanation, severity and evidence references. A missing-information result
-  must not be presented as a confirmed incident.
-- **Trigger the investigation and initial notification together.** After
-  validating and recording a new concern, the application hands it to Historical
-  Plant Assessment and queues the initial notification. The message says
-  **"Potential incident - assessment pending"**, identifies the utility and
-  affected assets, and links to the case. Historical assessment does not wait
-  for notification delivery or a final finding. Notification failures and retries
-  remain visible, and repeated processing must not create duplicate cases or alerts.
-- **Historical Assessment asks IQ for more context.** The agent decides which
-  additional information it needs and calls the approved IQ reader tool. The
-  application enforces the utility, permitted assets and sources, time window,
-  query size and number of tool calls before executing the read.
-- **Historical Assessment tests the finding.** It examines the returned records
-  and can ask for more within those limits. Its job is not to confirm Monitoring
-  automatically: evidence may support the concern, narrow it or leave it
-  inconclusive. Missing records remain gaps; an unfinished follow-up window
-  stays pending.
-- **Save findings and prepare eligible follow-up.** The application checks the
-  findings and updates the case. Coach selects applicable approved procedures;
-  its limited failed-login guidance can run earlier without claiming plant
-  impact. Response Coordinator receives available case findings for a brief,
-  while Exposure Assessor receives checked historical coverage. These are
-  separate stages, not an unrestricted five-agent conversation.
-- **Keep execution controlled.** Application code checks evidence references,
-  versions and stage prerequisites, tracks attempts and limits, and records
-  failures or uncertain call outcomes instead of inventing a successful result.
-- **People review the outcome.** The workspace presents saved findings and
-  guidance. Human decisions and follow-up are recorded through authorized
-  application actions.
-
-For the monitoring path, the logical handoff is **Monitoring -> Historical Plant
-Assessment -> IQ reader -> Historical Assessment findings**. The initial
-notification runs alongside that investigation. A separately authorized,
-reviewed native report can also be an intake for historical assessment.
-
-Despite its name, **Response Coordinator is an advisory agent, not the software
-that runs the other agents**. The worker and application workflow control that.
+Monitoring flags concerns; Historical Plant Assessment uses IQ context to investigate, while eligible advisory agents provide guidance, case summaries and visibility-gap assessments.
+The application controls handoffs, validates results, queues initial alerts without waiting for investigation completion, and records findings for human review; Response Coordinator advises, but does not run the workflow.
 
 ### Who reads and who updates records
 
