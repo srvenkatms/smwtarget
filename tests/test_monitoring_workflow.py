@@ -673,6 +673,21 @@ def test_missing_or_stale_context_and_evidence_are_visibility_not_signals(damage
     assert store.read("utility-01")["notifications"] == {}
 
 
+def test_fresh_limit_breach_with_another_missing_measurement_reaches_existing_case_workflow():
+    worker, store, _, context, assessor, _ = fixture()
+    context.policy["assets"][0]["limits"].append(
+        {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.2, "maximum": 2})
+    context.value = 5
+    response = worker.tick()
+    assert response["status"] == "potential-concern" and len(assessor.calls) == 1
+    document = store.read("utility-01")
+    assert len(document["cases"]) == len(document["notifications"]) == 1
+    case = next(iter(document["cases"].values()))
+    assert case["tag"] == "TankLevelPct"
+    assert document["visibility"]["details"] == [
+        {"code": "reading-missing", "assetId": "tank-01", "tag": "ClResidual"}]
+
+
 def test_disabled_and_source_outage_are_separate_visibility_and_recover():
     worker, store, _, context, assessor, _ = fixture()
     context.policy["monitoring"]["enabled"] = False

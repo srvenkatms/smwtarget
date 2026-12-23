@@ -121,7 +121,7 @@ class MonitoringRuntime:
         if utility != UTILITY or type(minutes) is not int or minutes not in (15, 30, 60):
             raise ValueError("Only assigned utility and last 15/30/60 minutes are admitted")
         body = {"schemaVersion": "1", "utilityId": UTILITY, "windowMinutes": minutes,
-                "generatedAt": self.clock().isoformat(), "concerns": [],
+                "generatedAt": self.clock().isoformat(), "concerns": [], "securityFindings": [],
                 "worker": {
                     "enabled": self.enabled, "configurationVersion": self.configuration_version,
                     "running": self.thread is not None and self.thread.is_alive(),
@@ -148,6 +148,7 @@ class MonitoringRuntime:
         elif self.thread is None or not self.thread.is_alive():
             summary = "Scheduler is not running. Retained concerns are not proof of current coverage. " + summary
         body["visibility"] = {**raw["visibility"], "summary": summary}
+        body["securityFindings"] = raw.get("securityFindings", [])
         notifications = {entry["messageId"]: entry for entry in raw["notifications"]}
         for signal in raw["signals"]:
             if (signal["utilityId"] != utility or signal["kind"] != "potential-concern"
