@@ -1,0 +1,9 @@
+.git/
+.local/
+.source-reference/
+.venv/
+.pytest_cache/
+**/__pycache__/
+**/*.pyc
+tests/
+tools/accelerator_test/

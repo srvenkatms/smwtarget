@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Target - utility settings</title>
+  <link rel="stylesheet" href="{{ admin_base }}/static/utility_admin.css">
+  {% if procedures_enabled %}<script src="{{ admin_base }}/static/procedure_library.js" defer></script>{% endif %}
+  {% if monitoring_followup_enabled %}<script src="{{ admin_base }}/static/monitoring_followup.js" defer></script>{% endif %}
+  {% if synthetic_data_enabled %}<script src="{{ admin_base }}/static/synthetic_data.js" defer></script>{% endif %}
+  <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
+</head>
+<body data-admin-base="{{ admin_base }}">
+  <main>
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">TARGET / UTILITY SETTINGS</p>
+        <h1>Set up your utility</h1>
+        <p class="intro">Choose a utility, describe its equipment and save the settings you want to use.</p>
+      </div>
+      <div class="session-actions">
+        <button id="sign-in" type="button" disabled>Sign in</button>
+        <button id="sign-out" type="button" hidden>Sign out of this page</button>
+        <a href="{{ admin_base }}/simulation" target="_blank" rel="noopener noreferrer">Interactive simulation</a>
+        {% if cloud_drafts %}<a href="/">Back to monitoring dashboard</a>{% endif %}
+        {% if cyber_review_enabled %}<a href="/#investigations">Security investigations</a>{% endif %}
+      </div>
+    </header>
+    <div class="notice">
+      <strong>{% if monitoring_supported %}Settings only - runtime activation is separate.{% else %}Settings only - monitoring is not running.{% endif %}</strong>
+      Saving here does not send emails, change equipment controls or start monitoring.
+      {% if cloud_publication %}Publishing saves a reviewed version only; it does not start monitoring.{% endif %}
+      {% if poc_self_approval %}<strong>POC exception:</strong> explicitly assigned accounts may approve their own
+      configuration on their assigned utility. This is recorded as POC self-approval, not independent review.
+      Security-report review is unchanged.{% endif %}
+      {% if role_self_approval %}<strong>Group-based authorization:</strong> assigned approvers may review their
+      own saved settings and imported reports. Actual author and reviewer identities are recorded;
+      self-approval is not independent review. Only assigned publishers can publish settings.{% endif %}
+      {% if not cloud_drafts %}This is the local development environment.{% endif %}
+    </div>
+    <section class="utility-bar" aria-labelledby="utility-heading">
+      <div>
+        <h2 id="utility-heading">Which utility are you setting up?</h2>
+        <label>Choose a utility <select id="utility" disabled><option value="">Sign in first</option></select></label>
+      </div>
+      <button id="reload" type="button" class="secondary" disabled>Reload saved settings</button>
+      <p class="help">Each utility has its own equipment, limits and notification preferences.</p>
+    </section>
+    <p id="status" role="status" aria-live="polite">Getting the page ready...</p>
+    {% if synthetic_data_enabled %}
+    <section id="synthetic-data" hidden aria-labelledby="synthetic-heading">
+      <h2 id="synthetic-heading">Azure test data</h2>
+      <p>This writes labelled synthetic records to the real lab evidence pipeline, not to equipment.
+        Existing monitoring, Sentinel and notification policies may consume them. This button does not
+        directly invoke an agent, send email or start a Perception investigation.</p>
+      <label>Scenario <select id="synthetic-scenario" disabled>
+        <option value="normal">Normal plant readings</option>
+        <option value="gap">HMI health only (does not erase existing plant readings)</option>
+        <option value="concern">Low chlorine</option>
+      </select></label>
+      <label><input id="synthetic-confirm" type="checkbox" disabled> I authorize one real synthetic lab batch
+        and understand that enabled downstream services may process it.</label>
+      <button id="synthetic-generate" type="button" disabled>Generate test data</button>
+      <button id="synthetic-read" type="button" disabled>Show ingestion result</button>
+      <p id="synthetic-status" role="status" aria-live="polite">Sign in and select the assigned lab utility.</p>
+      <pre id="synthetic-result"></pre>
+      <p>At most 4 runs per UTC day, at least one minute apart; 64 receipts retained without eviction.
+        An uncertain submission is held, never retried. Ingestion confirmation is not an AI assessment.</p>
+    </section>
+    {% endif %}
+    <form id="configuration">
+      <fieldset id="editor" disabled>
+        <legend class="sr-only">Utility settings</legend>
+        <div class="settings-layout">
+          <nav class="section-nav" aria-label="Settings sections">
+            <a href="#about">1. Utility details</a>
+            <a href="#equipment">2. Equipment &amp; limits</a>
+            <a href="#connections">3. Equipment connections</a>
+            {% if cloud_publication %}<a href="#plant-context">Plant context</a>{% endif %}
+            <a href="#monitoring">4. Monitoring preferences</a>
+            <a href="#notifications">5. Notification preferences</a>
+            {% if cloud_publication %}<a href="#publication">6. Review &amp; publish</a>{% endif %}
+          </nav>
+          <div class="settings-sections">
+            <section id="about">
+              <p class="step">STEP 1</p>
+              <h2>Utility details</h2>
+              <p class="help">Use a name your team will recognize.</p>
+              <label>Utility name <input id="display-name" maxlength="200" placeholder="For example, North district water supply" required></label>
+              <p id="version" class="help">Choose a utility to get started.</p>
+              <label>Plant-context edition <input id="context-version" value="1.0.0" required></label>
+            </section>
+            <section id="equipment">
+              <p class="step">STEP 2</p>
+              <h2>Equipment &amp; normal limits</h2>
+              <p>Add tanks, pumps and other equipment. For each measurement, enter the range your team considers normal.</p>
+              <p class="help">These are saved monitoring preferences, not approved operating instructions or commands to equipment.</p>
+              <p id="equipment-empty" class="empty">No equipment added yet. Start with a water tank or pump.</p>
+              <div id="assets"></div>
+              <button id="add-equipment" type="button" class="secondary">+ Add equipment</button>
+            </section>
+            <section id="connections">
+              <p class="step">STEP 3 <span class="optional">OPTIONAL</span></p>
+              <h2>How is the equipment connected?</h2>
+              <p class="help">For example: a pump fills a tank, or a controller operates a pump. Add at least two pieces of equipment first.</p>
+              <p id="connections-empty" class="empty">No connections added.</p>
+              <div id="relationships"></div>
+              <button id="add-connection" type="button" class="secondary" disabled>+ Add connection</button>
+            </section>
+            <section id="plant-context" {% if not cloud_publication %}hidden{% endif %}>
+              <h2>Plant context - review and publish with these settings</h2>
+              <label><input id="include-plant-context" type="checkbox"> Include plant context in the same saved, approved and published version</label>
+              <p class="help">The equipment and connections above become this context's inventory and relationships.
+                No seed data or existing mapping is automatically approved.
+                {% if poc_self_approval or role_self_approval %}Assigned self-approvers may review their own saved settings and context;
+                other accounts/utilities still require a different reviewer.{% else %}
+                A different assigned person must review both the settings and context before publication.{% endif %}
+                This does not start monitoring or send email.</p>
+              <label>Mappings valid from (UTC)
+                <input id="context-valid-from" maxlength="80" placeholder="YYYY-MM-DDTHH:MM:SSZ">
+              </label>
+              <p class="help">Enter when these mappings actually became valid, based on evidence. Do not backdate them just to cover an incident.</p>
+              <label>Mapping source / verification reference
+                <input id="context-provenance" maxlength="1000" placeholder="Identify the source checked for equipment, connections and measurements">
+              </label>
+              <p class="help">This POC uses the existing simulator register contract below. Add each measurement at most once,
+                on the matching equipment type. Other measurement mappings are not yet supported in this combined flow.</p>
+              <ul>
+                {% for tag, kind, register, unit, scale in context_tags %}
+                <li>{{ tag }}: {{ kind }}, register {{ register }}, scale {{ scale }}, unit {{ unit }}</li>
+                {% endfor %}
+              </ul>
+            </section>
+            <section id="monitoring">
+              <p class="step">STEP 4</p>
+              <h2>Monitoring preferences</h2>
+              <p class="help">Plan how often to check this utility when monitoring becomes available. Saving does not turn it on.</p>
+              <div class="grid">
+                <label>Check for issues
+                  <select id="interval">
+                    <option value="60">Every minute</option><option value="120">Every 2 minutes</option>
+                    <option value="300">Every 5 minutes</option><option value="600">Every 10 minutes</option>
+                    <option value="900">Every 15 minutes</option><option value="1800">Every 30 minutes</option>
+                    <option value="3600">Every hour</option>
+                  </select>
+                </label>
+                <label>Compare recent readings over
+                  <select id="trend">
+                    <option value="1">1 minute</option><option value="5">5 minutes</option>
+                    <option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option>
+                  </select>
+                </label>
+                <label>Treat readings as old after
+                  <select id="freshness">
+                    <option value="30">30 seconds</option><option value="60">1 minute</option>
+                    <option value="120">2 minutes</option><option value="300">5 minutes</option>
+                    <option value="600">10 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option>
+                  </select>
+                </label>
+              </div>
+              <label>Maintenance or handover note <input id="maintenance" maxlength="500" placeholder="For example, tank inspection planned for Monday"></label>
+              <label {% if cloud_drafts and not monitoring_supported %}hidden{% endif %}><input id="enabled" type="checkbox" {% if cloud_drafts and not monitoring_supported %}disabled{% endif %}> Request monitoring in this policy (requires approved publication and a separate, version-pinned runtime deployment)</label>
+            </section>
+            <section id="notifications">
+              <p class="step">STEP 5</p>
+              <h2>Who should be notified?</h2>
+              <p class="help">Save the intended email recipients for this utility. Only a separately enabled workflow sends notifications; saving these settings does not.</p>
+              <label>Email addresses - one per line
+                <textarea id="recipients" rows="3" placeholder="operator@example.com"></textarea>
+              </label>
+              <label>Expected acknowledgement time (minutes)
+                <input id="acknowledgement" type="number" min="1" max="1440" required>
+              </label>
+              <p class="help">How soon an operator should acknowledge a future notification. This does not start a timer yet.</p>
+            </section>
+            <details class="card">
+              <summary>Optional: link operating procedures</summary>
+              <p class="help">{% if procedures_enabled %}Upload, independently review and publish procedures in the separate library below, then link the confirmed exact reference here.{% else %}Use the procedure reference and edition supplied by your administrator. This page does not upload documents or verify their approval.{% endif %}</p>
+              <p id="procedures-empty" class="empty">No procedures linked. You can leave this empty.</p>
+              <div id="playbooks"></div>
+              <button id="add-procedure" type="button" class="secondary">+ Link procedure</button>
+            </details>
+            <details class="card">
+              <summary>Optional: backup or restore a settings file</summary>
+              <p class="help">Download a copy for safekeeping. Opening a backup only fills this form; you must save to keep its changes.</p>
+              <button id="export" type="button" class="secondary">Download settings backup</button>
+              <button id="import" type="button" class="secondary">Open settings backup</button>
+              <input id="import-file" type="file" accept=".json,application/json" hidden>
+            </details>
+          </div>
+        </div>
+        <div class="save-bar">
+          <div><strong id="save-state" role="status" aria-live="polite">No settings loaded</strong><p class="help">Changes apply only to the selected utility's saved settings.</p></div>
+          <button id="save" type="submit">Save changes</button>
+        </div>
+      </fieldset>
+    </form>
+    <details class="card">
+      <summary>Recent saved changes</summary>
+      <p class="help">Latest saved actions for the selected utility. Unsaved edits are not listed.</p>
+      <ol id="history"></ol>
+    </details>
+    <section id="publication" class="card publication-panel" {% if cloud_drafts and not cloud_publication %}hidden{% endif %}>
+      <h2>{% if cloud_publication %}Review and publish settings and plant context{% else %}Local development review{% endif %}</h2>
+      <p>Save your changes, {% if poc_self_approval or role_self_approval %}review and approve them if explicitly assigned self-approval,
+        or ask a different authorized reviewer to approve them,{% else %}ask a different authorized reviewer to approve them,{% endif %}
+        then publish the reviewed version. Publishing never starts monitoring or sends notifications.</p>
+      <p id="publication-state" class="workflow-state" role="status" aria-live="polite">Choose a utility to review its saved settings.</p>
+      <p id="review-help" class="help"></p>
+      <label {% if not cloud_publication %}hidden{% endif %}>
+        <input id="review-confirmed" type="checkbox" disabled> I have reviewed the saved equipment, limits, recipients and procedure references,
+        and any included plant context: its effective date, source reference, connections and simulator tag mappings.
+      </label>
+      <button id="approve" type="button" disabled>Approve saved version</button>
+      <button id="publish" type="button" disabled>{% if cloud_publication %}Publish approved version{% else %}Publish approved development version{% endif %}</button>
+      <details>
+        <summary>Published versions and restore</summary>
+        <p class="help">Published versions do not change when you edit a draft. Restoring an earlier version creates a draft that needs a new review; it does not change the published version.</p>
+        <label>Published version <select id="history-version" disabled></select></label>
+        <button id="view-version" type="button" class="secondary" disabled>View selected version</button>
+        <button id="restore" type="button" class="secondary" disabled>Restore version as a new draft</button>
+        <div id="published-preview"></div>
+      </details>
+    </section>
+    {% if procedures_enabled %}
+    <section id="procedure-library" class="card publication-panel" hidden>
+      <h2>Operating procedures: upload, review and publish</h2>
+      <p>UTF-8 .txt/.md only, up to 32 KiB and 8000 complete characters. No PDF, DOCX,
+        extraction, truncation or generated operating instructions. New uploads remain unapproved.
+        Only assigned reviewers may approve the full text, warnings and prerequisites.
+        Explicitly assigned self-approvers may review their own upload; this is not independent review.
+        Publication still requires separate publisher permission.</p>
+      <p id="procedure-status" role="status" aria-live="polite"></p>
+      <button id="procedure-reload" type="button" class="secondary" disabled>Reload procedure history</button>
+      <label>Procedure ID <input id="procedure-document-id" maxlength="64" disabled></label>
+      <label>New version <input id="procedure-version" maxlength="32" placeholder="1.0.0" disabled></label>
+      <label>Complete procedure file <input id="procedure-file" type="file" accept=".txt,.md,text/plain,text/markdown" disabled></label>
+      <button id="procedure-upload" type="button" disabled>Upload for review</button>
+      <label>Saved procedure edition <select id="procedure-select" disabled></select></label>
+      <pre id="procedure-content" class="cyber-text"></pre>
+      <p id="procedure-review-mode" class="help"></p>
+      <label><input id="procedure-confirmed" type="checkbox" disabled> I checked the complete saved procedure,
+        including warnings, prerequisites and applicability. Document text is not proof of approval.</label>
+      <label>Human review note <textarea id="procedure-note" maxlength="1000" disabled></textarea></label>
+      <button id="procedure-review" type="button" disabled>Approve exact saved text</button>
+      <button id="procedure-reject" type="button" class="secondary" disabled>Reject saved text</button>
+      <button id="procedure-publish" type="button" disabled>Publish approved version</button>
+      <button id="procedure-reconcile" type="button" class="secondary" disabled>Reconcile unconfirmed publication (read only)</button>
+      <details><summary>Identity, hashes, human review and publication receipt</summary>
+        <pre id="procedure-provenance" class="cyber-text"></pre></details>
+      <p>After confirmed publication, explicitly link this exact reference in utility settings,
+        then review and publish those settings. No existing case, worker or equipment is changed here.</p>
+      <pre id="procedure-reference" class="cyber-text"></pre>
+    </section>
+    {% endif %}
+    {% if monitoring_followup_enabled %}
+    <section id="monitoring-followup" class="card publication-panel">
+      <h2>Monitoring case: investigation and human review</h2>
+      <p>Notification 1 follows step 7: the initial concern is saved. Notification 2 follows step 10:
+        validated findings and gaps are saved and ready for review. Neither message means the case
+        is resolved. Step 11 is the authorized human decision; no equipment action or automatic closure occurs.</p>
+      <div id="followup-panel" hidden>
+        <label>Existing case UUID <input id="followup-case-id" maxlength="36" disabled></label>
+        <button id="followup-load" type="button" class="secondary" disabled>Read saved case state</button>
+        <p id="followup-status" role="status" aria-live="polite"></p>
+        <p id="followup-summary"></p>
+        <ol id="followup-stages"></ol>
+        <button id="followup-run" type="button" disabled>Run bounded investigation (steps 8-10)</button>
+        <button id="followup-notify" type="button" disabled>Send assessment-ready notice after step 10</button>
+        <p id="followup-notification"></p>
+        <p id="followup-review"></p>
+        <details><summary>Saved findings, evidence gaps, procedures and provenance</summary>
+          <pre id="followup-record" class="cyber-text"></pre>
+        </details>
+        <label><input id="followup-confirmed" type="checkbox" disabled> I reviewed this exact saved
+          version, including its citations, gaps, limitations and any complete referenced procedures.</label>
+        <label>Human review note <textarea id="followup-note" maxlength="1000" disabled></textarea></label>
+        <button id="followup-approve" type="button" disabled>Approve these findings for human follow-up</button>
+        <button id="followup-reject" type="button" class="secondary" disabled>Reject these findings</button>
+        <button id="followup-request-changes" type="button" class="secondary" disabled>Request changes</button>
+        <p>Approval records your decision only. It does not release operating commands, verify a remedy,
+          publish plant knowledge, send another email, enable continuous monitoring or resolve the concern.</p>
+      </div>
+    </section>
+    {% endif %}
+    {% if cyber_review_enabled %}
+    <section id="security-review" class="notice">
+      Security investigations has moved to the main dashboard.
+      <a href="/#investigations">Open Security investigations</a>.
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

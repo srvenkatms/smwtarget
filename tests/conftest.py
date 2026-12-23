@@ -11,9 +11,11 @@ os.environ.setdefault("HMI_USERS", "{}")
 
 
 @pytest.fixture(autouse=True)
-def block_unmocked_azure_commands(monkeypatch):
+def block_unmocked_azure_commands(monkeypatch, tmp_path):
     import lifecycle
 
+    monkeypatch.setattr(lifecycle, "replacement_binding_path",
+                        lambda: tmp_path / ".local" / "replacement-active.json")
     original = lifecycle.run
     def isolated_run(args, *positional, **kwargs):
         lifecycle.guard_azure_command(args)

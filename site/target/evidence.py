@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
 import math
+import os
 from pathlib import Path
 import re
 import uuid
@@ -11,11 +12,19 @@ UTILITY = "utility-demo-001"
 SCOPE = json.loads(Path(__file__).with_name("target_scope.json").read_text())
 TENANT = SCOPE["tenantId"]
 SUBSCRIPTION = SCOPE["subscriptionId"]
-VM_IDS = {
-    role: f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{SCOPE['resourceGroups'][0]}/"
-          f"providers/Microsoft.Compute/virtualMachines/vm-tgt-{role}"
-    for role in ("plant", "hmi", "gateway", "operator")
-}
+
+def owned_vm_ids(generation):
+    if generation not in ("", "r1", "r2", "r3"):
+        raise ValueError("Unsupported evidence replacement generation")
+    return {
+        role: f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{SCOPE['resourceGroups'][0]}/"
+              f"providers/Microsoft.Compute/virtualMachines/vm-tgt-{role}"
+              + (f"-{generation}" if generation and role in ("hmi", "gateway") else "")
+        for role in ("plant", "hmi", "gateway", "operator")
+    }
+
+
+VM_IDS = owned_vm_ids(os.environ.get("EVIDENCE_REPLACEMENT_GENERATION", ""))
 METRICS = {
     "TankLevelPct": ("percent", 0, 100),
     "ClResidual": ("mg/L", 0, 5),
@@ -176,8 +185,8 @@ def response(records, workspace, minutes, now, failures):
              "note": "Native evidence was previously verified; no live portal adapter is enabled."},
             {"source": "Perception", "status": "unavailable",
              "note": "Tenant readiness and supported finding retrieval remain unverified."},
-            {"source": "Entra/MFA and VPN sessions", "status": "unavailable",
-             "note": "HMI source address is not proof of Entra/MFA or a VPN session."},
+            {"source": "Entra/MFA correlation", "status": "unavailable",
+             "note": "VPN diagnostics can be queried separately; HMI source address is not proof of Entra/MFA or a VPN session."},
             {"source": "Utility assessments", "status": "not-implemented",
              "note": "No automatic causal claims or invented security findings."},
         ],

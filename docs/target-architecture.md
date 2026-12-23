@@ -237,7 +237,10 @@ subject to verified recipients and case-specific authorization.
 
 ### Logical architecture companion
 
-[Open the Target logical architecture SVG](target-logical-architecture.svg).
+[Open the archived Target logical architecture SVG](archive/target-logical-architecture.svg).
+**This superseded diagram retains the older four-custom-agent design. Use the
+[solution accelerator overview](solution-accelerator-overview.md#solution-architecture)
+for the current logical architecture.**
 This grouped-box view shows local control, collection/transport, four logical
 information/advisory layers, the separately managed Perception blue lane and private
 operator access. It describes the proposed Target,
@@ -695,18 +698,19 @@ uniform; use the following distinctions rather than calling every integration GA
 
 | Capability | Announced status | Target decision |
 |---|---|---|
-| Microsoft Perception | GA | Candidate managed cyber service; not enabled or tenant-verified here |
-| Blue Alert Triage, Attack Investigation, Detection Authoring and Threat Intelligence agents | GA | Select triage/investigation initially; detection authoring and threat-intelligence workflows are not required or automatically enabled |
+| Microsoft Perception | GA | December 9 native Attack Investigation foundation deployed; Target-scoped runtime acceptance remains open |
+| Blue Alert Triage, Attack Investigation, Detection Authoring and Threat Intelligence agents | GA | Attack Investigation only staged; live Triage option is phishing-specific and excluded. No detection-authoring or threat-intelligence agent deployed |
 | External MCP/API integrations with SIEM/SOAR/ITSM workflows | Preview | Do not make our automatic case handoff a GA dependency; implement only after validating the exact contract |
 | Green Posture Prioritization / Risk Reduction | GA / public preview respectively | Not selected for this Target revision; no automatic remediation or green handoffs |
 | Red testing capabilities | Status varies by capability | Not selected; no active testing against operational utility assets |
 
 Sources: [Microsoft GA and feature-status announcement](https://www.microsoft.com/en-us/security/blog/2026/11/17/security-for-the-agentic-era-powered-by-microsoft-perception/)
 and [Perception playbook details](https://techcommunity.microsoft.com/blog/perception-blog/whats-new-with-microsoft-perception-at-ignite-2026/4571834).
-The September-updated [getting-started article](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
-still carries the earlier limited-preview notice. That older notice does not
-supersede the November GA announcement, but its setup/role guidance must be
-confirmed against the actual tenant rather than treated as a GA entitlement.
+The December 1 [getting-started article](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
+documents current tenant setup: Microsoft 365 E5/E7 eligibility, Security
+Administrator authority, pay-as-you-go billing, workload selection and agent
+setup. Confirm these against the actual tenant rather than treating product GA
+as tenant entitlement.
 GA does not establish entitlement, rollout, region/cloud support or availability
 in our CPI tenant. Before activation, verify tenant access, supported data/alert
 coverage, permissions, residency/retention, consumption pricing and approved
@@ -726,7 +730,8 @@ The announcement still classifies external MCP/API integrations as preview.
 No server was installed/connected, consent granted, agent enabled, or
 Perception session started by this readiness assessment.
 
-**Target tenant checks:** on November 26, 2026, the operator reported navigation
+**Historical Target tenant checks (superseded by December 9 setup below):**
+on November 26, 2026, the operator reported navigation
 absent. On November 27, the operator supplied an admin-account screenshot and
 Target-tenant Perception URL showing **Perception visible**, with the landing
 message **"Ask your administrator to set up Perception."** This supersedes the
@@ -770,41 +775,237 @@ The overview also says Sentinel ARM permissions remain respected, URBAC
 assignments sync to Azure RBAC, and activation assigns User Access Administrator
 to the MTP Unified RBAC application on the enabled workspace. Activation is
 therefore a privileged permission-model change, not merely a navigation toggle.
-Current Sentinel URBAC state, role-sync behavior and a complete current
-Sentinel-specific principal inventory were not independently inspected here.
+At that historical review, Sentinel URBAC state, role-sync behavior and a complete
+Sentinel-specific principal inventory had not been independently inspected.
+The December 9 activation and bounded readback below supersede that state.
 
-Selective workload/per-workspace activation and MDE device-group scoping are
-documented. A candidate path is to preserve the Target Sentinel workspace's
-Azure RBAC and scope a separate Perception agent identity to only the four
-generation-bound Target MDE devices. However, the
+**December 9 documentation correction:** the December 1
 [Perception setup guide](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
-requires URBAC across all Defender workloads and provides no explicit
-Sentinel-preserving exception for an MDE-only agent.
-The [agent guide](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-agents)
-refers back to that requirement. Non-MDE agent scopes can default to all scopes;
-the Target Log Analytics row condition does not restrict a Perception identity.
+now requires Defender RBAC active for **at least one workload**, not all
+workloads. Sentinel data access is a separate setup choice. The earlier
+all-workloads prerequisite is superseded; it is not a reason to require a
+Sentinel permission-model migration for an MDE-first POC.
+
+**December 9 owner clarification: Sentinel stays in the cyber loop.** Product
+support for a Defender-only agent does not satisfy the intended Target cyber
+POC. Selected security evidence already resides in the Sentinel-backed Log
+Analytics workspace. The required path is Sentinel detection/incident and
+independent notification, a supported scoped Perception investigation, then a
+reviewed finding linked to Monitoring's operational-impact assessment.
+The initial Defender-only deployment below is staging, not acceptance of a
+Sentinel-free design. Exact workspace/data access and supported incident input
+must be verified for runtime acceptance; data permission alone is not
+automatic incident routing or result write-back. See the
+[cyber lane acceptance flow](../Detection.md#cyber-lane-and-operational-impact-handoff).
+Process-only monitoring retains its independent path.
+
+The scoping requirement is to preserve the Target Sentinel workspace's Azure RBAC
+and scope the selected blue agent identities to the current reviewed Target MDE
+device group. Verify the actual agent's required permissions and supported
+inputs before running it. Clearing **Allow agents to access all device
+groups** grants access to **ungrouped devices**, not to the Target group;
+that checkbox alone does not establish isolation. Configure and verify the
+specific group assignment before use. The Target Log Analytics row condition
+does not restrict a Perception identity.
 The MCP contract likewise does not provide a Target utility/device filter for
 listing sessions; read only previously approved, asset-bound session IDs.
 
-**No safe Target setup path is established yet.** An authorized administrator
-and, where necessary, Microsoft support must confirm whether this tenant's
-selected blue-only agent can operate with MDE-only scopes while Sentinel stays
-on Azure RBAC, and how the all-workloads prerequisite applies. They must review
-the actual required permissions/actions and any existing Sentinel grants before
-configuration. Setup authority, entitlement, usage approval and genuine Target
-input remain separate gates. No live query, role activation, URBAC/setup change,
-agent, billing operation, deployment or restart was performed for this review.
+**December 9 staged deployment; live investigation acceptance remains open.**
+The December 9 user request authorizes preparing the Perception POC deployment,
+not silently adopting tenant-wide defaults, selecting a billing account or
+starting paid investigations. Initial setup-access failures for `admin` and
+`srvenkat` were superseded after owner role activation: PIM showed `srvenkat`'s
+Security Administrator role Activated until December 9, 2:20:42 PM, as displayed
+by the portal. The agent's attempted duplicate activation returned "The Role
+assignment already exists"; no new role activation or permanent human role
+assignment was created. The administrator's separate activation remains
+owner-reported, not independently verified.
+
+The refreshed Target-tenant browser reached onboarding and then the Perception
+home page. Workload readback showed Endpoint RBAC Active and Sentinel Not active.
+The billing account, agreement and estimate were not independently inspected;
+reaching the home page is not proof of the approved billing scope or price.
+
+Only **Attack Investigation Agent** was deployed through Microsoft's native
+setup, with dynamic user access, all-device-group access and Sentinel access
+unchecked. Agent instance `91963a30-ab2f-434f-9767-2897c58b0678` reports Active.
+The detail page identifies Agent ID `3863fd74-53f1-4ffe-ae4d-ddc139604dcc` and
+Agentic User ID `1def0e13-a7c9-4afa-8507-8031cd7c4dd4`. The native role lists only
+Security data basics (read), emails associated with alerts (read), and Security
+Copilot (read). View and Run access each list no assigned users or groups;
+the signed-in administrator still sees a Run access label, so do not equate
+empty explicit lists with proof that no privileged user can run it.
+No plugins or sessions were shown. The listed Triage Agent is phishing-specific
+and can resolve incidents; it was excluded, along with all other agents.
+The inspected native agent options menu exposed Remove, not Pause; a paused
+state was not established. Do not describe the agent as paused or wholly
+unrunnable.
+
+This is a **staged identity/agent foundation**, not permission to investigate.
+Before any run, verify the effective Target-only data scope and permitted
+human access. The device-group page showed no groups, and the inspected add
+wizard was canceled without submission. Fresh exact-subscription ARM readback
+matched the four existing native endpoint bindings; two replacement VMs also
+exist and were not presumed covered. No agent session, response action,
+or equipment restart was initiated during initial staging. Native setup is a
+manual service-configuration prerequisite, not a fabricated Bicep deployment;
+recreation must repeat the documented selection and independent readback.
+
+**December 9 subsequent configuration, owner-requested demo readiness:**
+the owner requested all setup and data flows ready before functional scenario
+testing. The existing Agent role assignment
+`7375c664-6e61-4b3f-b129-47d847dc8cbc` was initially narrowed to MDE and the
+existing Target Sentinel workspace. Because Target-only device access remained
+unestablished, MDE was then removed too, rather than leaving ungrouped-device
+access available. The final independent reload/reopening confirmed ordinary
+data sources **None selected**, the Target Sentinel collection still present,
+and future data sources unchecked. This is a safe interim restriction, not
+completed native endpoint-investigation setup.
+
+The reopened Sentinel selector displayed **All existing workspaces**, **1 of 1
+selected**, with only `law-target-full-d1fe7993eaa1c`, subscription
+`cdc3a3af-3639-47eb-89d6-31497f8b169f`, resource group
+`rg-swutgt-u001-data`. The requested Custom selection radio did not remain
+selected on reopening; record the actual readback rather than claiming that
+radio state persisted. All existing and future workspaces was unchecked.
+Recheck the effective workspace selection if workspace inventory changes.
+
+The exact Target Sentinel workspace was activated for unified RBAC. Native
+setup reported one successfully activated workspace. Subsequent ARM readback
+identified workspace-only role assignment
+`f2b9014d-ccf7-48e2-b6da-fb988ea6cc8b`: **User Access Administrator** for
+**MTP Unified RBAC**, service-principal object ID
+`fcf8159d-f132-4e26-bf68-ba033de1d2e0`, application ID
+`9abd8443-d92a-40e6-a9ec-e5b6d29bc724`. This is the documented Microsoft-service
+grant made by native activation; no new subscription-wide assignment was made.
+The portal's existing condition-version-2.0 read assignment
+`68b32dc8-8c2c-5884-b781-a33295edff3e` still restricts TargetEvidence rows to
+`utility-demo-001` and retains its reviewed host/network table conditions.
+Grant presence is not proof of post-activation query compatibility.
+
+Independent SIEM settings readback shows this same workspace **Primary /
+Connected**. A separate native **Target POC operator** assignment now grants
+srvenkat workspace-scoped human read access using the unchanged three
+permissions, no ordinary sources and future sources disabled. Independent
+reopening confirmed the persisted employee selection and scope; the editor
+was canceled unchanged. This is not a per-agent View/Run assignment or a
+permanent tenant administrator role.
+
+Device-group setup remains incomplete. An unsaved draft selected **No automated
+response**; the cloud-scope chooser offered no scopes. The draft was discarded,
+not saved with unrestricted access. No new human View/Run grants, investigation,
+response action or equipment startup occurred. Private portal DNS is currently
+unresolved from the setup shell; restarting the existing Container App revision
+succeeded but did not create an exec-capable replica. Monitoring remains
+disabled with configuration version 0 and no accepted source-review pins.
+These are real readiness gaps, not completed functional acceptance.
+
+**Supported input and data access:** the native Investigate attack playbook
+lists Incident or alert input, a Manual trigger and only Attack Investigation
+Agent. The [agent-specific guide](https://learn.microsoft.com/en-us/security/agentic-security/attack-investigation-agent)
+requires one Microsoft Defender portal alert/incident ID, up to 30 days old.
+For Sentinel alerts, identify the workspace using
+`AlertInfo | where AlertId == '...' | project SentinelWorkspaceIds`, then
+verify that exact workspace is connected, activated and in the agent assignment.
+This is not a license to run tenant-wide discovery or substitute a Sentinel ARM
+GUID for a Defender incident ID. The exact Target workspace's incident API
+returned zero incidents and no next page during setup; no scenario was
+generated and no investigation started.
+
+Custom Sentinel tables must be available through Advanced Hunting for this
+agent; merely ingesting them into Log Analytics is insufficient. Native MDE
+access requires the complete chain **agentic user -> Entra security group ->
+MDE device group**, in addition to the relevant unified RBAC permission.
+Reusing a human VPN group for the agent would grant unintended access and is
+not the intended chain. The guide's preview notice conflicts with the earlier
+GA announcement; verify the actual tenant's supported capability rather than
+assuming every integration has the same release status.
+
+**Earlier private-query compatibility blocker:** harmless human setup counts scoped
+to the last five minutes and `utility-demo-001` failed:
+`TargetEvidence_CL` was unresolved; the documented explicit
+`workspace("cd517900-4f94-4115-b407-70638447aebe").TargetEvidence_CL` form reported
+"Unknown function: 'workspace'." The latter still failed after the scoped
+operator read assignment. No data or agentic-user query success is claimed.
+The [Microsoft transition guide, Private Link support](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#private-link-support)
+documents that AMPLS supports Sentinel ingestion, but Defender portal/API
+queries, including Advanced Hunting, cannot query workspace data when public
+Log Analytics query access is disabled. Exact-workspace ARM readback then
+confirmed both public query and ingestion Disabled. This independently
+established an incompatibility with the required custom-data path; it does not
+isolate every internal semantic-error cause. More RBAC grants or connecting
+the human VPN cannot make the unsupported SaaS path work. The owner subsequently
+approved the narrow demo exception below; no other network relaxation, data
+copy or platform change is authorized by it. Sentinel connection, ingestion and incident
+metadata are separate from accepted investigation access to custom tables.
+
+**December 9 approved demo exception:** authenticated public query access is
+now Enabled only for `law-target-full-d1fe7993eaa1c`, via the resource-bound
+`config/workspace-query-access.json` and guarded
+`infra/workspace-query-access.bicep` rollout. Public ingestion remains Disabled;
+workspace configuration, private-link association, customer ID, scoped grants
+and complete AMPLS settings were independently verified unchanged. AMPLS
+query/ingestion modes remain PrivateOnly; private portal and VM networking
+were not changed. Workspace etag/modification time and the stale server-owned
+quota-reset timestamp refreshed; quota remains 1 GB/day, `RespectQuota`.
+An Azure-evaluated preview proved a different workspace remains private.
+
+The public Log Analytics API and the exact previously failing Advanced
+Hunting workspace-qualified count now both succeed for `utility-demo-001`
+over five minutes, each returning zero rows. Anonymous API access was rejected
+(HTTP 401). Existing authentication/RBAC still apply; authorized identities
+can now query this workspace from outside the private network. These are human
+query checks, not fresh-ingestion, agentic-user investigation or reviewed-impact
+acceptance. No paid investigation was started or billing setting changed.
+See [the rollout and rollback boundaries](../Detection.md#cyber-lane-and-operational-impact-handoff).
+
+**Monitoring authorization prerequisite repaired:** the live app previously
+gave admin only view/edit on the actual `utility-demo-001`; its publisher and
+srvenkat reviewer grants targeted only `utility-01`. The explicit
+`config/demo-configuration-editors.json` profile now adds admin publish and
+srvenkat view/approve on the real demo utility without changing other grants.
+It is an opt-in `configurationEditors` input to the existing guarded Bicep
+rollout, not a new default grant. After a single-app preview and concurrency
+check, `target-demo-configuration-access-20261209` succeeded. Independent ARM
+readback confirmed these permissions and unchanged image, identities,
+configuration, ingress, other environment values and scale. Current ready
+revision is `ca-swutgt-evidence--0000012`; monitoring remains disabled/version 0,
+agent version 2, minimum replicas 0 and no accepted source-review pins.
+No live approval/publication or runtime delivery was performed. All six site
+VMs remain deallocated. Human private access and genuine independent review
+are still necessary; source access must not be manufactured by switching
+identities. Notification and reviewed investigation-to-impact acceptance
+remain incomplete.
+
+**PAYG and lifecycle readback:** the native billing page shows Perception
+Active on `ME-MngEnvMCAP933483-srvenkat-1`. Its visible resource ID confirms the
+exact approved subscription and the existing entitlement
+`/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/resourceGroups/McapsGovernance/providers/Microsoft.Security/serviceEntitlements/perceptionpayasyougo`.
+No billing setting or organization default was changed. That governance
+resource is outside Target's three managed resource groups: exact-scope Azure
+teardown does not remove this entitlement or the native agent. Their
+authorized service-owner lifecycle remains an explicit prerequisite, not a
+claimed Bicep-managed recreation capability.
+
+Cost & usage returned: "Requests made at the billing account scope are not
+supported for MS Internal accounts. Please change the scope to be at the billing
+profile, subscription or resource group level." This is a service scope error,
+not zero spend or proof of missing Security Administrator. Credits/Flexible
+Plans reported no plans from the available source and that other plans could
+not be loaded. Actual price/coverage, scoped cost visibility and processing
+geography remain unaccepted; no paid run or billing change was attempted.
 
 | Gate | Verified foundation or published requirement | Current Target boundary |
 |---|---|---|
 | Supported interface | Official HTTP MCP endpoint and discovery/session/output contracts are documented | Contract identified; a real authenticated connection in the Target tenant is not yet verified |
-| Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | November 27 user screenshot shows navigation/welcome page and asks an administrator to set up Perception; onboarding remains unverified. Earlier navigation-absent report is superseded. Healthy Defender sensors/native hunting do not establish Perception onboarding |
-| Human permissions | Published guidance requires Security Reader to view/use sessions and Security Admin for agent setup; cost management requires Security Administrator | Admitted November 28 UTC membership read for the known Target admin returns Global Reader only; setup authority unverified. PIM eligibility/Defender custom roles not inspected. No permission grant or activation performed |
-| Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and any MDE device-group scoping must cover required resources | No Perception identity/group configuration is accepted; use only the four generation-bound Target MDE devices, not tenant-wide default scope or the Actions deployment identity |
+| Tenant onboarding | Perception must be available in Microsoft Defender and the organization onboarded | December 9 native onboarding/home and staged Attack Investigation deployment verified; selected billing scope, cost and live investigation acceptance remain unverified |
+| Human permissions | Security Administrator for setup; effective per-agent View/Run permissions for use | User activated the separate admin's existing Security Administrator role; direct active-role readback and fresh native Run/Edit verified. Target POC operator data-read assignment remains workspace-scoped, but srvenkat is still not offered in explicit agent View/Run pickers. No new role/broader source or dynamic access saved; no investigation acceptance |
+| Agent identities and data scope | Setup creates Entra Agent IDs; unified Defender RBAC and MDE device-group scoping must cover required resources | One native agent identity/read-only role; no explicit View/Run assignments. Final assignment is Target Sentinel only, no ordinary sources or automatic future sources. MDE withheld pending device isolation; no investigation authorized by deployment alone |
+| Sentinel cyber-loop integration | Owner requires Sentinel incidents/evidence in the Target cyber POC, not a Defender-only end state | Target Primary/Connected and URBAC Active; scoped native grants verified. Owner-approved authenticated public query exception resolves the human custom-table count failure in both API and Advanced Hunting; ingestion/private networking remain unchanged. Agentic-user acceptance, device scope, supported incident input, notification and reviewed incident-to-finding-to-impact handoff remain incomplete |
 | Blue-only analysis policy | Inspect each selected agent's actual permissions and playbook agents; approval-before-action alone is insufficient | Enforcement is unverified; no red/green playbooks, endpoint isolation, account revocation, firewall changes, host administration or OT credentials |
-| Genuine investigation input | Playbook trigger definitions specify case-sensitive keys, accepted types and entity formats | Use an actual supported Target incident/alert reference; PLC EventIds, Azure Monitor alerts and arbitrary KQL rows are not assumed to be valid Defender incident IDs |
-| Utility evidence compatibility | Target native process/file/network evidence and four MDE bindings were accepted separately; process/HMI audit lives in private Log Analytics | This is usable foundation, not proof that Perception can query custom PLC tables, Blob/Cosmos relationships or every native signal |
-| Billing and operating limit | Perception is separately consumption priced; estimate expected monthly agent outcomes, with zero for unselected capabilities | No Perception estimate, billing/plan coverage or paid-run approval is accepted; a lab Azure budget/ceiling waiver is not implicit authorization |
+| Genuine investigation input | Native Investigate attack accepts one Defender-portal incident/alert ID up to 30 days old; MCP trigger keys/types still require authenticated discovery | Native Manual playbook/agent verified; exact Target workspace has zero incidents. No PLC EventId, Azure Monitor alert, arbitrary KQL row or Sentinel ARM GUID substituted |
+| Utility evidence compatibility | Custom Sentinel tables must be available through Advanced Hunting; other stores need supported reviewed interfaces | Owner-approved public query exception applied. Human API and Advanced Hunting counts against TargetEvidence_CL succeed; anonymous API query denied. Fresh ingestion, agentic-user access and Blob/Cosmos evidence interfaces remain unaccepted; query connectivity alone does not satisfy this gate |
+| Billing and operating limit | Perception is separately consumption priced; estimate expected monthly agent outcomes, with zero for unselected capabilities | Existing PAYG Active on exact Target subscription verified; governance entitlement outside managed RGs. Cost view fails at MS Internal billing-account scope; Flex inventory partial. Estimate/coverage and paid-run approval remain unaccepted |
 | Residency and connectivity | Microsoft SaaS/MCP access is separate from the private Target application endpoints | Azure West US 3 does not establish Perception residency or Private Link support; verify the tenant/cloud and outbound policy before exporting findings |
 | Reproducible lifecycle | Perception agents, grants, billing and sessions are Microsoft-service configuration, not ordinary Target ARM resources | No Bicep resource or automatic teardown is invented; unsupported/manual setup, scoped grant and lifecycle steps remain explicit blockers |
 

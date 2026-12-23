@@ -52,10 +52,26 @@ def archive_config_id(path, expected_sha, build_image_id):
 CHECK = r'''
 import http.client
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
+
+test_files = [str(path) for path in Path("/app").rglob("*.py")
+              if path.match("test_*.py") or path.match("*_test.py")
+              or path.name == "conftest.py" or "tests" in path.parts]
+if test_files:
+    raise RuntimeError("Application test files must not ship in the runtime image: " + ", ".join(test_files))
+
+from target.evidence_api import from_environment
+configured = from_environment()
+assert "/api/utilities/<utility>/iq/read" in {rule.rule for rule in configured.url_map.iter_rules()}
+assert configured.config["IQ_READ_PROVIDER"] is not None
+assert configured.config["IQ_READ_PROVIDER"].native is not None
+assert not configured.config["MONITORING_RUNTIME"].enabled
+assert configured.config["MONITORING_RUNTIME"].assessor.iq_reader is configured.config["IQ_READ_PROVIDER"]
+del configured
 
 host = os.environ["EVIDENCE_PORTAL_ORIGIN"].removeprefix("https://")
 started = time.monotonic()
@@ -79,11 +95,26 @@ with tempfile.TemporaryFile(mode="w+") as logs:
                     raise RuntimeError("Cloud listener startup exceeded 60 seconds")
                 time.sleep(.25)
         assert b"process" in body.lower()
+        for path, expected in [
+            ("/administration/", b'href="/administration/simulation"'),
+            ("/administration/simulation", b"NO LIVE DATA OR CONTROL"),
+        ]:
+            connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
+            connection.request("GET", path, headers={"Host": host, "X-Forwarded-Proto": "https"})
+            reply = connection.getresponse()
+            content = reply.read()
+            assert reply.status == 200 and expected in content, (path, reply.status)
+            if path.endswith("/simulation"):
+                policy = reply.getheader("Content-Security-Policy")
+                assert "connect-src 'none'" in policy and "'unsafe-inline'" not in policy
+            connection.close()
         for path, headers, expected in [
             ("/", {"Host": host}, 403),
             ("/", {"Host": host, "X-Forwarded-Proto": "https,http"}, 403),
             ("/", {"Host": "untrusted.invalid", "X-Forwarded-Host": host, "X-Forwarded-Proto": "https"}, 403),
             ("/api/utilities/utility-demo-001/evidence", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
+            ("/api/utilities/utility-demo-001/signals?windowMinutes=15", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
+            ("/api/utilities/utility-demo-001/iq/read", {"Host": host, "X-Forwarded-Proto": "https"}, 401),
         ]:
             connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=5)
             connection.request("GET", path, headers=headers)
@@ -91,7 +122,7 @@ with tempfile.TemporaryFile(mode="w+") as logs:
             reply.read()
             connection.close()
             assert reply.status == expected, (path, reply.status, expected)
-        print("Disconnected 0.25-vCPU/512-MiB cloud listener: origin and missing-reader denials passed")
+        print("Disconnected 0.25-vCPU/512-MiB cloud listener: test separation, origin and missing-reader denials passed")
     except BaseException:
         logs.seek(0)
         print(logs.read(), file=sys.stderr)
@@ -122,12 +153,26 @@ def main():
         if loaded_id not in (config_id, args.build_image_id):
             raise ValueError("Loaded runtime is not the exact tested archive image")
     environment = {
+        "EVIDENCE_NATIVE_SECURITY": json.dumps({"workspaceName": "law-target-imagecheck",
+                                               "analyticRuleIds": ["11111111-1111-4111-8111-111111111111"]}),
         "EVIDENCE_HOSTING_MODE": "container-apps",
         "EVIDENCE_PORTAL_ORIGIN": "https://ca-swutgt-evidence.image-check.westus3.azurecontainerapps.io",
         "EVIDENCE_API_AUDIENCE": "33333333-3333-4333-8333-333333333333",
         "EVIDENCE_SPA_CLIENT_ID": "44444444-4444-4444-8444-444444444444",
         "EVIDENCE_WORKSPACE_ID": "11111111-1111-4111-8111-111111111111",
         "EVIDENCE_READERS": '{"22222222-2222-4222-8222-222222222222":["utility-demo-001"]}',
+        "EVIDENCE_IQ_COSMOS_ENDPOINT": "https://cosmos-target-imagecheck.documents.azure.com",
+        "EVIDENCE_IQ_CONTEXT_VERSION": "1.0.0",
+        "EVIDENCE_CONFIGURATION_EDITORS": '{"22222222-2222-4222-8222-222222222222":{"utility-demo-001":["view","edit"]}}',
+        "EVIDENCE_CONFIGURATION_PUBLISHING": "true",
+        "EVIDENCE_MONITORING_CONTEXT_ENABLED": "true",
+        "EVIDENCE_MONITORING_RUNTIME": json.dumps({
+            "enabled": False, "configurationVersion": 0, "agentVersion": "1",
+            "agentEndpoint": "https://ai-swutgt-imagecheck.services.ai.azure.com/api/projects/target-monitoring",
+            "emailEndpoint": "https://acs-swutgt-imagecheck.unitedstates.communication.azure.com",
+            "senderAddress": "DoNotReply@imagecheck.azurecomm.net",
+            "recipient": "srvenkat@microsoft.com",
+        }),
     }
     command = ["docker", "run", "--rm", "-i", "--network", "none", "--memory", "512m",
                "--memory-swap", "512m", "--cpus", "0.25", "--entrypoint", "python"]

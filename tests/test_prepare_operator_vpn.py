@@ -81,3 +81,108 @@ def test_cloud_dns_does_not_discard_unreviewed_suffixes():
         b'<clientconfig><dnssuffixes><dnssuffix>.unrelated.internal</dnssuffix></dnssuffixes></clientconfig>')
     with pytest.raises(ValueError, match="preserved"):
         vpn.prepare(edited, SETTINGS, cloud_dns=True)
+
+
+def test_monitoring_profile_adds_private_query_dns_without_changing_original_or_auth():
+    original = vpn.prepare(PROFILE, SETTINGS, cloud_dns=True)
+    updated = vpn.prepare(original, SETTINGS, cloud_dns=True, monitor_dns=True)
+    tag = lambda name: f"{{{vpn.NS}}}{name}"
+    root = ET.fromstring(updated)
+    suffixes = root.find(f"{tag('clientconfig')}/{tag('dnssuffixes')}")
+    assert [item.text for item in suffixes] == list(vpn.MONITOR_DNS_SUFFIXES)
+    for hostname in ("api.loganalytics.azure.com", "api.monitor.azure.com",
+                     "api.privatelink.monitor.azure.com"):
+        assert any(hostname.endswith(item.text) for item in suffixes)
+    assert root.findtext(tag("name")) == "smwtarget swutgt Monitoring test v2"
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, original, re.DOTALL).group()
+    assert vpn.prepare(original, SETTINGS, cloud_dns=True) == original
+    assert vpn.prepare(updated, SETTINGS, cloud_dns=True, monitor_dns=True) == updated
+    with pytest.raises(ValueError, match="explicit"):
+        vpn.prepare(PROFILE, SETTINGS, monitor_dns=True)
+
+
+def test_previous_monitoring_profile_can_be_upgraded_without_silently_downgrading_it():
+    legacy = vpn.prepare(PROFILE, SETTINGS, cloud_dns=True, monitor_dns=True).replace(
+        b"<dnssuffix>.monitor.azure.com</dnssuffix>", b"").replace(
+        b"Monitoring test v2", b"Monitoring test")
+    updated = vpn.prepare(legacy, SETTINGS, cloud_dns=True, monitor_dns=True)
+    assert b"<dnssuffix>.monitor.azure.com</dnssuffix>" in updated
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, legacy, re.DOTALL).group()
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(legacy, SETTINGS, cloud_dns=True)
+
+
+def test_cosmos_profile_preserves_monitoring_and_provider_material_without_downgrade():
+    original = vpn.prepare(PROFILE, SETTINGS, cloud_dns=True, monitor_dns=True)
+    updated = vpn.prepare(original, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True)
+    tag = lambda name: f"{{{vpn.NS}}}{name}"
+    root = ET.fromstring(updated)
+    suffixes = root.find(f"{tag('clientconfig')}/{tag('dnssuffixes')}")
+    for hostname in ("fixture-account.documents.azure.com",
+                     "fixture-account-westus3.documents.azure.com",
+                     "fixture-account.privatelink.documents.azure.com",
+                     "api.loganalytics.azure.com", "api.monitor.azure.com",
+                     "api.privatelink.monitor.azure.com"):
+        assert any(hostname.endswith(item.text) for item in suffixes)
+    assert root.findtext(tag("name")) == "smwtarget swutgt Azure data v3"
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, original, re.DOTALL).group()
+    assert vpn.prepare(original, SETTINGS, cloud_dns=True, monitor_dns=True) == original
+    assert vpn.prepare(updated, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True) == updated
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(updated, SETTINGS, cloud_dns=True, monitor_dns=True)
+    unreviewed = original.replace(b"</dnssuffixes>",
+        b"<dnssuffix>.unrelated.internal</dnssuffix></dnssuffixes>")
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(unreviewed, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True)
+
+
+@pytest.mark.parametrize("cloud_dns,monitor_dns", [(False, False), (False, True), (True, False)])
+def test_cosmos_dns_requires_explicit_existing_private_dns_modes(cloud_dns, monitor_dns):
+    with pytest.raises(ValueError, match="Cosmos DNS requires explicit"):
+        vpn.prepare(PROFILE, SETTINGS, cloud_dns=cloud_dns, monitor_dns=monitor_dns, cosmos_dns=True)
+
+
+def test_incomplete_cosmos_cli_options_are_rejected_before_azure_access(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["prepare_operator_vpn.py", "--profile", "unused.xml", "--cosmos-dns"])
+    monkeypatch.setattr(vpn.lifecycle, "context", lambda: pytest.fail("Azure access is not allowed"))
+    with pytest.raises(SystemExit) as result:
+        vpn.main()
+    assert result.value.code == 2
+
+
+def test_sentinel_blob_dns_upgrade_preserves_provider_bytes_and_previous_profile():
+    original = vpn.prepare(PROFILE, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True)
+    modes = {"cloud_dns": True, "monitor_dns": True, "cosmos_dns": True, "blob_dns": True}
+    updated = vpn.prepare(original, SETTINGS, **modes)
+    root = ET.fromstring(updated)
+    tag = lambda name: f"{{{vpn.NS}}}{name}"
+    suffixes = root.find(f"{tag('clientconfig')}/{tag('dnssuffixes')}")
+    assert [item.text for item in suffixes] == list(vpn.BLOB_DNS_SUFFIXES)
+    for hostname in ("fixture.blob.core.windows.net", "fixture.privatelink.blob.core.windows.net"):
+        assert any(hostname.endswith(item.text) for item in suffixes)
+    for field in ("clientauth", "protocolconfig", "serverlist", "servervalidation"):
+        pattern = fr"<{field}>.*?</{field}>".encode()
+        assert re.search(pattern, updated, re.DOTALL).group() == re.search(pattern, original, re.DOTALL).group()
+    assert vpn.prepare(original, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True) == original
+    assert vpn.prepare(updated, SETTINGS, **modes) == updated
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(updated, SETTINGS, cloud_dns=True, monitor_dns=True, cosmos_dns=True)
+    unreviewed = original.replace(b"</dnssuffixes>", b"<dnssuffix>.unrelated.internal</dnssuffix></dnssuffixes>")
+    with pytest.raises(ValueError, match="preserved"):
+        vpn.prepare(unreviewed, SETTINGS, **modes)
+
+
+def test_incomplete_blob_dns_modes_are_rejected_before_azure_access(monkeypatch):
+    with pytest.raises(ValueError, match="Blob DNS requires explicit"):
+        vpn.prepare(PROFILE, SETTINGS, cloud_dns=True, monitor_dns=True, blob_dns=True)
+    monkeypatch.setattr("sys.argv", ["prepare_operator_vpn.py", "--profile", "unused.xml", "--blob-dns"])
+    monkeypatch.setattr(vpn.lifecycle, "context", lambda: pytest.fail("Azure access is not allowed"))
+    with pytest.raises(SystemExit) as result:
+        vpn.main()
+    assert result.value.code == 2

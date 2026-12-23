@@ -1,12 +1,21 @@
 import hashlib
 import copy
 import json
+import re
 
 import pytest
 
 import bicep_artifacts
 import lifecycle
 import runner
+
+
+def test_actions_build_produces_every_template_required_by_artifact_packaging():
+    workflow = (lifecycle.ROOT / ".github" / "workflows" / "bicep-build.yml").read_text()
+    compiled = set(re.findall(
+        r'bicep build infra/([a-z-]+)\.bicep --outfile "\$RUNNER_TEMP/target-bicep-build/\1\.json"',
+        workflow))
+    assert set(bicep_artifacts.TEMPLATES) <= compiled
 
 
 @pytest.mark.parametrize("missing", [None, "table", "sentinel"])
@@ -68,14 +77,15 @@ def test_admitted_nested_evidence_row_condition_requires_dictionary_key_marker(b
             bicep_artifacts.package(directory, commit)
 
 
-def test_actions_consumes_verified_compiled_template_without_local_compiler(build, monkeypatch):
+@pytest.mark.parametrize("entry", ["runner", "utility-configuration"])
+def test_actions_consumes_verified_compiled_template_without_local_compiler(build, monkeypatch, entry):
     directory, commit, digest = build
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_WORKFLOW_SHA", commit)
     monkeypatch.setenv("TARGET_BICEP_DIRECTORY", str(directory))
     monkeypatch.setenv("TARGET_BICEP_MANIFEST_SHA256", digest)
     monkeypatch.setattr(lifecycle, "run", lambda *args: pytest.fail("No compiler or Azure call allowed"))
-    assert lifecycle.bicep_template("runner") == directory / "runner.json"
+    assert lifecycle.bicep_template(entry) == directory / f"{entry}.json"
     assert lifecycle.compile_bicep()["resources"] == []
 
 

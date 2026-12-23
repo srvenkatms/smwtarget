@@ -1,5 +1,6 @@
 """Explicitly approved private evidence hosting and owned-API access through IaC."""
 import argparse
+from copy import deepcopy
 import ipaddress
 import json
 import os
@@ -9,6 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -23,6 +25,377 @@ import site_power
 import verify
 import vpn_access
 from verify_evidence_image import archive_config_id
+
+
+def generation_rollout_features(variables):
+    fields = {
+        "configurationEditors": "EVIDENCE_CONFIGURATION_EDITORS",
+        "monitoringContextReviews": "EVIDENCE_MONITORING_CONTEXT_REVIEWS",
+        "monitoringKnowledge": "EVIDENCE_MONITORING_KNOWLEDGE",
+        "nativeSecurity": "EVIDENCE_NATIVE_SECURITY",
+        "procedureLibrary": "EVIDENCE_PROCEDURE_LIBRARY",
+        "responseCoordinator": "EVIDENCE_RESPONSE_COORDINATOR",
+        "monitoringRuntime": "EVIDENCE_MONITORING_RUNTIME",
+        "monitoringFollowup": "EVIDENCE_MONITORING_FOLLOWUP",
+        "syntheticData": "EVIDENCE_SYNTHETIC_DATA",
+        "cyberReviewAssignments": "EVIDENCE_CYBER_REVIEW_ASSIGNMENTS",
+        "cyberImpactRuntime": "EVIDENCE_CYBER_IMPACT_RUNTIME",
+    }
+    flags = {"enableConfigurationPublishing": "EVIDENCE_CONFIGURATION_PUBLISHING",
+             "enableMonitoringContext": "EVIDENCE_MONITORING_CONTEXT_ENABLED"}
+    supported = {
+        "EVIDENCE_HOSTING_MODE", "EVIDENCE_API_AUDIENCE", "EVIDENCE_SPA_CLIENT_ID",
+        "EVIDENCE_WORKSPACE_ID", "EVIDENCE_PORTAL_ORIGIN", "EVIDENCE_READERS",
+        "EVIDENCE_IQ_COSMOS_ENDPOINT", "EVIDENCE_IQ_CONTEXT_VERSION", "EVIDENCE_REPLACEMENT_GENERATION",
+        *fields.values(), *flags.values(),
+    }
+    if set(variables) - supported:
+        raise ValueError("Portal has environment bindings the rollout template cannot preserve")
+    result = {}
+    for parameter, variable in fields.items():
+        if variable in variables:
+            value = json.loads(variables[variable])
+            if not isinstance(value, dict) or not value:
+                raise ValueError("Existing portal feature must be a nonempty object to preserve")
+            result[parameter] = value
+    for parameter, variable in flags.items():
+        if variable in variables:
+            if variables[variable] != "true":
+                raise ValueError("Existing portal opt-in cannot be preserved by this template")
+            result[parameter] = True
+    return result
+
+
+def rollout_change_paths(change):
+    def leaves(items, prefix=""):
+        for item in items:
+            if item.get("propertyChangeType") == "NoEffect":
+                continue
+            path = item["path"]
+            if prefix and not path.startswith(prefix + "."):
+                path = prefix + "." + path
+            path = re.sub(r"\[(\d+)\]", r".\1", path)
+            if item.get("children"):
+                yield from leaves(item["children"], path)
+            else:
+                yield path
+
+    return set(leaves(change.get("delta") or []))
+
+
+def image_only_rollout_change(change):
+    return (change["changeType"] == "Modify" and bool(change.get("delta"))
+            and rollout_change_paths(change) == {"properties.template.containers.0.image"})
+
+
+def generation_rollout_properties(before):
+    props = before["properties"]
+    configuration = deepcopy(props["configuration"])
+    if configuration.get("secrets") or len(props["template"]["containers"]) != 1:
+        raise ValueError("Image-only rollout requires the existing secretless single-container portal")
+    if configuration.get("ingress"):
+        configuration["ingress"].pop("fqdn", None)
+    return {"environmentId": props["environmentId"], "workloadProfileName": props["workloadProfileName"],
+            "configuration": configuration, "template": deepcopy(props["template"])}
+
+
+def sentinel_monitoring_properties(before, settings, *, enabled):
+    if type(enabled) is not bool:
+        raise ValueError("Explicit Sentinel Monitoring activation state required")
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    matches = [index for index, item in enumerate(entries) if item["name"] == "EVIDENCE_MONITORING_RUNTIME"]
+    if len(matches) != 1 or before["identity"]["principalId"] != settings["evidencePrincipalId"]:
+        raise ValueError("One existing runtime and the exact foundation-granted Monitoring identity required")
+    index = matches[0]
+    current = json.loads(entries[index]["value"])
+    if not current.get("agentVersion"):
+        raise ValueError("An existing immutable Monitoring agent pin is required")
+    configured = {**current, "enabled": enabled, "scheduledEnabled": False,
+                  "configurationVersion": settings["workerSettings"]["worker"]["configurationVersion"],
+                  "sentinelStorageAccount": settings["storageAccount"]}
+    entries[index]["value"] = json.dumps(configured, separators=(",", ":"), allow_nan=False)
+    if enabled:
+        snapshot["template"]["scale"]["minReplicas"] = 1
+    return snapshot, {
+        f"properties.template.containers.0.env.{index}.value",
+        *(["properties.template.scale.minReplicas"] if enabled else []),
+    }
+
+
+def monitoring_agent_properties(before, receipt):
+    import hashlib
+
+    manifest = json.loads((lifecycle.ROOT / "config" / "monitoring-agent.json").read_text(encoding="utf-8"))
+    digest = hashlib.sha256(json.dumps(
+        manifest["definition"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if (not isinstance(receipt, dict) or receipt.get("name") != manifest["name"]
+            or receipt.get("definitionSha256") != digest
+            or not isinstance(receipt.get("version"), str)
+            or not re.fullmatch(r"[1-9][0-9]{0,8}", receipt["version"])
+            or manifest.get("citationEncoding") != "observation-index-v1"):
+        raise ValueError("The exact reconciled Monitoring definition and immutable version receipt are required")
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    matches = [index for index, item in enumerate(entries) if item["name"] == "EVIDENCE_MONITORING_RUNTIME"]
+    if len(matches) != 1:
+        raise ValueError("One existing Monitoring runtime is required")
+    index = matches[0]
+    current = json.loads(entries[index]["value"])
+    if not isinstance(current, dict) or not current.get("agentVersion"):
+        raise ValueError("An existing pinned Monitoring runtime is required")
+    configured = {**current, "agentVersion": receipt["version"], "citationEncoding": manifest["citationEncoding"]}
+    entries[index]["value"] = json.dumps(configured, separators=(",", ":"), allow_nan=False)
+    return snapshot, {f"properties.template.containers.0.env.{index}.value"}
+
+
+def synthetic_rollout_properties(before, configured):
+    from target.synthetic_data import PrivateSyntheticUploader
+    PrivateSyntheticUploader(configured, None)
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    if any(item["name"] == "EVIDENCE_SYNTHETIC_DATA" for item in entries):
+        raise ValueError("Synthetic activation is not replayed; inspect the existing configuration")
+    index = next(i for i, item in enumerate(entries) if item["name"] == "EVIDENCE_CONFIGURATION_EDITORS")
+    grants = json.loads(entries[index]["value"])
+    permissions = grants["role:Target.ApproverPublisher"]["utility-demo-001"]
+    if "view" not in permissions or "test-generate" in permissions:
+        raise ValueError("One existing lab ApproverPublisher binding without generation authority is required")
+    permissions.append("test-generate")
+    entries[index]["value"] = json.dumps(grants, separators=(",", ":"), allow_nan=False)
+    added = len(entries)
+    entries.append({"name": "EVIDENCE_SYNTHETIC_DATA", "value": json.dumps(configured, separators=(",", ":"))})
+    return snapshot, {f"properties.template.containers.0.env.{index}.value",
+                      f"properties.template.containers.0.env.{added}",
+                      f"properties.template.containers.0.env.{added}.name",
+                      f"properties.template.containers.0.env.{added}.value"}
+
+
+def synthetic_ingestion_change(change, principal):
+    prefix = (f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+              "/providers/Microsoft.Insights/dataCollectionRules/dcr-target-evidence"
+              "/providers/Microsoft.Authorization/roleAssignments/").casefold()
+    after = change.get("after")
+    if not isinstance(after, dict) or not isinstance(after.get("properties"), dict):
+        return False
+    properties = after["properties"]
+    # What-if can omit principalType; the principal ID is bound to the existing system identity.
+    return (change.get("changeType") == "Create"
+            and re.fullmatch(re.escape(prefix) + r"[a-f0-9-]{36}", change.get("resourceId", "").casefold()) is not None
+            and properties.get("principalId") == principal
+            and properties.get("principalType") in (None, "ServicePrincipal")
+            and properties.get("roleDefinitionId", "").casefold() == (
+                f"/subscriptions/{lifecycle.SUBSCRIPTION}/providers/Microsoft.Authorization/"
+                "roleDefinitions/3913510d-42f4-4e42-8a64-420c390055eb").casefold())
+
+
+def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False,
+                               monitoring_agent=None, synthetic_settings=None):
+    """Preserve the existing app; only explicit synthetic activation may add one DCR grant."""
+    import replacement_lifecycle as recovery
+    import replacement_pair as pair
+    if sum(value is not None for value in (sentinel_settings, monitoring_agent, synthetic_settings)) > 1:
+        raise ValueError("Agent protocol, Sentinel and synthetic activation require separate reviewed rollouts")
+    active = session.read(lifecycle.replacement_binding_path())
+    plan_path = session.safe_path(active["planPath"])
+    if not plan_path.is_relative_to(lifecycle.ROOT / ".local"):
+        raise ValueError("Current generation evidence must belong to this worktree")
+    plan = session.read(plan_path)
+    state = session.read(plan_path.parent / "state.json")
+    if (active.get("planSha256") != pair.fingerprint(plan)
+            or state.get("replacementVerified") is not True or state.get("status") != "parked"
+            or recovery.canonical_bindings(active["activePair"])
+            != recovery.canonical_bindings(state["candidates"])):
+        raise ValueError("An unchanged, verified and parked replacement generation is required")
+    for role, binding in active["activePair"].items():
+        if recovery.canonical_bindings({role: recovery.candidate(azure, plan, role)}) != (
+                recovery.canonical_bindings({role: binding})):
+            raise ValueError("Current replacement identity changed before portal adoption")
+    for binding in [*active["activePair"].values(), *active["retainedOriginals"].values()]:
+        pair.original_binding(azure.get(binding["id"]), azure.get(binding["id"] + "/instanceView"), binding)
+    if (publication.get("sourceSha") != recovery.source()
+            or publication.get("privatePublicationVerified") is not True):
+        raise ValueError("Current committed and privately published tested runtime required")
+    if not re.fullmatch(r"[a-f0-9]{40}", publication.get("imageSourceSha", "")):
+        raise ValueError("Immutable tested image source required")
+    if lifecycle.run(["git", "diff", publication["imageSourceSha"], recovery.source(),
+                      "--", "site", "seed/context.json"]).strip():
+        raise ValueError("Portal runtime source differs from the exact tested image")
+    build = json.loads(lifecycle.run([
+        "gh", "run", "view", str(publication["buildRunId"]), "--repo", "srvenkatms/smwtarget",
+        "--json", "headSha,status,conclusion"]))
+    if (build.get("headSha") != publication["imageSourceSha"] or build.get("status") != "completed"
+            or build.get("conclusion") != "success"):
+        raise ValueError("Exact successful image build required for generation rollout")
+    identifier = recovery.subscription_resource(
+        "Microsoft.App/containerApps", "ca-swutgt-evidence", lifecycle.GROUPS[2])
+    before = azure.get(identifier, "2025-07-01")
+    props = before["properties"]
+    containers = props["template"]["containers"]
+    if (before["tags"].get("managedBy") != "smwtarget"
+            or before["tags"].get("environment") != lifecycle.CONFIG["environment"]
+            or props["provisioningState"] != "Succeeded"
+            or props["latestRevisionName"] != props["latestReadyRevisionName"]
+            or len(containers) != 1
+            or len(before["identity"].get("userAssignedIdentities", {})) != 1):
+        raise ValueError("Existing owned, ready single-container portal required")
+    variables = {item["name"]: item["value"] for item in containers[0]["env"]}
+    if len(variables) != len(containers[0]["env"]):
+        raise ValueError("Duplicate portal environment bindings")
+    registries = props["configuration"]["registries"]
+    if len(registries) != 1:
+        raise ValueError("One unchanged private registry required")
+    registry = registries[0]["server"]
+    prefix = registry + "/target-runtime@"
+    if not re.fullmatch(re.escape(prefix) + r"sha256:[a-f0-9]{64}", publication.get("image", "")):
+        raise ValueError("Tested image must use the current registry and immutable digest")
+    readers = json.loads(variables["EVIDENCE_READERS"])
+    if len(readers) != 1 or next(iter(readers.values())) != ["utility-demo-001"]:
+        raise ValueError("The existing single-utility reader assignment must be retained")
+    values = {
+        "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
+        "rolloutApproved": True, "location": "westus3", "replacementGeneration": "r1",
+        "runtimeDigest": publication["image"][len(prefix):],
+        "settings": {
+            "tags": before["tags"], "environmentName": props["environmentId"].split("/")[-1],
+            "pullIdentityId": registries[0]["identity"], "registryName": registry.split(".")[0],
+            "apiAppId": variables["EVIDENCE_API_AUDIENCE"],
+            "spaAppId": variables["EVIDENCE_SPA_CLIENT_ID"],
+            "readerObjectId": next(iter(readers)), "workspaceGuid": variables["EVIDENCE_WORKSPACE_ID"],
+            "iqCosmosEndpoint": variables["EVIDENCE_IQ_COSMOS_ENDPOINT"],
+            "iqContextVersion": variables["EVIDENCE_IQ_CONTEXT_VERSION"],
+        },
+        **generation_rollout_features(variables),
+        "retainedAppProperties": generation_rollout_properties(before),
+    }
+    allowed_paths = {"properties.template.containers.0.image"}
+    if sentinel_settings is not None:
+        snapshot, paths = sentinel_monitoring_properties(before, sentinel_settings, enabled=enable_sentinel)
+        values["retainedAppProperties"] = snapshot
+        allowed_paths.update(paths)
+    if monitoring_agent is not None:
+        snapshot, paths = monitoring_agent_properties(before, monitoring_agent)
+        values["retainedAppProperties"] = snapshot
+        values["monitoringRuntime"] = json.loads(next(
+            item["value"] for item in snapshot["template"]["containers"][0]["env"]
+            if item["name"] == "EVIDENCE_MONITORING_RUNTIME"))
+        allowed_paths.update(paths)
+    if synthetic_settings is not None:
+        dce = azure.get(recovery.subscription_resource(
+            "Microsoft.Insights/dataCollectionEndpoints", "dce-target", lifecycle.GROUPS[1]), "2023-03-11")
+        dcr = azure.get(recovery.subscription_resource(
+            "Microsoft.Insights/dataCollectionRules", "dcr-target-evidence", lifecycle.GROUPS[1]), "2023-03-11")
+        if (dce["properties"]["logsIngestion"]["endpoint"] != synthetic_settings["endpoint"]
+                or dcr["properties"]["immutableId"] != synthetic_settings["ruleId"]
+                or dcr["properties"]["dataCollectionEndpointId"].casefold() != dce["id"].casefold()
+                or dce["properties"]["networkAcls"]["publicNetworkAccess"] != "Disabled"):
+            raise ValueError("Synthetic endpoint/DCR must match the existing private lab bindings")
+        snapshot, paths = synthetic_rollout_properties(before, synthetic_settings)
+        values["retainedAppProperties"] = snapshot
+        values["syntheticData"] = synthetic_settings
+        values["configurationEditors"] = json.loads(next(
+            item["value"] for item in snapshot["template"]["containers"][0]["env"]
+            if item["name"] == "EVIDENCE_CONFIGURATION_EDITORS"))
+        allowed_paths.update(paths)
+    if values.get("syntheticData"):
+        values["syntheticPrincipalId"] = before["identity"]["principalId"]
+    directory.mkdir(parents=True, exist_ok=False)
+    recovery.record(directory, "portal-before", before)
+    parameter_path = recovery.parameters(directory, "rollout", values)
+    args = ["deployment", "sub", "--name", "smwtarget-evidence-generation",
+            "--location", "westus3", "--template-file", str(lifecycle.bicep_template("evidence-rollout")),
+            "--parameters", "@" + str(parameter_path)]
+    preview = azure.invoke(*args[:2], "what-if", *args[2:], "--result-format",
+                           "FullResourcePayloads", "--no-pretty-print", timeout=240)
+    recovery.record(directory, "what-if", preview)
+    allowed = {identifier.casefold(), recovery.subscription_resource(
+        "Microsoft.Resources/deployments", "evidence-adopted-app", lifecycle.GROUPS[2]).casefold()}
+    synthetic_enabled = bool(values.get("syntheticData"))
+    role_prefix = recovery.subscription_resource(
+        "Microsoft.Insights/dataCollectionRules", "dcr-target-evidence", lifecycle.GROUPS[1]
+    ).casefold() + "/providers/microsoft.authorization/roleassignments/"
+    if synthetic_enabled:
+        allowed.add(recovery.subscription_resource(
+            "Microsoft.Resources/deployments", "evidence-synthetic-access", lifecycle.GROUPS[1]).casefold())
+    if (preview.get("status") != "Succeeded" or preview.get("error")
+            or not isinstance(preview.get("changes"), list)):
+        raise ValueError("Portal generation preview failed")
+    for change in preview["changes"]:
+        if change["changeType"] in ("Ignore", "NoChange"):
+            continue
+        if synthetic_enabled and synthetic_ingestion_change(change, before["identity"]["principalId"]):
+            continue
+        if (change["changeType"] not in ("Create", "Modify", "Deploy")
+                or change["resourceId"].casefold() not in allowed):
+            raise ValueError("Portal rollout preview contains an out-of-scope change")
+        if change["resourceId"].casefold() == identifier.casefold():
+            paths = rollout_change_paths(change)
+            if change["changeType"] != "Modify" or not paths or not paths <= allowed_paths:
+                raise ValueError("Portal rollout preview would change more than the explicitly admitted bindings")
+    result = azure.invoke(*args[:2], "create", *args[2:], timeout=600)
+    recovery.record(directory, "deployment-result", result)
+    if result["properties"]["provisioningState"] != "Succeeded":
+        raise RuntimeError("Portal rollout did not succeed")
+    verification = verify_generation_rollout(
+        azure, directory, before, publication,
+        expected_template=(values["retainedAppProperties"]["template"]
+                           if any(value is not None for value in (
+                               sentinel_settings, monitoring_agent, synthetic_settings)) else None))
+    if synthetic_enabled:
+        verification["newGrantsCreated"] = any(
+            change["changeType"] == "Create" and change["resourceId"].casefold().startswith(role_prefix)
+            for change in preview["changes"])
+        verification["syntheticDataEnabled"] = True
+    return verification
+
+
+def verify_generation_rollout(azure, directory, before, publication, *, timeout=300, expected_template=None):
+    """Read back an admitted rollout without repeating the deployment."""
+    import replacement_lifecycle as recovery
+    identifier = recovery.subscription_resource(
+        "Microsoft.App/containerApps", "ca-swutgt-evidence", lifecycle.GROUPS[2])
+    if before["id"].casefold() != identifier.casefold():
+        raise ValueError("Expected owned portal rollout baseline")
+    props = before["properties"]
+    template = props["template"] if expected_template is None else expected_template
+    variables = {item["name"]: item["value"] for item in template["containers"][0]["env"]}
+    expected_variables = {**variables, "EVIDENCE_REPLACEMENT_GENERATION": "r1"}
+    expected_template = deepcopy(template)
+    expected_template["containers"][0].update(
+        image=publication["image"],
+        env=[{"name": name, "value": value} for name, value in expected_variables.items()])
+    deadline = time.monotonic() + timeout
+    while True:
+        after = azure.get(identifier, "2025-07-01")
+        recovery.record(directory, "portal-after", after)
+        actual = after["properties"]
+        containers = actual["template"]["containers"]
+        if (after["identity"] != before["identity"]
+                or after["tags"] != before["tags"]
+                or actual["environmentId"] != props["environmentId"]
+                or actual["configuration"] != props["configuration"]
+                or actual["template"] != expected_template
+                or len(containers) != 1
+                or containers[0]["image"] != publication["image"]
+                or len(containers[0]["env"]) != len(expected_variables)
+                or {item["name"]: item["value"] for item in containers[0]["env"]}
+                != expected_variables):
+            raise RuntimeError("Portal rollout changed a protected binding")
+        status = actual.get("provisioningState")
+        if status in ("Failed", "Canceled", "Cancelled"):
+            raise RuntimeError("Portal rollout entered a failed provider state")
+        if (status == "Succeeded" and actual.get("latestRevisionName")
+                and actual["latestRevisionName"] == actual.get("latestReadyRevisionName")):
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("Portal rollout readiness timed out; inspect before retrying deployment")
+        time.sleep(min(5, remaining))
+    return {"sourceSha": publication["sourceSha"], "replacementGeneration": "r1",
+            "revision": actual["latestReadyRevisionName"], "image": publication["image"],
+            "queryPrincipalId": after["identity"]["principalId"],
+            "oldGenerationReceiptsUnchanged": True, "newGrantsCreated": False,
+            "liveAcceptanceVerified": False}
 
 
 def reviewed(manifest):

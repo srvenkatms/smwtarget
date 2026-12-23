@@ -1,0 +1,12 @@
+Syslog
+| where TimeGenerated > ago(5m)
+| where _ResourceId in~ (dynamic(__LINUX_VM_IDS__)) and Facility in~ ("auth", "authpriv")
+| where ProcessName =~ "sshd" and SyslogMessage contains "Failed password"
+| extend ReportedSourceAddress=extract(@" from ([^ ]+) port [0-9]+ ssh[0-9]+(?: \[preauth\])?$", 1, SyslogMessage)
+| where isnotempty(ReportedSourceAddress)
+| extend EvidenceId=hash_sha256(tostring(pack_array(_ResourceId, TimeGenerated, SyslogMessage)))
+| summarize arg_max(TimeGenerated, *) by EvidenceId
+| summarize FailedAttempts=count(), FirstObserved=min(TimeGenerated), LastObserved=max(TimeGenerated)
+  by _ResourceId, Computer, ReportedSourceAddress
+| where FailedAttempts >= 5
+| project TimeGenerated=LastObserved, FirstObserved, _ResourceId, Computer, ReportedSourceAddress, FailedAttempts

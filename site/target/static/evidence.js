@@ -23,6 +23,46 @@ const EvidenceView = (() => {
     const age = (now - Date.parse(feed.lastObservedAt)) / 1000;
     return Number.isFinite(age) && age >= -60 && age <= (feed.kind === "heartbeat" ? 900 : 300) ? "fresh" : "stale";
   }
+  function validateSecurity(body, minutes, workspace) {
+    const families = ["firewall", "hmi", "linux", "vpn", "windows"];
+    const kinds = {windows:"windows-event", linux:"syslog", firewall:"firewall-diagnostic", vpn:"vpn-diagnostic", hmi:"hmi-audit"};
+    const tables = {windows:"Event", linux:"Syslog", firewall:"AzureDiagnostics", vpn:"AzureDiagnostics", hmi:"TargetEvidence_CL"};
+    if (!body || body.schemaVersion !== "1" || body.utilityId !== "utility-demo-001"
+        || body.workspaceId !== workspace || body.windowMinutes !== Number(minutes)
+        || !Number.isFinite(Date.parse(body.generatedAt))
+        || !Array.isArray(body.records) || body.records.length > 1250
+        || !Array.isArray(body.sourceErrors) || new Set(body.sourceErrors).size !== body.sourceErrors.length
+        || !body.sourceErrors.every(family => families.includes(family))
+        || body.status !== (body.sourceErrors.length ? "partial" : "queried")
+        || !Array.isArray(body.coverage) || body.coverage.length !== 5
+        || body.coverage.map(item => item.source).sort().join(",") !== families.join(",")
+        || !Array.isArray(body.limitations) || !body.limitations.every(item => typeof item === "string"))
+      throw new Error("Unexpected scoped security response");
+    for (const record of body.records) {
+      const network = ["firewall", "vpn"].includes(record.family);
+      const validId = record.family === "hmi" ? /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i : /^[a-f0-9]{64}$/;
+      if (!families.includes(record.family) || record.kind !== kinds[record.family]
+          || body.sourceErrors.includes(record.family) || !validId.test(record.eventId)
+          || record.sourceKind !== (network ? "AzureNetworkDiagnostic" : record.family === "hmi" ? "HmiAudit" : "AzureMonitorHost")
+          || typeof record.sourceAssetId !== "string"
+          || !Number.isFinite(Date.parse(record.observedAt)) || !Number.isFinite(Date.parse(record.ingestedAt))
+          || !["fresh", "stale"].includes(record.freshness) || !["timely", "delayed"].includes(record.delivery)
+          || !record.payload || typeof record.payload !== "object" || Array.isArray(record.payload)
+          || network && (Object.keys(record.payload).sort().join(",") !== "action,category,message,operation,sourceIp"
+              || !Object.values(record.payload).every(value => typeof value === "string" && value.length <= 4096))
+          || record.provenance?.service !== "AzureMonitor" || record.provenance.workspaceId !== workspace
+          || record.provenance.table !== tables[record.family] || record.provenance.recordId !== record.eventId)
+        throw new Error("Invalid security evidence");
+    }
+    for (const coverage of body.coverage) {
+      const count = body.records.filter(record => record.family === coverage.source).length;
+      const status = body.sourceErrors.includes(coverage.source) ? "unavailable" : count ? "records-returned" : "no-records-in-window";
+      if (count > 250 || coverage.returnedRecords !== count || coverage.status !== status
+          || coverage.limitReached !== (count === 250))
+        throw new Error("Security source coverage contradicts evidence");
+    }
+    return body;
+  }
   function referenceKey(reference) {
     return JSON.stringify([reference.workspaceId, reference.table, reference.recordId]);
   }
@@ -124,7 +164,32 @@ const EvidenceView = (() => {
     if (includeImpact) validateImpact(draft.utilityImpactAssessment, draft.citations);
     return packet;
   }
-  return {processState, validate, healthState, referenceKey, validateDraft, validateImpact, validateIQ};
+  function validateSignals(packet, minutes, workspace) {
+    if (!packet || packet.schemaVersion !== "1" || packet.utilityId !== "utility-demo-001"
+        || packet.windowMinutes !== minutes || ![15, 30, 60].includes(minutes)
+        || !Number.isFinite(Date.parse(packet.generatedAt))
+        || !packet.visibility || typeof packet.visibility.summary !== "string"
+        || !Array.isArray(packet.concerns) || packet.concerns.length > 128)
+      throw new Error("Signals response differs from the authorized utility or window.");
+    for (const concern of packet.concerns) {
+      if (!concern || typeof concern.id !== "string" || typeof concern.summary !== "string"
+          || concern.summary.length > 2000 || !["low", "medium", "high", "critical"].includes(concern.severity)
+          || !Number.isFinite(Date.parse(concern.firstSeenAt)) || !Number.isFinite(Date.parse(concern.lastSeenAt))
+          || !Array.isArray(concern.evidence) || concern.evidence.length > 512
+          || typeof concern.notificationStatus !== "string"
+          || concern.notificationSummary !== undefined
+             && (typeof concern.notificationSummary !== "string" || concern.notificationSummary.length > 400))
+        throw new Error("Invalid preliminary concern.");
+      for (const evidence of concern.evidence)
+        if (!evidence || evidence.provenance?.workspaceId !== workspace
+            || evidence.provenance.table !== "TargetEvidence_CL" || typeof evidence.provenance.recordId !== "string"
+            || typeof evidence.assetId !== "string" || typeof evidence.tag !== "string"
+            || !Number.isFinite(Date.parse(evidence.observedAt)))
+          throw new Error("Concern citation differs from admitted process evidence.");
+    }
+    return packet;
+  }
+  return {processState, validate, healthState, validateSecurity, referenceKey, validateDraft, validateImpact, validateIQ, validateSignals};
 })();
 if (typeof module !== "undefined") module.exports = EvidenceView;
 
@@ -134,9 +199,13 @@ if (typeof document !== "undefined") {
   let selected = new Map(), draftPacket = null, caseRevision = 0, caseInFlight = false;
   let iqRevision = 0, iqInFlight = false;
   let knowledgeRevision = 0, knowledgeBusy = false, knowledgeCandidate = null;
+  let securityRevision = 0, securityBusy = false, securitySnapshot = null;
+  let signalsRevision = 0, signalsBusy = false, activeView = "process";
+  let evidenceAuth = null, investigationsAuth = null, investigations = null, investigationSession = null;
   const note = text => { el("notice").textContent = text; };
   function clear() {
     generation++;
+    evidenceAuth?.clear();
     accessToken = null; tokenExpires = 0; snapshot = null;
     el("sign-in").hidden = false; el("sign-out").hidden = true; el("refresh").disabled = true;
     el("activity-rows").replaceChildren(); el("health-rows").replaceChildren(); el("coverage").replaceChildren();
@@ -145,6 +214,8 @@ if (typeof document !== "undefined") {
     el("case-title").value = ""; el("case-summary").value = ""; syncCaseButtons();
     el("case-impact").checked = false;
     clearIQ(); syncIQ();
+    clearSecurity();
+    clearSignals();
     clearKnowledge(); el("knowledge-file").value = "";
     renderProcess();
   }
@@ -159,6 +230,119 @@ if (typeof document !== "undefined") {
   function syncIQ() {
     el("iq-load").disabled = !accessToken || Date.now() >= tokenExpires || iqInFlight;
     el("knowledge-extract").disabled = !accessToken || Date.now() >= tokenExpires || knowledgeBusy;
+    el("security-load").disabled = !accessToken || Date.now() >= tokenExpires || securityBusy;
+    el("signals-load").disabled = !accessToken || Date.now() >= tokenExpires || signalsBusy;
+  }
+  function clearSignals() {
+    signalsRevision++;
+    el("signals-cards").replaceChildren();
+    el("signals-count").textContent = "No current signals query.";
+    el("signals-visibility").textContent = "";
+    el("signals-notice").textContent = "Not queried for this session/window. No claim about utility health.";
+  }
+  async function loadSignals() {
+    syncIQ();
+    if (el("signals-load").disabled) return;
+    clearSignals();
+    const revision = signalsRevision, admittedGeneration = generation, minutes = el("window").value;
+    signalsBusy = true; syncIQ();
+    el("signals-notice").textContent = "Reading persisted concerns and monitoring visibility...";
+    try {
+      const response = await fetch(`/api/utilities/utility-demo-001/signals?windowMinutes=${encodeURIComponent(minutes)}`, {
+        headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
+        signal:AbortSignal.timeout(30000)});
+      const body = await response.json();
+      if (revision !== signalsRevision || admittedGeneration !== generation || minutes !== el("window").value
+          || !accessToken || Date.now() >= tokenExpires) return;
+      if (response.status === 401) { clear(); note("Session expired. Sign in again."); return; }
+      if (!response.ok) throw new Error(body.error || "Signals unavailable; monitoring coverage is unknown.");
+      EvidenceView.validateSignals(body, Number(minutes), config.workspaceId);
+      el("signals-visibility").textContent = body.visibility.summary;
+      el("signals-count").textContent = body.concerns.length
+        ? `${body.concerns.length} preliminary concern(s) active or updated in the last ${minutes} minutes. Human review required.`
+        : "No concerns recorded in this window. Check visibility above; an empty list is not proof of normal operation.";
+      el("signals-cards").replaceChildren(...body.concerns.map(concern => {
+        const card = document.createElement("article"); card.className = "card signal-concern";
+        card.setAttribute("data-severity", concern.severity);
+        const title = document.createElement("h2"); title.textContent = `${concern.severity.toUpperCase()} - Potential concern`;
+        const summary = document.createElement("p"); summary.className = "signal-summary"; summary.textContent = concern.summary;
+        const timing = document.createElement("p");
+        timing.textContent = `First seen ${concern.firstSeenAt}; last supported update ${concern.lastSeenAt}. Case ${concern.id}.`;
+        const notification = document.createElement("p");
+        notification.textContent = `Notification: ${concern.notificationStatus}. ${concern.notificationSummary || "Submission is not proof of recipient delivery."}`;
+        const details = document.createElement("details"), label = document.createElement("summary");
+        label.textContent = `Supporting observations (${concern.evidence.length})`; details.append(label);
+        for (const evidence of concern.evidence) {
+          const item = document.createElement("p");
+          item.textContent = `${evidence.assetId} / ${evidence.tag}, observed ${evidence.observedAt}. `
+            + `Source ${evidence.provenance.table} / ${evidence.provenance.recordId}.`;
+          details.append(item);
+        }
+        card.append(title, summary, timing, notification, details); return card;
+      }));
+      el("signals-notice").textContent = "Persisted preliminary concerns only. No routine readings, confirmed incidents or automatic equipment actions.";
+    } catch (error) {
+      if (revision === signalsRevision && admittedGeneration === generation && minutes === el("window").value
+          && accessToken && Date.now() < tokenExpires) {
+        el("signals-notice").textContent = error.message;
+        el("signals-count").textContent = "Signals unavailable. An empty display is not a healthy-state result.";
+      }
+    } finally { signalsBusy = false; syncIQ(); }
+  }
+  function clearSecurity() {
+    securityRevision++; securitySnapshot = null;
+    el("security-rows").replaceChildren(); el("security-coverage").replaceChildren();
+    el("security-count").textContent = "No current security query.";
+    el("security-limitations").textContent = "";
+    el("security-notice").textContent = "Not queried for this session/window. Security logs do not refresh automatically.";
+  }
+  function renderSecurity() {
+    if (!securitySnapshot) return;
+    const family = el("security-family").value;
+    const records = securitySnapshot.records.filter(record => family === "all" || record.family === family);
+    el("security-rows").replaceChildren(...records.map(record => row([
+      `${record.observedAt} / ${record.ingestedAt}`,
+      `${record.family} / ${record.sourceAssetId} / ${record.payload.category || record.kind}`,
+      JSON.stringify(record.payload),
+      `${record.provenance.table} / ${record.eventId} / ${record.delivery} / ${record.freshness} at query time`
+    ])));
+    el("security-coverage").replaceChildren(...securitySnapshot.coverage.map(coverage => {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = `${coverage.source}: ${coverage.status}; ${coverage.returnedRecords} returned${coverage.limitReached ? "; 250-row limit reached" : ""}.`;
+      return paragraph;
+    }));
+    el("security-count").textContent = `${records.length} displayed / ${securitySnapshot.records.length} returned security records. Not complete history or unique connections.`;
+    el("security-limitations").textContent = securitySnapshot.limitations.join(" ");
+  }
+  async function loadSecurity() {
+    syncIQ();
+    if (el("security-load").disabled) return;
+    clearSecurity();
+    const revision = securityRevision, admittedGeneration = generation, minutes = el("window").value;
+    securityBusy = true; syncIQ();
+    el("security-notice").textContent = "Querying five owned security feeds...";
+    try {
+      const response = await fetch(`/api/utilities/utility-demo-001/security?windowMinutes=${encodeURIComponent(minutes)}`, {
+        headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
+        signal:AbortSignal.timeout(125000)
+      });
+      if (generation !== admittedGeneration || revision !== securityRevision || !accessToken) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during security lookup."); return; }
+      if (response.status === 401 || response.status === 403) { clear(); note("Security reader authorization rejected."); return; }
+      const body = await response.json();
+      if (generation !== admittedGeneration || revision !== securityRevision || !accessToken) return;
+      if (Date.now() >= tokenExpires) { clear(); note("Session expired during security lookup."); return; }
+      if (!response.ok && !(response.status === 503 && Array.isArray(body.sourceErrors)))
+        throw new Error(body.error || `Security query failed (HTTP ${response.status}).`);
+      securitySnapshot = EvidenceView.validateSecurity(body, minutes, config.workspaceId);
+      renderSecurity();
+      el("security-notice").textContent = `${body.status === "partial" ? `PARTIAL / unavailable: ${body.sourceErrors.join(", ")}. ` : ""}Queried at ${body.generatedAt}. Historical snapshot; no automatic refresh or attack/health verdict.`;
+    } catch (error) {
+      if (generation !== admittedGeneration || revision !== securityRevision) return;
+      clearSecurity(); el("security-notice").textContent = `Security evidence unavailable: ${error.message}`;
+    } finally {
+      securityBusy = false; syncIQ();
+    }
   }
   function clearKnowledge() {
     knowledgeRevision++; knowledgeCandidate = null;
@@ -449,19 +633,35 @@ if (typeof document !== "undefined") {
       if (accessToken && requestedWindow !== el("window").value) refresh();
     }
   }
-  const base64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   async function signIn() {
-    try {
-      if (!config || !window.isSecureContext) throw new Error("Secure portal configuration is unavailable.");
-      const verifier = base64(crypto.getRandomValues(new Uint8Array(32)));
-      const state = base64(crypto.getRandomValues(new Uint8Array(32)));
-      const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-      sessionStorage.setItem("target-evidence-pkce", JSON.stringify({verifier, state, createdAt: Date.now()}));
-      const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
-        redirect_uri: config.origin + "/", response_mode: "query", scope: config.scope,
-        code_challenge: challenge, code_challenge_method: "S256", state});
-      window.location.assign(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize?${query}`);
-    } catch (error) { note(`Sign-in failed: ${error.message}`); }
+    try { if (!evidenceAuth) throw new Error("Portal configuration unavailable."); await evidenceAuth.signIn(); }
+    catch (error) { note(`Sign-in failed: ${error.message}`); }
+  }
+  function clearInvestigations() {
+    investigationSession = null; investigationsAuth?.clear(); investigations?.clear();
+  }
+  async function investigationApi(path, body) {
+    const admitted = investigationSession;
+    if (!admitted || Date.now() >= admitted.expiresAt) {
+      clearInvestigations(); throw new Error("Investigation session expired. Sign in again.");
+    }
+    const response = await fetch(path, {method: body ? "POST" : "GET",
+      headers: {Authorization: `Bearer ${admitted.token}`, ...(body ? {"Content-Type": "application/json"} : {})},
+      body: body ? JSON.stringify(body) : undefined, credentials: "omit", cache: "no-store",
+      redirect: "error", signal: AbortSignal.timeout(20000)});
+    if (investigationSession !== admitted) throw new Error("Investigation session changed.");
+    if (Date.now() >= admitted.expiresAt || response.status === 401) {
+      clearInvestigations(); throw new Error("Investigation authentication expired or rejected. Sign in again.");
+    }
+    const value = await response.json();
+    if (investigationSession !== admitted || Date.now() >= admitted.expiresAt) {
+      clearInvestigations(); throw new Error("Investigation session expired during request.");
+    }
+    if (!response.ok) {
+      const error = new Error(value.error || `Investigation request failed (${response.status}).`);
+      error.status = response.status; throw error;
+    }
+    return value;
   }
   async function initialize() {
     const callback = new URLSearchParams(window.location.search);
@@ -472,35 +672,64 @@ if (typeof document !== "undefined") {
       config = await response.json();
       if (config.tenantId !== "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
           || config.origin !== window.location.origin) throw new Error("Unexpected Target tenant/origin.");
+      evidenceAuth = TargetDelegatedAuth.create({...config,
+        scope: config.investigations ? `${config.scope} ${config.investigations.scope}` : config.scope}, "evidence");
+      if (config.investigations) {
+        if (config.investigations.scope !== config.scope.replace(/\/Evidence\.Read$/, "/Configuration.Manage")
+            || typeof CyberReviewPanel === "undefined")
+          throw new Error("Investigation scope or workspace unavailable.");
+        investigationsAuth = TargetDelegatedAuth.create({...config, scope: config.investigations.scope}, "investigations");
+        investigations = CyberReviewPanel.create(document, investigationApi, {
+          signIn: async () => {
+            try { await investigationsAuth.signIn(); }
+            catch (error) { el("cyber-status").textContent = `Investigation sign-in failed: ${error.message}`; }
+          },
+          signOut: () => {
+            if (investigations.hasUnsavedChanges() && !window.confirm("Discard unsaved investigation edits and sign out?")) return;
+            clearInvestigations();
+          },
+          confirmDiscard: message => window.confirm(message),
+        });
+        views.investigations = ["Security investigations", "Review genuine investigation reports, source evidence and linked plant-impact status. No automatic investigation or equipment action."];
+        el("investigations-tab").addEventListener("click", () => showView("investigations"));
+        window.addEventListener("hashchange", () => {
+          if (window.location.hash === "#investigations") showView("investigations");
+        });
+        window.addEventListener("beforeunload", event => {
+          if (investigations.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ""; }
+        });
+        if (["#investigations", "#security-review"].includes(window.location.hash)) showView("investigations");
+      }
+      if (callback.get("state")?.startsWith("investigations.")) {
+        if (!investigationsAuth) throw new Error("Investigations are not enabled.");
+        showView("investigations");
+        try {
+          investigationSession = await investigationsAuth.complete(callback);
+          await investigations.connect();
+        } catch (error) { clearInvestigations(); el("cyber-status").textContent = error.message; }
+        return;
+      }
       if (callback.has("error")) throw new Error("Entra sign-in did not complete; no access granted.");
       if (callback.has("code")) {
-        const stored = sessionStorage.getItem("target-evidence-pkce");
-        sessionStorage.removeItem("target-evidence-pkce");
-        const pending = stored ? JSON.parse(stored) : null;
-        if (!pending || pending.state !== callback.get("state") || Date.now() - pending.createdAt > 600000)
-          throw new Error("Expired or mismatched sign-in transaction.");
-        const result = await fetch(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`,
-          {method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(20000),
-           headers: {"Content-Type": "application/x-www-form-urlencoded"},
-           body: new URLSearchParams({client_id: config.clientId, grant_type: "authorization_code",
-             code: callback.get("code"), redirect_uri: config.origin + "/", scope: config.scope,
-             code_verifier: pending.verifier})});
-        if (!result.ok) throw new Error("Entra token exchange failed; check approved SPA registration/consent.");
-        const token = await result.json();
-        if (typeof token.access_token !== "string" || token.token_type !== "Bearer"
-            || !Number.isFinite(token.expires_in) || token.expires_in <= 0)
-          throw new Error("Invalid token exchange response.");
-        accessToken = token.access_token;
-        tokenExpires = Date.now() + Math.min(token.expires_in, 3600) * 1000;
+        const session = await evidenceAuth.complete(callback);
+        accessToken = session.token; tokenExpires = session.expiresAt;
+        if (investigations) { investigationSession = session; await investigations.connect(); }
+        if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
         el("sign-in").hidden = true; el("sign-out").hidden = false; await refresh();
         syncIQ();
       }
     } catch (error) { clear(); note(error.message); }
   }
   el("sign-in").addEventListener("click", signIn);
-  el("sign-out").addEventListener("click", () => { clear(); note("Signed out of this view. Other Microsoft sessions were not signed out."); });
-  el("refresh").addEventListener("click", refresh);
+  el("sign-out").addEventListener("click", () => {
+    if (investigations?.hasUnsavedChanges() && !window.confirm("Discard unsaved investigation edits and sign out?")) return;
+    clear(); clearInvestigations(); note("Signed out of this dashboard. Other Microsoft sessions were not signed out.");
+  });
+  el("refresh").addEventListener("click", () => activeView === "signals" ? loadSignals() : refresh());
+  el("signals-load").addEventListener("click", loadSignals);
   el("iq-load").addEventListener("click", loadIQ);
+  el("security-load").addEventListener("click", loadSecurity);
+  el("security-family").addEventListener("change", renderSecurity);
   el("knowledge-extract").addEventListener("click", extractKnowledge);
   el("knowledge-search").addEventListener("click", searchKnowledge);
   for (const id of ["knowledge-id", "knowledge-version", "knowledge-file"])
@@ -514,16 +743,21 @@ if (typeof document !== "undefined") {
   });
   el("case-impact").addEventListener("change", () => { clearDraft(); syncCaseButtons(); });
   el("window").addEventListener("change", () => {
+    clearSecurity();
+    clearSignals();
     snapshot = null; renderProcess(); renderCaseSources(); clearIQ(); note("Querying the selected window; prior activity is historical."); refresh();
+    if (activeView === "signals") loadSignals();
   });
   const views = {
     process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
-    security: ["Security & activity", "Source coverage, audited HMI actions and selected host evidence."],
+    signals: ["Signals", "Plain-English preliminary concerns, supporting evidence and notification state. Visibility gaps stay separate."],
+    security: ["Security & activity", "Five existing feeds: Windows Security, Linux authentication/services, firewall, VPN and HMI actions."],
     iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
     knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],
     case: ["Case drafts", "Prepare a source-cited packet for human review. Drafts are not saved or sent."]
   };
   function showView(panel) {
+    activeView = panel;
     for (const other of Object.keys(views)) {
       el(`${other}-panel`).hidden = other !== panel;
       el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
@@ -531,12 +765,17 @@ if (typeof document !== "undefined") {
     }
     el("view-title").textContent = views[panel][0];
     el("view-description").textContent = views[panel][1];
+    for (const id of ["evidence-auth", "evidence-toolbar", "notice"]) el(id).hidden = panel === "investigations";
+    if (panel === "investigations") window.location.hash = "#investigations";
+    else if (window.location.hash === "#investigations") history.replaceState(null, "", window.location.pathname);
+    if (panel === "signals") loadSignals();
   }
   for (const panel of Object.keys(views)) el(`${panel}-tab`).addEventListener("click", () => showView(panel));
   setInterval(() => {
     if (accessToken && Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); }
+    if (investigationSession && Date.now() >= investigationSession.expiresAt) clearInvestigations();
     renderProcess(); syncCaseButtons(); syncIQ();
   }, 1000);
-  setInterval(() => { if (!caseInFlight) refresh(); }, 30000);
+  setInterval(() => { if (!caseInFlight) refresh(); if (activeView === "signals") loadSignals(); }, 30000);
   initialize();
 }

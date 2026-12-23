@@ -102,7 +102,15 @@ def save(path, receipt):
             json.dump(receipt, file, indent=2)
             file.flush()
             os.fsync(file.fileno())
-        temporary.replace(path)
+        for attempt in range(21):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError as error:
+                # Windows readers can briefly block an otherwise atomic replacement.
+                if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 20:
+                    raise
+                sleep(0.05)
     finally:
         temporary.unlink(missing_ok=True)
 

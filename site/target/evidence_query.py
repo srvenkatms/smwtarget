@@ -1,5 +1,5 @@
 """Fixed cloud query families with private-address-pinned TLS and no redirects."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import http.client
 import ipaddress
 import json
@@ -8,15 +8,68 @@ import socket
 import ssl
 import uuid
 
-from .evidence import COLUMNS, UTILITY, VM_IDS, normalize, response
+from .evidence import COLUMNS, UTILITY, VM_IDS, normalize, response, utc
+from . import security_evidence
 
 HOST = "api.loganalytics.azure.com"
 SCOPE = "https://api.loganalytics.io/.default"
 LOG = logging.getLogger(__name__)
+HISTORICAL_KINDS = {
+    "process": {"process"}, "audit": {"hmi-audit"}, "health": {"hmi-health", "collection-error"},
+    "windows": {"windows-event"}, "linux": {"syslog"},
+    "firewall": {"firewall-diagnostic"}, "vpn": {"vpn-diagnostic"},
+}
 
 
 class SourceUnavailable(RuntimeError):
-    pass
+    def __init__(self, message, *, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def checked_historical_window(source, utility, workspace, family, start, end, retrieved_at):
+    """Revalidate citations at a consumer boundary, including injected source adapters."""
+    first, last, as_of = utc(start), utc(end), utc(retrieved_at)
+    if (utility != UTILITY or family not in HISTORICAL_KINDS
+            or not as_of - timedelta(days=30) <= first < last <= as_of
+            or last - first > timedelta(minutes=70)
+            or source["utilityId"] != utility or source["workspaceId"] != workspace
+            or source["family"] != family or source["windowStart"] != start
+            or source["windowEnd"] != end or source["retrievedAt"] != retrieved_at
+            or type(source["truncated"]) is not bool
+            or not isinstance(source["records"], list) or len(source["records"]) > 250):
+        raise SourceUnavailable("Historical evidence envelope differs from the admitted request")
+    checked, seen = [], set()
+    custom = {"process": "plant", "hmi-audit": "hmi", "hmi-health": "hmi", "collection-error": "edge"}
+    for record in source["records"]:
+        kind = record["kind"]
+        if (kind not in HISTORICAL_KINDS[family]
+                or not first <= utc(record["observedAt"]) <= last
+                or not utc(record["observedAt"]) <= utc(record["ingestedAt"]) <= as_of):
+            raise SourceUnavailable("Historical evidence family/window differs")
+        if family in ("process", "audit", "health"):
+            if not isinstance(record["eventId"], str) or str(uuid.UUID(record["eventId"])) != record["eventId"]:
+                raise SourceUnavailable("Canonical custom evidence reference required")
+            name, resource = custom[kind], ""
+            normalizer = normalize
+        else:
+            resource = record["sourceAssetId"]
+            resources = VM_IDS if family in ("windows", "linux") else security_evidence.RESOURCES
+            name = next((name for name, value in resources.items()
+                         if isinstance(resource, str) and value.casefold() == resource.casefold()), "unowned")
+            normalizer = lambda row, scope, now: security_evidence.normalize(row, scope, now, family)
+        rebuilt = normalizer([
+            record["eventId"], record["observedAt"], record["ingestedAt"], name, kind,
+            json.dumps(record["payload"], allow_nan=False), resource,
+        ], workspace, as_of)
+        if record != rebuilt:
+            raise SourceUnavailable("Historical evidence content or provenance differs from its source contract")
+        key = tuple(rebuilt["provenance"][key] for key in ("workspaceId", "table", "recordId"))
+        if key in seen:
+            raise SourceUnavailable("Duplicate historical evidence reference")
+        seen.add(key)
+        checked.append(rebuilt)
+    return sorted(checked, key=lambda record: (utc(record["observedAt"]), record["eventId"]))
 
 
 class PrivateConnection(http.client.HTTPSConnection):
@@ -36,6 +89,10 @@ class PrivateConnection(http.client.HTTPSConnection):
 def query_text(family, minutes):
     if type(minutes) is not int or not 1 <= minutes <= 60:
         raise ValueError("Query window outside bounds")
+    if family == "hmi":
+        family = "audit"
+    if family in ("windows", "linux", *security_evidence.CATEGORIES):
+        return security_evidence.query_text(family, minutes)
     if family in ("process", "audit", "health"):
         selection = {
             "process": '(Source == "plant" and Kind == "process")',
@@ -55,6 +112,9 @@ TargetEvidence_CL
     if family != "hosts":
         raise ValueError("Unsupported query family")
     ids = ",".join(json.dumps(value) for value in VM_IDS.values())
+    sources = ",".join(
+        f"_ResourceId =~ {json.dumps(identifier)},{json.dumps(role)}"
+        for role, identifier in VM_IDS.items())
     return f"""
 union
 (Heartbeat | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(), _ResourceId,
@@ -64,7 +124,7 @@ union
 (Event | project ObservedAt=TimeGenerated, IngestedAt=ingestion_time(), _ResourceId,
  Kind="windows-event", Payload=tostring(pack("computer", Computer, "eventId", EventID, "log", EventLog, "message", RenderedDescription)))
 | where ObservedAt between (ago({minutes}m) .. now()) and _ResourceId in~ ({ids})
-| extend Source=replace_string(tostring(split(tolower(_ResourceId), "/")[-1]), "vm-tgt-", ""),
+| extend Source=case({sources},"unowned"),
  EventId=hash_sha256(strcat(_ResourceId, "|", ObservedAt, "|", Kind, "|", Payload))
 | summarize arg_max(IngestedAt, *) by EventId
 | top 250 by ObservedAt desc
@@ -78,17 +138,87 @@ class MonitorEvidence:
         self.credential = credential
 
     def query(self, family, minutes):
+        return self._query(query_text(family, minutes))
+
+    def process_window(self, utility, start, end):
+        """Initial-utility process history only, with an absolute evaluation window."""
+        first, last = utc(start), utc(end)
+        if (utility != UTILITY or not 0 < (last - first).total_seconds() <= 3600):
+            raise ValueError("Only the admitted utility and a bounded process window may be queried")
+        # Parse/re-encode timestamps rather than interpolate caller-supplied KQL.
+        statement = f"""
+TargetEvidence_CL
+| where TimeGenerated > ago(1d) and ObservedAt between (datetime({first.isoformat()}) .. datetime({last.isoformat()}))
+| where UtilityId == "{UTILITY}" and SchemaVersion == "1" and Simulation == true
+| where Source == "plant" and Kind == "process"
+| extend IngestedAt=ingestion_time()
+| where IngestedAt <= datetime({last.isoformat()})
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by ObservedAt desc
+| project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=""
+"""
+        rows = self._query(statement)
+        records = [normalize(row, self.workspace, last) for row in rows]
+        if any(record["kind"] != "process" or not first <= utc(record["observedAt"]) <= last
+               or not utc(record["observedAt"]) <= utc(record["ingestedAt"]) <= last for record in records):
+            raise SourceUnavailable("Process evidence differs from the admitted family/window")
+        return {"utilityId": utility, "workspaceId": self.workspace, "windowStart": start,
+                "windowEnd": end, "records": records, "truncated": len(rows) == 250}
+
+    def historical_window(self, utility, family, start, end, retrieved_at):
+        """Historical observation time is independent of the ingestion retrieval cutoff."""
+        first, last, as_of = utc(start), utc(end), utc(retrieved_at)
+        selections = {
+            "process": 'Source == "plant" and Kind == "process"',
+            "audit": 'Source == "hmi" and Kind == "hmi-audit"',
+            "health": '((Source == "hmi" and Kind == "hmi-health") or (Source == "edge" and Kind == "collection-error"))',
+        }
+        security_family = family in ("windows", "linux", "firewall", "vpn")
+        if (utility != UTILITY or not (family in selections or security_family)
+                or not as_of - timedelta(days=30) <= first < last <= as_of
+                or last - first > timedelta(minutes=70)):
+            raise ValueError("Historical evidence requires a bounded absolute UTC window within 30 days")
+        if security_family:
+            statement = security_evidence.query_text(
+                family, start=start, end=end, retrieved_at=retrieved_at)
+        else:
+            statement = f"""
+TargetEvidence_CL
+| where ObservedAt between (datetime({first.isoformat()}) .. datetime({last.isoformat()}))
+| where UtilityId == "{UTILITY}" and SchemaVersion == "1" and Simulation == true
+| where {selections[family]}
+| extend IngestedAt=ingestion_time()
+| where IngestedAt <= datetime({as_of.isoformat()})
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by ObservedAt desc
+| project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=""
+"""
+        rows = self._query(statement, timespan="P30D")
+        records = ([security_evidence.normalize(row, self.workspace, as_of, family) for row in rows]
+                   if security_family else [normalize(row, self.workspace, as_of) for row in rows])
+        kinds = {"process": {"process"}, "audit": {"hmi-audit"},
+                 "health": {"hmi-health", "collection-error"},
+                 "windows": {"windows-event"}, "linux": {"syslog"},
+                 "firewall": {"firewall-diagnostic"}, "vpn": {"vpn-diagnostic"}}[family]
+        if any(record["kind"] not in kinds or not first <= utc(record["observedAt"]) <= last
+               or not utc(record["observedAt"]) <= utc(record["ingestedAt"]) <= as_of for record in records):
+            raise SourceUnavailable("Historical evidence family/window differs")
+        return {"utilityId": utility, "workspaceId": self.workspace, "family": family,
+                "windowStart": start, "windowEnd": end, "retrievedAt": retrieved_at,
+                "records": records, "truncated": len(rows) == 250}
+
+    def _query(self, statement, *, timespan="P1D"):
         connection = PrivateConnection(HOST, timeout=20, context=ssl.create_default_context())
         try:
             # Validate and pin private DNS/TLS before obtaining or sending a token.
             connection.connect()
             token = self.credential.get_token(SCOPE).token
             connection.request("POST", f"/v1/workspaces/{self.workspace}/query",
-                               body=json.dumps({"query": query_text(family, minutes), "timespan": "P1D"}),
+                               body=json.dumps({"query": statement, "timespan": timespan}),
                                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
             result = connection.getresponse()
             if result.status != 200:
-                raise SourceUnavailable(f"Monitor query failed with HTTP {result.status}")
+                raise SourceUnavailable(f"Monitor query failed with HTTP {result.status}", status_code=result.status)
             raw = result.read(2_000_001)
             if len(raw) > 2_000_000:
                 raise SourceUnavailable("Monitor response exceeds bounded size")
@@ -128,3 +258,17 @@ class MonitorEvidence:
                 LOG.exception("Evidence source failed validation/query: %s", family)
                 failures.add(family)
         return response(records, self.workspace, minutes, now, failures)
+
+    def security_snapshot(self, minutes):
+        records, failures = [], set()
+        for family in security_evidence.FAMILIES:
+            try:
+                rows = self.query(family, minutes)
+                now = datetime.now(timezone.utc)
+                normalized = [security_evidence.normalize(row, self.workspace, now, family) for row in rows]
+                records.extend(normalized)
+            except (SourceUnavailable, ValueError, TypeError, KeyError):
+                LOG.exception("Security evidence source unavailable or invalid: %s", family)
+                failures.add(family)
+        return security_evidence.response(
+            records, self.workspace, minutes, datetime.now(timezone.utc), failures)

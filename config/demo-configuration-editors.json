@@ -1,0 +1,15 @@
+{
+  "cf90ed60-a38b-4dab-a33b-d4456b20800a": {
+    "utility-01": ["view", "edit", "publish"],
+    "utility-02": ["view", "edit"]
+  },
+  "9b9790d6-f4e2-4726-90d7-68b2eecce546": {
+    "utility-01": ["view", "approve"]
+  },
+  "role:Target.ApproverPublisher": {
+    "utility-demo-001": ["view", "edit", "approve", "publish", "approve-own"]
+  },
+  "role:Target.Approver": {
+    "utility-demo-001": ["view", "approve", "approve-own"]
+  }
+}

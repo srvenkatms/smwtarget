@@ -1,0 +1,309 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="2070" viewBox="0 0 2560 2070" style="width:100%;height:auto" role="img" aria-labelledby="title description">
+  <title id="title">Physical deployment architecture - built smwtarget lab</title>
+  <desc id="description">Documented deployment checkpoint, December 14, 2026, not a live Azure inventory. The utility site is emulated in Azure, with four functional VM roles and two retained original VMs. The site and cloud VNets connect through VPN gateways. A site firewall and NSGs constrain local and cloud traffic. A private Container App hosts the portal, API, IQ preparation and application workflows. Private endpoints connect to Monitor, Cosmos DB, Blob, ACR, Search and a separately retained Key Vault. Five advisory agent definitions share one Microsoft Foundry project; Foundry and ACS email use approved public HTTPS egress, not private endpoints. Defender-native evidence and human-reviewed report intake remain separate from automatic Log Analytics ingestion. GitHub Actions, federated identity, Bicep, temporary management runners and one-shot agent reconcilers provide the deployment control plane.</desc>
+  <defs>
+    <marker id="blue-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#2877b5"/></marker>
+    <marker id="teal-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#168477"/></marker>
+    <marker id="orange-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#ba6410"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #253e55; }
+      .head { font-size: 24px; font-weight: 700; }
+      .title { font-size: 22px; font-weight: 700; }
+      .body { font-size: 20px; }
+      .small { font-size: 18px; fill: #4b6175; }
+      .card { fill: #fff; stroke-width: 1.5; }
+      .private { fill: none; stroke: #2877b5; stroke-width: 3; marker-end: url(#blue-arrow); }
+      .local { fill: none; stroke: #168477; stroke-width: 3; marker-end: url(#teal-arrow); }
+      .public { fill: none; stroke: #ba6410; stroke-width: 3; marker-end: url(#orange-arrow); }
+      .temporary { stroke-dasharray: 9 6; }
+    </style>
+  </defs>
+  <rect width="2560" height="2070" fill="#fff"/>
+  <rect width="2560" height="130" fill="#102b46"/>
+  <text x="40" y="55" font-size="37" font-weight="700" style="fill:#fff">Physical deployment architecture - built lab</text>
+  <text x="40" y="100" font-size="23" style="fill:#c6deef">smwtarget | Recorded checkpoint: 14 December 2026 | Primary Azure region: West US 3 | Not a live power-state view</text>
+
+  <g data-card="identity">
+    <rect x="40" y="155" width="820" height="125" rx="14" class="card" stroke="#adbee4" fill="#f3f5fd"/>
+    <text x="60" y="190" class="title">Microsoft Entra ID - tenant-level identity</text>
+    <text x="60" y="222" class="body">VPN audience, portal SPA/API registrations, utility-role groups</text>
+    <text x="60" y="253" class="small">Human sign-in / MFA policy; application and resource-scoped authorization</text>
+  </g>
+  <g data-card="user">
+    <rect x="950" y="155" width="660" height="125" rx="14" class="card" stroke="#adbee4"/>
+    <text x="970" y="190" class="title">Authorized person's workstation - outside the site VMs</text>
+    <text x="970" y="222" class="body">Azure VPN Client + browser / approved RDP client</text>
+    <text x="970" y="253" class="small">P2S OpenVPN address pool: 10.250.0.0/24</text>
+  </g>
+  <path d="M860 217 H950" class="private"/>
+  <text x="872" y="204" class="small">Sign-in</text>
+  <g data-card="automation">
+    <rect x="1700" y="155" width="820" height="125" rx="14" class="card" stroke="#bac5d0"/>
+    <text x="1720" y="190" class="title">GitHub Actions / Azure Resource Manager / Bicep + Python</text>
+    <text x="1720" y="222" class="body">Federated deployment identity in rg-swutgt-authentication</text>
+    <text x="1720" y="253" class="small">Gated control plane; temporary runner and one-shot ACI reconcilers</text>
+  </g>
+
+  <rect x="25" y="310" width="2510" height="1435" rx="20" fill="#f8fafc" stroke="#b8c5d2" stroke-width="2"/>
+  <g data-card="site-panel">
+    <rect x="40" y="330" width="820" height="1385" rx="16" fill="#eef8f3" stroke="#8abca7" stroke-width="2"/>
+    <text x="60" y="368" class="head">AZURE-EMULATED UTILITY SITE</text>
+    <text x="60" y="398" class="small">Resource group: rg-swutgt-u001-site</text>
+  </g>
+  <g data-card="site-vnet">
+    <rect x="60" y="418" width="780" height="1275" rx="14" fill="#f8fcfa" stroke="#99b8a9"/>
+    <text x="80" y="450" class="title">vnet-site - 10.50.0.0/16</text>
+  </g>
+  <g data-card="site-gateway">
+    <rect x="80" y="475" width="740" height="112" rx="12" class="card" stroke="#8eafbe"/>
+    <text x="100" y="509" class="title">vpn-site - VpnGw1AZ</text>
+    <text x="100" y="540" class="body">GatewaySubnet: 10.50.254.0/27 / pip-vpn-site</text>
+    <text x="100" y="568" class="small">Route-based site tunnel; public gateway IP, encrypted IPsec transport</text>
+  </g>
+  <g data-card="firewall">
+    <rect x="80" y="620" width="740" height="130" rx="12" fill="#fff6e8" stroke="#cfac76" stroke-width="1.5"/>
+    <text x="100" y="654" class="title">fw-site - Azure Firewall Standard - 10.50.0.4</text>
+    <text x="100" y="685" class="body">AzureFirewallSubnet: 10.50.0.0/26 / policy-site</text>
+    <text x="100" y="713" class="small">Subnet UDRs + NSGs constrain permitted conduits and dependencies.</text>
+    <text x="100" y="738" class="small">pip-site-firewall does not publish PLC or HMI listeners.</text>
+  </g>
+  <path d="M450 587 V620" class="private" marker-start="url(#blue-arrow)"/>
+
+  <g data-card="plant">
+    <rect x="80" y="790" width="350" height="235" rx="12" class="card" stroke="#82b5a1"/>
+    <text x="98" y="824" class="title">vm-tgt-plant - Ubuntu</text>
+    <text x="98" y="855" class="body">10.50.1.4</text>
+    <text x="98" y="883" class="small">snet-control: 10.50.1.0/24</text>
+    <text x="98" y="916" class="body">OpenPLC + water-process sim</text>
+    <text x="98" y="946" class="body">Protocol boundary: TCP 502</text>
+    <text x="98" y="976" class="small">Raw PLC: loopback TCP 1502</text>
+    <text x="98" y="1005" class="small">Tank / pump / sensors are emulated</text>
+  </g>
+  <g data-card="supervisory">
+    <rect x="460" y="790" width="360" height="340" rx="12" fill="#f1f7fe" stroke="#98b9d5"/>
+    <text x="478" y="822" class="title">Supervisory subnet</text>
+    <text x="478" y="850" class="small">snet-supervisory: 10.50.2.0/24</text>
+    <text x="478" y="888" class="title">vm-tgt-hmi-r1 - Ubuntu</text>
+    <text x="478" y="919" class="body">10.50.2.4 / HMI HTTPS 443</text>
+    <text x="478" y="948" class="small">Local audit + mTLS reader on 8443</text>
+    <path d="M478 968 H802" stroke="#c3d6e8"/>
+    <text x="478" y="1003" class="title">vm-tgt-operator - Windows</text>
+    <text x="478" y="1034" class="body">10.50.2.5 / private RDP 3389</text>
+    <text x="478" y="1063" class="small">Windows Server 2022 desktop</text>
+    <text x="478" y="1092" class="small">Entra login; browser to local HMI</text>
+  </g>
+  <path d="M460 920 H430" class="local"/>
+  <text x="431" y="906" font-size="15">502</text>
+  <g data-card="edge">
+    <rect x="80" y="1100" width="350" height="210" rx="12" class="card" stroke="#82b5a1"/>
+    <text x="98" y="1134" class="title">vm-tgt-gateway-r1</text>
+    <text x="98" y="1165" class="body">Ubuntu / 10.50.4.4</text>
+    <text x="98" y="1194" class="small">snet-dmz: 10.50.4.0/24</text>
+    <text x="98" y="1227" class="body">Collector + relay in ONE VM</text>
+    <text x="98" y="1257" class="body">Durable SQLite evidence outbox</text>
+    <text x="98" y="1286" class="small">PLC FC3 reads; HMI audit pull</text>
+  </g>
+  <path d="M255 1100 V1025" class="local"/>
+  <path d="M80 1240 H70 V697 H80" class="private"/>
+  <text x="96" y="1057" class="small">Read-only PLC</text>
+  <text x="96" y="1081" class="small">polling on 502</text>
+  <path d="M430 1204 H445 V941 H460" class="local"/>
+  <g data-card="hosts">
+    <rect x="460" y="1165" width="360" height="145" rx="12" class="card" stroke="#aac0b7"/>
+    <text x="478" y="1199" class="title">Host evidence and identity</text>
+    <text x="478" y="1230" class="body">AMA / selected OS records</text>
+    <text x="478" y="1259" class="small">System-assigned managed identities</text>
+    <text x="478" y="1288" class="small">Private NICs + managed OS disks</text>
+  </g>
+  <g data-card="runner">
+    <rect x="80" y="1340" width="740" height="140" rx="12" class="card temporary" stroke="#95a7b5"/>
+    <text x="100" y="1374" class="title">Management subnet - 10.50.3.0/24</text>
+    <text x="100" y="1405" class="body">Temporary private Actions runner: 10.50.3.4</text>
+    <text x="100" y="1434" class="small">vm-tgt-runner-&lt;run&gt; exists only during approved deployment/verification.</text>
+    <text x="100" y="1461" class="small">Not a fifth utility role, an agent host or a permanently running VM.</text>
+  </g>
+  <g data-card="retained">
+    <rect x="80" y="1510" width="740" height="150" rx="12" fill="#f0f2f4" stroke="#99a8b5" stroke-dasharray="9 6"/>
+    <text x="100" y="1544" class="title">Two retained originals - not the active service pair</text>
+    <text x="100" y="1577" class="body">vm-tgt-hmi: 10.50.2.14 / vm-tgt-gateway: 10.50.4.14</text>
+    <text x="100" y="1607" class="small">Retained deallocated, with NICs / disks / history. Do not start for normal tests.</text>
+    <text x="100" y="1637" class="small">Six VM resources in the recorded lab, but only four functional utility roles.</text>
+  </g>
+
+  <g data-card="cloud-panel">
+    <rect x="930" y="330" width="700" height="1385" rx="16" fill="#eef5fc" stroke="#8eb8db" stroke-width="2"/>
+    <text x="950" y="368" class="head">PRIVATE APPLICATION / SERVICE NETWORK</text>
+    <text x="950" y="398" class="small">vnet-cloud: 10.60.0.0/16 / rg-swutgt-platform</text>
+  </g>
+  <g data-card="cloud-gateway">
+    <rect x="950" y="475" width="660" height="112" rx="12" class="card" stroke="#8eafbe"/>
+    <text x="970" y="509" class="title">vpn-cloud - VpnGw1AZ / pip-vpn-cloud</text>
+    <text x="970" y="540" class="body">GatewaySubnet: 10.60.254.0/27</text>
+    <text x="970" y="568" class="small">VNet-to-VNet site tunnel + Entra-authenticated human P2S VPN</text>
+  </g>
+  <path d="M820 530 H950" class="private" marker-start="url(#blue-arrow)"/>
+  <text x="833" y="513" class="small">IPsec / IKE</text>
+  <path d="M1610 220 H1650 V493 H1610" class="private"/>
+  <text x="1668" y="305" class="small" transform="rotate(90 1668 305)">Human OpenVPN + MFA</text>
+
+  <g data-card="app">
+    <rect x="950" y="650" width="300" height="430" rx="12" fill="#f0fafb" stroke="#89bdc7" stroke-width="2"/>
+    <text x="968" y="683" class="title">snet-evidence</text>
+    <text x="968" y="713" class="body">10.60.5.0/27</text>
+    <text x="968" y="751" class="title">cae-swutgt-evidence</text>
+    <text x="968" y="781" class="small">Internal ACA environment</text>
+    <text x="968" y="819" class="title">ca-swutgt-evidence</text>
+    <text x="968" y="849" class="body">ONE application hosts:</text>
+    <text x="968" y="880" class="body">Portal UI + evidence API</text>
+    <text x="968" y="910" class="body">IQ context preparation</text>
+    <text x="968" y="940" class="body">Case / workflow execution</text>
+    <text x="968" y="970" class="body">Gated workers / email</text>
+    <text x="968" y="1005" class="small">System MI + ACR pull identity</text>
+    <text x="968" y="1035" class="small">HTTPS ingress / port 8080 inside</text>
+    <text x="968" y="1063" class="small">Consumption / 0-1 replicas</text>
+  </g>
+  <path d="M1100 587 V650" class="private"/>
+  <text x="1114" y="632" class="small">VPN-only HTTPS</text>
+  <g data-card="endpoints">
+    <rect x="1290" y="650" width="320" height="850" rx="12" class="card" stroke="#89b8dc" stroke-width="2"/>
+    <text x="1308" y="683" class="title">snet-endpoints</text>
+    <text x="1308" y="713" class="body">10.60.2.0/24</text>
+    <text x="1308" y="759" class="title">Monitor private endpoint</text>
+    <text x="1308" y="789" class="small">AMPLS / DCE / private query</text>
+    <text x="1308" y="883" class="title">Cosmos DB endpoint</text>
+    <text x="1308" y="913" class="small">SQL data plane / scoped MI</text>
+    <text x="1308" y="1043" class="title">Blob endpoint</text>
+    <text x="1308" y="1073" class="small">Versioned approved documents</text>
+    <text x="1308" y="1183" class="title">ACR endpoint</text>
+    <text x="1308" y="1213" class="small">Registry + image data endpoint</text>
+    <text x="1308" y="1303" class="title">Search endpoint</text>
+    <text x="1308" y="1333" class="small">Index foundation / not live RAG</text>
+    <text x="1308" y="1423" class="title">Runtime-vault endpoint</text>
+    <text x="1308" y="1453" class="small">Secret-scoped runtime access</text>
+  </g>
+  <path d="M1250 931 H1290" class="private"/>
+  <path d="M820 697 H900 V640 H1278 V768 H1290" class="private"/>
+  <text x="839" y="682" class="small">443 via VPN</text>
+  <g data-card="dns">
+    <rect x="950" y="1140" width="300" height="150" rx="12" class="card" stroke="#89b8dc"/>
+    <text x="968" y="1173" class="title">DNS Private Resolver</text>
+    <text x="968" y="1203" class="body">dns-cloud / 10.60.3.4</text>
+    <text x="968" y="1232" class="small">10.60.3.0/27 inbound subnet</text>
+    <text x="968" y="1261" class="small">Private service + portal zones</text>
+  </g>
+  <g data-card="aca-infrastructure">
+    <rect x="950" y="1330" width="300" height="170" rx="12" class="card" stroke="#a8b9c9"/>
+    <text x="968" y="1363" class="title">ACA-managed resources</text>
+    <text x="968" y="1393" class="small">rg-swutgt-evidence-managed</text>
+    <text x="968" y="1424" class="body">Internal load balancer /</text>
+    <text x="968" y="1454" class="body">managed environment assets</text>
+    <text x="968" y="1483" class="small">Not separately operated app VMs</text>
+  </g>
+  <g data-card="no-control">
+    <rect x="950" y="1540" width="660" height="135" rx="12" fill="#fff1ed" stroke="#d4a08c"/>
+    <text x="970" y="1574" class="title">No application-to-plant control route</text>
+    <text x="970" y="1606" class="body">nsg-evidence denies 10.50.0.0/16 outbound.</text>
+    <text x="970" y="1638" class="body">rt-evidence sends that destination to next-hop None.</text>
+    <text x="970" y="1663" class="small">Human VPN access is separate from application / agent authority.</text>
+  </g>
+
+  <text x="1700" y="368" class="head">MANAGED AZURE SERVICES - OUTSIDE THE VNET</text>
+  <text x="1700" y="398" class="small">Private endpoints are network interfaces; the services do not sit inside the subnet.</text>
+  <g data-card="foundry">
+    <rect x="1700" y="420" width="820" height="200" rx="12" fill="#f6f1fc" stroke="#b9a2d4" stroke-width="1.5"/>
+    <text x="1720" y="454" class="title">Microsoft Foundry / AI Services - rg-swutgt-platform</text>
+    <text x="1720" y="485" class="body">ai-swutgt-monitor-dlxxjyctu7epe / project: target-monitoring</text>
+    <text x="1720" y="515" class="body">Shared model deployment: target-monitoring-mini / GlobalStandard</text>
+    <text x="1720" y="546" class="small">Monitoring / Historical Plant Assessment / Operator Coach</text>
+    <text x="1720" y="575" class="small">Response Coordinator / Exposure Assessor - definitions, not five app hosts</text>
+    <text x="1720" y="604" class="small">Public HTTPS endpoint + approved service-tag egress + project-scoped identity</text>
+  </g>
+  <path d="M1020 650 V608 H1670 V519 H1700" class="public"/>
+  <text x="1324" y="599" class="small">Approved public HTTPS 443</text>
+
+  <g data-card="monitor">
+    <rect x="1700" y="650" width="820" height="190" rx="12" class="card" stroke="#89b8dc"/>
+    <text x="1720" y="684" class="title">Log Analytics + Sentinel - rg-swutgt-u001-data</text>
+    <text x="1720" y="715" class="body">law-target-full-d1fe7993eaa1c / AMPLS: ampls-target</text>
+    <text x="1720" y="745" class="body">dce-target / dcr-target-evidence / dcr-target-hosts</text>
+    <text x="1720" y="775" class="small">TargetEvidence_CL / Event / Syslog / Heartbeat / AzureDiagnostics / ACA logs</text>
+    <text x="1720" y="804" class="small">Sentinel rules; separate collection/process alerts + Azure Monitor action group</text>
+    <text x="1720" y="829" class="small">Firewall / VPN / ACA diagnostics also feed this workspace.</text>
+  </g>
+  <path d="M1610 768 H1700" class="private"/>
+  <g data-card="cosmos">
+    <rect x="1700" y="860" width="820" height="140" rx="12" class="card" stroke="#89b8dc"/>
+    <text x="1720" y="894" class="title">Cosmos DB Serverless - rg-swutgt-u001-data</text>
+    <text x="1720" y="925" class="body">cosmos-target-yrdoxikwabeak / database: target</text>
+    <text x="1720" y="954" class="small">context / cases / utility-configuration / monitoring-workflow</text>
+    <text x="1720" y="983" class="small">Reviewed versions, configuration, cases, procedures and workflow state; not raw logs</text>
+  </g>
+  <path d="M1610 900 H1700" class="private"/>
+  <g data-card="blob">
+    <rect x="1700" y="1020" width="820" height="100" rx="12" class="card" stroke="#89b8dc"/>
+    <text x="1720" y="1054" class="title">Blob Storage - sttgtyrdoxikwabeak / data resource group</text>
+    <text x="1720" y="1085" class="small">approved-knowledge / context-versions / evidence / case-files</text>
+    <text x="1720" y="1110" class="small">Versioning and soft-delete configuration; containers are not proof of populated archives</text>
+  </g>
+  <path d="M1610 1060 H1700" class="private"/>
+  <g data-card="registry">
+    <rect x="1700" y="1150" width="820" height="100" rx="12" class="card" stroke="#89b8dc"/>
+    <text x="1720" y="1184" class="title">Premium ACR - acrtgtyrdoxikwabeak / data resource group</text>
+    <text x="1720" y="1215" class="body">Private digest-pinned OpenPLC and target-runtime images</text>
+    <text x="1720" y="1240" class="small">Host and application pulls use scoped identities; registry admin disabled</text>
+  </g>
+  <path d="M1610 1200 H1700" class="private"/>
+  <g data-card="search">
+    <rect x="1700" y="1270" width="820" height="100" rx="12" class="card" stroke="#89b8dc"/>
+    <text x="1720" y="1304" class="title">Azure AI Search Basic - search-target-yrdoxikwabeak</text>
+    <text x="1720" y="1335" class="small">Data resource group / private schema and index foundation</text>
+    <text x="1720" y="1360" class="small">Not a populated approved corpus or an implemented runtime search/RAG path</text>
+  </g>
+  <path d="M1610 1320 H1700" class="private"/>
+  <g data-card="vault">
+    <rect x="1700" y="1390" width="820" height="100" rx="12" fill="#fcf7ed" stroke="#cbb082"/>
+    <text x="1720" y="1424" class="title">Retained runtime Key Vault - rg-swutgt-retained-secrets</text>
+    <text x="1720" y="1455" class="small">Private access, version-pinned runtime secrets, RBAC and purge protection</text>
+    <text x="1720" y="1480" class="small">Separate lifecycle from disposable site/data/platform groups</text>
+  </g>
+  <path d="M1610 1440 H1700" class="private"/>
+  <g data-card="email">
+    <rect x="1700" y="1520" width="820" height="170" rx="12" fill="#fff6e8" stroke="#cfac76"/>
+    <text x="1720" y="1554" class="title">Azure Communication Services + Email - platform resource group</text>
+    <text x="1720" y="1585" class="body">acs-swutgt-dlxxjyctu7epe / email service + Azure-managed domain</text>
+    <text x="1720" y="1615" class="small">Global resources / United States data location / authorized email recipients</text>
+    <text x="1720" y="1645" class="small">Approved public HTTPS egress; application delivery, retry and deduplication</text>
+    <text x="1720" y="1674" class="small">Separate from Azure Monitor action-group notifications</text>
+  </g>
+  <path d="M1170 1080 V1122 H1270 V1518 H1655 V1605 H1700" class="public"/>
+  <text x="1310" y="1535" font-size="16">Application email: public HTTPS 443</text>
+
+  <g data-card="native-security">
+    <rect x="40" y="1780" width="820" height="200" rx="14" fill="#f6f1fc" stroke="#b9a2d4"/>
+    <text x="60" y="1815" class="title">Separate Microsoft-managed security boundary</text>
+    <text x="60" y="1847" class="body">Defender-native endpoint evidence is not a Target database.</text>
+    <text x="60" y="1877" class="small">No automatic Defender XDR / Entra workspace export is represented here.</text>
+    <text x="60" y="1907" class="small">Native investigations / Perception stay outside the five Foundry agents.</text>
+    <text x="60" y="1937" class="small">Reviewed native report -&gt; authorized human intake in the private portal.</text>
+    <text x="60" y="1966" class="small">Endpoint coverage must be verified for the relevant VM generation.</text>
+  </g>
+  <g data-card="checkpoint">
+    <rect x="930" y="1780" width="700" height="200" rx="14" fill="#f1f5f9" stroke="#a9b9c9"/>
+    <text x="950" y="1815" class="title">Recorded operating checkpoint - not continuous status</text>
+    <text x="950" y="1847" class="body">All six VM resources recorded deallocated.</text>
+    <text x="950" y="1877" class="body">Scheduled Monitoring / historical workers and email paused.</text>
+    <text x="950" y="1907" class="small">Portal revision 31 / minimum replicas 0 / maximum 1.</text>
+    <text x="950" y="1937" class="small">Paused compute does not remove retained-service costs.</text>
+    <text x="950" y="1966" class="small">Full fresh HMI-to-five-agent acceptance remains separate.</text>
+  </g>
+  <g data-card="legend">
+    <rect x="1700" y="1780" width="820" height="200" rx="14" class="card" stroke="#a9b9c9"/>
+    <text x="1720" y="1815" class="title">Reading the topology</text>
+    <path d="M1720 1843 H1780" class="private"/><text x="1800" y="1850" class="body">Private service / VPN / HTTPS connection</text>
+    <path d="M1720 1878 H1780" class="local"/><text x="1800" y="1885" class="body">Permitted local OT control or collection conduit</text>
+    <path d="M1720 1913 H1780" class="public"/><text x="1800" y="1920" class="body">Approved public service endpoint - not Private Link</text>
+    <path d="M1720 1948 H1780" stroke="#95a7b5" stroke-width="3" stroke-dasharray="9 6"/><text x="1800" y="1955" class="body">Dashed box: temporary or retained lifecycle resource</text>
+  </g>
+  <text x="40" y="2020" class="small">Lines identify permitted flows, not every packet hop. Site subnet routes enforce firewall inspection. Management/public dependency allowlists are not all drawn.</text>
+  <text x="40" y="2050" class="small">Sources: versioned IaC and preserved deployment readbacks. No new deployment or live inventory query performed. GlobalStandard model processing is not West-US-3-only.</text>
+</svg>

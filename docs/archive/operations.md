@@ -2,7 +2,7 @@
 
 > **Legacy source-lab runbook only.** Commands and deployed-service statements
 > below describe the original Route A/B lab; do not run them for Target.
-> Use the [Target Phase 1 lifecycle](phase-1.md) instead.
+> Use the [Target Phase 1 lifecycle](../phase-1.md) instead.
 
 ## Azure console
 
@@ -32,7 +32,7 @@ Live verification checks anonymous and forged-identity-header denial, the exact 
 
 ## Optional local developer preview
 
-Start the loopback-only console using the command in the [README](../README.md#local-console-and-admin-tab), then open `http://127.0.0.1:8787/`. The Admin tab saves mode, default utility, confirmation and Teams configuration to `local-data/console/settings.json`. Writes are atomic and revision-checked; a stale browser tab cannot overwrite another saved edit. Invalid or corrupt settings produce an explicit error, not a reset to defaults. Discard affects only unsaved form edits.
+Start the loopback-only console using the command in the [archived source README](../reference/WaterSupplyInisghtIQ-README.md#local-console-and-admin-tab), then open `http://127.0.0.1:8787/`. The Admin tab saves mode, default utility, confirmation and Teams configuration to `local-data/console/settings.json`. Writes are atomic and revision-checked; a stale browser tab cannot overwrite another saved edit. Invalid or corrupt settings produce an explicit error, not a reset to defaults. Discard affects only unsaved form edits.
 
 On-demand mode permits bounded offline scenario datasets under `local-data/console/runs/`. Acceptance mode refuses these accelerated local datasets as evidence and displays the actual immutable warm-up eligibility from `deployment-outputs.json`; elapsed time alone is not certified readiness. These controls do not execute physical PLC/HMI actions or change Azure timers, resources, costs or the ongoing cloud warm-up.
 

@@ -19,6 +19,36 @@ param runtimeDigest string
 param registryName string
 param iqCosmosEndpoint string = ''
 param iqContextVersion string = ''
+@description('Explicit per-actor utility grants; empty disables administration. Review/publish grants require publication opt-in.')
+param configurationEditors object = {}
+@description('Enable reviewed configuration versions only, never monitoring or notification activation.')
+param enableConfigurationPublishing bool = false
+@description('Read-only monitoring-context endpoint; never starts evaluations or monitoring.')
+param enableMonitoringContext bool = false
+@description('Independently reviewed context hash/reviewer/reference pins, keyed by utility and edition. Empty leaves mappings unreviewed.')
+param monitoringContextReviews object = {}
+@description('Optional private Blob endpoint and exact approved utility/document/version pins. Requires separately approved scoped read role.')
+param monitoringKnowledge object = {}
+@description('Opt-in native Sentinel workspace/rule allowlist and Defender for Cloud reads. Separate scoped ARM read grants are required; never enables workers, licensing or XDR.')
+param nativeSecurity object = {}
+@description('Opt-in private Blob procedure library endpoint. Requires separate scoped publication access and explicit procedure permissions; never activates workers.')
+param procedureLibrary object = {}
+@description('Opt-in human coordination and separately gated pinned advisory agent. Requires explicit investigation/model authority and private workflow access; no email or equipment action.')
+param responseCoordinator object = {}
+@description('Explicit worker configuration: enabled starts/stops scheduling, pollSeconds controls wake-ups (5-60, default 15), notificationsEnabled separately opts into email (default false). Activation requires a reviewed version, pinned agent and always-on replica. See config/monitoring-worker.example.json.')
+param monitoringRuntime object = {}
+@description('Opt-in bounded manual continuation of one existing Monitoring case. No scheduler; assessment-ready notification follows saved findings, with human review separate.')
+param monitoringFollowup object = {}
+@description('Explicit lab-only synthetic ingestion endpoint, immutable DCR and published version. Separate scoped DCR grant and test-generate assignment are required.')
+param syntheticData object = {}
+@description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
+param cyberReviewAssignments object = {}
+@description('Separate historical cyber-impact runtime. Empty is disabled; notification enablement and reviewed source prerequisites remain independent.')
+param cyberImpactRuntime object = {}
+@allowed(['', 'r1', 'r2', 'r3'])
+param replacementGeneration string = ''
+@description('Reviewed rollout snapshot of an existing owned app; empty uses the declarative initial configuration.')
+param retainedAppProperties object = {}
 
 var validDigest = startsWith(runtimeDigest, 'sha256:') && length(filter(range(7, 64), i => !contains('0123456789abcdef', substring(runtimeDigest, i, 1)))) == 0
 var image = validDigest ? '${registryName}.azurecr.io/target-runtime@${runtimeDigest}' : fail('A validated immutable sha256 image digest is required.')
@@ -35,7 +65,11 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
     type: 'SystemAssigned, UserAssigned'
     userAssignedIdentities: { '${pullIdentityId}': {} }
   }
-  properties: {
+  properties: !empty(retainedAppProperties) ? union(retainedAppProperties, {
+    template: union(retainedAppProperties.template, {
+      containers: [union(retainedAppProperties.template.containers[0], { image: image })]
+    })
+  }) : {
     environmentId: environment.id
     workloadProfileName: 'Consumption'
     configuration: {
@@ -60,7 +94,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
         image: image
         command: ['python', '-m', 'target.evidence_server']
         resources: { cpu: json('0.25'), memory: '0.5Gi' }
-        env: [
+        env: concat([
           { name: 'EVIDENCE_HOSTING_MODE', value: 'container-apps' }
           { name: 'EVIDENCE_API_AUDIENCE', value: apiAppId }
           { name: 'EVIDENCE_SPA_CLIENT_ID', value: spaAppId }
@@ -69,7 +103,34 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_READERS', value: '{"${readerObjectId}":["utility-demo-001"]}' }
           { name: 'EVIDENCE_IQ_COSMOS_ENDPOINT', value: iqCosmosEndpoint }
           { name: 'EVIDENCE_IQ_CONTEXT_VERSION', value: iqContextVersion }
-        ]
+          { name: 'EVIDENCE_REPLACEMENT_GENERATION', value: replacementGeneration }
+        ], empty(configurationEditors) ? [] : [
+          { name: 'EVIDENCE_CONFIGURATION_EDITORS', value: string(configurationEditors) }
+        ], enableConfigurationPublishing ? [
+          { name: 'EVIDENCE_CONFIGURATION_PUBLISHING', value: empty(configurationEditors) ? fail('Publication requires explicit utility assignments.') : 'true' }
+        ] : [], enableMonitoringContext ? [
+          { name: 'EVIDENCE_MONITORING_CONTEXT_ENABLED', value: enableConfigurationPublishing ? 'true' : fail('Monitoring context requires publication support.') }
+        ] : [], empty(monitoringContextReviews) ? [] : [
+          { name: 'EVIDENCE_MONITORING_CONTEXT_REVIEWS', value: enableMonitoringContext ? string(monitoringContextReviews) : fail('Context review pins require the read-only context endpoint.') }
+        ], empty(monitoringKnowledge) ? [] : [
+          { name: 'EVIDENCE_MONITORING_KNOWLEDGE', value: enableMonitoringContext ? string(monitoringKnowledge) : fail('Knowledge reads require the read-only context endpoint.') }
+        ], empty(nativeSecurity) ? [] : [
+          { name: 'EVIDENCE_NATIVE_SECURITY', value: enableMonitoringContext ? string(nativeSecurity) : fail('Native security requires the reviewed IQ reader.') }
+        ], empty(responseCoordinator) ? [] : [
+          { name: 'EVIDENCE_RESPONSE_COORDINATOR', value: enableMonitoringContext && !empty(cyberReviewAssignments) ? string(responseCoordinator) : fail('Coordinator requires reviewed context and explicit investigation authority.') }
+        ], empty(procedureLibrary) ? [] : [
+          { name: 'EVIDENCE_PROCEDURE_LIBRARY', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(procedureLibrary) : fail('Procedure management requires reviewed cloud configuration and explicit authority.') }
+        ], empty(monitoringRuntime) ? [] : [
+          { name: 'EVIDENCE_MONITORING_RUNTIME', value: enableMonitoringContext ? string(monitoringRuntime) : fail('Monitoring runtime requires the scoped IQ reader.') }
+        ], empty(monitoringFollowup) ? [] : [
+          { name: 'EVIDENCE_MONITORING_FOLLOWUP', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(monitoringFollowup) : fail('Monitoring follow-up requires reviewed context and explicit administration grants.') }
+        ], empty(syntheticData) ? [] : [
+          { name: 'EVIDENCE_SYNTHETIC_DATA', value: enableConfigurationPublishing && !empty(configurationEditors) ? string(syntheticData) : fail('Synthetic generation requires explicit lab administration and published configuration.') }
+        ], empty(cyberReviewAssignments) ? [] : [
+          { name: 'EVIDENCE_CYBER_REVIEW_ASSIGNMENTS', value: enableMonitoringContext ? string(cyberReviewAssignments) : fail('Cyber review requires the published and reviewed monitoring-context reader.') }
+        ], empty(cyberImpactRuntime) ? [] : [
+          { name: 'EVIDENCE_CYBER_IMPACT_RUNTIME', value: enableMonitoringContext && !empty(cyberReviewAssignments) ? string(cyberImpactRuntime) : fail('Cyber impact requires the published-context reader and explicit independent review grants.') }
+        ])
         probes: [
           { type: 'Startup', tcpSocket: { port: 8080 }, initialDelaySeconds: 5, periodSeconds: 5, failureThreshold: 24 }
           { type: 'Readiness', tcpSocket: { port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
@@ -77,7 +138,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
         ]
       }]
       scale: {
-        minReplicas: 0
+        minReplicas: ((empty(monitoringRuntime) ? false : monitoringRuntime.enabled) || (empty(cyberImpactRuntime) ? false : cyberImpactRuntime.enabled)) ? 1 : 0
         maxReplicas: 1
         rules: [{ name: 'bounded-http', http: { metadata: { concurrentRequests: '4' } } }]
       }

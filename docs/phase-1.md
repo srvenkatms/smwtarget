@@ -789,6 +789,51 @@ Do not destroy retained evidence or claim recoverability on this basis.
 
 ## Native firewall on-demand pause and protected resume
 
+### Routine pause guidance for the deployed lab
+
+The December 4 read-only inventory confirms Standard Firewall, two VpnGw1AZ
+gateways, Basic Search at one replica/one partition, Premium ACR, a DNS resolver,
+serverless Cosmos and a Consumption-profile Target app with minimum replicas 0.
+No shutdown, deletion, tier change or retention change was performed for this
+cost review.
+
+For short breaks, manually stop the utility VMs in Azure and verify
+**Stopped (deallocated)**. Shutting down inside the guest can leave compute
+allocated and billable. Retain the original HMI/gateway recovery disks; their
+deallocated VMs still incur disk charges. Once all dependent site VMs are
+deallocated, the next meaningful retained-data saving is a separately approved,
+guarded firewall deallocation using this section's workflow. This interrupts
+inspected site connectivity; it is not permission to bypass the firewall.
+Resume must restore/verify the firewall and its expected private IP/routes
+before site testing.
+
+Close Target browser tabs when idle so their requests do not keep the app
+active; it already supports scale-to-zero. This does not stop retained
+networking, storage or other fixed charges. Keep evidence, private endpoints,
+security collection configuration and retention intact. The four custom
+Sentinel rules were owner-enabled on December 4; they need not be disabled
+for an ordinary VM pause. A stopped lab has an expected collection gap,
+not proof that equipment is healthy or that threats are absent.
+
+Both VPN gateways continue billing while provisioned, even with no clients.
+They have no VM-style deallocation option. The DNS resolver/endpoints,
+private endpoints, retained public IPs, Premium ACR, Search and disks also
+remain cost items. Search is already at its minimum Basic capacity and
+[cannot be paused](https://learn.microsoft.com/en-us/azure/search/search-faq-frequently-asked-questions);
+deleting it deletes its indexes. Serverless Cosmos avoids provisioned
+throughput while idle, but stored data still costs money.
+
+For a longer break, a separately reviewed IaC removal/recreation plan for
+always-on networking or unused services can save more, but disconnects
+VPN/private DNS and introduces restore prerequisites and downtime. Do not
+delete gateways, Search, stores or recovery disks ad hoc, downgrade ACR out of
+private-endpoint support, remove security boundaries, or shorten evidence
+retention just to reduce the bill. Such a plan is not a routine safe stop or
+an already-proven full restore. No current billing export was used, so this
+guidance is not a dollar savings estimate; budget alerts are not a spending cap.
+
+### Guarded firewall lifecycle
+
 `scripts\firewall_power.py` implements a smaller idle mode than network
 deletion/recreation: park the four dependent utility VMs and **deallocate the
 existing Standard firewall without deleting it**. Keep both gateways/tunnels,
@@ -1607,6 +1652,377 @@ teardown/recreation test remains mandatory. Utility evidence is lost when its
 stores are destroyed unless separately exported and restored.
 
 ### Scope-bound maintenance verification and quota headroom
+
+#### Retained HMI/gateway paired replacement
+
+`scripts\replacement_lifecycle.py` provides a separate, exact-generation
+replacement path when the original HMI and gateway command resources cannot
+be reconciled. It does **not** delete either original VM, disk, command history,
+queued local audit/outbox evidence, or retained cloud evidence. Generation `r1`
+creates `vm-tgt-hmi-r1` and `vm-tgt-gateway-r1` through the registered replacement
+Bicep entry points. The originals remain deallocated. Their NIC addresses move
+to `10.50.2.14` and `10.50.4.14`; the candidates inherit service addresses
+`10.50.2.4` and `10.50.4.4`. Existing certificate SANs, the PLC writer allowlist,
+private routes and the collector audit URL therefore remain unchanged.
+
+The controller rejects changed original identities/disks, unexpected NIC
+dependencies, occupied reserved addresses, pre-existing candidates and unknown
+or in-flight maintenance resources. It checks regional SKU/image/quota
+availability and an incremental monthly cost allowance, including two retained
+new disks and two additional Defender P2 host allocations. This uses a reviewed
+baseline plus explicit allowances, **not** a fresh billing forecast or spending
+cap. No security plan, licensing or public ingress is enabled by this path.
+
+Prepare nonsecret local evidence, then preview only the two original NICs, two
+candidate machines and retained firewall:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\replacement_lifecycle.py prepare `
+  --cli-python <existing-Azure-CLI-python> --directory .local\<new-evidence-directory> `
+  --baseline <preserved-original-generation-plan.json> `
+  --manifest <approved-full-deployment-manifest.json> `
+  --recovery <preserved-version-specific-recovery-fingerprints.json> `
+  --cost-review <reviewed-monthly-cost-model.json>
+.\.venv\Scripts\python.exe scripts\replacement_lifecycle.py review `
+  --cli-python <existing-Azure-CLI-python> --directory .local\<new-evidence-directory>
+```
+
+Arm `watch` in an independently surviving process before invoking `apply` in
+another process, with the same CLI and evidence directory. `apply` additionally
+requires the original baseline and
+`--confirm "REPLACE HMI AND GATEWAY <printed-plan-sha256>"`. The watchdog's fresh,
+matching heartbeat is checked before writes. A worktree-wide operating-system
+lock prevents different replacement windows from overlapping. The 90-minute
+deadline includes provisioning, verification and parking; no further maintenance
+operation starts with less than 20 minutes remaining.
+
+VM creation is separate from permission grants: new identities must exist
+before a second, exact-identity RBAC preview can be admitted. Software is staged
+inactive. Both new VM identities must privately retrieve the pinned secret
+versions and match the preserved recovery hashes before either activates.
+The single reusable `target-maintenance-v1` command on each replacement gets
+a fresh request ID for every operation. Previous output is archived before
+reuse. Acceptance requires terminal ARM **and** guest success, a zero exit
+code, fresh execution time and matching request/generation/hash. `Pending`
+with exit code zero remains failure to verify.
+
+The run checks confined pinned containers, bootstrap/Docker/syslog/AMA services,
+HMI TLS and the gateway's authenticated private mTLS audit path, then parks
+the candidates and firewall even on ordinary failure. An unresolved provider
+operation is **not** preempted by shutdown: it blocks parking, is recorded and
+observed separately, and requires intervention if still unresolved after the
+bounded observation period. A timeout is not provider cancellation.
+This watchdog is a recovery attempt, not a parking guarantee. Additional-VM
+command guards remain enforced during cleanup; a blocked attempt stays alive
+and records `parking-blocked`, the affected VM and its unchanged retry limit.
+After the existing 30-minute post-deadline provider-observation bound it records
+`parking-failed` durably and requires intervention, without interrupting the
+unresolved command or extending the approved operating window.
+
+Successful binding is recorded separately in `.local\replacement-active.json`;
+superseded four-VM receipts are not rewritten. The old four-VM deployment and
+inventory-based power/network tools must not be used to overwrite or silently
+adopt this generation. Use `prepare-window --from-plan <previous-plan.json>`
+with a new evidence directory, arm its `watch`, and invoke `resume` with
+`--confirm "RESUME REPLACEMENT PAIR <new-plan-sha256>"` for another bounded paired
+health window. This repeats private comparisons without accumulating command
+names. `park` can explicitly finish a matching interrupted window once its
+provider operations become terminal.
+
+An incomplete initial run is not silently adopted. After successful parking,
+`prepare-window --retry-incomplete` additionally requires both recorded
+replacement identities, a successful exact-identity permission deployment and
+terminal command inventory. The resulting fresh window repeats both private
+comparisons before activation. Bootstrap fingerprints are computed from the
+exact planned cloud-init bytes, not Windows checkout line endings.
+
+A parked VM can project `instanceView.executionState=Pending` despite its
+resource remaining `Succeeded`. That is not fresh execution success. Startup
+alone can be admitted using an archived terminal-success response with the
+same resource configuration/request and VM generation, after verified parking.
+Any `Updating` provider resource or changed request still blocks startup.
+The controller then waits for a fresh terminal online view before reusing the
+command; the archived witness never authorizes a command update.
+
+This is replacement and private service-path verification, **not** a complete
+plant/operator/native-security demo or proof that queued evidence was migrated.
+Whole-site generation adoption, portal native-host resource bindings, fresh
+PLC-to-cloud ingestion and operator/security acceptance remain separate gates.
+The explicit adoption/test path below addresses these gates without changing
+historical receipts or enabling the legacy four-VM deployment.
+No automatic rollback reclaims a service IP from an existing candidate NIC:
+even a deallocated VM retains its NIC reservation. Preserve the plan and all
+receipts for any separately reviewed address rollback.
+
+#### Two-site end-to-end testing after replacement
+
+The two experiences stay separate: a human uses the private HTTPS HMI through
+the authorized Entra/MFA VPN, while the Azure evidence portal observes collected
+process data and HMI audits. The monitoring app has no plant route or control
+API. It is near-real-time collection, ingestion and UI polling, not a hard
+real-time control loop; measure actual event ingestion timestamps.
+
+For a newly authorized test, use `prepare-window --full-site` with the current
+active replacement plan and a new evidence directory, then arm the independent
+`watch` and invoke `resume` as above. The plan explicitly binds the unchanged
+plant/operator generations and both replacements, requires exactly six VM
+resources with the originals retained, and checks closed additional provider
+commands. Both fresh private comparisons and paired service checks precede
+plant/operator startup. The controller waits for explicit running power states
+and closed plant/operator provider commands
+before human observation begins. A temporarily absent startup power state is
+reported and polled for at most ten minutes, never treated as running;
+ambiguous power states still fail closed. Provider-command closure has a
+separate five-minute bound. The observer waits
+at most 30 minutes and stops at least 25 minutes before the parking deadline.
+Only DNS-resolution errors in read-only observation get bounded recovery:
+the observer records an explicitly unavailable cloud-query state and retries
+every five seconds for at most 60 seconds, capped by the unchanged observation
+end. Each attempt still performs the normal private-endpoint check. It never
+substitutes cached results, a hosts override or a public endpoint; public-address,
+authorization and other query failures are not retried. Persistent DNS failure
+still ends observation and triggers guarded parking. This handles a measured
+transient original-name lookup failure, not proof that its underlying DNS cause
+or human-operated acceptance has been resolved.
+HTTPS transport can also wrap a `socket.gaierror` inside `URLError`; the query
+helper preserves that DNS classification for the same bounded recovery. Other
+transport failures remain fail-fast and report only their reason type and
+numeric errno, never raw exception content that could contain credentials.
+Failed observations durably clear current cloud-query availability rather than
+leaving the last successful status looking current. A historical generic
+transport error without its underlying reason is not proof of a DNS failure.
+Each observer query also writes an exclusive, flushed diagnostic receipt
+(`*-monitor-query-<attempt-id>.json`). It records the last request phase
+(request setup, private validation, token acquisition, HTTP open/headers, body
+read or result validation), monotonic total/phase elapsed seconds, and exception
+type/numeric errno when present. Wrapped transport errors retain their safe reason type.
+Only canonical GUID values from `x-ms-request-id` and
+`x-ms-correlation-request-id` are admitted as Azure request identifiers;
+missing or malformed identifiers are omitted. No exception messages,
+credentials, tokens, complete headers, query/response bodies or input values
+are included. A receipt-write failure is explicit and terminal, not a successful
+query or a DNS retry; the observer still attempts its durable unavailable
+status. These diagnostics do not identify the cause of earlier timeouts and
+do not alter private validation, query timeouts, retry policy or deadlines.
+Exit triggers guarded parking of all four active VMs and the firewall;
+controller exit alone is not proof that provider cleanup completed.
+Historical pause, trial and provisioning receipts are not rebound.
+If cloud observation fails after paired verification, a new window can use that
+fully parked run as its predecessor only through an unchanged, verified plan
+chain back to the active generation. This preserves the latest command witnesses
+and cumulative window allowance without rewriting the active or historical
+receipts; an unverified run, changed predecessor or pending provider operation
+still blocks preparation.
+
+The HMI HTTPS server uses one Gunicorn threaded worker with four request threads.
+A three-second socket idle timeout bounds stalled TLS handshakes and incomplete
+requests; this is not a total request deadline or protection against every slow
+client. A local Docker regression exercises the actual server with a verified
+fixture certificate, an idle TLS preconnection, a partial TLS record, and a
+saturated thread pool. The previous single synchronous worker blocked a normal
+`/session` GET while one completed TLS connection sent no HTTP request, then
+recovered when that connection closed. This reproduces a blocking defect locally;
+it does not establish the cause of an earlier Azure/VPN timeout or prove the
+updated image deployed. Concurrent audit writers serialize the capacity check
+and insert in one SQLite write transaction; durable intent-before-control remains
+required. No private routing, authentication, operator controls or parking policy
+is relaxed.
+
+Actual operator evidence follows **human HMI action -> durable local audit ->
+authenticated collector pull -> durable edge outbox -> private Monitor ingestion ->
+`TargetEvidence_CL`**, queryable in the Sentinel-onboarded workspace. Correlate
+`Kind == "hmi-audit"` intent/completion by `Payload.requestId`, named actor,
+tag/value and observation time with the read-only PLC process samples.
+`scripts/verify_hmi_control.py` checks the separately authorized human dosing
+change and restoration; it performs no control writes. Seeded Cosmos
+`target/context` describes assets/registers and is not operator activity.
+This flow does not create Cosmos cases or authorize new Cosmos permissions.
+Local fixtures are not a successful live human-operated demonstration.
+
+### One-time paired runtime repair (separate approval required)
+
+The replacement updater preserves the existing **one shared image for both
+replacement hosts** contract: HMI web/audit and gateway collector/relay all move
+together. It never targets retained original VMs or adds a per-role override.
+The original-generation HMI updater continues to reject replacement VMs.
+This is maintenance software, not a daily-startup build, reinstall or reseed.
+Offline implementation/testing is not permission to publish an image or run it.
+
+After separate release and powered-window approval, prepare a fresh
+`replacement_lifecycle.py prepare-window --full-site` plan with
+`--migration-image-approval <JSON path>`. The release JSON has exactly `image`
+(immutable private `target-runtime@sha256:` reference), `sourceSha` (reviewed
+40-character image-source commit) and `approvalReference`. Supply actual tested
+release evidence; a source hash alone is not CI success or live acceptance.
+The controller requires unchanged runtime source relative to that commit, and
+each guest independently checks the pulled image's application/context file
+hashes in an isolated, credential-free, network-disabled container.
+On Windows, atomic receipt replacement retries temporary reader locks for at
+most one second. Persistent write failures still propagate and a stale parking
+watchdog still blocks startup; this does not relax its lease or parking deadline.
+
+The new plan binds both exact VM IDs, principals, OS disks, private NICs/IPs,
+network snapshot, previous/new image, bootstrap/configuration fingerprints,
+private-recovery payload and source bundle. Run its normal `review` action,
+arm the independently matching watchdog, then use its **separate**
+`MIGRATE REPLACEMENT PAIR <plan SHA-256>` confirmation with `resume`.
+Do not reuse an expired plan or the ordinary resume confirmation.
+This maintenance-only window starts the pair and firewall, not plant/operator;
+it performs no operator controls or equipment-read acceptance.
+
+For owner-controlled VM shutdown, explicitly prepare the new window with
+`--manual-shutdown-approval <owner-approval-reference>`. This mode is never
+inherited silently from a previous window. It removes only the automatic
+cost-parking watchdog requirement: software-operation deadlines, guest forward
+and rollback expiry, real command closure, shared-image and exact-generation
+checks remain enforced. Do not arm `watch` for this mode; it is rejected.
+Success or failure leaves the controller in `awaiting-manual-shutdown`, without
+automatically stopping VMs or claiming parking, image adoption or human acceptance.
+The owner must use Azure **Stop** and verify **Stopped (deallocated)** for all
+six retained/current VMs. VM compute charges continue until deallocation;
+disk/storage charges remain afterward and the firewall is billed separately.
+After owner VM shutdown, explicitly run the window's `park` action:
+it refuses any VM power writes in manual mode, verifies
+all six exact identities are already deallocated, then completes the existing
+declarative firewall parking and verified migration/rollback adoption.
+An unresolved deployment, failed rollback or changed identity still blocks
+completion. Manual shutdown does not make an expired or unconfirmed-command
+window usable again, and does not authorize a new live run.
+
+Migration preparation preserves the original network inventory in
+`network-before.json`, bound by the immutable migration fingerprint. After
+verified firewall deallocation, finalization permits only removal of the
+declared firewall IP-configuration reference from `AzureFirewallSubnet`.
+It still compares every other network field exactly, including routes, NSGs,
+NIC bindings and policy rules. A missing or altered original snapshot blocks
+this comparison; never replace the migration fingerprint with a new baseline.
+For older plans without that file, an independently reconstructed snapshot
+is usable only if its complete fingerprint exactly matches the original
+immutable fingerprint and its provenance is preserved. Parking and local
+adoption do not extend expired guest-update authority.
+
+After owner recovery of an existing running pair, a failed-but-terminal managed
+command is not a successful startup witness. For separately approved verification
+only, use `prepare-verification --from-plan <historical-plan>
+--manual-shutdown-approval <new-approval>` with the usual CLI/evidence-directory
+arguments, then `verify --confirm "VERIFY RUNNING REPLACEMENT PAIR <plan-sha256>"`.
+This creates a new, single-use, source-bound window of at most 30 minutes. It
+requires the exact recorded running generations, ready agents and truly terminal
+commands; it reviews and submits only the existing `verify-secret` and `health`
+maintenance operations. No activation, image update, VM power operation,
+firewall/RBAC change, active-lineage adoption or automatic shutdown is allowed.
+Private verification refreshes the existing guest verification receipt but
+never exposes the secret. An unsuccessful check is reported as failure, not
+repaired silently. Software/guest health does not prove plant readings or human
+control acceptance. Existing normal installation/startup/parking admission
+remains separate, and prior expired plans remain immutable historical evidence.
+
+Both guests stage before either is changed. Old containers/images remain
+available; new containers inherit the exact existing configuration,
+confinement, environment and persistent mounts. Runtime secrets are not
+reinstalled or emitted in receipts. Each role's shared configuration, bootstrap
+image marker and existing verified-secret binding move together. Guest absolute
+UTC expiry is checked after preparation and before forward mutations; rollback
+has a separate, bounded deadline. Overlapping/unresolved guest transactions,
+stale generations, foreign containers and uncertain provider operations fail
+closed. Rollback failure is explicit, never reported as restored.
+
+A durable pending marker blocks ordinary preparation/resume until both roles
+have verified health and the existing parking path has demonstrably deallocated
+all retained/current VMs and unallocated the firewall. Only then is a **new**
+accepted-plan directory/pointer created, with matching declarative customData,
+image/boot/health bindings and archived command witnesses. Historical plans and
+receipts are not rewritten. A completely verified pair rollback instead keeps
+the old shared image; incomplete evidence leaves startup blocked for reviewed
+reconciliation. Parking remains available. Preserve accepted-plan artifacts
+alongside the original deployment records for reproduction.
+
+Normal later windows inherit the accepted image, not the one-time migration
+operation. Offline regressions cover partial-host failure, lost Docker responses,
+late commands, rollback failure, immutable adoption and real Linux file/lock
+operations. They do **not** prove live equipment reads, human action/restoration
+or fresh ingestion. Historical `/values` 503 remains a separate diagnostic;
+successful HTTPS alone is not PLC health. This is a functional POC, not a
+production high-availability project. Acceptance must demonstrate working
+equipment reads, a human operator change/restoration reaching Log Analytics,
+and normal stop/start without rebuilding/reseeding/manual repair.
+
+An explicitly authorized **HMI-first** test instead uses
+`prepare-window --full-site --hmi-first` with a fresh evidence directory and
+the same parked predecessor, independently armed watchdog and exact-hash
+resume confirmation. This mode is pinned in the plan; it is not inherited
+unless explicitly requested again. It runs the existing four-role site and
+unchanged collector, but the observer performs only unauthenticated GETs of
+the private HMI landing page with normal certificate/hostname verification,
+proxies disabled and redirects refused. An unsuccessful HMI check fails
+immediately and triggers the same guarded parking. Cloud queries are not
+performed by this observer and therefore cannot cause an early shutdown.
+The existing cloud observer remains the default with its unchanged fail-fast
+policy. Both modes retain the 30-minute observation bound, 25-minute cleanup
+reserve, 90-minute plan limit, identity/generation/provider-command guards
+and independent watchdog. HMI-first readiness means only private HTTPS
+reachability: cloud availability, fresh PLC collection, human login/control,
+restoration and agent acceptance are explicitly unverified. Separate authorized
+read-only Azure/Cosmos checks may report their actual outcome without becoming
+this mode's local-availability gate; they must never relabel missing or stale
+cloud evidence as fresh. A receipt-write failure is not ignored.
+
+Portal-only template changes can be reviewed during this explicit adoption:
+committed differences to replacement, firewall, configuration or bootstrap
+sources still block it. `evidence-rollout.bicep` updates only the existing
+private app, using the exact successful tested/published image and existing
+settings. `evidence_portal.rollout_current_generation` checks the current
+parked generation, admits only the app/module preview, and verifies unchanged
+identity, ingress, reader and context bindings afterward. It creates no grants.
+`EVIDENCE_REPLACEMENT_GENERATION` selects an exact owned host generation;
+native host queries map its resource IDs back to logical roles. Original host
+records are not relabeled as replacement records.
+
+The human signs in to the HMI and, for the existing simulated dosing test,
+changes `ClDoseSetpoint` from `1.2` to `1.3`, waits for an observed rising
+residual, then restores `1.2`. The agent never signs in or submits controls.
+Acceptance requires actual cloud login audit, matching durable intent/result
+pairs, baseline/process response/restoration and ingestion timestamps for those
+same event IDs. Missing human action or records is explicitly incomplete,
+not inferred from running services. Browser dashboard acceptance, Entra/VPN
+session evidence, native security and Perception remain separate proofs;
+Perception is not enabled by this test path.
+
+The original private-evidence VPN profile routes only site, registry and
+container-app DNS. An operator-side Monitor verifier additionally needs
+`.loganalytics.azure.com` and `.monitor.azure.com` resolved through the existing
+`10.60.3.4` resolver. The latter covers the canonical aliases
+`api.monitor.azure.com` and `api.privatelink.monitor.azure.com`; resolving only
+the initial query name is insufficient for the Windows client path.
+`prepare_operator_vpn.py --profile <existing-owner-local-profile> --cloud-dns
+--monitor-dns` prepares a separately named Monitoring test profile without
+overwriting the original or changing authentication, server validation, routes
+or gateway settings. The corrected connection is **smwtarget swutgt Monitoring
+test v2**, in `.local\operator-vpn\azurevpnconfig-private-monitoring-v2.xml`.
+The original private-evidence and first Monitoring test profiles are retained;
+the helper also accepts the exact first Monitoring test profile as input.
+The user imports/connects v2 in Azure VPN Client. Before starting a fresh bounded
+window, verify normal Windows resolution of all three query/alias names returns
+only the owned private endpoint addresses and an authenticated private Monitor
+query succeeds. An explicit successful query to `10.60.3.4` alone does not prove
+the normal Windows resolver is working. Public query DNS is never accepted as a
+fallback. Preparing a profile does not apply it or restart parked VMs.
+
+Native Cosmos Data Explorer also requires `.documents.azure.com` through the
+same resolver, covering both global and regional account endpoints.
+Explicitly adding `--cosmos-dns` to the `--cloud-dns --monitor-dns` preparation
+command produces the separate **smwtarget swutgt Azure data v3** profile at
+`.local\operator-vpn\azurevpnconfig-private-azure-data-v3.xml`. Existing profiles
+are retained; the user imports the new profile once and connects it manually.
+Authentication, provider framing, certificate validation and gateway settings
+are preserved. The helper does not change global DNS, connect the VPN or grant
+Cosmos data-plane roles. Verify normal client resolution of both account
+endpoints is private after connection; a direct query to the resolver alone is
+not sufficient. Native Data Explorer must use existing authorized Entra access,
+not re-enabled keys or public networking. Failed reads and blank error tabs
+are not evidence that a container is empty. The `context` container holds
+versioned utility context, not raw telemetry; the provisioned `cases` container
+does not imply an implemented or accepted case-publishing workflow.
 
 Azure limits each VM to 25 managed Run Command resources. A new run reference
 creates another resource; a Pending result with exit code zero is not success.

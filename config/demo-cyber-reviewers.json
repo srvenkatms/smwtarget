@@ -1,0 +1,8 @@
+{
+  "role:Target.ApproverPublisher": {
+    "utility-demo-001": ["view", "submit", "review", "review-own"]
+  },
+  "role:Target.Approver": {
+    "utility-demo-001": ["view", "review", "review-own"]
+  }
+}

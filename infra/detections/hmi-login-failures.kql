@@ -1,0 +1,14 @@
+TargetEvidence_CL
+| where TimeGenerated > ago(5m)
+| where ObservedAt between (ago(5m) .. now())
+| where UtilityId == "utility-demo-001" and SchemaVersion == "1" and Simulation == true
+| where Source == "hmi" and Kind == "hmi-audit"
+| summarize arg_max(TimeGenerated, *) by EventId
+| extend Audit=parse_json(Payload)
+| where tostring(Audit.path) == "/login" and tostring(Audit.method) == "POST" and tostring(Audit.result) == "401"
+| extend ReportedSourceAddress=tostring(Audit.source)
+| where isnotempty(ReportedSourceAddress)
+| summarize FailedAttempts=dcount(EventId), FirstObserved=min(ObservedAt), LastObserved=max(ObservedAt)
+  by ReportedSourceAddress
+| where FailedAttempts >= 5
+| project TimeGenerated=LastObserved, FirstObserved, ReportedSourceAddress, FailedAttempts

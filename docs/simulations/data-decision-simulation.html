@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Utility evidence - interactive decision simulation</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", Arial, sans-serif; color: #223b53; background: #f3f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #102b46; color: white; padding: 25px 30px; }
+    h1 { margin: 10px 0; font-size: clamp(24px, 3vw, 35px); letter-spacing: -.5px; }
+    header p { color: #c9deed; max-width: 1000px; margin: 8px 0 0; line-height: 1.5; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 750; letter-spacing: 1.4px; background: #234863; border: 1px solid #6395b6; padding: 5px 9px; border-radius: 5px; }
+    main { max-width: 1740px; padding: 22px; margin: auto; }
+    .controls, .panel, .metric, .current { background: white; border: 1px solid #d6e0e9; border-radius: 12px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 16px; position: sticky; top: 0; z-index: 5; box-shadow: 0 3px 12px #163c5810; }
+    label { display: block; font-size: 12px; font-weight: 650; color: #415b73; }
+    select, button { font: inherit; border-radius: 7px; min-height: 40px; }
+    select { display: block; margin-top: 6px; border: 1px solid #bacbd9; background: white; padding: 7px 10px; color: #223b53; max-width: 100%; }
+    #scenario { min-width: 270px; }
+    button { border: 1px solid #b7c9d8; background: white; padding: 8px 15px; color: #214766; font-weight: 650; cursor: pointer; }
+    button:hover:not(:disabled) { background: #edf5fc; }
+    button.primary { background: #1668a8; border-color: #1668a8; color: white; }
+    button.primary:hover:not(:disabled) { background: #105687; }
+    button:disabled { opacity: .48; cursor: not-allowed; }
+    :focus-visible { outline: 3px solid #d47c09; outline-offset: 3px; }
+    .fault { display: flex; align-items: center; gap: 7px; min-height: 40px; padding-bottom: 5px; font-weight: 500; }
+    .fault input { width: 17px; height: 17px; }
+    .hint { margin: 9px 3px 17px; font-size: 12px; color: #597086; line-height: 1.6; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
+    .metric { padding: 13px 15px; }
+    .metric span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .9px; color: #647a8f; }
+    .metric strong { display: block; font-size: 22px; margin-top: 4px; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 325px; gap: 15px; align-items: start; }
+    .panel h2 { font-size: 15px; margin: 0; padding: 16px 18px; border-bottom: 1px solid #e1e8ef; }
+    .diagram { overflow: auto; }
+    [hidden] { display: none !important; }
+    svg { display: block; width: 100%; min-width: 720px; height: auto; }
+    svg text { font-family: "Segoe UI", Arial, sans-serif; fill: #29455e; }
+    .node rect { stroke: #b6cadd; stroke-width: 1.5; fill: #f6faff; transition: stroke .2s, fill .2s; }
+    .node .heading { font-size: 20px; font-weight: 700; }
+    .node .description { font-size: 17px; fill: #526b80; }
+    .node .tag { font-size: 13px; font-weight: 650; fill: #74899c; }
+    .node.agent rect { fill: #f7f2fd; stroke: #c5b1df; }
+    .node.workflow rect { fill: #f0faf7; stroke: #a3cdbf; }
+    .node.notice rect { fill: #fff7e9; stroke: #d6b77f; }
+    .node.terminal rect { fill: #f5f7f9; stroke: #bdc9d3; }
+    .node.active rect { stroke: #1672b9; stroke-width: 3.5; fill: #e6f3ff; }
+    .node.done rect { stroke: #26816d; fill: #eaf7f0; }
+    .node.waiting rect { stroke: #bd790b; stroke-dasharray: 6 4; fill: #fff7df; }
+    .node.error rect { stroke: #c14439; fill: #fff0ed; }
+    .edge { stroke: #bccbd8; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+    .edge.visited { stroke: #4087bc; stroke-width: 3; }
+    #sentinel-map .edge { marker-end: url(#sentinel-arrow); }
+    .edge-label { font-size: 14px; fill: #587287; }
+    .edge-label.concern-label { font-size: 12px; }
+    .token { fill: #087cd3; stroke: white; stroke-width: 2; filter: drop-shadow(0 1px 3px #387ba9); }
+    .parallel-label { font-size: 13px; fill: #9a680e; font-weight: 650; }
+    .map-note { padding: 0 17px 15px; color: #647b8f; font-size: 12px; line-height: 1.5; }
+    .current { padding: 16px; margin-bottom: 12px; border-left: 4px solid #1672b9; }
+    .eyebrow { font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: 1.3px; color: #647b8f; }
+    #step-title { font-size: 19px; margin: 8px 0; }
+    #step-description, #expected { font-size: 13px; line-height: 1.65; }
+    progress { width: 100%; height: 8px; margin-top: 12px; accent-color: #1672b9; }
+    .sidebar .panel { margin-bottom: 12px; }
+    .inset { padding: 13px 16px; }
+    #run-status { color: #1668a8; font-weight: 700; font-size: 13px; }
+    #finding { font-size: 14px; font-weight: 650; line-height: 1.6; margin-bottom: 10px; }
+    #review { margin-top: 12px; width: 100%; font-size: 12px; }
+    #notifications { list-style: none; margin: 0; padding: 0; }
+    #notifications li { border-top: 1px solid #e3e9ee; padding: 12px 0; font-size: 12px; line-height: 1.6; }
+    #notifications li:first-child { border: 0; }
+    #notifications strong, #notifications span { display: block; }
+    .empty { color: #6a7f90; font-size: 12px; line-height: 1.6; }
+    .lower { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 15px; }
+    .log { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow: auto; }
+    .log li { border-bottom: 1px solid #e4ebf1; padding: 10px 15px; font-size: 12px; line-height: 1.55; }
+    .log time { color: #647b8f; font-variant-numeric: tabular-nums; margin-right: 8px; }
+    .log b { display: block; }
+    .log .failure { color: #b23c31; }
+    pre { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; font-size: 11px; line-height: 1.6; color: #35566d; }
+    #packet { width: 100%; }
+    footer { margin: 17px 2px; color: #637a8f; font-size: 12px; line-height: 1.7; }
+    @media (max-width: 1150px) { .workspace { grid-template-columns: 1fr; } .sidebar { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .current { grid-column: 1 / -1; } }
+    @media (max-width: 640px) { main { padding: 12px; } header { padding: 20px; } .metrics { grid-template-columns: 1fr 1fr; } .sidebar, .lower { display: block; } .lower .panel { margin-top: 12px; } #scenario { min-width: 0; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body data-run-state="ready">
+  <header>
+    <span class="badge">DESIGN SIMULATION / NO LIVE DATA OR CONTROL</span>
+    <h1>Follow the evidence. See the decisions.</h1>
+    <p>Watch synthetic records move through the proposed utility workflow. Pause, advance one step, inspect the evidence, and see when cases and notifications change.</p>
+  </header>
+  <main>
+    <div class="controls" aria-label="Simulation controls">
+      <label>Scenario
+        <select id="scenario">
+          <option value="impact">Suspicious access + plant anomaly</option>
+          <option value="security">Security concern, normal plant readings</option>
+          <option value="explained">History explains the initial anomaly</option>
+          <option value="gap">Missing evidence, no established security concern</option>
+          <option value="normal">Normal operation</option>
+          <option value="reader-fault">Historical IQ reader unavailable</option>
+          <option value="sentinel-design">Sentinel to private IQ: design simulation (not Azure verification)</option>
+        </select>
+      </label>
+      <label>Speed
+        <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select>
+      </label>
+      <button id="play" class="primary">Play simulation</button>
+      <button id="step">Next step</button>
+      <button id="reset">Reset</button>
+      <label class="fault"><input id="delivery-fault" type="checkbox">Simulate notification delivery failure</label>
+    </div>
+    <p class="hint">Moving dots are simulated packets. All decisions use visible, deterministic demonstration rules, not live AI. Initial delivery is deliberately delayed to show that investigation does not wait for email.</p>
+    <div class="metrics" aria-label="Simulation counters">
+      <div class="metric"><span>Synthetic records</span><strong id="record-count">0</strong></div>
+      <div class="metric"><span>Cases</span><strong id="case-count">0</strong></div>
+      <div class="metric"><span>IQ tool calls / limit</span><strong id="tool-count">0 / 3</strong></div>
+      <div class="metric"><span>Simulated notices delivered</span><strong id="notice-count">0</strong></div>
+    </div>
+    <div class="workspace">
+      <section class="panel">
+        <h2>Data, decision and notification flow</h2>
+        <div class="diagram">
+          <svg id="sentinel-map" viewBox="0 0 1240 1050" role="img" aria-labelledby="sentinel-title sentinel-description" hidden>
+            <title id="sentinel-title">Sentinel to private IQ intake - proposed keyless design</title>
+            <desc id="sentinel-description">Synthetic records feed a native scheduled failed-login detection and incident-created automation. A Consumption Logic App uses managed identity to start a private Container Apps dispatch job. Initial ACS notification and private storage queue delivery are independent outcomes. The private IQ worker reads authoritative native findings and joins utility evidence, saves an immutable private Blob packet and receipt and append-only Cosmos case index, then acknowledges the queue. Genuine native or human review remains outstanding. This diagram alone verifies no Azure step.</desc>
+            <defs><marker id="sentinel-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#7494ad"/></marker></defs>
+            <g fill="none">
+              <path id="s-e-ingest" class="edge" d="M290 140 H340"/>
+              <path id="s-e-detect" class="edge" d="M590 140 H640"/>
+              <path id="s-e-incident" class="edge" d="M890 140 H940"/>
+              <path id="s-e-automate" class="edge" d="M1065 220 V285"/>
+              <path id="s-e-playbook" class="edge" d="M940 365 H890"/>
+              <path id="s-e-start" class="edge" d="M640 365 H590"/>
+              <path id="s-e-mail" class="edge" d="M340 365 H165 V510"/>
+              <path id="s-e-queue" class="edge" d="M465 445 V510"/>
+              <path id="s-e-worker" class="edge" d="M590 590 H640"/>
+              <path id="s-e-join" class="edge" d="M940 590 H890"/>
+              <path id="s-e-blob" class="edge" d="M765 690 V735 H165 V790"/>
+              <path id="s-e-index" class="edge" d="M290 870 H340"/>
+              <path id="s-e-ack" class="edge" d="M590 870 H640"/>
+              <path id="s-e-review" class="edge" d="M890 870 H940"/>
+            </g>
+            <text x="52" y="480" class="parallel-label">INDEPENDENT DELIVERY OUTCOMES</text>
+            <g id="s-sources" class="node">
+              <rect x="40" y="60" width="250" height="160" rx="12"/>
+              <text x="58" y="92" class="heading">Synthetic acceptance</text>
+              <text x="58" y="122" class="description">31 plant + 5 failed logins</text>
+              <text x="58" y="149" class="description">31 collection-health rows</text>
+              <text x="58" y="176" class="description">67 records / 15 minutes</text>
+              <text x="58" y="205" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-evidence" class="node">
+              <rect x="340" y="60" width="250" height="160" rx="12"/>
+              <text x="358" y="92" class="heading">Log Analytics</text>
+              <text x="358" y="122" class="description">Exact audit + plant + health</text>
+              <text x="358" y="149" class="description">Retain IDs and timestamps</text>
+              <text x="358" y="176" class="description">Verify queryable records</text>
+              <text x="358" y="205" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-detection" class="node workflow">
+              <rect x="640" y="60" width="250" height="160" rx="12"/>
+              <text x="658" y="92" class="heading">Native Sentinel rule</text>
+              <text x="658" y="122" class="description">Scheduled HMI failed-login</text>
+              <text x="658" y="149" class="description">detection creates alert</text>
+              <text x="658" y="176" class="description">No manual fake incident</text>
+              <text x="658" y="205" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-incident" class="node workflow">
+              <rect x="940" y="60" width="250" height="160" rx="12"/>
+              <text x="958" y="92" class="heading">Native incident</text>
+              <text x="958" y="122" class="description">Analytics-generated finding</text>
+              <text x="958" y="149" class="description">Not confirmed compromise</text>
+              <text x="958" y="176" class="description">Not proof of plant impact</text>
+              <text x="958" y="205" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-automation" class="node workflow">
+              <rect x="940" y="285" width="250" height="160" rx="12"/>
+              <text x="958" y="317" class="heading">Sentinel automation</text>
+              <text x="958" y="347" class="description">Native incident-created</text>
+              <text x="958" y="374" class="description">trigger invokes playbook</text>
+              <text x="958" y="401" class="description">Native provenance required</text>
+              <text x="958" y="430" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-playbook" class="node workflow">
+              <rect x="640" y="285" width="250" height="160" rx="12"/>
+              <text x="658" y="317" class="heading">Consumption Logic App</text>
+              <text x="658" y="347" class="description">Managed-identity ARM start</text>
+              <text x="658" y="374" class="description">No shared-key host storage</text>
+              <text x="658" y="401" class="description">Tenant policy unchanged</text>
+              <text x="658" y="430" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-job" class="node workflow">
+              <rect x="340" y="285" width="250" height="160" rx="12"/>
+              <text x="358" y="317" class="heading">Private dispatch job</text>
+              <text x="358" y="347" class="description">Container Apps job</text>
+              <text x="358" y="374" class="description">ACS + queue outcomes</text>
+              <text x="358" y="401" class="description">Track failures separately</text>
+              <text x="358" y="430" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-notice" class="node notice">
+              <rect x="40" y="510" width="250" height="180" rx="12"/>
+              <text x="58" y="542" class="heading">Initial ACS notification</text>
+              <text x="58" y="572" class="description">Intake notice, not verdict</text>
+              <text x="58" y="599" class="description">Service success is not</text>
+              <text x="58" y="626" class="description">verified inbox delivery</text>
+              <text x="58" y="670" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-queue" class="node workflow">
+              <rect x="340" y="510" width="250" height="180" rx="12"/>
+              <text x="358" y="542" class="heading">Private storage queue</text>
+              <text x="358" y="572" class="description">Independent of email result</text>
+              <text x="358" y="599" class="description">Durable incident reference</text>
+              <text x="358" y="626" class="description">Existing private IQ worker</text>
+              <text x="358" y="670" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-worker" class="node">
+              <rect x="640" y="510" width="250" height="180" rx="12"/>
+              <text x="658" y="542" class="heading">Private IQ worker</text>
+              <text x="658" y="572" class="description">Read authoritative findings</text>
+              <text x="658" y="599" class="description">Join scoped utility evidence</text>
+              <text x="658" y="626" class="description">No AI execution at intake</text>
+              <text x="658" y="670" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-context" class="node">
+              <rect x="940" y="510" width="250" height="180" rx="12"/>
+              <text x="958" y="542" class="heading">Authoritative context</text>
+              <text x="958" y="572" class="description">Native incident/alerts/entities</text>
+              <text x="958" y="599" class="description">Plant + HMI audit + health</text>
+              <text x="958" y="626" class="description">Published/versioned context</text>
+              <text x="958" y="670" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-blob" class="node">
+              <rect x="40" y="790" width="250" height="180" rx="12"/>
+              <text x="58" y="822" class="heading">Immutable private Blob</text>
+              <text x="58" y="852" class="description">Evidence packet + receipt</text>
+              <text x="58" y="879" class="description">Retain provenance + gaps</text>
+              <text x="58" y="906" class="description">Not an AI assessment</text>
+              <text x="58" y="950" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-index" class="node workflow">
+              <rect x="340" y="790" width="250" height="180" rx="12"/>
+              <text x="358" y="822" class="heading">Cosmos case index</text>
+              <text x="358" y="852" class="description">Append-only intake entry</text>
+              <text x="358" y="879" class="description">References saved packet</text>
+              <text x="358" y="906" class="description">Not incident resolution</text>
+              <text x="358" y="950" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-ack" class="node workflow">
+              <rect x="640" y="790" width="250" height="180" rx="12"/>
+              <text x="658" y="822" class="heading">Acknowledge queue</text>
+              <text x="658" y="852" class="description">Only after durable writes</text>
+              <text x="658" y="879" class="description">Packet + receipt + index</text>
+              <text x="658" y="906" class="description">Not human approval</text>
+              <text x="658" y="950" class="tag" data-node-status>Design only / not verified</text>
+            </g>
+            <g id="s-human" class="node terminal">
+              <rect x="940" y="790" width="250" height="180" rx="12"/>
+              <text x="958" y="822" class="heading">Await genuine review</text>
+              <text x="958" y="852" class="description">Native / human review</text>
+              <text x="958" y="879" class="description">No proven cyber causation</text>
+              <text x="958" y="906" class="description">No equipment action</text>
+              <text x="958" y="950" class="tag" data-node-status>Review not performed</text>
+            </g>
+            <g id="sentinel-tokens" aria-hidden="true"></g>
+          </svg>
+          <svg id="map" viewBox="0 0 1240 960" role="img" aria-labelledby="map-title map-description">
+            <title id="map-title">Animated utility evidence workflow simulation</title>
+            <desc id="map-description">Evidence enters Azure stores and IQ context preparation, then Monitoring and application validation. A concern creates a case and starts historical assessment and notification queueing together. Historical Assessment reads scoped IQ context. The application saves results and eligible advisory outputs for human review. No-concern and insufficient-evidence outcomes take separate branches.</desc>
+            <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#7494ad"/></marker></defs>
+            <path id="e-ingest" class="edge" d="M290 155 H340"/>
+            <path id="e-context" class="edge" d="M590 155 H640"/>
+            <path id="e-monitor" class="edge" d="M890 155 H940"/>
+            <path id="e-validate" class="edge" d="M1065 230 V290"/>
+            <path id="e-decide" class="edge" d="M1065 405 V455"/>
+            <path id="e-case" class="edge" d="M940 512 H890"/>
+            <path id="e-historical" class="edge" d="M640 512 H590"/>
+            <path id="e-initial" class="edge" d="M765 570 V650"/>
+            <path id="e-request" class="edge" d="M340 510 H290"/>
+            <path id="e-response" class="edge" d="M290 590 H340"/>
+            <path id="e-read" class="edge" d="M165 455 V270 H465 V230"/>
+            <path id="e-finding" class="edge" d="M465 610 V650"/>
+            <path id="e-save" class="edge" d="M465 760 V820"/>
+            <path id="e-advice" class="edge" d="M340 875 H290"/>
+            <path id="e-advice-return" class="edge" d="M165 820 V790 H465 V820"/>
+            <path id="e-review" class="edge" d="M590 875 H640"/>
+            <path id="e-update" class="edge" d="M590 850 H615 V730 H640"/>
+            <path id="e-normal" class="edge" d="M1065 570 V650"/>
+            <path id="e-gap" class="edge" d="M1190 512 H1215 V875 H1190"/>
+            <text x="894" y="497" class="edge-label concern-label">Concern</text>
+            <text x="1078" y="613" class="edge-label">No concern</text>
+            <text x="1092" y="799" class="edge-label">Insufficient</text>
+            <text x="644" y="623" class="parallel-label">PARALLEL HANDOFF + QUEUE</text>
+            <text x="48" y="645" class="edge-label">Read-only; utility / asset / time scope</text>
+            <g id="sources" class="node">
+              <rect x="40" y="80" width="250" height="150" rx="12"/>
+              <text x="58" y="112" class="heading">1. Utility evidence</text>
+              <text x="58" y="143" class="description">Plant + HMI audit</text>
+              <text x="58" y="170" class="description">Windows + firewall/VPN</text>
+              <text x="58" y="197" class="description">Defender-style fixture</text>
+              <text x="58" y="217" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="evidence" class="node">
+              <rect x="340" y="80" width="250" height="150" rx="12"/>
+              <text x="358" y="112" class="heading">2. Azure evidence</text>
+              <text x="358" y="143" class="description">Log Analytics / supported</text>
+              <text x="358" y="170" class="description">security-source records</text>
+              <text x="358" y="197" class="description">Time + identity + citations</text>
+              <text x="358" y="217" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="iq" class="node">
+              <rect x="640" y="80" width="250" height="150" rx="12"/>
+              <text x="658" y="112" class="heading">3. IQ context</text>
+              <text x="658" y="143" class="description">Approved knowledge</text>
+              <text x="658" y="170" class="description">Selected evidence window</text>
+              <text x="658" y="197" class="description">Freshness + coverage gaps</text>
+              <text x="658" y="217" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="monitoring" class="node agent">
+              <rect x="940" y="80" width="250" height="150" rx="12"/>
+              <text x="958" y="112" class="heading">4. Monitoring Agent</text>
+              <text x="958" y="143" class="description">Flag a potential concern</text>
+              <text x="958" y="170" class="description">Cite the supplied evidence</text>
+              <text x="958" y="197" class="description">Return a bounded result</text>
+              <text x="958" y="217" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="validation" class="node workflow">
+              <rect x="940" y="290" width="250" height="115" rx="12"/>
+              <text x="958" y="323" class="heading">5. Application checks</text>
+              <text x="958" y="355" class="description">Scope, schema and citations</text>
+              <text x="958" y="388" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="decision" class="node workflow">
+              <rect x="940" y="455" width="250" height="115" rx="12"/>
+              <text x="958" y="488" class="heading">6. Decision gate</text>
+              <text x="958" y="520" class="description">Validated outcome + policy</text>
+              <text x="958" y="553" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="case" class="node workflow">
+              <rect x="640" y="455" width="250" height="115" rx="12"/>
+              <text x="658" y="488" class="heading">7. Case + workflow</text>
+              <text x="658" y="520" class="description">Persist concern + references</text>
+              <text x="658" y="553" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="historical" class="node agent">
+              <rect x="340" y="455" width="250" height="155" rx="12"/>
+              <text x="358" y="488" class="heading">8. Historical Plant</text>
+              <text x="358" y="514" class="heading">Assessment Agent</text>
+              <text x="358" y="544" class="description">Request scoped IQ context</text>
+              <text x="358" y="573" class="description">Test / challenge the finding</text>
+              <text x="358" y="597" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="reader" class="node">
+              <rect x="40" y="455" width="250" height="155" rx="12"/>
+              <text x="58" y="488" class="heading">Controlled IQ reader</text>
+              <text x="58" y="520" class="description">Before / during / after data</text>
+              <text x="58" y="548" class="description">Approved plant information</text>
+              <text x="58" y="576" class="description">Application executes reads</text>
+              <text x="58" y="597" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="notice" class="node notice">
+              <rect x="640" y="650" width="250" height="110" rx="12"/>
+              <text x="658" y="683" class="heading">Notification outbox</text>
+              <text x="658" y="714" class="description">Initial notice / later update</text>
+              <text x="658" y="746" class="tag" data-node-status>No messages queued</text>
+            </g>
+            <g id="finding-node" class="node agent">
+              <rect x="340" y="650" width="250" height="110" rx="12"/>
+              <text x="358" y="683" class="heading">9. Historical finding</text>
+              <text x="358" y="714" class="description">Support / narrow / challenge</text>
+              <text x="358" y="746" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="saved" class="node workflow">
+              <rect x="340" y="820" width="250" height="110" rx="12"/>
+              <text x="358" y="853" class="heading">10. Validated update</text>
+              <text x="358" y="884" class="description">Findings, gaps, audit trail</text>
+              <text x="358" y="916" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="advisory" class="node agent">
+              <rect x="40" y="820" width="250" height="110" rx="12"/>
+              <text x="58" y="852" class="heading">Eligible advisory stages</text>
+              <text x="58" y="879" class="description">Coach / Coordinator /</text>
+              <text x="58" y="902" class="description">Exposure Assessor</text>
+              <text x="58" y="922" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="human" class="node workflow">
+              <rect x="640" y="820" width="250" height="110" rx="12"/>
+              <text x="658" y="853" class="heading">11. Human review</text>
+              <text x="658" y="884" class="description">Decide authorized follow-up</text>
+              <text x="658" y="916" class="tag" data-node-status>Not started</text>
+            </g>
+            <g id="normal" class="node terminal">
+              <rect x="940" y="650" width="250" height="110" rx="12"/>
+              <text x="958" y="683" class="heading">Record no concern</text>
+              <text x="958" y="714" class="description">No incident notification</text>
+              <text x="958" y="746" class="tag" data-node-status>Not selected</text>
+            </g>
+            <g id="gap" class="node terminal">
+              <rect x="940" y="820" width="250" height="110" rx="12"/>
+              <text x="958" y="853" class="heading">Record evidence gap</text>
+              <text x="958" y="884" class="description">Coverage notice by policy</text>
+              <text x="958" y="916" class="tag" data-node-status>Not selected</text>
+            </g>
+            <g id="tokens" aria-hidden="true"></g>
+          </svg>
+        </div>
+        <p class="map-note">Purple: advisory reasoning. Blue: evidence and IQ. Green: application workflow and human review. Amber: delivery. Application code executes reads, saves records and delivers messages; no agent controls equipment.</p>
+      </section>
+      <aside class="sidebar">
+        <section class="current" aria-live="polite">
+          <div class="eyebrow">Current stage <span id="clock">00:00</span></div>
+          <h2 id="step-title">Ready to follow the evidence</h2>
+          <div id="step-description">Select a scenario and play, or advance one step at a time.</div>
+          <progress id="progress" value="0" max="1" aria-label="Simulation progress"></progress>
+          <div id="run-status">Ready</div>
+        </section>
+        <section class="panel">
+          <h2>Scenario goal and result</h2>
+          <div class="inset">
+            <div class="eyebrow">Expected behavior</div>
+            <p id="expected"></p>
+            <div class="eyebrow">Observed simulation result</div>
+            <p id="finding" data-outcome="pending">Not assessed</p>
+            <button id="review" disabled>Record simulated human acknowledgment</button>
+            <p class="empty">Acknowledgment is not incident resolution or proof that a procedure was performed.</p>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Notification delivery - simulated only</h2>
+          <div class="inset"><ul id="notifications"></ul><div id="no-notifications" class="empty">Nothing queued. A case notification requires a validated concern.</div></div>
+        </section>
+      </aside>
+    </div>
+    <div class="lower">
+      <section class="panel"><h2>Execution timeline</h2><ol id="timeline" class="log" aria-label="Simulation execution events"></ol></section>
+      <section class="panel">
+        <h2>Inspect the synthetic inputs and outputs</h2>
+        <div class="inset">
+          <label>Packet<select id="packet"><option value="records">Source records</option><option value="knowledge">Approved-knowledge fixture</option><option value="assessment">Assessment and case state</option><option value="tool">Scoped IQ tool request</option></select></label>
+          <pre id="inspector"></pre>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <strong>Design simulation / not live Azure verification.</strong>
+      This self-contained page makes no network requests, invokes no agents, writes nothing to Azure, sends no email and controls no equipment.
+      Defender-style records are local fixtures, not Microsoft-native detections.
+      The future Log Analytics synthetic-data generator and end-to-end testing are separate.
+      State exists only in this page; Reset or reload clears the run. Simulated time is accelerated, not actual evidence latency.
+    </footer>
+  </main>
+  <script>
+    "use strict";
+    (() => {
+      const $ = id => document.getElementById(id);
+      const SVG = "http://www.w3.org/2000/svg";
+      const scenarios = {
+        impact: { security: true, anomaly: true, coverage: true, expected: "Flag a potential incident; notify and investigate in parallel. Historical evidence supports an operational anomaly, but does not prove a cyberattack caused it." },
+        security: { security: true, anomaly: false, coverage: true, expected: "Keep the security concern open even though the available plant history shows no impact. Normal plant readings do not clear suspicious access." },
+        explained: { security: false, anomaly: true, coverage: true, approvedChange: true, expected: "Flag an unexplained anomaly first. Historical retrieval finds the matching approved change; challenge the original cyber interpretation and send a qualified update for human review." },
+        gap: { security: false, anomaly: false, coverage: false, expected: "Return insufficient evidence, not a healthy result. Record the missing feed and issue a coverage warning under this demonstration policy, without creating an incident case." },
+        normal: { security: false, anomaly: false, coverage: true, expected: "Record no concern in the supplied, sufficiently covered window. Do not create an incident case or send an incident notification." },
+        "reader-fault": { security: true, anomaly: true, coverage: true, readerFault: true, expected: "Keep the initial concern and continue independent notification delivery. Record the failed IQ read, skip unsupported historical/advisory findings, and request human attention." },
+        "sentinel-design": { sentinel: true, expected: "Design simulation / not live Azure verification of the keyless Consumption/job flow. Native detection must create the incident; ACS notification and private queue delivery are independent. Save native findings and utility IQ evidence before acknowledging the queue. Await genuine review; no AI, confirmed compromise, proven cyber-to-plant causation, human approval or equipment action is implied." }
+      };
+      const operationalMapNote = document.querySelector(".map-note").textContent;
+      let state, plan, timer = null, frame = null, lastFrame = null, particles = [], motionPaused = false, sequence = 0;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+      function record(id, source, values) {
+        return { recordId: id, utilityId: "utility-demo-001", runId: state.runId, synthetic: true,
+          observedAt: new Date(state.baseTime + state.records.length * 1000).toISOString(), source, ...values };
+      }
+      function loadRecords() {
+        const f = state.fixture;
+        const add = (id, source, values) => state.records.push(record(id, source, values));
+        if (f.sentinel) {
+          for (let i = 0; i < 31; i++) {
+            const observedAt = new Date(state.baseTime + i * 30000).toISOString();
+            add(`SIM-PLANT-${i}`, "plant", { assetId: "TANK-01", observedAt, tankLevelPct: 62 });
+            add(`SIM-HEALTH-${i}`, "collection-health", { assetId: "HMI-01", observedAt, freshness: "fresh" });
+          }
+          for (let i = 0; i < 5; i++) add(`SIM-AUDIT-${i}`, "hmi-audit", {
+            assetId: "HMI-01", action: "failed-login",
+            observedAt: new Date(state.baseTime + 600000 + i * 5000).toISOString()
+          });
+          state.packetState = "67 local synthetic fixtures / no Azure upload";
+          return;
+        }
+        add("SIM-FW-001", "firewall-vpn", { assetId: "HMI-01", allowed: true, remoteSource: f.security ? "192.0.2.44" : "192.0.2.10", approvedSource: !f.security });
+        add("SIM-WIN-001", "windows", { assetId: "OPS-01", eventId: f.security ? 4625 : 4624, failedLoginCount: f.security ? 5 : 0 });
+        add("SIM-HMI-001", "hmi-audit", { assetId: "HMI-01", action: f.anomaly ? "setpoint-change" : "view", relatedAssetId: "TANK-01", changeReference: f.approvedChange ? "SIM-CHANGE-007" : null });
+        if (f.coverage) add("SIM-PLANT-001", "plant", { assetId: "TANK-01", tankLevelPct: f.anomaly ? 97 : 62, pumpRunning: true, fresh: true });
+        if (f.security) add("SIM-SEC-001", "synthetic-defender-style", { assetId: "OPS-01", finding: "Representative suspicious endpoint activity", nativeDetection: false });
+        state.packetState = "Synthetic records generated; not yet ingested";
+      }
+      function monitor() {
+        const failures = state.records.find(r => r.source === "windows").failedLoginCount;
+        const plant = state.records.find(r => r.source === "plant");
+        const securityConcern = failures >= 5;
+        const anomaly = !!plant && plant.tankLevelPct > state.knowledge.operatingLimits.tankLevelPct.max;
+        const outcome = securityConcern || anomaly ? "potential-concern" : !plant ? "insufficient-evidence" : "no-concern";
+        const citations = state.records.filter(r => securityConcern ? ["windows", "firewall-vpn", "synthetic-defender-style"].includes(r.source) : r.source === "plant").map(r => r.recordId);
+        state.monitoring = { outcome, securityConcern, anomaly, citations };
+      }
+      function validateMonitoring() {
+        const knownIds = new Set(state.records.map(r => r.recordId));
+        if (!state.monitoring || !["potential-concern", "insufficient-evidence", "no-concern"].includes(state.monitoring.outcome)
+          || state.monitoring.citations.some(id => !knownIds.has(id))) {
+          throw new Error("Simulation produced an invalid Monitoring result; processing stopped.");
+        }
+        state.validated = true;
+      }
+      function toolRequest(purpose) {
+        if (state.toolCalls >= 3) throw new Error("Demonstration IQ tool-call limit exceeded.");
+        state.toolCalls++;
+        state.toolRequest = { synthetic: true, executionOwner: "Application workflow", requestedBy: "Historical Plant Assessment",
+          utilityId: "utility-demo-001", assetIds: ["HMI-01", "OPS-01", "TANK-01"], window: "Bounded before/during/after event window",
+          readOnly: true, purpose, maxCalls: 3, callNumber: state.toolCalls };
+      }
+      function assessHistory() {
+        if (state.fixture.readerFault || !state.toolResponse) throw new Error("Historical evidence is unavailable; no assessment may be fabricated.");
+        if (state.fixture.approvedChange && !state.changeContext) throw new Error("Approved-change context has not been retrieved.");
+        state.historical = {
+          outcome: state.changeContext ? "explained-change" : state.monitoring.anomaly ? "observed-anomaly" : "no-impact-observed",
+          supportsCyberCause: false,
+          citations: state.records.filter(r => ["plant", "hmi-audit"].includes(r.source)).map(r => r.recordId),
+          summary: state.changeContext
+            ? "Matching approved change explains the plant deviation. Initial cyber interpretation is challenged; human review is still required."
+            : state.monitoring.anomaly
+              ? "Available plant history supports an operational anomaly near the access concern. Timing alone does not establish cyber causation."
+              : "No operational impact observed in the available plant history. The security concern remains open."
+        };
+        state.finding = state.historical.summary;
+        state.outcome = state.historical.outcome;
+      }
+      function log(title, detail, failure = false) {
+        state.events.push({ tick: state.tick, title, detail, failure });
+        const li = document.createElement("li"), time = document.createElement("time"), strong = document.createElement("b"), text = document.createElement("span");
+        time.textContent = clock(state.tick);
+        strong.append(time, document.createTextNode(title));
+        text.textContent = detail;
+        if (failure) li.className = "failure";
+        li.append(strong, text); $("timeline").prepend(li);
+      }
+      function mark(id, status, label) {
+        const node = $(id);
+        node.classList.remove("active", "done", "waiting", "error");
+        node.classList.add(status);
+        node.querySelector("[data-node-status]").textContent = label;
+      }
+      function motionTick(now) {
+        frame = null;
+        if (motionPaused) { lastFrame = null; return; }
+        const elapsed = lastFrame === null ? 0 : Math.min(now - lastFrame, 100);
+        lastFrame = now;
+        particles = particles.filter(p => {
+          p.elapsed += elapsed;
+          const ratio = Math.min(p.elapsed / p.duration, 1), point = p.path.getPointAtLength(p.length * ratio);
+          p.dot.setAttribute("cx", point.x); p.dot.setAttribute("cy", point.y);
+          if (ratio === 1) { p.dot.remove(); return false; }
+          return true;
+        });
+        if (particles.length) frame = requestAnimationFrame(motionTick); else lastFrame = null;
+      }
+      function resumeMotion() {
+        motionPaused = false;
+        if (particles.length && frame === null) frame = requestAnimationFrame(motionTick);
+      }
+      function trace(id) {
+        const path = $(id);
+        path.classList.add("visited");
+        if (reducedMotion.matches) return;
+        const dot = document.createElementNS(SVG, "circle");
+        dot.classList.add("token"); dot.setAttribute("r", "6");
+        const start = path.getPointAtLength(0); dot.setAttribute("cx", start.x); dot.setAttribute("cy", start.y);
+        $(state.fixture.sentinel ? "sentinel-tokens" : "tokens").append(dot);
+        particles.push({ dot, path, length: path.getTotalLength(), elapsed: 0, duration: 850 / Number($("speed").value) });
+        resumeMotion();
+      }
+      function queueNotice(kind, text, delay) {
+        state.notices.push({ kind, text, queuedAt: state.tick, dueAt: state.tick + delay, status: "queued" });
+        mark(state.fixture.sentinel ? "s-notice" : "notice", "waiting", "Queued - delivery is independent");
+        log("Notification queued", `${kind}: ${text}`);
+      }
+      function deliverDue() {
+        for (const notice of state.notices) {
+          if (notice.status !== "queued" || notice.dueAt > state.tick) continue;
+          notice.status = state.deliveryFault ? "failed-retry-pending" : "delivered-simulated";
+          notice.attemptedAt = state.tick;
+          log(state.deliveryFault ? "Simulated delivery failed" : "Simulated notification delivered",
+            state.deliveryFault ? `${notice.kind}: retry remains pending; investigation continues independently.` : `${notice.kind}: local display only; no email was sent.`, state.deliveryFault);
+        }
+        const node = state.fixture.sentinel ? "s-notice" : "notice";
+        if (state.notices.some(n => n.status === "failed-retry-pending")) mark(node, "error", "Simulated failure / retry pending");
+        else if (state.notices.some(n => n.status === "queued")) mark(node, "waiting", "Delivery queued");
+        else if (state.notices.length) mark(node, "done", "Delivered in simulation only");
+      }
+      function step(id, node, title, description, enter) { return { id, node, title, description, enter }; }
+      function sentinelPlan() {
+        const stage = (id, title, description, edge, enter = () => {}) =>
+          step(`sentinel-${id}`, `s-${id}`, title, description, () => { if (edge) trace(`s-e-${edge}`); enter(); });
+        return [
+          stage("sources", "Prepare 67 synthetic acceptance records", "31 plant/process snapshots, five failed-login audit records and 31 collection-health records span 15 minutes. This browser generates local fixtures only.", null, loadRecords),
+          stage("evidence", "Illustrate exact-record ingestion", "Real acceptance must verify exact records in Log Analytics and wait for future observations to become due; this animation uploads nothing.", "ingest"),
+          stage("detection", "Native scheduled HMI failed-login detection", "The target is a genuine scheduled Sentinel analytics alert, not Monitoring Agent output or a manual fake incident.", "detect"),
+          stage("incident", "Analytics creates a native incident", "A native incident is an intake finding, not confirmed compromise or proven plant impact. This local ID is illustrative only.", "incident", () => {
+            state.caseId = `${state.runId}-NATIVE-INCIDENT-ILLUSTRATION`;
+            state.caseStatus = "Simulated intake / not a genuine Sentinel incident";
+          }),
+          stage("automation", "Incident-created automation invokes the playbook", "Real acceptance must retain native incident-created automation provenance. No trigger executes in this page.", "automate"),
+          stage("playbook", "Consumption Logic App starts the private job", "Design simulation / not live Azure verification. Managed identity calls ARM to start the private Container Apps dispatch job. The former Standard runtime was removed after shared-key host storage was denied. Tenant security policy stays unchanged.", "playbook"),
+          stage("job", "Dispatch two independent delivery outcomes", "The private dispatch job attempts initial ACS notification and private storage queue delivery independently; email failure must not block worker intake.", "start", () => {
+            trace("s-e-mail"); trace("s-e-queue");
+            queueNotice("Initial Sentinel intake notice (simulated)", "Native intake would await review; no security verdict or inbox receipt is implied.", 3);
+            mark("s-queue", "waiting", "Queued in simulation only");
+          }),
+          stage("queue", "Private queue hands off the incident reference", "A durable incident reference reaches the existing private Azure IQ worker independently of the notification outcome.", null),
+          stage("worker", "Private worker reads authoritative native findings", "The worker reads the actual Sentinel incident, alerts and entities. It does not trust a browser fixture or dispatch payload as an authoritative security conclusion.", "worker"),
+          stage("context", "Join plant, audit, health and utility context", "Join plant/process evidence, HMI action audit, collection-health data and published/versioned utility context. Retain provenance and coverage gaps; do not infer cyber causation.", "join"),
+          stage("blob", "Persist an immutable private evidence packet and receipt", "Private Blob persistence records intake evidence, not an AI assessment. This illustration does not write a real packet or receipt.", "blob"),
+          stage("index", "Append the Cosmos case index", "Append an intake index referencing the saved packet and receipt. No model execution, human approval or incident resolution follows.", "index"),
+          stage("ack", "Acknowledge only after durable persistence", "The worker acknowledges the private queue only after the immutable Blob packet/receipt and append-only Cosmos case index are saved.", "ack"),
+          stage("human", "Await genuine native or human review", "Intake does not prove compromise, cyber-to-plant causation or approval, and cannot control equipment. This page cannot record genuine review.", "review", () => {
+            state.finding = "Design simulation complete / not live Azure verification. Genuine review outstanding. No AI execution, confirmed compromise, proven causation, human approval or equipment action.";
+            state.outcome = "simulated-intake-only";
+            state.caseStatus = "Illustrative intake / genuine review outstanding";
+          })
+        ];
+      }
+      function buildPlan(f) {
+        if (f.sentinel) return sentinelPlan();
+        const stages = [
+          step("sources", "sources", "Generate a synthetic evidence window", "Plant, HMI, Windows, firewall/VPN and representative endpoint records share an asset scope, event time and simulation run ID.", () => loadRecords()),
+          step("ingest", "evidence", "Evidence arrives in the Azure layer", "In this illustration, normalized records retain their source IDs and observation times. This does not call an ingestion API or create native security records.", () => { trace("e-ingest"); state.packetState = "Available to simulated scoped readers"; }),
+          step("context", "iq", "Join evidence with approved utility knowledge", "IQ checks the utility, assets, operating limits, procedure pins and coverage. Missing plant records remain an explicit gap.", () => { trace("e-context"); }),
+          step("monitor", "monitoring", "Monitoring checks the supplied window", "Demonstration rule: at least five failed Windows logins OR a tank level above the approved limit flags a concern. Otherwise missing plant coverage is insufficient; covered normal data yields no concern.", () => { trace("e-monitor"); monitor(); }),
+          step("validate", "validation", "Application validates Monitoring's result", "The application checks the outcome and verifies that cited IDs exist in the supplied packet before admitting the result.", () => { trace("e-validate"); validateMonitoring(); }),
+          step("decision", "decision", "Apply the validated outcome", "A concern, no concern and insufficient evidence lead to different processing. Missing information must never be shown as a healthy result.", () => { trace("e-decide"); log("Decision", state.monitoring.outcome); })
+        ];
+        if (!f.security && !f.anomaly && f.coverage) {
+          stages.push(step("no-concern", "normal", "Record no concern; do not open a case", "The supplied, covered window shows no concern under these demonstration rules. This is not a claim that the utility is secure.", () => {
+            trace("e-normal"); state.finding = "No concern identified in this supplied window; no incident case or notification created."; state.outcome = "no-concern";
+          }));
+        } else if (!f.security && !f.anomaly && !f.coverage) {
+          stages.push(step("coverage-gap", "gap", "Record insufficient evidence", "The plant feed is missing. This example policy sends a coverage warning, not a potential-incident alert, and creates no incident case.", () => {
+            trace("e-gap"); state.finding = "Insufficient evidence: plant records are missing. No healthy-state conclusion."; state.outcome = "insufficient-evidence";
+            queueNotice("Coverage warning", "Plant evidence missing; assessment incomplete.", 1);
+          }));
+          stages.push(step("coverage-recorded", "gap", "Coverage warning remains separate from an incident", "The missing feed and delivery outcome stay visible. A future complete evidence window would require a new monitoring cycle.", () => {}));
+        } else {
+          stages.push(step("case", "case", "Persist the validated concern", "Create one simulated case with source references and processing state before queueing work. Re-delivery does not create another case.", () => {
+            if (!state.validated) throw new Error("An unvalidated result cannot create a case.");
+            trace("e-case"); state.caseId = `${state.runId}-CASE-01`; state.caseStatus = "Open / assessment pending";
+          }));
+          stages.push(step("parallel", "historical", "Dispatch investigation AND queue the initial notice", "These actions share one logical tick. Historical Assessment proceeds while initial notification delivery remains queued.", () => {
+            trace("e-historical"); trace("e-initial"); mark("case", "done", "Concern saved / work dispatched");
+            queueNotice("Initial potential-incident notice", "Potential incident - assessment pending.", 4);
+            log("Historical handoff dispatched", "Started at the same tick as initial notification queueing; no delivery wait.");
+          }));
+          stages.push(step("request", "reader", "Historical Assessment requests additional context", "The agent asks; the application performs a bounded read for the admitted utility, affected assets and event-time window. Tool calls are capped at three.", () => {
+            trace("e-request"); trace("e-read"); toolRequest("Plant history, HMI actions and related security evidence");
+          }));
+          if (f.readerFault) {
+            stages.push(step("reader-error", "reader", "IQ reader is unavailable", "The failure is explicit. No history, model response or successful assessment is invented. The initial concern and case are retained.", () => {
+              mark("reader", "error", "Unavailable - no fabricated result");
+              state.outcome = "reader-unavailable"; state.finding = "Historical assessment incomplete: scoped IQ read failed. Initial security concern remains open.";
+              state.caseStatus = "Open / evidence read failed"; state.failedRead = true;
+              log("Historical read failed", "Demonstration fault; unsupported historical and advisory stages are skipped.", true);
+            }));
+            stages.push(step("save-failure", "saved", "Persist the processing failure and coverage gap", "Case history records the failed stage separately from security findings. Notification delivery can still complete independently.", () => {
+              mark("historical", "error", "Blocked by missing context"); trace("e-save");
+            }));
+          } else {
+            stages.push(step("response", "historical", "Return the scoped historical evidence", "The simulated before/during/after window is now available. Retrieval preserves citations and cannot issue equipment commands.", () => {
+              trace("e-response"); state.toolResponse = true; mark("reader", "done", "Scoped records returned");
+            }));
+            if (f.approvedChange) {
+              stages.push(step("change-request", "reader", "Request the matching approved-change context", "Historical Assessment asks one more bounded question rather than treating the initial anomaly as proof of malicious activity.", () => {
+                trace("e-request"); toolRequest("Approved change SIM-CHANGE-007 and its matching asset/time scope");
+              }));
+              stages.push(step("change-context", "historical", "Approved change explains the deviation", "The returned fixture matches the HMI action, asset and time. It can challenge the initial interpretation, not silently rewrite governed plant facts.", () => {
+                trace("e-response"); state.changeContext = true; mark("reader", "done", "Approved-change reference returned");
+              }));
+            }
+            stages.push(step("finding", "finding-node", "Historical Assessment tests the initial concern", "Distinguish an observed operational anomaly, no observed plant impact, and an explained change. None of these alone establishes cyber causation.", () => {
+              trace("e-finding"); assessHistory();
+            }));
+            stages.push(step("save", "saved", "Validate and save the historical finding", "The application persists the supported finding, original references and remaining gaps. Agents do not write directly to the case database.", () => {
+              trace("e-save"); state.caseStatus = "Open / historical finding recorded";
+            }));
+            stages.push(step("advisory", "advisory", "Run eligible advisory stages", "Simulated Coach selects an exact approved procedure; Coordinator prepares a cited brief; Exposure describes checked coverage. These are illustrative outputs, not live agent calls.", () => {
+              trace("e-advice");
+              state.advisory = { synthetic: true, coach: "Reference SIM-PROC-001 / version 1.0; complete guidance remains authoritative",
+                coordinator: "Prepare a cited brief; do not invent human ownership or acknowledgment", exposure: "Explain the supplied historical coverage; no vulnerability scan" };
+            }));
+            stages.push(step("advisory-saved", "saved", "Record advice without changing approved knowledge", "The application stores advisory outputs as runtime case records. Findings do not automatically become published plant facts.", () => {
+              trace("e-advice-return"); state.caseStatus = "Open / awaiting human review";
+            }));
+          }
+          stages.push(step("update", "notice", "Queue a qualified case update", "The update distinguishes supported findings, unproven causation and processing gaps. A failed initial delivery does not block this stage.", () => {
+            trace("e-update"); queueNotice("Case assessment update", state.finding, 1);
+          }));
+          stages.push(step("human-review", "human", "Human review is required", "Inspect the evidence and procedure references, then record a simulated acknowledgment. No equipment command, automatic containment or incident resolution occurs.", () => {
+            trace("e-review"); state.caseStatus = state.failedRead ? "Open / human attention required" : "Open / awaiting human review";
+          }));
+        }
+        return stages;
+      }
+      function clock(tick) { return `00:${String(tick).padStart(2, "0")}`; }
+      function inspect() {
+        const packets = {
+          records: { synthetic: true, state: state.packetState, records: state.records },
+          knowledge: state.knowledge,
+          assessment: { synthetic: true, runId: state.runId, monitoring: state.monitoring, historical: state.historical,
+            caseId: state.caseId, caseStatus: state.caseStatus, humanAcknowledged: state.reviewed, outcome: state.outcome, advisory: state.advisory },
+          tool: state.toolRequest || { status: "No IQ tool request in this run yet" }
+        };
+        $("inspector").textContent = JSON.stringify(packets[$("packet").value], null, 2);
+      }
+      function render() {
+        $("record-count").textContent = state.records.length;
+        $("case-count").textContent = state.caseId ? "1" : "0";
+        $("tool-count").textContent = `${state.toolCalls} / 3`;
+        $("notice-count").textContent = state.notices.filter(n => n.status === "delivered-simulated").length;
+        $("finding").textContent = state.finding;
+        $("finding").dataset.outcome = state.outcome;
+        $("clock").textContent = clock(state.tick);
+        $("progress").value = state.index; $("progress").max = plan.length;
+        $("notifications").replaceChildren();
+        $("no-notifications").hidden = state.notices.length > 0;
+        for (const notice of state.notices) {
+          const li = document.createElement("li"), title = document.createElement("strong"), text = document.createElement("span"), status = document.createElement("span");
+          title.textContent = notice.kind; text.textContent = notice.text;
+          status.textContent = notice.status === "queued" ? "Queued (simulated)" : notice.status === "failed-retry-pending" ? "Delivery failed - retry pending (simulated)" : "Delivered to this display only (simulated)";
+          li.dataset.status = notice.status; li.append(title, text, status); $("notifications").append(li);
+        }
+        const ended = state.index >= plan.length;
+        $("review").disabled = !!state.fixture.sentinel || !ended || !state.caseId || state.reviewed;
+        $("review").hidden = !!state.fixture.sentinel;
+        $("step").disabled = ended || state.playing || !!state.error;
+        $("play").disabled = !!state.error;
+        $("play").textContent = ended ? "Run again" : state.playing ? "Pause" : state.index ? "Resume" : "Play simulation";
+        $("delivery-fault").disabled = state.index > 0;
+        const status = state.error ? "Stopped: simulation error" : ended ? state.caseId && !state.reviewed ? "Awaiting simulated human review" : "Simulation complete" : state.playing ? "Playing" : state.index ? "Paused / single-step" : "Ready";
+        $("run-status").textContent = status;
+        document.body.dataset.runState = state.error ? "error" : ended ? state.caseId && !state.reviewed ? "awaiting-review" : "complete" : state.playing ? "playing" : state.index ? "paused" : "ready";
+        inspect();
+      }
+      function advance() {
+        if (state.error || state.index >= plan.length) return;
+        const current = plan[state.index];
+        state.tick++;
+        if (state.activeNode && !$(state.activeNode).classList.contains("error")) mark(state.activeNode, "done",
+          state.fixture.sentinel ? "Simulated / not Azure verified" : "Stage recorded");
+        state.activeNode = current.node;
+        mark(current.node, "active", "Processing");
+        try {
+          current.enter();
+          log(current.title, current.description);
+          state.index++;
+          document.body.dataset.phase = current.id;
+          $("step-title").textContent = current.title;
+          $("step-description").textContent = current.description;
+          deliverDue();
+          if (state.index === plan.length) {
+            state.playing = false;
+            mark(current.node, state.caseId ? "waiting" : "done", state.caseId ? "Waiting for a person" : "Recorded");
+          }
+        } catch (error) {
+          state.error = true; state.playing = false;
+          mark(current.node, "error", "Processing stopped");
+          $("step-title").textContent = "Simulation stopped";
+          $("step-description").textContent = error.message;
+          log("Simulation error", error.message, true);
+        }
+        render();
+      }
+      function schedule() {
+        clearTimeout(timer);
+        timer = null;
+        if (!state.playing) return;
+        timer = setTimeout(() => { advance(); schedule(); }, 1300 / Number($("speed").value));
+      }
+      function reset() {
+        clearTimeout(timer); timer = null;
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null; lastFrame = null; particles = []; motionPaused = false; $("tokens").replaceChildren(); $("sentinel-tokens").replaceChildren();
+        document.querySelectorAll(".node").forEach(node => {
+          node.classList.remove("active", "done", "waiting", "error");
+          node.querySelector("[data-node-status]").textContent = node.id.startsWith("s-") ? "Design only / not verified" : "Not started";
+        });
+        document.querySelectorAll(".edge").forEach(edge => edge.classList.remove("visited"));
+        $("timeline").replaceChildren();
+        const selected = $("scenario").value;
+        const fixture = scenarios[selected === "sentinel" ? "sentinel-design" : selected];
+        $("sentinel-map").toggleAttribute("hidden", !fixture?.sentinel);
+        $("map").toggleAttribute("hidden", !!fixture?.sentinel);
+        document.querySelector(".map-note").textContent = fixture?.sentinel
+          ? "DESIGN SIMULATION / NOT LIVE AZURE VERIFICATION. Consumption Logic App + private dispatch job replace the removed Standard runtime; tenant policy is unchanged. Every animated step is simulated, not a live/healthy/completed integration claim. ACS and queue delivery are independent; intake does not run AI or approve equipment action."
+          : operationalMapNote;
+        state = { fixture, deliveryFault: $("delivery-fault").checked, runId: `SIM-RUN-${String(++sequence).padStart(3, "0")}`,
+          baseTime: Date.now() - (fixture?.sentinel ? 900000 : 600000), playing: false, index: 0, tick: 0, records: [], toolCalls: 0, toolResponse: false, changeContext: false,
+          notices: [], events: [], caseId: null, caseStatus: null, reviewed: false, validated: false, failedRead: false,
+          monitoring: null, historical: null, advisory: null, finding: "Not assessed", outcome: "pending", packetState: "No source records generated",
+          knowledge: { synthetic: true, utilityId: "utility-demo-001", publishedVersion: "SIM-CONTEXT-2", assetIds: ["HMI-01", "OPS-01", "TANK-01"],
+            operatingLimits: { tankLevelPct: { min: 10, max: 95 } }, approvedProcedure: "SIM-PROC-001 / 1.0" } };
+        plan = buildPlan(state.fixture);
+        $("expected").textContent = state.fixture.expected;
+        $("step-title").textContent = "Ready to follow the evidence";
+        $("step-description").textContent = "Select a scenario and play, or advance one step at a time.";
+        document.body.dataset.phase = "ready";
+        render();
+      }
+      $("play").addEventListener("click", () => {
+        if (state.index >= plan.length) reset();
+        state.playing = !state.playing;
+        if (state.playing) { resumeMotion(); if (!state.index) advance(); }
+        else { motionPaused = true; }
+        render(); schedule();
+      });
+      $("step").addEventListener("click", () => { advance(); });
+      $("reset").addEventListener("click", reset);
+      $("scenario").addEventListener("change", reset);
+      $("delivery-fault").addEventListener("change", reset);
+      $("speed").addEventListener("change", schedule);
+      $("packet").addEventListener("change", inspect);
+      $("review").addEventListener("click", () => {
+        if (state.index < plan.length || !state.caseId || state.reviewed) return;
+        state.reviewed = true; state.caseStatus = "Open / human acknowledged; follow-up not verified";
+        mark("human", "done", "Human acknowledgment recorded");
+        log("Simulated human acknowledgment", "Review recorded locally. Incident resolution and procedure execution have not been claimed.");
+        render();
+      });
+      reset();
+    })();
+  </script>
+</body>
+</html>

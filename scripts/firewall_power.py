@@ -90,7 +90,10 @@ def revalidate_paused(manifest, plan, expected, confirmation):
 
 
 def firewall_state():
-    actual = session.details(session.resources()[4])
+    return checked_firewall(session.details(session.resources()[4]))
+
+
+def checked_firewall(actual):
     properties = actual["properties"]
     group = lifecycle.GROUPS[0]
     policy = session.resource(group, "firewallPolicies", "policy-site")["id"]

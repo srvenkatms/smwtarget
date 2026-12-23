@@ -12,14 +12,14 @@ DEMO_BOUNDS = {"TankLevelPct": (10, 95), "ClResidual": (0.2, 4)}
 TAG_TYPES = {"TankLevelPct": "Tank", "ClResidual": "Tank", "PumpState": "Pump"}
 
 
-def checked_context(context):
+def checked_context(context, *, utility="utility-demo-001"):
     if not isinstance(context, dict):
         raise ValueError("Versioned utility context object required")
-    validate(context)
+    validate(context, utility=utility)
     if context["status"] not in ("review-required", "approved"):
         raise ValueError("Explicit context review state required")
     if context["status"] == "approved":
-        validate(context, approved=True)
+        validate(context, approved=True, utility=utility)
     elif context["approvedBy"] is not None or context["approvalReference"] is not None:
         raise ValueError("Unreviewed context cannot carry approval claims")
     if (not isinstance(context["provenance"], str) or len(context["provenance"]) > 1000

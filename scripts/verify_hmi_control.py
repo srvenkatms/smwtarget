@@ -104,7 +104,7 @@ def verify_rows(audits, processes, start, end):
             "physicalEquipmentAcceptance": False}
 
 
-def check(identity, workspace, start, end):
+def check(identity, workspace, start, end, *, on_diagnostic=None):
     bounds = (f'| where TimeGenerated > ago(1d) and UtilityId == "utility-demo-001"\n'
               f'| where Simulation == true and SchemaVersion == "1"\n'
               f'| where ObservedAt between (datetime({start:%Y-%m-%dT%H:%M:%SZ}) .. '
@@ -119,7 +119,7 @@ def check(identity, workspace, start, end):
           SourceAddress=tostring(p.source), RequestId=tostring(p.requestId),
           Tag=tostring(p.action.tag), Value=toreal(p.action.value)
 | take 101
-""", columns=AUDIT_COLUMNS)
+""", columns=AUDIT_COLUMNS, on_diagnostic=on_diagnostic)
     processes = verify_ingestion.query(identity, workspace, "TargetEvidence_CL\n" + bounds + """
 | where Source == "plant" and Kind == "process"
 | summarize arg_max(TimeGenerated, *) by EventId
@@ -127,7 +127,7 @@ def check(identity, workspace, start, end):
 | project EventId, ObservedAt, Setpoint=toreal(p.ClDoseSetpoint),
           DoseRate=toreal(p.DoseRate), Residual=toreal(p.ClResidual), Mode=toreal(p.Mode)
 | take 1001
-""", columns=PROCESS_COLUMNS)
+""", columns=PROCESS_COLUMNS, on_diagnostic=on_diagnostic)
     if len(audits) > 100 or len(processes) > 1000:
         raise RuntimeError("Human control query exceeded its bounded result size")
     return verify_rows(audits, processes, start, end)

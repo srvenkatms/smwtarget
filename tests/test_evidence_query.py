@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from target.evidence import COLUMNS, VM_IDS
+from target.evidence import COLUMNS, VM_IDS, owned_vm_ids, normalize
 from target.evidence_query import MonitorEvidence, PrivateConnection, SourceUnavailable, query_text
 from test_evidence import WORKSPACE, process_row
 
@@ -18,6 +18,23 @@ def test_query_templates_are_fixed_bounded_and_owned():
         query_text("arbitrary-query", 15)
     with pytest.raises(ValueError):
         query_text("process", 61)
+
+
+def test_replacement_generation_uses_logical_roles_but_only_current_host_resources(monkeypatch):
+    current = owned_vm_ids("r1")
+    for role, identifier in current.items():
+        monkeypatch.setitem(VM_IDS, role, identifier)
+    text = query_text("hosts", 15)
+    assert f'_ResourceId =~ "{current["hmi"]}","hmi"' in text
+    assert "vm-tgt-hmi-r1" in text and 'Source=case(' in text
+    stamp = datetime.now(timezone.utc).isoformat()
+    row = ["a" * 64, stamp, stamp, "hmi", "heartbeat", "{}", current["hmi"]]
+    assert normalize(row, WORKSPACE, datetime.now(timezone.utc))["sourceAssetId"] == current["hmi"]
+    row[-1] = current["hmi"].removesuffix("-r1")
+    with pytest.raises(ValueError, match="owned"):
+        normalize(row, WORKSPACE, datetime.now(timezone.utc))
+    with pytest.raises(ValueError, match="generation"):
+        owned_vm_ids("../../other")
 
 
 def test_private_dns_guard_fails_before_any_connection_or_token(monkeypatch):

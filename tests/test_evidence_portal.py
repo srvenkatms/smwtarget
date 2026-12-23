@@ -1,5 +1,6 @@
 import json
 import os
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,223 @@ API = "22222222-2222-4222-8222-222222222222"
 SPA = "33333333-3333-4333-8333-333333333333"
 VERIFY_ACCESS = portal.verify_access
 VERIFY_HOSTING = portal.verify_hosting
+
+
+def test_synthetic_rollout_adds_only_opted_in_lab_permission_and_exact_endpoint():
+    configured = {"endpoint": "https://dce-target-ya5d.westus3-1.ingest.monitor.azure.com",
+                  "ruleId": "dcr-" + "a" * 32, "configurationVersion": 3}
+    grants = {"role:Target.ApproverPublisher": {"utility-demo-001": ["view", "edit", "publish"]},
+              READER: {"utility-other": ["view"]}}
+    before = {"properties": {
+        "environmentId": "owned", "workloadProfileName": "Consumption", "configuration": {"secrets": []},
+        "template": {"scale": {"minReplicas": 1}, "containers": [{
+            "image": "immutable", "env": [
+                {"name": "EVIDENCE_CONFIGURATION_EDITORS", "value": json.dumps(grants)},
+                {"name": "EVIDENCE_MONITORING_RUNTIME", "value": '{"enabled":true,"scheduledEnabled":false}'},
+            ]}]}}}
+    original = deepcopy(before)
+    snapshot, paths = portal.synthetic_rollout_properties(before, configured)
+    entries = snapshot["template"]["containers"][0]["env"]
+    actual = json.loads(entries[0]["value"])
+    assert actual["role:Target.ApproverPublisher"]["utility-demo-001"] == ["view", "edit", "publish", "test-generate"]
+    assert actual[READER] == grants[READER]
+    assert entries[1] == before["properties"]["template"]["containers"][0]["env"][1]
+    assert json.loads(entries[2]["value"]) == configured
+    assert "properties.template.containers.0.env.2" in paths
+    assert before == original
+    with pytest.raises(ValueError, match="not replayed"):
+        portal.synthetic_rollout_properties({"properties": snapshot}, configured)
+
+
+@pytest.mark.parametrize("damage", [None, "principal", "role", "scope", "type", "unsupported"])
+def test_synthetic_grant_preview_accepts_only_existing_identity_and_exact_dcr_write_scope(damage):
+    change = {"changeType": "Create", "resourceId": (
+        f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+        "/providers/Microsoft.Insights/dataCollectionRules/dcr-target-evidence"
+        "/providers/Microsoft.Authorization/roleAssignments/11111111-2222-4333-8444-555555555555"),
+        "after": {"properties": {"principalId": READER, "roleDefinitionId": (
+            f"/subscriptions/{lifecycle.SUBSCRIPTION}/providers/Microsoft.Authorization/roleDefinitions/"
+            "3913510d-42f4-4e42-8a64-420c390055eb")}}}
+    if damage in ("principal", "role", "type"):
+        change["after"]["properties"][{"principal": "principalId", "role": "roleDefinitionId",
+                                       "type": "principalType"}[damage]] = "foreign"
+    elif damage == "scope":
+        change["resourceId"] = change["resourceId"].replace("dcr-target-evidence", "unrelated")
+    elif damage == "unsupported":
+        change["changeType"] = "Unsupported"
+    assert portal.synthetic_ingestion_change(change, READER) is (damage is None)
+
+
+def test_image_rollout_preserves_paused_runtime_budgets_and_context_grants():
+    runtime = {"enabled": False, "agentVersion": "7", "configurationVersion": 3,
+               "budget": {"maximumCases": 1}}
+    editors = {READER: {"utility-demo-001": ["view", "edit"]}}
+    result = portal.generation_rollout_features({
+        "EVIDENCE_CONFIGURATION_EDITORS": json.dumps(editors),
+        "EVIDENCE_CONFIGURATION_PUBLISHING": "true",
+        "EVIDENCE_MONITORING_CONTEXT_ENABLED": "true",
+        "EVIDENCE_MONITORING_RUNTIME": json.dumps(runtime),
+        "EVIDENCE_NATIVE_SECURITY": '{"workspaceName":"law-target-fixture"}',
+    })
+    assert result["monitoringRuntime"] == runtime
+    assert result["configurationEditors"] == editors
+    assert result["enableConfigurationPublishing"] is True
+    assert result["enableMonitoringContext"] is True
+    assert result["nativeSecurity"]["workspaceName"] == "law-target-fixture"
+
+
+@pytest.mark.parametrize("variables", [
+    {"UNRECOGNIZED_ACTIVE_FEATURE": "true"},
+    {"EVIDENCE_MONITORING_RUNTIME": "[]"},
+    {"EVIDENCE_MONITORING_CONTEXT_ENABLED": "false"},
+])
+def test_image_rollout_rejects_environment_it_cannot_preserve(variables):
+    with pytest.raises(ValueError):
+        portal.generation_rollout_features(variables)
+
+
+def test_image_rollout_preview_rejects_changes_to_existing_runtime_settings():
+    delta = {"path": "properties.template.containers", "children": [
+        {"path": "0", "children": [{"path": "image", "propertyChangeType": "Modify"}]}]}
+    change = {"changeType": "Modify", "delta": [delta]}
+    assert portal.image_only_rollout_change(change)
+    change["delta"].append({
+        "path": "properties.template.containers[0].resources.ephemeralStorage",
+        "propertyChangeType": "NoEffect", "before": None, "after": "1Gi"})
+    assert portal.image_only_rollout_change(change)
+    delta["children"][0]["children"].append(
+        {"path": "env", "propertyChangeType": "Delete"})
+    assert not portal.image_only_rollout_change(change)
+    assert not portal.image_only_rollout_change({"changeType": "Modify"})
+    assert portal.rollout_change_paths({"delta": None}) == set()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_sentinel_monitoring_wiring_preserves_pins_notifications_identity_and_unrelated_bindings(enabled):
+    runtime = {"enabled": False, "configurationVersion": 0, "agentVersion": "4",
+               "agentEndpoint": "owned-agent", "notificationsEnabled": False, "recipient": "approved-recipient"}
+    before = {"identity": {"principalId": READER}, "properties": {
+        "environmentId": "owned-environment", "workloadProfileName": "Consumption",
+        "configuration": {"secrets": [], "ingress": {"fqdn": "provider-only", "external": True}},
+        "template": {"scale": {"minReplicas": 0, "maxReplicas": 1}, "containers": [{
+            "image": "immutable-tested-image", "env": [
+                {"name": "EVIDENCE_MONITORING_RUNTIME", "value": json.dumps(runtime)},
+                {"name": "EVIDENCE_MONITORING_FOLLOWUP", "value": "unchanged-independent-gate"},
+            ]}]},
+    }}
+    original = deepcopy(before)
+    snapshot, paths = portal.sentinel_monitoring_properties(before, {
+        "evidencePrincipalId": READER, "storageAccount": "sttgtyrdoxikwabeak",
+        "workerSettings": {"worker": {"configurationVersion": 3}},
+    }, enabled=enabled)
+    configured = json.loads(snapshot["template"]["containers"][0]["env"][0]["value"])
+    assert configured == {**runtime, "enabled": enabled, "configurationVersion": 3,
+                          "sentinelStorageAccount": "sttgtyrdoxikwabeak", "scheduledEnabled": False}
+    assert before == original
+    assert snapshot["template"]["containers"][0]["env"][1] == before["properties"]["template"]["containers"][0]["env"][1]
+    assert snapshot["template"]["scale"]["minReplicas"] == (1 if enabled else 0)
+    assert "properties.template.containers.0.env.0.value" in paths
+    assert ("properties.template.scale.minReplicas" in paths) is enabled
+
+
+def test_image_rollout_snapshot_preserves_native_defaults_without_mutating_current_settings():
+    before = {"properties": {
+        "environmentId": "owned-environment", "workloadProfileName": "Consumption",
+        "latestReadyRevisionName": "provider-only-read-metadata",
+        "configuration": {"ingress": {"fqdn": "provider-only-hostname",
+                                     "traffic": [{"latestRevision": True, "weight": 100}]}},
+        "template": {"scale": {"cooldownPeriod": 300, "pollingInterval": 30},
+                     "containers": [{"image": "old-pinned-image", "env": [
+                         {"name": "EVIDENCE_MONITORING_RUNTIME", "value": '{"enabled":false}'}],
+                         "probes": [{"type": "Liveness"}, {"type": "Startup"}]}]}}}
+    original = deepcopy(before)
+    snapshot = portal.generation_rollout_properties(before)
+    assert snapshot["template"] == before["properties"]["template"]
+    assert snapshot["configuration"]["ingress"]["traffic"] == [{"latestRevision": True, "weight": 100}]
+    assert "fqdn" not in snapshot["configuration"]["ingress"]
+    assert "latestReadyRevisionName" not in snapshot
+    snapshot["template"]["containers"][0]["image"] = "new-pinned-image"
+    assert before == original
+    before["properties"]["configuration"]["secrets"] = [{"name": "cannot-read-back-secret-value"}]
+    with pytest.raises(ValueError, match="secretless"):
+        portal.generation_rollout_properties(before)
+
+
+@pytest.mark.parametrize("damage", [None, "hash", "name", "version"])
+def test_indexed_agent_rollout_changes_only_the_hash_bound_pin_and_protocol(damage):
+    import hashlib
+
+    manifest = json.loads((lifecycle.ROOT / "config" / "monitoring-agent.json").read_text())
+    receipt = {"name": manifest["name"], "version": "5", "definitionSha256": hashlib.sha256(
+        json.dumps(manifest["definition"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
+    runtime = {"enabled": False, "agentVersion": "4", "scheduledEnabled": False,
+               "notificationsEnabled": False, "configurationVersion": 3}
+    before = {"properties": {
+        "environmentId": "owned", "workloadProfileName": "Consumption", "configuration": {"secrets": []},
+        "template": {"scale": {"minReplicas": 1}, "containers": [{
+            "image": "unchanged-tested-image", "env": [
+                {"name": "EVIDENCE_MONITORING_RUNTIME", "value": json.dumps(runtime)},
+                {"name": "EVIDENCE_MONITORING_FOLLOWUP", "value": "unchanged"},
+            ]}]},
+    }}
+    original = deepcopy(before)
+    if damage:
+        receipt[{"hash": "definitionSha256", "name": "name", "version": "version"}[damage]] = "foreign"
+        with pytest.raises(ValueError, match="exact reconciled"):
+            portal.monitoring_agent_properties(before, receipt)
+    else:
+        snapshot, paths = portal.monitoring_agent_properties(before, receipt)
+        expected = deepcopy(before["properties"])
+        expected["template"]["containers"][0]["env"][0]["value"] = json.dumps({
+            **runtime, "agentVersion": "5", "citationEncoding": "observation-index-v1"},
+            separators=(",", ":"))
+        assert snapshot == expected
+        assert paths == {"properties.template.containers.0.env.0.value"}
+    assert before == original
+
+
+@pytest.mark.parametrize("outcome", ["ready", "delayed", "drift", "failed", "timeout"])
+def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, monkeypatch, outcome):
+    import replacement_lifecycle as recovery
+    identifier = recovery.subscription_resource(
+        "Microsoft.App/containerApps", "ca-swutgt-evidence", lifecycle.GROUPS[2])
+    before = {"id": identifier, "identity": {"principalId": "unchanged"},
+              "tags": {"managedBy": "smwtarget"},
+              "properties": {"environmentId": "existing-private-environment",
+                  "configuration": {"ingress": {"external": False}},
+                  "template": {"containers": [{"env": [{"name": "EVIDENCE_READERS", "value": "same"}]}]}}}
+    publication = {"sourceSha": "a" * 40, "image": "registry/target-runtime@sha256:" + "b" * 64}
+    after = deepcopy(before)
+    after["properties"].update(provisioningState="Succeeded", latestRevisionName="new",
+                               latestReadyRevisionName="old")
+    after["properties"]["template"]["containers"][0].update(
+        image=publication["image"], env=[{"name": "EVIDENCE_READERS", "value": "same"},
+                                       {"name": "EVIDENCE_REPLACEMENT_GENERATION", "value": "r1"}])
+    clock, calls = [0], []
+    monkeypatch.setattr(portal.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(portal.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(recovery, "record", lambda *_: None)
+    def get(resource, version):
+        assert resource == identifier and version == "2025-07-01"
+        calls.append(resource)
+        result = deepcopy(after)
+        if outcome == "ready" or outcome == "delayed" and len(calls) > 1:
+            result["properties"]["latestReadyRevisionName"] = "new"
+        elif outcome == "drift":
+            result["identity"]["principalId"] = "unexpected"
+        elif outcome == "failed":
+            result["properties"]["provisioningState"] = "Failed"
+        return result
+    azure = SimpleNamespace(get=get)
+    if outcome in ("ready", "delayed"):
+        receipt = portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5)
+        assert receipt["revision"] == "new" and receipt["liveAcceptanceVerified"] is False
+        assert len(calls) == (1 if outcome == "ready" else 2)
+    else:
+        with pytest.raises(RuntimeError, match={"drift": "protected binding", "failed": "failed provider",
+                                              "timeout": "readiness timed out"}[outcome]):
+            portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5)
+        assert len(calls) == (2 if outcome == "timeout" else 1)
 
 
 @pytest.fixture

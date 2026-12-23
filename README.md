@@ -1,4 +1,630 @@
-# Small Water Utility Target
+# Small Water Systems Cybersecurity Solution Accelerator
+
+Connect operational evidence, reviewed utility knowledge, and AI-assisted
+assessment to help small water systems identify suspicious access, understand
+potential operational implications, and retrieve approved response procedures.
+The accelerator provides an Azure-based reference implementation with private
+access, infrastructure as code, traceable case processing, and human review.
+**Process control stays local; cloud agents do not operate equipment.**
+
+[Solution overview](#solution-overview) |
+[Business scenario](#business-scenario) |
+[Architecture](#solution-architecture) |
+[Data isolation](docs/solution-accelerator-overview.md#data-isolation) |
+[Costs](docs/accelerator-costs.md) |
+[Get started](#get-started) |
+[Readiness](#implementation-and-readiness) |
+[Documentation](#supporting-documentation)
+
+> **Reference implementation, not production certification.** This independently
+> maintained project is not a Microsoft-published or Microsoft-supported
+> accelerator. The current lab uses actual OpenPLC with an emulated water
+> process. Real ingestion, deployed agent definitions, individual live checks,
+> and complete UI-to-agent acceptance are different milestones; the fresh
+> all-stage UI test is still pending.
+
+## Solution overview
+
+Small utilities may have limited security staffing and disconnected sources of
+information: HMI access logs, process readings, host events, asset inventories,
+and operating procedures. An access alert alone does not explain what equipment
+is involved, whether observations show operational consequences, or which
+approved procedure applies.
+
+This accelerator connects those sources through **Utility IQ**: reviewed asset
+identities, relationships, tag mappings, evidence provenance, and exact-version
+procedures. Scoped agents use that context to produce cited assessments and
+advisory case updates, while operators retain authority over plant actions.
+Utility IQ is this project's domain-context layer, **not an implementation of
+Microsoft Foundry IQ**.
+
+### Key capabilities
+
+| Capability | Purpose |
+|---|---|
+| Read-only evidence collection | Collect PLC observations, HMI audit, selected host activity, and supported network/security evidence with source and freshness information |
+| Governed utility knowledge | Review and version equipment context, mappings, and procedures before they can ground an assessment |
+| Evidence-grounded assessment | Separate suspicious access, bounded historical plant observations, missing evidence, and confirmed facts |
+| Specialized advisory agents | Monitoring triage, historical plant assessment, Operator Coach, Response Coordinator, and bounded Exposure Assessor |
+| Human-centered investigations | Review a case timeline, citations, complete approved procedure text, and explicit processing gaps |
+| Reproducible operation | Bicep/Python lifecycle, pinned software, scoped identities, guarded startup/parking, and explicit destruction/data-loss boundaries |
+
+An [optional Azure test-data section](docs/evidence-portal.md#optional-azure-test-data-section)
+adds authenticated, bounded synthetic ingestion to Setup after a separate
+IaC activation. It is not the browser-only simulation or the local harness's
+agent/email runner; source availability does not establish live deployment.
+
+These are scoped implementation capabilities, not a claim that every connector,
+agent path, or production operating condition has passed live acceptance.
+
+## Business scenario
+
+**Repeated failed access to the plant HMI.** An operator creates five failed
+local HMI sign-ins in a controlled, authorized test. Actual audit records are
+ingested and correlated into a new case. Monitoring interprets the access
+concern; historical assessment checks available plant observations; Coach selects
+an applicable approved procedure; Coordinator and Exposure add bounded advisory
+context. A human reviews the findings and decides what to do.
+
+A failed password is not proof of compromise. Missing plant evidence is not
+proof that the plant was unaffected. Completing analysis is not incident
+resolution or verified procedure execution.
+
+Follow the [real UI end-to-end lab guide](docs/real-ui-e2e-lab-guide.md).
+For manual UI acceptance, the user performs the HMI actions; fixtures and
+simulated agent responses do not count. A separately owner-authorized unattended
+actual-HMI exercise is recorded below. Startup remains separately authorized,
+with no automatic test scheduled by this README.
+
+**December 17 actual-HMI test: blocked, not end-to-end acceptance.** Two separate
+five-failure exercises reached actual Monitoring and Coach agents. Historical
+responses were rejected; the fully captured confirmation returned a prohibited
+no-impact outcome despite explicit incomplete-history gaps. Coordinator,
+Exposure and the final assessment email therefore did not run. Both initial
+email operations succeeded, and ACS reported one SMTP delivery in each test's
+notification interval; this is not inbox-placement or human-read proof.
+The failed attempts remain held without replay. See the
+[actual evidence and limitations](docs/evidence-portal.md#december-17-unattended-actual-hmi-test).
+
+## Solution architecture
+
+![Small Water Systems Cybersecurity Solution Accelerator reference architecture](docs/images/solution-accelerator-architecture.png)
+
+[Open full-size diagram](docs/images/solution-accelerator-architecture.png) |
+[Editable vector diagram](docs/images/solution-accelerator-architecture.svg)
+
+The cloud has no equipment-write path. The current site has four functional utility
+roles; two retained original VM generations also exist in the deployed lab.
+Do not treat retained instances as extra functional roles or start them as part
+of a normal test.
+
+## Implementation and readiness
+
+Status below summarizes documented checkpoints, not a fresh Azure inspection.
+
+| Area | Documented status |
+|---|---|
+| Private site, evidence collection, and portal | Deployed; selected live HMI, ingestion, identity, and recovery checks recorded |
+| Reviewed settings and procedures | Configuration version 2 links human-reviewed/published procedure 1.0.2; exact Blob retrieval verified |
+| Five advisory agent definitions | Deployed and version-pinned; definition readback and separate checks do not prove a complete fresh case |
+| Real HMI-to-five-agent UI scenario | Guide prepared; fresh owner-authorized run and all-stage acceptance pending |
+| Broader document intelligence | Bounded text/Markdown/DOCX candidate extraction exists; multimodal Content Understanding integration is not implemented |
+| Search, Foundry IQ, and conversational exploration | Search foundations are not a populated approved corpus; Foundry IQ and general conversational exploration are not implemented |
+| Production use / additional utilities | Requires utility-specific onboarding, access/licensing review, evidence acceptance, recovery validation, and operational hardening |
+
+The lab's startup was postponed. Workers/email were paused at the last verified
+checkpoint; creating or reading documentation does not activate them.
+
+## Get started
+
+1. **Understand scope and boundaries.** Read the
+   [accelerator overview](docs/solution-accelerator-overview.md) and
+   [Phase 1 implementation/lifecycle](docs/phase-1.md). The
+   [full Target architecture](docs/target-architecture.md) includes future
+   capabilities and is not the current deployment inventory.
+2. **Prepare the approved environment.** Review tenant/subscription binding,
+   regional availability and quota, permissions/licensing, private connectivity,
+   external secrets, retention, and costs. Use the existing guarded Bicep/Python
+   and GitHub Actions lifecycle; do not copy deployment commands from the legacy
+   Route A/B documents.
+3. **Configure reviewed utility knowledge.** Establish authorized asset context,
+   mappings, policy, and exact-version procedures using the
+   [private administration workflow](docs/evidence-portal.md).
+4. **Validate the real scenario.** Follow the
+   [step-by-step UI guide](docs/real-ui-e2e-lab-guide.md), including a human
+   acknowledgment after each step and independent shutdown verification.
+
+This repository does not currently offer the references' `azd up` or one-click
+deployment experience. Deployment is gated rather than implied by an
+accelerator label. Budgets are alerts, not hard caps; parking compute does not
+remove all retained-service costs, and destruction does not preserve evidence
+without a separately verified export/restore plan.
+
+## Supporting documentation
+
+| Document | Use |
+|---|---|
+| [Accelerator overview](docs/solution-accelerator-overview.md) | Business value, architecture, key features, user journey, and configuration |
+| [Getting started](docs/getting-started.md) | Registration, configuration review/publication and deliberate activation |
+| [Accelerator costs](docs/accelerator-costs.md) | Current accelerator/collector/DMZ planning assumptions and licensing; not historical lab totals |
+| [Real UI lab guide](docs/real-ui-e2e-lab-guide.md) | Actual HMI-to-agent scenario, acknowledgments, stop conditions, and shutdown |
+| [Phase 1 lifecycle](docs/phase-1.md) | Deployment prerequisites, scoped operations, costs, and acceptance history |
+| [Evidence portal](docs/evidence-portal.md) | Authorization, configuration, procedure publication, and agent/case boundaries |
+| [Document knowledge](docs/document-knowledge.md) | Unreviewed extraction candidates versus approved retrieval knowledge |
+| [Unified IQ Read API](docs/unified-iq-read-api.md) | Bounded evidence/context reads, authorization and existing agent-tool contract |
+| [Target-state controls and flow](docs/target-state-controls-and-flow.md) | Intended site controls, notifications and human-approved guidance |
+| [Detection and agent inventory](Detection.md) | Detection scope, processing stages, and known gaps |
+| [Full Target architecture](docs/target-architecture.md) | Detailed proposals; older agent-count/hosting sections await alignment with the overview |
+| [Documentation archive](docs/archive/README.md) | Legacy source-lab guides and superseded diagram; not current Target instructions |
+| [NOTICE](NOTICE) | Selected runtime reuse and upstream OpenPLC provenance |
+
+## Design references
+
+The document layout and presentation draw on:
+
+- [Microsoft Content Processing Solution Accelerator](https://github.com/microsoft/content-processing-solution-accelerator)
+- [Microsoft Conversation Knowledge Mining Solution Accelerator](https://github.com/microsoft/Conversation-Knowledge-Mining-Solution-Accelerator)
+
+These are presentation references only, not changes to the technical solution
+or a claim that their code, services, or features have been integrated.
+
+## Implementation checkpoint history
+
+<details>
+<summary>Expand dated implementation, deployment, and acceptance notes</summary>
+
+The following preserves the original implementation log. Labels such as
+"current", "latest", and "source only" describe their individual checkpoint;
+older entries can be superseded by later dated records. They are not a single
+current deployment specification. Use the readiness summary and linked
+capability-specific records above when assessing what is accepted.
+
+**Real UI test guide:** follow the
+[step-by-step HMI-to-agent lab guide](docs/real-ui-e2e-lab-guide.md).
+It includes a human acknowledgment after every step, actual evidence/agent
+acceptance criteria, and verified shutdown. The owner postponed startup until
+their next session; no live test is scheduled or authorized by this document.
+
+**Current procedure status, December 14, 2026:** the user reviewed, self-approved
+and published immutable recovery edition `hmi-failed-signins-demo / 1.0.2`
+through the deployed UI. An independent managed-identity GET verified its exact
+Blob version, complete text and canonical content hash. Separately, the user
+approved saved utility settings revision 5 (approval produced revision 6) and
+published configuration version 2 (current saved revision 7), linking 1.0.2.
+Published context approval is verified and the draft matches the published copy.
+The metadata correction in portal revision 31/source `cb3c661` has therefore
+passed real publication acceptance. The original 1.0.1 publication remains
+**unconfirmed** and must not be replayed. Workers/email remain off; the fresh,
+user-triggered HMI-to-agent test has not started.
+
+Python tests belong under `tests\`, never the application package. Temporary
+diagnostic/deployment helpers stay under ignored `.local\`. Docker excludes both
+from its build context, and the actual image check rejects application test files
+inside `/app`.
+
+**Historical first draft stored, December 14, 2026:** the expanded
+[HMI failed-sign-in playbook](docs/procedures/hmi-failed-signins-demo.md),
+`hmi-failed-signins-demo / 1.0.0`, is saved as an unreviewed candidate in private
+Cosmos DB through the deployed administration workflow. Exact full-content
+readback is verified; review and publication remain unset. An assigned
+authorized human must review it before versioned Blob publication and separate
+linking through reviewed, published utility settings. Drafts cannot reach Coach.
+No worker, email or equipment action was activated.
+See [procedure management](docs/evidence-portal.md#approved-procedure-management).
+
+**POC procedure self-review update:** the deployed policy reuses the same explicit
+per-utility `approve-own` authority as configuration approval. Assigned
+procedure reviewers may review their own uploads; publisher permission remains
+separate. Real identities and an explicit self-review audit marker are retained.
+The current playbook edition is 1.0.2; earlier saved editions are immutable.
+Self-approval does not confirm Blob publication or link an edition to Coach.
+
+**Automatic failed-sign-in integration:** an opt-in bounded
+runtime now connects Monitoring triage to immediate security-only Coach guidance,
+historical plant assessment, automatic Coordinator briefs and read-only Exposure
+Assessor coverage review. Initial email follows saved Monitoring triage; the historical
+assessment waits for its actual five-minute after-window. Durable reservations,
+daily budgets, source/version checks and an explicit at-most-one-hour activation
+window prevent duplicate inference or replay of earlier cases and emails.
+Automatic briefs never claim human ownership, acknowledgement or approval.
+The draft lab procedure is [here](docs/procedures/hmi-failed-signins-demo.md).
+The integration was deployed in revision 46/source `d52fd64`; revision 47 added
+an expired, paused readback window for both actual test cases. The December 17
+test did not complete all five agents. Follow-up hardening is deployed in
+revision 48/source `c27cc16`: incomplete-history requests constrain model outcomes
+to `insufficient-evidence`, without weakening validation or resetting rejected
+attempts. A subsequent synthetic-input test completed actual Monitoring and
+Coach, but Historical returned HTTP 400: a pinned Foundry agent cannot receive
+the request-level output-format override used by that hardening. The correction
+defines a separate immutable gap-only Historical version in IaC, pins it
+explicitly for incomplete requests and leaves complete-history assessment on
+its original version. This correction was deployed as revision 49/source
+`0941556`. A separate synthetic case completed actual Monitoring 4, Coach 2
+and Historical 2 (`insufficient-evidence`); the initial test email returned ACS
+`Succeeded`. Coordinator and Exposure stopped before inference because their
+validators incorrectly required UUIDs for Azure network diagnostic SHA-256
+record IDs. The source correction preserves both canonical identifier forms,
+exact source bindings, citation membership and UUID-only case/workspace and
+process-bracketing checks. That correction is deployed as revision 50/source
+`53a46c3`. A new synthetic-input Azure run, case
+`a3d35caf-064c-503d-b3dd-647f05ee4eff`, completed actual Monitoring, Coach,
+Historical (`insufficient-evidence`), Coordinator (`needs-evidence`) and Exposure
+(`reviewed-gaps`). Both labelled test emails returned ACS `Succeeded`, each
+with one send attempt. This establishes service processing, not individual
+inbox receipt; existing ACS delivery diagnostics are not configured and the
+bounded delivery metric query had no data. Revision 51 restores expired,
+paused normal-backend readback of that completed case, without new model calls
+or record changes. Global workers/email remain disabled; all six managed VMs
+and the site firewall remain parked. Earlier held attempts are not reset or
+replayed. This is synthetic-input cloud-workflow acceptance, not actual HMI
+login, human procedure execution or plant-safety acceptance.
+
+The local simulation harness also has an explicitly configured, receipt-backed
+**Repeated failed HMI logins** view. It shows actual synthetic generation,
+verified Azure ingestion, each agent and both test-email states in the diagram,
+timeline and result inspector. Its HMI Generate control is disabled because
+the selected batch is already generated; refresh never replays uploads, models
+or mail and never requests recipient acknowledgement. The completed audit-only run shows
+all nine actual checkpoints completed and both emails processed, with inbox
+receipt explicitly unverified.
+See [harness modes and boundaries](docs/evidence-portal.md#separate-accelerator-test-harness).
+
+The full-context HMI fixture additionally generates 31 complete plant register
+snapshots and 31 HMI collection-health records at 30-second sampling intervals.
+Its five failed logins span five minutes, with five minutes of plant history
+before and after: 67 explicitly synthetic records over exactly 15 minutes.
+It reuses the plant process model and reviewed operating limits; audit cursors
+track the generated failures. The observer requires actual Historical coverage
+of all three source families, not merely a generated fixture, before showing
+the plant-context assessment as completed. This does not start the site or
+turn synthetic readings into actual PLC observations.
+
+The first full-context attempt (`cb6e54cb-1ee1-4704-95c5-adb7720414d5`)
+verified all 67 Azure records and complete Historical coverage. Historical 1
+nevertheless cited process samples only during the login activity; the native
+validator rejected that response and held the case before Coordinator,
+Exposure or final email. That attempt is preserved, not reset or replayed.
+The complete-history prompt now puts strict temporal citation selection before
+prose generation. Before/during/after validation remains unchanged; the
+corrected acceptance uses a new immutable definition and a distinct actual run.
+
+**Full-context synthetic Azure acceptance (December 17, 2026):** run
+`3bbeee5d-4b58-4e23-82cf-8dad61d2bf53`, case
+`3ae29b4a-67f9-5259-92cb-2a1bd1408535`, completed all five actual agents.
+Its 67 verified rows include five rejected logins, 31 plant snapshots and 31
+health records across 15 minutes. Historical 3 cited actual before/during/after
+process IDs and returned `no-impact-observed-in-available-evidence`;
+Coordinator 2 returned `coordination-brief`, not the audit-only run's
+`needs-evidence`. Both labelled test emails were submitted once and reached
+ACS `Succeeded`; individual inbox receipt remains unverified. Normal backend
+readback succeeded on revision 53 with no worker, sender or new model calls.
+The simulation UI shows all nine receipt-backed checkpoints, including plant
+data, with compact completed-state labels. All six site VMs remained
+deallocated and the site firewall unallocated; no actual HMI login, equipment
+action, recipient acknowledgement or human approval was performed.
+
+**Sentinel-specific synthetic test preparation (December 17):** the external
+harness now supports a separate **Sentinel flow** preparation view. Its five
+failed logins span 20 seconds, rather than backfilling the previous five-minute
+burst outside Sentinel's live lookback. The 15-minute plant/health fixture is
+staged: 47 initial records and 20 after-window records that must not be uploaded
+before their timestamps. Read-only Azure inspection verified the native HMI
+rule enabled, source-matching and configured to create incidents, but found
+**zero Sentinel automation rules**. No fixture records were uploaded, no
+incident/notification/worker run is claimed, and this is **not another passed
+Sentinel E2E test**. Notification/playbook and authenticated private-worker
+dispatch were not yet implemented at that preparation checkpoint; see the
+[Sentinel preparation guide](docs/evidence-portal.md#synthetic-sentinel-flow-test-preparation).
+
+**On-demand Sentinel integration:** the new
+[`sentinel_lifecycle.py`](scripts/sentinel_lifecycle.py) separates disposable
+keyless Consumption playbook/private-worker compute from retained Sentinel, Blob
+and IQ resources. The managed-identity playbook starts and observes a private
+Container Apps delivery job, which independently reserves an initial notification
+and dispatches a non-expiring private queue message. It needs no WS1 plan, Azure
+Files host share or storage keys.
+The worker re-reads the exact native incident, alerts and entities, joins reviewed
+IQ context with actual process/audit/health history, and saves an immutable packet
+plus a Cosmos case index before acknowledging work. It does not expose a public
+worker, invoke models, approve a cyber report or bypass human review.
+See the
+[on-demand deployment/removal contract](docs/evidence-portal.md#on-demand-sentinel-runtime).
+The actual-intake runner and read-only simulation progress view distinguish
+native detection/dispatch/IQ receipts from preparation and from the separately
+gated AI/advisory stages. On December 18, the policy-compatible Consumption/job
+runtime and one exact-rule native automation rule were deployed and enabled.
+The first genuine synthetic run created a native incident, automatically
+started the private Azure delivery job, and independently verified all 67
+process/audit/health records in its saved IQ packet and Cosmos case index.
+The email branch failed local single-line summary validation before its HTTP
+send; its durable reservation remains held and is not replayed. That defect
+and the test's native-alert correlation were corrected. Fresh run
+`7cb89ed5-4af2-4acf-b8f0-94318a4750c9` passed native intake at 07:52 UTC:
+Sentinel incident creation, automatic playbook/private-job execution, initial
+ACS service success, all 67 saved records and the matching Cosmos index.
+Inbox receipt, AI assessment and genuine human review are not implied.
+Compute-only removal and recreation also completed: native histories were
+retained, the original packet hash and Cosmos index survived, and the private
+worker/workflow/exact-rule automation are ready and enabled again. This does
+not promise evidence survival after deleting the retained data groups.
+Azure's incident-alert ARM response omits custom details, so the actual runner
+independently correlates exact linked `SecurityAlert` IDs and native custom
+details rather than searching serialized incident metadata.
+The live simulation includes the Sentinel/private-IQ flow, but labels its
+design demonstration separately from actual Azure receipts.
+The earlier incompatible Standard host was removed without a policy exemption.
+Tenant policy and private data access remain unchanged. The v4 VPN profile
+includes Blob DNS; verified GitHub-compiled IaC avoids local compiler memory
+exhaustion.
+
+**Proactive Sentinel-to-Monitoring handoff:** after the packet, receipt and case
+index are durable, intake now writes an immutable reference-only outbox and sends
+it to the private `sentinel-monitoring` queue before acknowledging intake.
+An explicitly configured, enabled regular Monitoring worker can admit that
+reference as a priority task without waiting for its periodic assessment slot
+or requiring changed process measurements. It verifies the exact saved packet
+hash and reviewed configuration/context, and supplies native Sentinel findings
+to the existing assessment pipeline. Shared leases, bounded retries, daily
+model budget, evidence validation, notification controls and human review still
+apply. `scheduledEnabled: false` supports security-event-only operation without
+admitting or executing ordinary periodic tasks. This is near-real-time after
+intake, not a hard real-time detection guarantee. A Monitoring pause is never
+implicitly lifted by source, image or foundation updates.
+On December 18, explicit event-only activation deployed reviewed configuration
+`3`, pinned Monitoring Agent `4`, and ready app revision
+`ca-swutgt-evidence--0000058` from tested source `85eb4d5`. Ordinary periodic
+Monitoring and its downstream email opt-in remain disabled; the Sentinel-owned
+initial notification is separate. Only the configured native HMI detection
+rule is currently connected, not every tenant alert.
+**Latest live acceptance remains blocked:** a subsequent native incident did
+invoke the worker and Monitoring task, but all three assessment attempts
+rejected IQ Reader's response above the separate 64,000-byte tool limit.
+Lossless model-facing row encoding preserves the complete result within the
+same limit for the retained native fixture. The fix is deployed in ready
+revision `ca-swutgt-evidence--0000059` from source `268efc9`; a fresh successful
+live AI assessment remains unverified. After VPN reconnection, a fresh run
+passed native intake and reached model answers, but those answers failed
+citation validation; another attempt selected an outside window. Bounded
+validation feedback and explicit window-rejection recovery are now deployed in
+ready evidence revision `60` and intake revision `5`, using tested source
+`2f7224c`. Fresh native acceptance stopped before generating/uploading any
+records because the operator VPN was disconnected and private DNS unavailable.
+After human VPN reconnection, another fresh run passed all native intake stages,
+but Monitoring still rejected foreign citations and its last attempt hit a
+model rate limit. A wire-only indexed citation protocol now maps short `rN`
+references strictly to original admitted evidence, with a matching immutable
+agent definition and explicit runtime opt-in. Tested source `9b2ac92` is now
+deployed in ready evidence revision `61` and intake revision `6`, with immutable
+Monitoring agent version `5` and the indexed protocol explicitly pinned.
+Private DNS/TLS and unchanged pre-existing workflow records were verified after
+another human VPN reconnection. The latest labelled synthetic run read back all
+67 submitted records but ended with a native-incident correlation timeout; it
+did not establish a successful Monitoring assessment. After another human VPN
+reconnection, trusted private connectivity and read-only native health/query
+inspection confirmed that the five audit events straddled a scheduled window:
+one login in the first window and four in the next, below the five-login threshold.
+No new Monitoring task was admitted for that cohort; it was not replayed.
+The subsequent window-fixed synthetic run `e368a8e3-0d53-45f0-9363-378696a3b0e3`
+passed all five native intake stages for incident `df08f4c7-4939-49d6-97bb-47877ecd9d43`.
+Monitoring task `040ea5c3-e851-5fa5-b6da-ae981e164e76` completed on its first
+attempt at 14:47:49 UTC with a validated `potential-concern`, medium-severity
+assessment and 29 verified original reading citations. Prior tasks, notification
+summaries and periodic scheduler were unchanged; exactly one new assessment
+reservation was used. The earlier 90-minute gap was delayed health-log publication,
+not demonstrated alert-processing delay. This verifies the fresh synthetic
+Sentinel-to-Monitoring path, not real equipment actions, cyber causation,
+recipient inbox delivery or the complete five-agent advisory workflow.
+See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
+
+**Earlier agent deployment (2026-12-13):** private application revision
+`ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
+Coordinator, Operator Coach and historical-impact definitions were reconciled
+as version `1`. Coordinator is enabled for explicit owner-authorized requests
+with one reservation per UTC day; automatic Monitoring/Coach workers and
+notifications remain disabled. Procedure management and its container-scoped
+read/write permission are deployed, without publishing or approving documents.
+Identity, VPN-only ingress and private registry boundaries were preserved.
+Live case/Coach acceptance and Exposure Assessor remain unfinished.
+
+**Response Coordinator, first slice:** a separate, tool-free pinned prompt agent
+can propose cited case briefs and human follow-up intervals. Explicit
+`coordinate-agent` authority, a separate model gate, daily reservation limit and
+one durable attempt per case are required. Proposals never set deadlines, create
+approved drafts, send messages or operate equipment. Human ownership,
+acknowledgement, immutable drafts, independent review/verification and exact
+source/revision binding are implemented in the existing private investigations
+workspace. See [Coordinator configuration](docs/evidence-portal.md#response-coordinator).
+Deployment and live acceptance are separate from source implementation.
+
+**Operator Coach, first slice:** an independently pinned Coach can
+select and prioritize approved procedure references for an existing UC-01
+assessment. The case displays a cited review checklist with complete approved
+text, never AI-written equipment commands. Missing evidence/procedures, stale
+bindings and unknown calls remain explicit. Explicitly authorized operators can
+acknowledge the exact guidance and mark complete procedures reviewed or reopen
+them, with revision checks and actor/time audit history. These are human review
+records, not verified execution, case resolution or equipment control. The
+Coach is opt-in and sends no additional emails.
+See [Operator Coach configuration](docs/evidence-portal.md#case-based-operator-coach).
+
+**Current deployment checkpoint (December 12):** routing and Utility IQ
+enrichment are deployed at ready revision `ca-swutgt-evidence--0000025`,
+application source `a3685353482fc1f0063d951740176ae2c80e10bf`, with immutable
+`target-monitoring` version **3**. The private app, exact committed source,
+assessor dependency wiring and original five-record input validation were
+verified; original case/report documents are unchanged. Both workers and
+notifications remain disabled, and all six site VMs are deallocated.
+**Live Monitoring Agent test passed:** after
+explicit owner approval, scoped IaC source `271f241` added only the
+`CognitiveServicesManagement` outbound TCP 443 rule. Existing NSG rules and
+app settings were preserved; recreation includes the same reviewed allowance.
+This service tag covers other endpoints too, not just this Foundry account.
+After the owner reconnected the existing VPN, private serving and authenticated
+agent-definition readback passed, including the exact version 3 definition hash.
+The initial request and separately approved diagnostic returned HTTP 403,
+identifying missing `AIServices/agents/write`. The owner approved the disclosed
+project-only permission expansion and a bounded retest. One assignment to the
+existing app identity adds that action in `target-monitoring` only, without
+changing role definitions or granting account/tenant-wide access. This POC
+permission also allows changing agent definitions; it is not consumer-only.
+The retest completed: **potential concern, low severity**, citing all five real
+failed-login records, with no confirmed compromise or plant-impact claim.
+The pinned definition and original case/report documents remain unchanged.
+No emails were sent or workers/site VMs started. Full notification-flow
+acceptance remains separate from this successful live interpretation test.
+
+**Grounded historical follow-up, source only:** UC-01 can now explicitly opt
+into the existing pinned `target-cyber-impact` agent after signal interpretation.
+It receives unchanged historical evidence, reviewed Utility IQ and approved
+versioned procedure references, or explicit guidance gaps. Missing historical
+evidence still produces insufficient evidence without a model call. Agent,
+context or procedure changes suppress stale results; unknown calls are not
+retried or replaced with a deterministic verdict. Existing tasks/defaults stay
+deterministic. This change does not deploy the updated agent/application,
+activate workers or send emails.
+See [opt-in configuration](docs/evidence-portal.md#grounded-agentic-historical-follow-up).
+
+**Utility IQ enrichment deployed:** Monitoring signal intake now joins the
+full reviewed asset graph/tag mappings, context provenance and effective time,
+and only the utility's published, exact-version procedure references. The
+existing Cosmos/published-configuration reader is reused; no new query platform
+or agent is introduced. Missing procedures remain explicit and initial
+notification remains independent of enrichment. The deployed dry run joined
+the actual published context: five entities, four relationships and three tag
+mappings, producing a validated 9,034-byte agent request without sending it.
+No procedure references are published, so no operator procedure was invented.
+Exact-source CI passed 1,871 unit/IaC tests, nine actual OpenPLC tests and 89
+browser tests; all Bicep entry points compiled. This is not live-model or
+complete notification-flow acceptance.
+
+**Earlier source-only checkpoint (subsequently deployed above):** failed-login intake now
+uses the existing pinned `target-monitoring` agent before admitting historical
+plant assessment. The initial notification remains the default first step and
+does not wait for the model or plant evidence. The application reuses the
+scheduled Monitoring runtime's assessor without starting that scheduler.
+Missing agent configuration fails activation; unknown model outcomes are held
+without retry or deterministic bypass. Historical assessment still uses the
+existing evidence gates and deterministic limits; this is not a Coach-agent
+implementation. The updated prompt definition and application have **not been
+deployed or activated**. A later approved rollout must reconcile the definition
+and pin its returned immutable version before live acceptance. No new email,
+live agent call or site activation was performed for this source change.
+
+**Email egress correction (December 12, 16:23 UTC):** the owner-approved
+`AzureFrontDoor.Frontend` outbound TCP 443 rule is deployed on `nsg-evidence`.
+Existing rules, private inbound access and app configuration were preserved.
+The app now establishes TCP/TLS connections to the ACS email endpoint.
+After the owner separately approved one isolated test, exactly one new email
+was sent: operation `7bd1c606-d30a-5444-9fec-0095516697cc` reported `Succeeded`
+and the recipient confirmed **Received**. Reads of the two original operation
+IDs still time out; neither original notification was resent.
+Both workers remain disabled at revision `ca-swutgt-evidence--0000023`.
+The service tag permits other Front Door endpoints too, not only ACS.
+Recreation includes the same allowance; the scoped
+[`evidence-email-egress.bicep`](infra/evidence-email-egress.bicep) entry point
+updates only that rule, with exact tenant/subscription/resource-group guards.
+This verifies isolated email transport and receipt, not Monitoring-Agent or
+UC-01 end-to-end acceptance.
+
+**Security investigations deployed (December 12):** open
+**Security investigations** on the main dashboard (`/#investigations`) to
+import/review genuine reports and inspect linked notification/impact status.
+Utility administration remains for settings. This does not enable automatic
+Perception retrieval, start an investigation or send notifications.
+Ready revision `ca-swutgt-evidence--0000020` runs exact application source
+`07c6e637d68e905edd1051e8a73cbdd10680d1e6`, including the combined historical
+plant, HMI, host and network evidence reader. The image update does not enable
+analysis/notification workers; the separate agent definition remains source-only.
+See [dashboard investigations](docs/evidence-portal.md#security-investigations-on-the-dashboard).
+
+**UC-01 continuation, source only:** the basic failed-HMI-login path no longer
+requires a Perception report. It reuses existing approved audit/history readers,
+reviewed utility context and the case/outbox infrastructure for an initial
+security notification followed by a deterministic historical configured-limit
+assessment and approved procedure references, or explicit missing-evidence/
+guidance status. It does not claim a native Sentinel incident read, AI reasoning,
+compromise or causation. The existing native report is separate and unchanged.
+This continuation is not deployed or activated by revision 20.
+
+**Group-based approval deployed (December 12):** both srvenkat and Target admin
+belong to **Target Approvers and Publishers**. Either can save, approve and
+publish settings/context, and import and review a genuine report, on
+`utility-demo-001` without switching to the other account.
+**Target Approvers** is a separate, initially empty approval-only group.
+Self-review records the real author/reviewer and is not independent review;
+existing POC publication history is not relabeled.
+Existing reader and other-utility access, published data and disabled runtime
+gates are preserved in the dashboard update.
+Save unsaved edits before refreshing; sign in again once to obtain new group
+role claims. Human sign-in/action acceptance after this update remains separate.
+No report approval, investigation, monitoring activation or email was performed.
+See [group authorization and deployment](docs/evidence-portal.md#normal-group-based-approval-and-publication).
+
+The POC's end-to-end objective remains **notify the plant team of a security
+concern promptly, then update the same case with evidence-based operational
+implications and approved operator playbook guidance**. Initial notification
+must not wait for Perception. A security finding does not automatically imply
+plant impact; distinguish observed impact, no observed impact within available
+coverage and insufficient evidence. Automatic report retrieval, coordinated
+multi-agent case execution and full alert-to-guidance acceptance remain incomplete.
+
+**Perception foundation staged (December 9):** Microsoft's Attack Investigation
+Agent is deployed, with read-only permissions and no explicit View/Run
+assignments or sessions. The service reports Active, not paused. Target-only
+data scoping, billing verification and the operational-impact handoff remain
+open; no investigation was started. Subsequent setup enabled unified RBAC for
+the single Target Sentinel workspace. The final agent assignment allows that
+existing workspace only, with ordinary workload sources and automatic future
+data sources disabled. MDE access is withheld until Target device isolation
+is established, rather than leaving ungrouped-device access exposed.
+This is configured access, not an accepted incident-to-investigation flow.
+The workspace is Connected/Primary and unified RBAC is Active.
+Following the owner's December 9 demo exception, authenticated public **query**
+access is enabled only on the exact Target Sentinel workspace. The previously
+failing workspace-qualified Advanced Hunting count now succeeds, as does the
+public Log Analytics API count; anonymous access is denied. These human counts
+returned zero recent rows, not fresh-ingestion or agentic-user acceptance.
+Ingestion, AMPLS settings, private portal/VM networking and existing grants
+remain unchanged. The incident-to-investigation-to-reviewed-impact flow is
+still incomplete.
+The scoped **Target POC operator** data-read assignment is not an agent Run grant.
+See the [cyber lane status](Detection.md#cyber-lane-and-operational-impact-handoff).
+
+**Monitoring POC deployed (December 8):** the private portal now includes
+concern-only **Signals**, with last 15/30/60-minute selection. The real Foundry
+Monitoring Agent version 2 produces the expected three POC outcomes, and the
+approved test email's service send operation succeeded.
+**Live utility monitoring remains paused pending utility policy/source approval;**
+recipient receipt is unconfirmed. Further production reliability/resilience
+work is deferred. See [the monitoring POC status](Detection.md#mon-03-through-mon-06-deployment-and-activation-boundaries).
+
+**December 9 setup correction:** the actual `utility-demo-001` now grants admin
+author/publisher access and srvenkat independent reviewer access, using the
+explicit [demo access profile](config/demo-configuration-editors.json) and guarded
+Bicep rollout. Other utility grants, the immutable image, app identities and
+private ingress were preserved; current revision is `ca-swutgt-evidence--0000012`.
+This fixes a missing authorization prerequisite, not policy/source approval:
+monitoring remains disabled/version 0. Private operator access, genuine review,
+agentic-user investigation acceptance, security notification and reviewed operational-impact
+handoff still prevent full demo readiness.
+
+**Security-signals increment deployed (December 4):** bounded Windows, Linux,
+firewall, VPN and HMI visibility, source filters and scoped log access are live
+in Target. Reads using the actual app managed identity are verified. The four
+Sentinel candidate rules were **enabled with owner approval at 20:12 UTC**. See
+[the security increment](docs/evidence-portal.md#security-signals-increment-five-existing-feeds).
+The app-only rollout preserved identities, private ingress and configuration.
+It did not enable new connectors, grant tenant permissions, change utility VMs
+or PLC controls, or copy telemetry into Cosmos. Full POC acceptance remains open.
+
+See [Detection.md](Detection.md) for the concise security, plant-threshold and
+collection-health inventory, plus the proposed detection-to-agent reaction flow.
+The [utility administration development increment](Detection.md#development-increment-utility-configuration-foundation)
+adds an opt-in per-utility configuration UI/API and local reviewed-version store.
+The [cloud draft slice](Detection.md#deployable-unit-private-inactive-configuration-drafts)
+is deployed in the existing private portal with Cosmos persistence.
+Signed-in edit/save/reload works for independent utility drafts; live monitoring
+and notifications are not activated.
 
 Reproducible **Phase 1** infrastructure and utility-site software, with an
 Azure-emulated water plant and private evidence collection. **Four utility VMs
@@ -222,9 +848,11 @@ delegation for the allowed subscription. These are **subscription-wide
 permissions**, not an Azure-enforced boundary around the three lab groups.
 No Owner/Contributor, tenant role or managed-identity trust-write grant was made.
 
-Copied source documents (`docs/architecture.md`, `docs/acceptance.md`,
-`docs/operations.md`, the source README and attack-path DOCX under `docs/reference`)
+Copied source documents (`docs/archive/architecture.md`, `docs/archive/acceptance.md`,
+`docs/archive/operations.md`, the source README and attack-path DOCX under `docs/reference`)
 describe **legacy Route A/B reference labs**, not Target deployment manifests or
 current acceptance. Original source documents and the scope screenshot are
 preserved. The original Level 1 build-requirements DOCX is **unavailable and was
 not copied**. Runtime reuse/provenance is documented in [NOTICE](NOTICE).
+
+</details>

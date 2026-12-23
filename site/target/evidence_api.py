@@ -1,8 +1,9 @@
-"""Private evidence and stateless draft preparation; no case writes or agent invocations."""
+"""Private evidence, stateless drafts and read-only monitoring signals."""
 from datetime import datetime, timezone
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import uuid
 import zipfile
@@ -22,6 +23,7 @@ from .iq import AssetNotFound, ContextUnavailable, CosmosContext, UtilityIQ, ass
 from .iq_transport import PrivateContextContainer
 from .utility_impact import build_impact_draft, checked_context, read_input
 from . import knowledge
+from .authorization import APPLICATION_ROLES, assigned_permissions
 
 LOG = logging.getLogger(__name__)
 ISSUER = f"https://login.microsoftonline.com/{TENANT}/v2.0"
@@ -33,7 +35,7 @@ class EntraReader:
         self.settings = settings
         self.keys = PyJWKClient(JWKS, timeout=10)
 
-    def authorize(self, token):
+    def claims(self, token, scope, role):
         if not token or len(token) > 16384:
             raise jwt.InvalidTokenError("Missing or oversized access token")
         key = self.keys.get_signing_key_from_jwt(token)
@@ -42,19 +44,37 @@ class EntraReader:
         if (claims["tid"] != TENANT or claims.get("azp") != self.settings.client_id
                 or claims.get("ver") != "2.0" or claims.get("idtyp") == "app"
                 or not isinstance(claims.get("oid"), str) or not isinstance(claims.get("scp"), str)
-                or "Evidence.Read" not in claims.get("scp", "").split()
-                or not isinstance(claims.get("roles"), list) or "Evidence.Reader" not in claims["roles"]):
-            raise jwt.InvalidTokenError("Delegated reader role/scope required")
+                or scope not in claims.get("scp", "").split()
+                or not isinstance(claims.get("roles"), list)
+                or not all(isinstance(item, str) for item in claims["roles"])
+                or not any(item in claims["roles"] for item in ((role,) if isinstance(role, str) else role))):
+            raise jwt.InvalidTokenError("Required delegated role/scope missing")
+        return claims
+
+    def identity(self, token, scope="Evidence.Read", role="Evidence.Reader"):
+        claims = self.claims(token, scope, role)
+        return str(uuid.UUID(claims["oid"]))
+
+    def assigned_identity(self, token, assignments):
+        claims = self.claims(token, "Configuration.Manage", ("Configuration.Administrator", *APPLICATION_ROLES))
         actor = str(uuid.UUID(claims["oid"]))
+        return actor, assigned_permissions(actor, claims["roles"], assignments)
+
+    def authorize(self, token):
+        actor = self.identity(token)
         if actor not in self.settings.readers:
             raise jwt.InvalidTokenError("No server-side utility assignment")
         return tuple(self.settings.readers[actor])
 
 
-def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None):
+def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None, monitoring_provider=None,
+               monitoring_runtime=None, iq_read_provider=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
+    app.config["MONITORING_CONTEXT_PROVIDER"] = monitoring_provider
+    app.config["MONITORING_RUNTIME"] = monitoring_runtime
+    app.config["IQ_READ_PROVIDER"] = iq_read_provider
 
     @app.before_request
     def boundary():
@@ -109,12 +129,16 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
 
     @app.get("/")
     def index():
-        return render_template("evidence.html")
+        return render_template("evidence.html",
+                               role_self_approval=app.config.get("CYBER_REVIEW_SELF_APPROVAL", False))
 
     @app.get("/portal-config")
     def config():
-        return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
-                       scope=f"api://{settings.audience}/Evidence.Read")
+        value = dict(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
+                     scope=f"api://{settings.audience}/Evidence.Read")
+        if app.config.get("CYBER_REVIEW_ENABLED"):
+            value["investigations"] = {"scope": f"api://{settings.audience}/Configuration.Manage"}
+        return jsonify(value)
 
     def query_snapshot(minutes):
         try:
@@ -136,6 +160,101 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             abort(400, str(error))
         body = query_snapshot(minutes)
         return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.get("/api/utilities/<utility>/signals")
+    def signals(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned evidence scope")
+        if set(request.args) - {"windowMinutes"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
+            abort(400, "Only one bounded windowMinutes parameter is accepted")
+        try:
+            minutes = bounded_minutes(request.args.get("windowMinutes", "15"))
+            if minutes not in (15, 30, 60):
+                raise ValueError("Signals supports only the last 15, 30 or 60 minutes")
+        except ValueError as error:
+            abort(400, str(error))
+        source = app.config["MONITORING_RUNTIME"]
+        if source is None:
+            abort(503, "Monitoring is not configured. No automated assessment or notification is running.")
+        try:
+            body = source.signals(utility, minutes)
+            if body["utilityId"] != utility or body["windowMinutes"] != minutes:
+                raise ValueError("Signals differ from the authorized request")
+        except (RuntimeError, AzureError, ValueError, KeyError, TypeError):
+            LOG.exception("Persisted monitoring signals are unavailable; no healthy empty-state fallback")
+            abort(503, "Signals unavailable. No claim about utility health or complete monitoring coverage.")
+        return jsonify(body)
+
+    @app.get("/api/utilities/<utility>/iq/read")
+    def iq_read(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned evidence scope")
+        if (set(request.args) != {"configurationVersion", "assetIds", "sourceFamilies", "windowStart", "windowEnd"}
+                or any(len(request.args.getlist(key)) != 1 for key in request.args)
+                or not re.fullmatch(r"[1-9][0-9]{0,9}", request.args["configurationVersion"])):
+            abort(400, "One explicit configurationVersion, assetIds, sourceFamilies, windowStart and windowEnd required")
+        from .configuration_cosmos import ConfigurationUnavailable
+        from .iq_read import IQReadCapacityError, IQReadRequestError, MAX_RESPONSE_BYTES, read_request
+        from .monitoring_context import PublishedConfigurationRequired
+        selected_version = int(request.args["configurationVersion"])
+        assets, families = request.args["assetIds"].split(","), request.args["sourceFamilies"].split(",")
+        start, end = request.args["windowStart"], request.args["windowEnd"]
+        try:
+            selection = read_request(utility, selected_version, assets, families, start, end, datetime.now(timezone.utc))
+        except IQReadRequestError as error:
+            abort(400, str(error))
+        source = app.config["IQ_READ_PROVIDER"]
+        if source is None:
+            abort(503, "Unified IQ reader is not configured; no sample or draft fallback")
+        try:
+            body = source.read(utility, selected_version, assets, families, start, end)
+            if (body["utilityId"] != utility or body["workspaceId"] != settings.workspace
+                    or body["request"] != selection or body["context"]["approvalVerified"] is not True):
+                raise ContextUnavailable("Unified IQ package differs from the authorized request")
+            result = jsonify(body)
+            if len(result.get_data()) > MAX_RESPONSE_BYTES:
+                raise IQReadCapacityError("Unified IQ response exceeds 1,000,000 bytes; narrow the window/assets/sources")
+        except IQReadRequestError as error:
+            abort(400, str(error))
+        except IQReadCapacityError as error:
+            LOG.warning("Unified IQ read exceeds the response capacity; no truncated fallback")
+            abort(413, str(error))
+        except PublishedConfigurationRequired as error:
+            abort(409, str(error))
+        except AssetNotFound as error:
+            abort(404, str(error))
+        except (ConfigurationUnavailable, ContextUnavailable, AzureError, ValueError, TypeError, KeyError):
+            LOG.exception("Unified IQ read unavailable or invalid; no substituted evidence")
+            abort(503, "Unified IQ package unavailable or invalid; no sample, draft or healthy fallback")
+        return result, 503 if body["sourceErrors"] else 200
+
+    @app.get("/api/utilities/<utility>/iq/monitoring-context")
+    def monitoring_context(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned evidence scope")
+        if (set(request.args) != {"configurationVersion"}
+                or len(request.args.getlist("configurationVersion")) != 1
+                or not re.fullmatch(r"[1-9][0-9]{0,9}", request.args["configurationVersion"])
+                or int(request.args["configurationVersion"]) > 2_147_483_647):
+            abort(400, "One explicit published configurationVersion is required")
+        source = app.config["MONITORING_CONTEXT_PROVIDER"]
+        if source is None:
+            abort(503, "Monitoring context reader is not enabled; no draft or sample fallback")
+        from .configuration_cosmos import ConfigurationUnavailable
+        from .monitoring_context import PublishedConfigurationRequired
+        try:
+            body = source.read(utility, int(request.args["configurationVersion"]))
+            if (body["utilityId"] != utility
+                    or body["configuration"]["version"] != int(request.args["configurationVersion"])
+                    or body["evaluation"]["utilityId"] != utility
+                    or body["runtimeActivation"] != "not-connected"):
+                raise ContextUnavailable("Monitoring context response differs from the admitted request")
+        except PublishedConfigurationRequired as error:
+            abort(409, str(error))
+        except (ConfigurationUnavailable, ContextUnavailable, AzureError, ValueError, TypeError, KeyError):
+            LOG.exception("Monitoring context read failed; no substituted settings or evidence")
+            abort(503, "Monitoring context unavailable or invalid; no draft or sample fallback")
+        return jsonify(body)
 
     @app.get("/api/utilities/<utility>/iq/assets/<asset>")
     def iq_asset(utility, asset):
@@ -165,6 +284,24 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
         except (AzureError, ContextUnavailable, ValueError, TypeError, KeyError):
             LOG.exception("IQ context/evidence lookup unavailable or invalid")
             abort(503, "IQ context/evidence lookup unavailable or invalid; no sample fallback")
+        return jsonify(body), 503 if body["sourceErrors"] else 200
+
+    @app.get("/api/utilities/<utility>/security")
+    def network_security(utility):
+        if utility != UTILITY:
+            abort(403, "Utility is outside assigned scope")
+        if set(request.args) - {"windowMinutes"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
+            abort(400, "Only one bounded windowMinutes parameter is accepted")
+        try:
+            minutes = bounded_minutes(request.args.get("windowMinutes", "15"))
+        except ValueError as error:
+            LOG.warning("Rejected out-of-contract security query")
+            abort(400, str(error))
+        try:
+            body = provider.security_snapshot(minutes)
+        except AzureError:
+            LOG.exception("Security evidence authorization unavailable")
+            abort(503, "Security evidence authorization unavailable; no credential fallback")
         return jsonify(body), 503 if body["sourceErrors"] else 200
 
     @app.post("/api/utilities/<utility>/knowledge-candidates")
@@ -249,13 +386,17 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
     return app
 
 
-def from_environment():
-    settings = PortalSettings(
+def settings_from_environment():
+    return PortalSettings(
         audience=os.environ["EVIDENCE_API_AUDIENCE"], client_id=os.environ["EVIDENCE_SPA_CLIENT_ID"],
         workspace=os.environ["EVIDENCE_WORKSPACE_ID"], origin=os.environ["EVIDENCE_PORTAL_ORIGIN"],
         readers=json.loads(os.environ["EVIDENCE_READERS"]),
         hosting_mode=os.environ.get("EVIDENCE_HOSTING_MODE", "direct-tls"),
     )
+
+
+def from_environment():
+    settings = settings_from_environment()
     credential = ManagedIdentityCredential()
     provider = MonitorEvidence(settings.workspace, credential)
     endpoint = os.environ.get("EVIDENCE_IQ_COSMOS_ENDPOINT", "")
@@ -266,4 +407,183 @@ def from_environment():
         raise ValueError("Only the admitted existing context version 1.0.0 may be read")
     iq_provider = (UtilityIQ(CosmosContext(PrivateContextContainer(endpoint, version, credential)),
                              provider, settings.workspace) if endpoint else None)
-    return create_app(settings, provider, iq_provider=iq_provider)
+    app = create_app(settings, provider, iq_provider=iq_provider)
+    assignments = os.environ.get("EVIDENCE_CONFIGURATION_EDITORS", "")
+    publication = os.environ.get("EVIDENCE_CONFIGURATION_PUBLISHING", "false")
+    if publication not in ("true", "false") or publication == "true" and not assignments:
+        raise ValueError("Explicit configuration assignments and true/false publication setting required")
+    publishing = publication == "true"
+    monitoring = os.environ.get("EVIDENCE_MONITORING_CONTEXT_ENABLED", "false")
+    native_security = os.environ.get("EVIDENCE_NATIVE_SECURITY", "")
+    review_pins = os.environ.get("EVIDENCE_MONITORING_CONTEXT_REVIEWS", "")
+    knowledge_settings = os.environ.get("EVIDENCE_MONITORING_KNOWLEDGE", "")
+    procedure_settings = os.environ.get("EVIDENCE_PROCEDURE_LIBRARY", "")
+    runtime_settings = os.environ.get("EVIDENCE_MONITORING_RUNTIME", "")
+    followup_settings = os.environ.get("EVIDENCE_MONITORING_FOLLOWUP", "")
+    synthetic_settings = os.environ.get("EVIDENCE_SYNTHETIC_DATA", "")
+    if synthetic_settings and (not assignments or not publishing):
+        raise ValueError("Synthetic generation requires explicit cloud administrator assignments and publication")
+    if (monitoring not in ("true", "false") or monitoring == "true" and not publishing
+            or monitoring != "true" and (
+                review_pins or knowledge_settings or runtime_settings or procedure_settings or native_security or followup_settings)):
+        raise ValueError("Monitoring context reads require explicit enablement and published configurations")
+    runtime_settings = json.loads(runtime_settings, parse_constant=invalid_constant,
+                                  object_pairs_hook=unique_fields) if runtime_settings else None
+    if runtime_settings is not None and not isinstance(runtime_settings, dict):
+        raise ValueError("Explicit monitoring runtime object required")
+    if assignments:
+        if not endpoint:
+            raise ValueError("Cloud configuration drafts require the admitted private Cosmos endpoint")
+        from werkzeug.middleware.dispatcher import DispatcherMiddleware
+        from .utility_admin import checked_assignments, create_admin_app
+        from .configuration_cosmos import CosmosConfigurationStore, PrivateConfigurationContainer
+        assignments = json.loads(assignments, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        grants = checked_assignments(assignments)
+        if not publishing and any(set(permissions) != {"view", "edit"} for utilities in grants.values()
+               for permissions in utilities.values()):
+            raise ValueError("Cloud slice permits explicit view/edit grants only")
+        utilities = {utility for bindings in grants.values() for utility in bindings}
+        if monitoring == "true" and UTILITY not in utilities:
+            raise ValueError("Monitoring context requires the initial evidence utility's configuration scope")
+        store = CosmosConfigurationStore(
+            PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
+            utilities, publication_enabled=publishing,
+            **({"monitoring_supported": True} if runtime_settings and runtime_settings.get("agentVersion") else {}))
+        knowledge_source, procedures = None, None
+        if monitoring == "true":
+            from .monitoring_context import MonitoringContext
+            from .monitoring_knowledge import PrivateMonitoringKnowledge
+            reviews = json.loads(review_pins, parse_constant=invalid_constant,
+                                 object_pairs_hook=unique_fields) if review_pins else {}
+            knowledge_source = None
+            if knowledge_settings:
+                configured = json.loads(knowledge_settings, parse_constant=invalid_constant,
+                                        object_pairs_hook=unique_fields)
+                if not isinstance(configured, dict) or set(configured) != {"endpoint", "grants"}:
+                    raise ValueError("Exact knowledge endpoint and approved reference grants required")
+                if not isinstance(configured["grants"], dict) or set(configured["grants"]) - {UTILITY}:
+                    raise ValueError("Knowledge reads cannot expand initial evidence utility scope")
+                knowledge_source = PrivateMonitoringKnowledge(configured["endpoint"], credential, configured["grants"])
+            if procedure_settings:
+                from .procedure_library import PrivateProcedureBlobs, ProcedureLibrary
+                from .monitoring_state import PrivateWorkflowContainer
+                configured = json.loads(procedure_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+                if not isinstance(configured, dict) or set(configured) != {"endpoint"}:
+                    raise ValueError("Explicit private procedure Blob endpoint required")
+                procedures = ProcedureLibrary(
+                    PrivateWorkflowContainer(endpoint, credential, document_id="procedure-library"),
+                    PrivateProcedureBlobs(configured["endpoint"], credential), legacy=knowledge_source)
+                knowledge_source = procedures
+                app.config["PROCEDURE_LIBRARY"] = procedures
+            app.config["MONITORING_CONTEXT_PROVIDER"] = MonitoringContext(
+                UTILITY, settings.workspace, store, iq_provider.context_source, provider,
+                reviews=reviews, knowledge=knowledge_source)
+            from .iq_read import UnifiedIQReader
+            from .native_security import NativeSecurityEvidence
+            native = (NativeSecurityEvidence(settings.workspace, credential, json.loads(
+                native_security, parse_constant=invalid_constant, object_pairs_hook=unique_fields))
+                      if native_security else None)
+            app.config["IQ_READ_PROVIDER"] = UnifiedIQReader(
+                app.config["MONITORING_CONTEXT_PROVIDER"], provider, native=native)
+        admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
+                                 cloud_publication=publishing, base_path="/administration", procedures=procedures,
+                                 cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))
+        if synthetic_settings:
+            from .synthetic_data import PrivateSyntheticUploader, SyntheticData
+            from .monitoring_state import PrivateWorkflowContainer
+            configured = json.loads(synthetic_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            uploader = PrivateSyntheticUploader(configured, credential)
+            if not any("test-generate" in bindings.get(UTILITY, ()) for bindings in grants.values()):
+                raise ValueError("Synthetic generation requires an explicit initial-utility test-generate assignment")
+            admin.config["SYNTHETIC_DATA"] = SyntheticData(
+                PrivateWorkflowContainer(endpoint, credential, document_id="synthetic-tests"),
+                store, uploader, provider, configured["configurationVersion"])
+        app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
+        app.config["UTILITY_ADMIN_ENABLED"] = True
+    if runtime_settings is not None:
+        from .monitoring_runtime import MonitoringRuntime
+        app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
+            runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"],
+            iq_reader=app.config["IQ_READ_PROVIDER"])
+    if followup_settings:
+        from .monitoring_followup import create_followup
+        configured = json.loads(followup_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        if (not assignments or runtime_settings is None
+                or not isinstance(configured, dict)
+                or any(configured.get(key) != runtime_settings.get(key) for key in (
+                    "agentEndpoint", "emailEndpoint", "senderAddress", "recipient"))):
+            raise ValueError("Manual follow-up requires the same owned Monitoring project/email bindings")
+        def workers_paused():
+            monitoring_worker = app.config["MONITORING_RUNTIME"]
+            cyber_worker = app.config.get("CYBER_IMPACT_RUNTIME")
+            return (monitoring_worker is not None and monitoring_worker.enabled is False
+                    and (monitoring_worker.thread is None or not monitoring_worker.thread.is_alive())
+                    and (cyber_worker is None or cyber_worker.enabled is False))
+        followup = create_followup(configured, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"],
+                                   provider, paused=workers_paused, iq_reader=app.config["IQ_READ_PROVIDER"])
+        app.config["MONITORING_FOLLOWUP"] = followup
+        admin.config["MONITORING_FOLLOWUP"] = followup
+    cyber_assignments = os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")
+    coordinator_settings = os.environ.get("EVIDENCE_RESPONSE_COORDINATOR", "")
+    if coordinator_settings and not cyber_assignments:
+        raise ValueError("Response Coordinator requires explicit investigation assignments")
+    impact_settings = os.environ.get("EVIDENCE_CYBER_IMPACT_RUNTIME", "")
+    if impact_settings and not cyber_assignments:
+        raise ValueError("Cyber-impact runtime requires explicit cyber-review assignments")
+    if cyber_assignments:
+        from werkzeug.middleware.dispatcher import DispatcherMiddleware
+        from .cyber_review import CyberReview
+        from .cyber_review_api import create_cyber_review_app
+        from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
+        context = app.config["MONITORING_CONTEXT_PROVIDER"]
+        if context is None:
+            raise ValueError("Cyber review requires the independently published, reviewed monitoring-context reader")
+        grants = json.loads(cyber_assignments, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        store = CosmosWorkflowStore(
+            PrivateWorkflowContainer(endpoint, credential, document_id="cyber-review"),
+            [UTILITY], document_id="cyber-review")
+        review = CyberReview(store, context)
+        impact = None
+        if impact_settings:
+            from .cyber_impact_runtime import CyberImpactRuntime
+            configured = json.loads(impact_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            runtime = CyberImpactRuntime(configured, endpoint, credential, review, provider,
+                monitoring_assessor=getattr(app.config["MONITORING_RUNTIME"], "assessor", None))
+            app.config["CYBER_IMPACT_RUNTIME"] = runtime
+            impact = runtime.workflow
+        coordinator = None
+        if coordinator_settings:
+            from .response_coordinator import CoordinatorSources, ResponseCoordinator
+            configured = json.loads(coordinator_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            if not isinstance(configured, dict) or type(configured.get("enabled")) is not bool:
+                raise ValueError("Exact explicit Response Coordinator gate required")
+            assessor, daily_limit = None, 1
+            if set(configured) != {"enabled"}:
+                from .response_coordinator_foundry import ResponseCoordinatorAssessor
+                from .monitoring_state import DAILY_ASSESSMENT_LIMIT
+                from .utility_config import fields, integer
+                fields(configured, "enabled agentEnabled projectEndpoint agentVersion dailyLimit")
+                integer(configured["dailyLimit"], 1, DAILY_ASSESSMENT_LIMIT)
+                daily_limit = configured["dailyLimit"]
+                if type(configured["agentEnabled"]) is not bool:
+                    raise ValueError("Explicit separate Coordinator model gate required")
+                if configured["agentEnabled"]:
+                    if not configured["enabled"]:
+                        raise ValueError("Coordinator AI requires the human workflow")
+                    assessor = ResponseCoordinatorAssessor(
+                        configured["projectEndpoint"], credential, agent_version=configured["agentVersion"],
+                        workspace=settings.workspace)
+                elif configured["projectEndpoint"] != "" or configured["agentVersion"] != "":
+                    raise ValueError("Disabled Coordinator AI must not carry an active agent binding")
+            if configured["enabled"]:
+                coordinator = ResponseCoordinator(
+                    PrivateWorkflowContainer(endpoint, credential, document_id="response-coordinator"),
+                    CoordinatorSources(review, impact), assessor=assessor, daily_limit=daily_limit)
+        app.config["RESPONSE_COORDINATOR_ENABLED"] = coordinator is not None
+        app.config["RESPONSE_COORDINATOR"] = coordinator
+        cyber = create_cyber_review_app(settings, review, grants, impact=impact, coordinator=coordinator)
+        app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/cyber-review": cyber.wsgi_app})
+        app.config["CYBER_REVIEW_ENABLED"] = True
+        app.config["CYBER_REVIEW_SELF_APPROVAL"] = any(
+            "review-own" in permissions for utilities in grants.values() for permissions in utilities.values())
+    return app

@@ -1,0 +1,23 @@
+{
+  "enabled": false,
+  "notificationsEnabled": false,
+  "agentEndpoint": "",
+  "agentVersion": "",
+  "emailEndpoint": "",
+  "senderAddress": "",
+  "recipient": "srvenkat@microsoft.com",
+  "failedSignInConfigurationVersion": 0,
+  "failedSignInAssessmentMode": "deterministic-configured-limits",
+  "operatorCoachEnabled": false,
+  "operatorCoachAgentVersion": "",
+  "reviewIncompleteHistory": false,
+  "incompleteHistoryAgentVersion": "",
+  "savedResultsReadback": false,
+  "agenticFollowup": {
+    "enabled": false,
+    "coordinatorAgentVersion": "",
+    "exposureAgentVersion": "",
+    "dailyLimit": 4,
+    "activationWindow": null
+  }
+}

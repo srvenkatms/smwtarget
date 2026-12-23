@@ -6,16 +6,17 @@ import os
 from lifecycle import ROOT, SUBSCRIPTION, context, preparation_gates, load_manifest, outputs, run
 
 
-def publish_hmi_runtime(registry, source_sha, *, tag_prefix="hmi"):
+def publish_hmi_runtime(registry, source_sha, *, tag_prefix="hmi", image="target-runtime:build"):
     import re
     from verify import private_endpoint
     if not re.fullmatch(r"[a-f0-9]{40}", source_sha):
         raise ValueError("HMI image publication requires an immutable source commit")
     if tag_prefix not in ("hmi", "evidence"):
         raise ValueError("Only reviewed HMI or evidence runtime publication is supported")
+    if image != "target-runtime:build" and not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+        raise ValueError("Only the tested runtime tag or an immutable verified image ID may publish")
     private_endpoint("https://" + registry)
     context()
-    image = "target-runtime:build"
     original = run(["docker", "image", "inspect", "--format", "{{.Id}}", image]).strip()
     target = f"{registry}/target-runtime:{tag_prefix}-{source_sha}"
     try:

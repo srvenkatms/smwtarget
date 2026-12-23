@@ -3,10 +3,10 @@ from datetime import datetime
 import re
 
 
-def validate(document, approved=False):
+def validate(document, approved=False, *, utility="utility-demo-001"):
     expected = {"utilityId", "version", "status", "approvedBy", "approvalReference", "validFrom",
                 "provenance", "simulation", "entities", "relationships", "tags"}
-    if set(document) != expected or document["utilityId"] != "utility-demo-001" or document["simulation"] is not True:
+    if set(document) != expected or document["utilityId"] != utility or document["simulation"] is not True:
         raise ValueError("Unexpected context schema, utility or simulation label")
     if not re.fullmatch(r"\d+\.\d+\.\d+", document["version"]):
         raise ValueError("Semantic context version required")

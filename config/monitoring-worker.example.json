@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "configurationVersion": 0,
+  "pollSeconds": 15,
+  "notificationsEnabled": false,
+  "agentEndpoint": "https://ai-swutgt-monitor-dlxxjyctu7epe.services.ai.azure.com/api/projects/target-monitoring",
+  "agentVersion": "4",
+  "emailEndpoint": "https://acs-swutgt-dlxxjyctu7epe.unitedstates.communication.azure.com",
+  "senderAddress": "DoNotReply@c32001d4-f211-4971-bd78-c0cb23da70dc.azurecomm.net",
+  "recipient": "srvenkat@microsoft.com"
+}

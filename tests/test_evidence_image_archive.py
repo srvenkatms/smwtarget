@@ -50,3 +50,29 @@ def test_oci_platform_cannot_substitute_a_different_saved_config(tmp_path):
     archive, sha, tested_id, _ = fixture_archive(tmp_path, mismatch=True)
     with pytest.raises(ValueError, match="differs from the tested"):
         archive_config_id(archive, sha, tested_id)
+
+
+def test_private_publication_uses_frozen_image_id_not_a_shared_mutable_tag(monkeypatch):
+    import images
+    image_id = "sha256:" + "a" * 64
+    registry = "acrtgtfixture.azurecr.io"
+    published = registry + "/target-runtime@sha256:" + "b" * 64
+    calls = []
+    monkeypatch.setattr("verify.private_endpoint", lambda endpoint: None)
+    monkeypatch.setattr(images, "context", lambda: None)
+    def run(args, **kwargs):
+        calls.append(args)
+        if args[:3] == ["docker", "image", "inspect"]:
+            return json.dumps([published]) if "RepoDigests" in args[4] else image_id
+        return ""
+    monkeypatch.setattr(images, "run", run)
+    assert images.publish_hmi_runtime(registry, "c" * 40, tag_prefix="evidence", image=image_id) == published
+    assert [args for args in calls if args[:2] == ["docker", "tag"]][0][2] == image_id
+    assert all("target-runtime:build" not in args for args in calls)
+    assert calls[-1] == ["docker", "logout", registry]
+
+
+def test_private_publication_rejects_an_unverified_foreign_image_tag():
+    import images
+    with pytest.raises(ValueError, match="immutable verified image"):
+        images.publish_hmi_runtime("acrtgtfixture.azurecr.io", "c" * 40, image="foreign:latest")
