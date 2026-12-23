@@ -131,4 +131,19 @@ remain separate states.*
 The application manages notification queues, delivery records and duplicate
 prevention; agents do not send messages themselves.
 
+## Source model configuration
+
+Monitoring uses **Microsoft-Decision-1.1** for typed preliminary decisions, with
+application-owned evidence reads, citations and summaries. The five other
+custom agents use **GPT-6.1 Sol** reasoning through version-pinned Foundry agents.
+This describes source configuration; deployment readiness and the listed UI
+use cases still need their own verification.
+
+Sentinel incidents have two independent lanes: admitted incident evidence can
+reach utility Monitoring, while the separately authorized Microsoft-managed
+**Perception Attack Investigation Agent** investigates in Microsoft's security
+platform. Its native findings remain in the Defender/Perception security portal;
+automatic result retrieval into this app is not implied. Monitoring does not
+wait for Perception.
+
 Read the [Solution accelerator overview](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md).

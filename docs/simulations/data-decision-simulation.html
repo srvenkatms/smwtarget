@@ -126,6 +126,44 @@
       <section class="panel">
         <h2>Data, decision and notification flow</h2>
         <div class="diagram">
+          <svg id="native-security-lanes" viewBox="0 0 1240 285" role="img" aria-labelledby="native-lanes-title native-lanes-description">
+            <title id="native-lanes-title">Independent Sentinel investigation and utility Monitoring paths</title>
+            <desc id="native-lanes-description">A native Sentinel incident can independently feed Perception Attack Investigation Agent, shown to Sentinel's right, and the admitted private intake for Monitoring. Perception's native findings stay in Microsoft's security portal. Monitoring enriches an admitted incident with scoped plant evidence without waiting for Perception. Perception needs separate tenant setup and authorization; this simulation does not invoke it or retrieve a native report.</desc>
+            <defs><marker id="native-lanes-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#7494ad"/></marker></defs>
+            <g fill="#f7f2fd" stroke="#c5b1df" stroke-width="1.5">
+              <rect x="25" y="25" width="270" height="100" rx="12" fill="#f0faf7" stroke="#a3cdbf"/>
+              <rect x="395" y="25" width="385" height="100" rx="12"/>
+              <rect x="880" y="25" width="335" height="100" rx="12" fill="#f5f7f9" stroke="#bdc9d3"/>
+              <rect x="395" y="165" width="385" height="95" rx="12" fill="#f0faf7" stroke="#a3cdbf"/>
+              <rect x="880" y="165" width="335" height="95" rx="12"/>
+            </g>
+            <g fill="none" stroke="#7494ad" stroke-width="2.5" marker-end="url(#native-lanes-arrow)">
+              <path d="M295 75 H395" stroke-dasharray="6 4"/>
+              <path d="M780 75 H880" stroke-dasharray="6 4"/>
+              <path d="M160 125 V210 H395"/>
+              <path d="M780 210 H880"/>
+            </g>
+            <g font-size="18">
+              <text x="43" y="57" font-weight="700">Microsoft Sentinel</text>
+              <text x="43" y="85">Native alert / incident</text>
+              <text x="43" y="110" font-size="14">Not confirmed compromise</text>
+              <text x="413" y="57" font-weight="700">Perception Attack Investigation Agent</text>
+              <text x="413" y="85">Microsoft-managed cyber investigation</text>
+              <text x="413" y="110" font-size="14">Conditional; separate tenant authorization</text>
+              <text x="898" y="57" font-weight="700">Microsoft security portal</text>
+              <text x="898" y="85">Defender / Perception native findings</text>
+              <text x="898" y="110" font-size="14">Not an automatic report in this app</text>
+              <text x="413" y="197" font-weight="700">Admitted private incident intake</text>
+              <text x="413" y="225">Verified native reference + utility binding</text>
+              <text x="413" y="248" font-size="14">Independent of Perception completion</text>
+              <text x="898" y="197" font-weight="700">Monitoring Agent</text>
+              <text x="898" y="225">Security concern + plant evidence</text>
+              <text x="898" y="248" font-size="14">Retain security concern if plant is normal</text>
+            </g>
+          </svg>
+        </div>
+        <p class="map-note">Security lane: dashed arrows describe the separately authorized Microsoft-managed investigation, not verified execution. This page neither starts Perception nor retrieves its findings. Sentinel-to-Monitoring uses admitted native incident evidence; it does not wait for a Perception result. Plant concerns can also start Monitoring without a Sentinel incident.</p>
+        <div class="diagram">
           <svg id="sentinel-map" viewBox="0 0 1240 1050" role="img" aria-labelledby="sentinel-title sentinel-description" hidden>
             <title id="sentinel-title">Sentinel to private IQ intake - proposed keyless design</title>
             <desc id="sentinel-description">Synthetic records feed a native scheduled failed-login detection and incident-created automation. A Consumption Logic App uses managed identity to start a private Container Apps dispatch job. Initial ACS notification and private storage queue delivery are independent outcomes. The private IQ worker reads authoritative native findings and joins utility evidence, saves an immutable private Blob packet and receipt and append-only Cosmos case index, then acknowledges the queue. Genuine native or human review remains outstanding. This diagram alone verifies no Azure step.</desc>

@@ -63,6 +63,7 @@ def test_coach_prioritizes_bound_references_and_retains_complete_approved_text_w
     body = calls[0]
     assert body["agent_reference"] == {"type": "agent_reference", "name": "target-operator-coach", "version": "2"}
     assert body["store"] is False and "tools" not in body
+    assert body["reasoning"] == {"effort": "medium"} and body["max_output_tokens"] == 8192
     packet = json.loads(body["input"][0]["content"])
     assert packet["assessmentTaskId"] == task["id"] and packet["caseId"] == task["caseId"]
     assert packet["assetIds"] and packet["utilityIQ"]["context"]["relationships"]

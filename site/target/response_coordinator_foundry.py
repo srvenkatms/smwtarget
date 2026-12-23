@@ -4,6 +4,7 @@ import json
 from .case_handoff import canonical_evidence_id, canonical_guid, unique_fields
 from .evidence import UTILITY, invalid_constant
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
+from .reasoning_responses import request_options, response_text
 from .utility_config import configuration_digest, encoded, fields, integer, text
 
 
@@ -72,7 +73,7 @@ class ResponseCoordinatorAssessor(FoundryAssessor):
         body = {"agent_reference": {"type": "agent_reference", "name": "target-response-coordinator",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}],
-                "store": False, "max_output_tokens": 900}
+                "store": False, **request_options()}
         payload = encoded(body).encode()
         if len(payload) > 36_000:
             raise AssessmentUnavailable("Coordinator request exceeds its byte budget")
@@ -81,12 +82,7 @@ class ResponseCoordinatorAssessor(FoundryAssessor):
     def evaluate(self, packet):
         response = self._invoke(self.prepare(packet))
         try:
-            output = response["output"]
-            if (response["status"] != "completed" or len(output) != 1
-                    or output[0]["type"] != "message" or output[0]["role"] != "assistant"
-                    or len(output[0]["content"]) != 1 or output[0]["content"][0]["type"] != "output_text"):
-                raise ValueError("Only one literal Coordinator response without tools is admitted")
-            candidate = json.loads(output[0]["content"][0]["text"], parse_constant=invalid_constant,
+            candidate = json.loads(response_text(response), parse_constant=invalid_constant,
                                    object_pairs_hook=unique_fields)
             return validate_result(candidate, packet)
         except (ValueError, KeyError, TypeError) as error:

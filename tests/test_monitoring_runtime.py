@@ -173,6 +173,8 @@ def test_worker_start_and_stop_are_explicit_and_reader_never_ticks(monkeypatch):
     {"citationEncoding": True}, {"citationEncoding": "unrecognized"},
     {"scheduledEnabled": "false"}, {"scheduledEnabled": False},
     {"sentinelStorageAccount": "foreign"}, {"sentinelStorageAccount": ""},
+    {"assessmentInterface": "microsoft-decision-v1", "agentVersion": "", "decisionPolicySha256": 42},
+    {"assessmentInterface": "microsoft-decision-v1", "agentVersion": "", "decisionPolicySha256": "0" * 63},
 ])
 def test_runtime_activation_cannot_infer_policy_or_expand_recipient(monkeypatch, changes):
     with pytest.raises(ValueError):
@@ -211,6 +213,30 @@ def test_actual_paused_image_environment_constructs_without_network_or_worker(mo
     runtime.start()
     assert runtime.thread is None
     assert runtime.signals(UTILITY, 15)["visibility"]["status"] == "paused"
+
+
+def test_packaged_decision_image_configuration_is_paused_without_network_or_fake_agent_version(monkeypatch):
+    import socket
+    import sys
+    import verify_evidence_image
+    from target.evidence_api import from_environment
+
+    commands = []
+    monkeypatch.setattr(sys, "argv", ["verify", "--image", "fixture", "--decision"])
+    monkeypatch.setattr(verify_evidence_image.subprocess, "run", lambda command, **kwargs: commands.append(command))
+    verify_evidence_image.main()
+    for index, value in enumerate(commands[0]):
+        if value == "--env":
+            key, value = commands[0][index + 1].split("=", 1)
+            monkeypatch.setenv(key, value)
+    monkeypatch.setattr("target.monitoring_decision.POLICY_PATH",
+                        Path(__file__).resolve().parents[1] / "config" / "monitoring-agent.json")
+    monkeypatch.setattr(socket.socket, "connect", lambda *_: pytest.fail("Paused Decision startup cannot connect"))
+    instance = from_environment().config["MONITORING_RUNTIME"]
+    instance.start()
+    assert not instance.enabled and instance.thread is None
+    assert instance.assessor.agent_version is None
+    assert instance.assessor.model_deployment == "target-monitoring-decision-1-1"
 
 
 def test_event_enabled_app_can_start_but_manual_followup_keeps_its_pause_gate(monkeypatch):

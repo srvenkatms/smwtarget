@@ -357,7 +357,9 @@ def test_error_body_read_failure_preserves_primary_http_status_and_request_id(mo
 
 
 @pytest.mark.parametrize("name,filename", [
-    ("target-monitoring", "monitoring-agent.json"), ("target-cyber-impact", "cyber-impact-agent.json"),
+    ("target-plant-assessment", "plant-assessment-agent.json"), ("target-cyber-impact", "cyber-impact-agent.json"),
+    ("target-response-coordinator", "response-coordinator-agent.json"),
+    ("target-exposure-assessor", "exposure-assessor-agent.json"),
     ("target-operator-coach", "operator-coach-agent.json")])
 def test_declarative_reconcile_reuses_exact_immutable_version_and_refuses_unmanaged_agent(name, filename):
     from foundry_reconcile import reconcile

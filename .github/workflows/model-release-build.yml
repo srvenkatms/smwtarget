@@ -1,0 +1,58 @@
+name: Model migration build only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bicep-build:
+    if: github.event.repository.private && github.actor == github.repository_owner
+    uses: ./.github/workflows/bicep-build.yml
+    with:
+      publish-artifact: true
+  image:
+    if: github.event.repository.private && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Compile application source without running use cases
+        run: python -m compileall -q site/target scripts tools/accelerator_test
+      - name: Build the compatible runtime and packaged Decision policy
+        run: docker build --quiet -t target-runtime:build -f site/Dockerfile .
+      - name: Verify the listener without Azure, models, records or notifications
+        run: |
+          python scripts/verify_evidence_image.py --image target-runtime:build
+          python scripts/verify_evidence_image.py --image target-runtime:build --decision
+      - name: Export the immutable image with its actual source receipt
+        run: |
+          mkdir -p "$RUNNER_TEMP/model-image"
+          docker image save --output "$RUNNER_TEMP/model-image/target-runtime.tar" target-runtime:build
+          PYTHONPATH=scripts python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from runner import archive_hash
+          directory = Path(os.environ["RUNNER_TEMP"]) / "model-image"
+          receipt = {
+              "sourceSha": os.environ["GITHUB_SHA"],
+              "archiveSha256": archive_hash(directory / "target-runtime.tar"),
+              "imageId": subprocess.check_output(
+                  ["docker", "image", "inspect", "--format", "{{.Id}}", "target-runtime:build"],
+                  text=True).strip(),
+              "limitedListenerVerified": True,
+              "monitoringInterfacesVerified": ["foundry-responses", "microsoft-decision-v1"],
+              "registryPublished": False, "azureDeployed": False, "useCasesExecuted": False,
+          }
+          (directory / "image-build.json").write_text(json.dumps(receipt, indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: model-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/model-image
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

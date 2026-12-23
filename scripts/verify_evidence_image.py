@@ -143,6 +143,8 @@ def main():
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--archive-sha256")
     parser.add_argument("--build-image-id")
+    parser.add_argument("--decision", action="store_true",
+                        help="Verify paused Decision startup with the exact source policy hash; no model call")
     args = parser.parse_args()
     if any((args.archive, args.archive_sha256, args.build_image_id)):
         if not all((args.archive, args.archive_sha256, args.build_image_id)):
@@ -174,6 +176,15 @@ def main():
             "recipient": "srvenkat@microsoft.com",
         }),
     }
+    if args.decision:
+        manifest = json.loads((Path(__file__).resolve().parents[1]
+                               / "config" / "monitoring-agent.json").read_text(encoding="utf-8"))
+        digest = hashlib.sha256(json.dumps(
+            manifest, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        monitoring = json.loads(environment["EVIDENCE_MONITORING_RUNTIME"])
+        monitoring.update(agentVersion="", assessmentInterface="microsoft-decision-v1",
+                          decisionPolicySha256=digest)
+        environment["EVIDENCE_MONITORING_RUNTIME"] = json.dumps(monitoring)
     command = ["docker", "run", "--rm", "-i", "--network", "none", "--memory", "512m",
                "--memory-swap", "512m", "--cpus", "0.25", "--entrypoint", "python"]
     for key, value in environment.items():

@@ -38,5 +38,6 @@ module state 'monitoring-store.bicep' = {
 }
 output projectEndpoint string = services.outputs.projectEndpoint
 output agentReconcilerName string = services.outputs.agentReconcilerName
+output agentReconcilerNames array = services.outputs.agentReconcilerNames
 output emailEndpoint string = services.outputs.emailEndpoint
 output senderAddress string = services.outputs.senderAddress

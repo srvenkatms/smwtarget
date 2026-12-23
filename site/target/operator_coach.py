@@ -10,6 +10,7 @@ from .case_handoff import canonical_guid, unique_fields
 from .cyber_review import CyberReviewConflict, CyberReviewDenied, CyberReviewNotFound
 from .evidence import UTILITY, invalid_constant, utc
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
+from .reasoning_responses import request_options, response_text
 from .monitoring_state import DAILY_ASSESSMENT_LIMIT, MAX_BACKLOG, WorkflowCapacity
 from .monitoring_workflow import EXPECTED_FAILURES
 from .utility_config import configuration_digest, encoded, integer
@@ -83,7 +84,7 @@ class OperatorCoachAssessor(FoundryAssessor):
         body = {"agent_reference": {"type": "agent_reference", "name": "target-operator-coach",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}],
-                "store": False, "max_output_tokens": 1200}
+                "store": False, **request_options()}
         payload = encoded(body).encode()
         if len(payload) > 64_000:
             raise AssessmentUnavailable("Coach input exceeds its byte budget; no truncation fallback")
@@ -92,12 +93,7 @@ class OperatorCoachAssessor(FoundryAssessor):
     def evaluate(self, packet):
         response = self._invoke(self.prepare(packet))
         try:
-            output = response["output"]
-            if (response["status"] != "completed" or len(output) != 1
-                    or output[0]["type"] != "message" or output[0]["role"] != "assistant"
-                    or len(output[0]["content"]) != 1 or output[0]["content"][0]["type"] != "output_text"):
-                raise ValueError("Coach may return one literal selection, never tools")
-            selected = json.loads(output[0]["content"][0]["text"], parse_constant=invalid_constant,
+            selected = json.loads(response_text(response), parse_constant=invalid_constant,
                                   object_pairs_hook=unique_fields)
             if (not isinstance(selected, dict) or set(selected) != {"outcome", "references"}
                     or selected["outcome"] not in ("guidance", "not-applicable")

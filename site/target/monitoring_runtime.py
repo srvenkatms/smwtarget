@@ -9,6 +9,7 @@ from azure.core.exceptions import AzureError
 from .evidence import UTILITY
 from .monitoring_email import AcsEmailSender, RECIPIENT
 from .monitoring_foundry import FoundryAssessor
+from .monitoring_decision import DecisionAssessor
 from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
 from .monitoring_workflow import MonitoringWorkflow
 
@@ -32,7 +33,9 @@ class MonitoringRuntime:
     def __init__(self, configuration, cosmos_endpoint, credential, context, *, iq_reader=None, clock=None):
         expected = {"enabled", "configurationVersion", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
-        optional = {"pollSeconds", "notificationsEnabled", "sentinelStorageAccount", "scheduledEnabled", "citationEncoding"}
+        optional = {"pollSeconds", "notificationsEnabled", "sentinelStorageAccount", "scheduledEnabled", "citationEncoding",
+                    "assessmentInterface", "decisionPolicySha256"}
+        decision = isinstance(configuration, dict) and configuration.get("assessmentInterface") == "microsoft-decision-v1"
         if (not isinstance(configuration, dict) or set(configuration) - optional != expected
                 or type(configuration["enabled"]) is not bool
                 or type(configuration["configurationVersion"]) is not int
@@ -40,7 +43,13 @@ class MonitoringRuntime:
                 or configuration["recipient"] != RECIPIENT
                 or not isinstance(configuration["agentVersion"], str)
                 or configuration["agentVersion"] != "" and not re.fullmatch(r"[1-9][0-9]{0,8}", configuration["agentVersion"])
-                or configuration["enabled"] and (not configuration["configurationVersion"] or not configuration["agentVersion"])
+                or configuration.get("assessmentInterface", "foundry-responses") not in ("foundry-responses", "microsoft-decision-v1")
+                or decision and (configuration["agentVersion"] != ""
+                                 or not isinstance(configuration.get("decisionPolicySha256"), str)
+                                 or not re.fullmatch(r"[a-f0-9]{64}", configuration.get("decisionPolicySha256", "")))
+                or not decision and "decisionPolicySha256" in configuration
+                or configuration["enabled"] and (not configuration["configurationVersion"]
+                                                  or not decision and not configuration["agentVersion"])
                 or type(configuration.get("pollSeconds", 15)) is not int
                 or not 5 <= configuration.get("pollSeconds", 15) <= 60
                 or type(configuration.get("notificationsEnabled", False)) is not bool
@@ -66,11 +75,15 @@ class MonitoringRuntime:
             from .sentinel_monitoring import SentinelMonitoringSource
 
             self.sentinel_source = SentinelMonitoringSource(configuration["sentinelStorageAccount"], credential)
-        if configuration["agentVersion"]:
-            assessor = FoundryAssessor(configuration["agentEndpoint"], credential,
+        if configuration["agentVersion"] or decision:
+            assessor = (DecisionAssessor(configuration["agentEndpoint"], credential,
+                                         workspace=context.workspace, iq_reader=iq_reader,
+                                         policy_sha256=configuration["decisionPolicySha256"],
+                                         citation_encoding=configuration.get("citationEncoding", "original-id"))
+                        if decision else FoundryAssessor(configuration["agentEndpoint"], credential,
                                         agent_version=configuration["agentVersion"], workspace=context.workspace,
                                         iq_reader=iq_reader,
-                                        citation_encoding=configuration.get("citationEncoding", "original-id"))
+                                        citation_encoding=configuration.get("citationEncoding", "original-id")))
             self.assessor = assessor
             if self.configuration_version:
                 self.workflow = MonitoringWorkflow(

@@ -4,9 +4,6 @@ param deployAgent bool
 param modelCapacity int
 var suffix = uniqueString(resourceGroup().id)
 var tags = { managedBy: 'smwtarget', environment: 'swutgt-phase1', component: 'monitoring' }
-var manifest = loadJsonContent('../config/monitoring-agent.json')
-var reconcilerImage = 'mcr.microsoft.com/azure-cli@sha256:8550807cc15963832b087e566033e82f4b0f9cedd99f2ad2b7d31dd7217be5b3'
-var reconcilerCommand = 'printf \'%s\' "$RECONCILER" | base64 -d > /tmp/target-agent-reconcile.py && python3 /tmp/target-agent-reconcile.py'
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
   name: 'ai-swutgt-monitor-${suffix}'
   location: 'westus3'
@@ -33,6 +30,7 @@ module model 'monitoring-model-deployment.bicep' = if (deployModel) {
   params: {
     accountName: account.name
     modelCapacity: modelCapacity
+    principalId: principalId
   }
   dependsOn: [project]
 }
@@ -100,38 +98,23 @@ resource approvedInvokeDefinitionRole 'Microsoft.Authorization/roleAssignments@2
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', definitionRole.name)
   }
 }
-resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = if (deployAgent) {
-  name: 'aci-swutgt-monitor-${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'), reconcilerImage, reconcilerCommand)}'
-  location: 'westus3'
-  tags: tags
-  identity: { type: 'UserAssigned', userAssignedIdentities: { '${deployer.id}': {} } }
-  properties: {
-    osType: 'Linux'
-    restartPolicy: 'Never'
-    containers: [
-      {
-        name: 'reconcile'
-        properties: {
-          image: reconcilerImage
-          resources: { requests: { cpu: 1, memoryInGB: 1 } }
-          environmentVariables: [
-            { name: 'PROJECT_ENDPOINT', value: 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}' }
-            { name: 'AGENT_MANIFEST', value: base64(string(manifest)) }
-            { name: 'RECONCILER', value: base64(loadTextContent('../scripts/foundry_reconcile.py')) }
-            { name: 'MANAGED_IDENTITY_CLIENT_ID', value: deployer.properties.clientId }
-            { name: 'AZ_SCRIPTS_OUTPUT_PATH', value: '/tmp/agent-receipt.json' }
-          ]
-          command: [
-            '/bin/sh'
-            '-c'
-            reconcilerCommand
-          ]
-        }
-      }
-    ]
+var target = loadJsonContent('../config/environment.json')
+module agents 'cyber-impact-agent.bicep' = [for name in [
+  'target-plant-assessment'
+  'target-cyber-impact'
+  'target-operator-coach'
+  'target-response-coordinator'
+  'target-exposure-assessor'
+]: if (deployAgent) {
+  name: 'publish-${name}'
+  params: {
+    allowedTenantId: target.tenantId
+    allowedSubscriptionId: target.subscriptionId
+    definitionApproved: true
+    agentName: name
   }
   dependsOn: [deploymentRole, model]
-}
+}]
 resource email 'Microsoft.Communication/emailServices@2023-04-01' = {
   name: 'email-swutgt-${suffix}'
   location: 'global'
@@ -174,6 +157,13 @@ resource mailAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 output projectEndpoint string = 'https://${account.name}.services.ai.azure.com/api/projects/${project.name}'
-output agentReconcilerName string = deployAgent ? agent!.name : ''
+output agentReconcilerName string = ''
+output agentReconcilerNames array = [for (name, index) in [
+  'target-plant-assessment'
+  'target-cyber-impact'
+  'target-operator-coach'
+  'target-response-coordinator'
+  'target-exposure-assessor'
+]: deployAgent ? agents[index]!.outputs.reconcilerName : '']
 output emailEndpoint string = communication.properties.hostName
 output senderAddress string = 'DoNotReply@${domain.properties.mailFromSenderDomain}'

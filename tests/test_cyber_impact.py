@@ -611,6 +611,7 @@ def test_new_foundry_agent_identity_schema_and_no_tools_are_independently_pinned
     assert instance.evaluate(request) == candidate
     assert calls[0]["agent_reference"] == {"type": "agent_reference", "name": "target-cyber-impact", "version": "1"}
     assert calls[0]["store"] is False
+    assert calls[0]["reasoning"] == {"effort": "medium"} and calls[0]["max_output_tokens"] == 8192
     assert json.loads(calls[0]["input"][0]["content"])["security"] == request["security"]
     assert "tools" not in calls[0]
     request["gaps"] = ["fixture-missing-coverage"]
