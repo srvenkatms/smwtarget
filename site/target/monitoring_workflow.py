@@ -7,13 +7,13 @@ import uuid
 from azure.core.exceptions import AzureError
 
 from .evidence import utc
-from .monitoring_contract import evidence_gaps, validate_input, validate_result
+from .monitoring_contract import assessment_permitted, evidence_gaps, validate_input, validate_result
 from .monitoring_state import (
     DAILY_ASSESSMENT_LIMIT, MAX_BACKLOG, MAX_TASKS, WorkflowCapacity, WorkflowConflict,
     MAX_STATUS_CHECKS, MAX_PROCESSED_OBSERVATIONS, WorkflowUnavailable, valid_service_status,
 )
 from .utility_config import configuration_digest, encoded, identifier, integer, validate_configuration
-from .sentinel_monitoring import checked_reference
+from .sentinel_monitoring import checked_reference, monitoring_decision
 
 LEASE_SECONDS = 120
 MAX_ATTEMPTS = 3
@@ -158,7 +158,7 @@ class MonitoringWorkflow:
         return bool(lease and lease["taskId"] == task_id and lease["token"] == token
                     and utc(lease["until"]) > now)
 
-    def _reserve_assessment(self, task_id, token):
+    def _reserve_assessment(self, task_id, token, *, security_reference=None):
         """Charge before calling the assessor; crashes/unknown outcomes never refund."""
         now = _now(self.clock())
         day = now.date().isoformat()
@@ -166,6 +166,8 @@ class MonitoringWorkflow:
             if not self._owns(document, task_id, token, now):
                 return
             task = document["tasks"][task_id]
+            if security_reference is not None:
+                task["decision"] = monitoring_decision("not-assessed", reference=security_reference)
             if task.get("assessmentReservation", {}).get("token") == token:
                 return
             attempts = document["assessmentDays"].get(day, 0)
@@ -264,7 +266,7 @@ class MonitoringWorkflow:
             return {"status": "idle", "taskId": None}
         task_id = lease["taskId"]
         task = document["tasks"][task_id]
-        progress, counts = None, None
+        progress, counts, security_reference = None, None, None
         try:
             if task["configurationVersion"] != self.configuration_version:
                 joined, policy = self._joined(task["configurationVersion"])
@@ -280,11 +282,19 @@ class MonitoringWorkflow:
                         raise RuntimeError("Sentinel task transport is not configured; no unbound assessment")
                     joined["sentinelEvidence"] = self.sentinel_source.load(
                         task["sentinelTrigger"], joined, self.context_provider.workspace)
+                    loaded_reference = checked_reference(joined["sentinelEvidence"]["reference"])
+                    if loaded_reference != task["sentinelTrigger"]:
+                        raise ValueError("Loaded Sentinel finding differs from the admitted task")
+                    security_reference = loaded_reference
                 gaps = evidence_gaps(request, policy)
                 age = (now - utc(request["evaluatedAt"])).total_seconds()
                 if age < -30 or age > policy["monitoring"]["freshnessSeconds"]:
                     gaps = gaps + [{"code": "evaluation-stale"}]
-                if (gaps or joined.get("status") != "ready"
+                if ((not assessment_permitted(request, policy) and security_reference is None)
+                        or age < -30
+                        or age > policy["monitoring"]["freshnessSeconds"]
+                        or joined.get("status") not in ("ready", "partial")
+                        or request["context"]["status"] != "reviewed"
                         or joined["context"]["approvalVerified"] is not True):
                     result, status = None, "insufficient-evidence"
                     details = gaps or [{"code": "context-not-ready"}]
@@ -296,7 +306,8 @@ class MonitoringWorkflow:
                     if unchanged:
                         result, status, details = None, "no-new-evidence", [counts]
                     else:
-                        reservation = self._reserve_assessment(task_id, token)
+                        reservation = self._reserve_assessment(
+                            task_id, token, security_reference=security_reference)
                         if reservation != "reserved":
                             return {"status": reservation, "taskId": task_id}
                         result = validate_result(
@@ -318,6 +329,8 @@ class MonitoringWorkflow:
                     task.update(status="expired" if terminal else "pending",
                                 assessmentStatus="failed" if terminal else "retry-pending",
                                 error=type(error).__name__, lease=None)
+                    if security_reference is not None:
+                        task["decision"] = monitoring_decision("not-assessed", reference=security_reference)
                     document["lease"] = None
                     document["visibility"] = _visibility(
                         "assessment-expired" if terminal else "assessment-retry-pending", finished, [task_id])
@@ -337,9 +350,15 @@ class MonitoringWorkflow:
                                              lease=None, completedAt=finished.isoformat())
             if "sentinelTrigger" in task:
                 document["tasks"][task_id]["assessment"] = deepcopy(result)
+                document["tasks"][task_id]["decision"] = monitoring_decision(
+                    status if status in ("no-concern", "potential-concern", "insufficient-evidence")
+                    else "not-assessed", reference=security_reference,
+                    summary=result["summary"] if result is not None else None)
                 document["tasks"][task_id]["assessmentScope"] = (
-                    "Current monitored plant measurements with hash-bound native Sentinel context; "
-                    "not incident dismissal, cyber causation or historical impact approval.")
+                    "Independent reported Sentinel concern and current monitored plant assessment. "
+                    "Missing or normal current plant evidence never dismisses the native incident; "
+                    "the assessment summary distinguishes any possible link, no supported link or "
+                    "insufficient evidence. Neither association nor lack of one proves a cause.")
             if counts is not None:
                 document["tasks"][task_id]["evidenceCounts"] = counts
             document["lease"] = None
@@ -347,6 +366,8 @@ class MonitoringWorkflow:
                 "taskId": task_id, "status": status, "evaluatedAt": request["evaluatedAt"],
                 "configurationVersion": task["configurationVersion"], "completedAt": finished.isoformat(),
             }
+            if "sentinelTrigger" in task:
+                document["lastEvaluation"]["decision"] = deepcopy(document["tasks"][task_id]["decision"])
             if document["visibility"] is None or document["visibility"]["status"] != "backlog-full":
                 coverage_gap = progress["coverageGap"] if progress else None
                 visibility_status = (status if status in
@@ -438,6 +459,17 @@ class MonitoringWorkflow:
         for case in cases:
             case["notificationStatus"] = document["notifications"][case["notificationId"]]["status"]
         visibility = document["visibility"] or _visibility("not-evaluated", now)
+        security_findings = {}
+        for task in document["tasks"].values():
+            decision = task.get("decision")
+            if not decision or decision["security"] != "reported-concern":
+                continue
+            reference = checked_reference(decision["securityFinding"])
+            if start <= utc(reference["createdAt"]) <= now:
+                previous = security_findings.get(reference["incidentResourceId"])
+                if (previous is None or utc(reference["createdAt"])
+                        > utc(previous["securityFinding"]["createdAt"])):
+                    security_findings[reference["incidentResourceId"]] = deepcopy(decision)
         last = document["lastEvaluation"]
         stale_after = (document["scheduler"][str(last["configurationVersion"])]["intervalSeconds"]
                        + LEASE_SECONDS) if last else LEASE_SECONDS
@@ -446,9 +478,15 @@ class MonitoringWorkflow:
             visibility = _visibility("stale", now)
         return {
             "utilityId": utility, "minutes": minutes, "signals": cases,
-            "summary": (f"{len(cases)} potential concern(s) observed in the past {minutes} minutes; "
+            "summary": (f"{len(cases)} operational concern(s) and {len(security_findings)} reported Sentinel "
+                        f"security concern(s) in this intake window; security findings are retained independently "
+                        "of plant coverage or normal current readings. Cyber causation is not established."
+                        if security_findings else
+                        f"{len(cases)} potential concern(s) observed in the past {minutes} minutes; "
                         "not confirmed incidents." if cases else
-                        f"No concerns observed in the past {minutes} minutes. This is not a health guarantee."),
+                        f"No operational concerns recorded in the past {minutes} minutes. "
+                        "This is not a health guarantee or a security clearance."),
+            "securityFindings": list(security_findings.values()),
             "visibility": visibility, "lastEvaluation": document["lastEvaluation"],
             "notifications": [{
                 "messageId": item["messageId"], "concernId": item["concernId"], "status": item["status"],

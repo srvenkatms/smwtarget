@@ -24,6 +24,82 @@ have not been migrated or revalidated for either target model.
 
 ## Unified IQ read API
 
+### Monitoring security, plant anomalies and possible links
+
+**Source-only update:** these instructions and application changes have not
+been deployed or published as a new Foundry agent version. Test execution and
+live acceptance are deferred; the existing runtime pin is unchanged.
+Any future rollout must publish the revised prompt/tool definition and select
+its immutable agent version together with the corresponding application build.
+
+The persistent system instructions are in `config/monitoring-agent.json`.
+Monitoring assesses plant anomalies independently of security alerts. A verified
+Sentinel concern must also lead to a scoped plant-data check, including the
+separately admitted incident window when the read-only IQ tool is available.
+Merely retaining the alert or inspecting only today's normal readings is not a
+completed incident-impact comparison.
+
+| Supplied evidence | Required interpretation |
+|---|---|
+| Plant anomaly, no admitted security finding | Preserve the operational concern; absence of a security alert does not establish a non-cyber cause. |
+| Security finding, covered normal current plant readings | Retain the security concern; current operational impact is not demonstrated, but earlier impact is not ruled out. |
+| Security finding and plant anomaly | Compare reviewed source-to-asset mappings, equipment paths, activity times and anomaly onset/trend. Consider evidence-supported alternative explanations. |
+| Security finding, missing/stale/partial plant readings | Retain the finding, inspect admitted sources when possible, and report unknown impact and linkage gaps rather than a healthy verdict. |
+| Covered normal readings, no admitted security finding | A no-concern result is limited to the monitored plant measurements/window, not a security clearance or drinking-water safety guarantee. |
+| Incomplete evidence without a trustworthy observed anomaly | Insufficient evidence; missing coverage alone is not an operational incident. |
+
+For a security/anomaly comparison, the model's plain-English `summary` must
+distinguish **possible link**, **no supported link**, or **insufficient evidence
+to assess the link**, with the supporting observations and limitations.
+A possible link needs independently reviewed asset/path association and
+relevant timing, not just concurrent events. No supported link does not prove
+the events are unrelated. An independently observed plant anomaly remains a
+concern even if its equipment/timing does not match the security finding.
+Maintenance and operator activity are alternative explanations only when
+supported; an unverified free-text note neither proves a cause nor suppresses
+assessment. Cyber causation remains unestablished. The existing deeper Historical
+Plant Assessment is a separate workflow, not something Monitoring claims to have
+completed.
+
+The four-field model output remains `outcome`, `severity`, `summary` and
+`evidenceIds`. For ordinary evaluations, outcome/severity and row-index
+citations still refer only to the **current admitted plant observations**.
+Historical IQ readings and native incident identifiers cannot masquerade as
+current plant citations. The application stores a separate `decision` on the
+Sentinel task and `lastEvaluation`, and exposes retained verified findings as
+`securityFindings` in the Signals API. That decision independently records
+`security`, `operational`, `operationalScope`, aggregate `outcome`, the immutable
+`securityFinding` reference and, when available, the model's
+`assessmentSummary`. A retained native concern keeps the aggregate outcome at
+potential-concern even when the plant result is no-concern or
+insufficient-evidence, or inference is capped/fails. This is application-owned
+status separation, not a new independent security investigation or a
+machine-verified causal verdict. No duplicate native case or notification is
+created just to retain that status.
+
+The regular packet/receipt/configuration/context checks still apply before
+native context is used. IQ reads remain limited to two calls, 64,000 bytes per
+output, a 128,000-byte transcript and the existing utility/configuration/asset
+binding. The first read uses the exact current evaluation bounds. The tool may
+also read the explicitly supplied, immutable-packet-bound `incidentWindow`;
+an arbitrary historical window, outward rounding or bridging the two windows
+is rejected. If an incident window is supplied, final acceptance requires a
+process read covering it, even when current plant observations are missing.
+Returned gaps remain gaps; a completed read does not prove complete coverage.
+Unavailable tools, unreviewed context or missing mappings must be reported as
+limitations. Oversized evidence fails explicitly, without increasing the
+budgets or truncating source evidence.
+
+For non-Sentinel evaluations, complete coverage is still required for a normal
+assessment, except that a fresh, good-quality, unambiguous observation outside a
+published limit may support a **cited** operational concern despite unrelated
+missing measurements/procedures. All gaps are retained. Stale, conflicting,
+bad-quality or unreviewed observations cannot gain admission this way, and
+no-concern is rejected when a fresh admitted out-of-limit observation exists.
+The separate HMI failed-login security-signal path retains its existing no-IQ,
+security-only contract. None of these changes grants control, notification or
+case-resolution authority to the model.
+
 ### On-demand Sentinel runtime
 
 `scripts/sentinel_lifecycle.py` implements a separate optional lifecycle. It
@@ -100,9 +176,11 @@ flowchart LR
   G -->|No| H[Retain queued work]
   G -->|Yes| T[Deduplicated priority Monitoring task]
   T --> V[Verify exact packet and reviewed bindings]
-  V --> E{Fresh complete operational evidence?}
-  E -->|No| U[Record insufficient evidence]
-  E -->|Yes| M[Existing Monitoring assessment with native findings]
+  V --> D[Retain verified security concern independently]
+  D --> E{Reviewed context and current evaluation?}
+  E -->|No| U[Record unknown operational impact]
+  E -->|Yes| P[Read admitted current and incident plant windows]
+  P --> M[Assess plant concerns and preliminary link with explicit gaps]
   M --> R[Existing case, notification and human-review controls]
 ```
 

@@ -302,6 +302,7 @@ def test_separate_pinned_agent_is_advisory_and_never_auto_adopts_draft_or_deadli
     result = generate()
     assert len(calls) == 1 and calls[0]["agent_reference"]["name"] == "target-response-coordinator"
     assert calls[0]["agent_reference"]["version"] == "1" and calls[0]["store"] is False
+    assert calls[0]["reasoning"] == {"effort": "medium"} and calls[0]["max_output_tokens"] == 8192
     assert "tools" not in calls[0]
     assert result["agentProposal"]["result"]["evidenceIds"] == [INCIDENT]
     assert not result["record"]["drafts"] and result["record"]["followUp"] is None

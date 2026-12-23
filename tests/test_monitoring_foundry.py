@@ -54,6 +54,7 @@ def test_sentinel_trigger_is_guaranteed_in_model_input_not_left_to_optional_iq_s
     assert payload["sentinelEvidence"] == joined["sentinelEvidence"]
     assert payload["evaluation"]["observations"] == joined["evaluation"]["observations"]
     joined["sentinelEvidence"]["reference"]["configurationSha256"] = "0" * 64
+    joined["evaluation"]["evidenceStatus"] = "partial"
     with pytest.raises(AssessmentUnavailable, match="Sentinel context differs"):
         model.evaluate(joined)
     assert len(sent) == 1
@@ -104,7 +105,8 @@ def test_sentinel_history_fits_existing_budget_without_losing_any_observation_me
     joined["sentinelEvidence"] = {
         "reference": ref, "nativeFindings": {"incident": {"description": "n" * 2900}},
         "intakeContext": {"reviewedContext": "c" * 1300, "coverage": "v" * 1238,
-                          "request": "r" * 246, "association": "a" * 208, "contentSha256": "d" * 64},
+                          "request": {key: evaluation[key] for key in ("windowStart", "windowEnd")},
+                          "association": "a" * 208, "contentSha256": "d" * 64},
         "limitations": ["Current measurements do not dismiss the native security incident.", "l" * 600],
     }
     joined["knowledge"] = [{"documentId": "commissioning-handback", "status": "approved", "version": "1.0",
@@ -118,7 +120,10 @@ def test_sentinel_history_fits_existing_budget_without_losing_any_observation_me
     model._invoke = lambda raw: sent.append(raw) or response
     if with_iq:
         model.iq_reader = SimpleNamespace(utility=UTILITY, workspace=WORKSPACE)
-        model._with_iq = lambda body, tool, *, result_validator: result_validator(model._invoke(encoded(body).encode()))
+        def exchange(body, tool, *, result_validator):
+            tool.incident_checked = True
+            return result_validator(model._invoke(encoded(body).encode()))
+        model._with_iq = exchange
     result = model.evaluate(joined)
     assert result["outcome"] == "no-concern"
     assert result["evidenceIds"] == [item["id"] for item in observations[:3]]
@@ -176,8 +181,8 @@ def test_indexed_citations_reject_unknown_noncanonical_and_duplicate_references(
         model.evaluate(joined)
 
 
-@pytest.mark.parametrize("damage", ["unreviewed", "stale", "partial", "maintenance"])
-def test_visibility_or_maintenance_gap_never_calls_model_or_claims_healthy(damage):
+@pytest.mark.parametrize("damage", ["unreviewed", "stale", "partial"])
+def test_visibility_gap_without_a_supportable_breach_never_calls_model_or_claims_healthy(damage):
     model, joined, _, _ = assessment()
     if damage == "unreviewed":
         joined = sources(reviewed=False)[0].read(UTILITY, 1)
@@ -185,12 +190,27 @@ def test_visibility_or_maintenance_gap_never_calls_model_or_claims_healthy(damag
         joined["evaluation"]["observations"][0]["quality"] = "uncertain"
     elif damage == "partial":
         joined["evaluation"]["evidenceStatus"] = "partial"
-    else:
-        from target.utility_config import configuration_digest
-        joined["configuration"]["configuration"]["monitoring"]["maintenanceNote"] = "Planned fixture maintenance"
-        joined["evaluation"]["configurationSha256"] = configuration_digest(joined["configuration"]["configuration"])
     model._invoke = lambda raw: pytest.fail("No model call for an unadmitted assessment")
     assert model.evaluate(joined)["outcome"] == "insufficient-evidence"
+
+
+def test_maintenance_note_is_context_not_suppression_and_partial_limit_breach_is_assessed():
+    from target.utility_config import configuration_digest
+
+    model, joined, _, response = assessment()
+    policy = joined["configuration"]["configuration"]
+    policy["monitoring"]["maintenanceNote"] = "Planned fixture maintenance, not alarm suppression."
+    digest = configuration_digest(policy)
+    joined["configuration"]["contentSha256"] = digest
+    joined["evaluation"]["configurationSha256"] = digest
+    joined["evaluation"]["evidenceStatus"] = "partial"
+    joined["evaluation"]["observations"][0]["value"] = 5
+    sent = []
+    model._invoke = lambda raw: sent.append(json.loads(raw)) or response
+    result = model.evaluate(joined)
+    assert result["outcome"] == "potential-concern"
+    assert {item["code"] for item in result["gaps"]} == {"evidence-partial"}
+    assert json.loads(sent[0]["input"][0]["content"])["configuration"]["monitoring"]["maintenanceNote"]
 
 
 @pytest.mark.parametrize("damage", ["foreign-citation", "incident", "extra-field", "malformed", "tool", "incomplete", "healthy-uncited"])
@@ -337,7 +357,9 @@ def test_error_body_read_failure_preserves_primary_http_status_and_request_id(mo
 
 
 @pytest.mark.parametrize("name,filename", [
-    ("target-monitoring", "monitoring-agent.json"), ("target-cyber-impact", "cyber-impact-agent.json"),
+    ("target-plant-assessment", "plant-assessment-agent.json"), ("target-cyber-impact", "cyber-impact-agent.json"),
+    ("target-response-coordinator", "response-coordinator-agent.json"),
+    ("target-exposure-assessor", "exposure-assessor-agent.json"),
     ("target-operator-coach", "operator-coach-agent.json")])
 def test_declarative_reconcile_reuses_exact_immutable_version_and_refuses_unmanaged_agent(name, filename):
     from foundry_reconcile import reconcile
@@ -391,6 +413,87 @@ def iq_assessment():
     call = {"type": "function_call", "name": "utility_iq_read", "call_id": "call_fixture",
             "arguments": arguments, "status": "completed"}
     return model, joined, reader, store, call, MonitoringIQTool(reader, joined, joined["evaluation"])
+
+
+def sentinel_iq_assessment():
+    from datetime import timedelta
+    from target.evidence import utc
+    from target.monitoring_iq import MonitoringIQTool
+    from test_sentinel_monitoring import reference
+
+    model, joined, reader, store, call, _ = iq_assessment()
+    now = utc(joined["evaluation"]["evaluatedAt"])
+    window = {"windowStart": (now - timedelta(minutes=45)).isoformat(),
+              "windowEnd": (now - timedelta(minutes=30)).isoformat()}
+    ref = reference()
+    ref["configurationSha256"] = joined["configuration"]["contentSha256"]
+    joined["sentinelEvidence"] = {
+        "reference": ref, "nativeFindings": {"incident": {"title": "Fixture native concern"}},
+        "intakeContext": {"request": window, "association": {
+            "physicalSecurityAssetMapping": "unverified", "cyberCausation": "not-established"}},
+    }
+    return model, joined, reader, store, call, MonitoringIQTool(reader, joined, joined["evaluation"])
+
+
+def test_sentinel_iq_admits_only_the_saved_incident_window_not_the_gap_or_wider_history():
+    from target.monitoring_iq import IQWindowRejected
+
+    _, joined, reader, _, _, tool = sentinel_iq_assessment()
+    assert not tool.incident_checked
+    window = tool.incident_window
+    output = json.loads(tool.read(json.dumps({"sourceFamilies": ["process"], **window})))
+    assert output["request"]["windowStart"] == window["windowStart"]
+    assert output["request"]["windowEnd"] == window["windowEnd"]
+    assert tool.incident_checked
+    before = len(reader.evidence.calls)
+    with pytest.raises(IQWindowRejected, match="authorized"):
+        tool.read(json.dumps({
+            "sourceFamilies": ["process"], "windowStart": window["windowStart"],
+            "windowEnd": joined["evaluation"]["windowEnd"],
+        }))
+    assert len(reader.evidence.calls) == before and tool.calls == 1
+
+
+def test_sentinel_still_reads_incident_plant_data_when_current_observations_are_missing():
+    model, joined, _, _, call, tool = sentinel_iq_assessment()
+    joined["evaluation"].update(evidenceStatus="unavailable", observations=[])
+    historical = deepcopy(call)
+    historical.update(call_id="call_incident", arguments=json.dumps({
+        "sourceFamilies": ["process"], **tool.incident_window}))
+    candidate = {
+        "outcome": "insufficient-evidence", "severity": "none", "evidenceIds": [],
+        "summary": "Native concern retained; current impact and link are unknown because plant coverage is incomplete.",
+    }
+    responses = [
+        {"status": "completed", "output": [call]},
+        {"status": "completed", "output": [historical]},
+        {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": json.dumps(candidate)}]}]},
+    ]
+    sent = []
+    model._invoke = lambda raw: sent.append(json.loads(raw)) or responses.pop(0)
+    result = model.evaluate(joined)
+    assert result["outcome"] == "insufficient-evidence" and result["evidenceIds"] == []
+    assert {gap["code"] for gap in result["gaps"]} >= {"evidence-unavailable", "reading-missing"}
+    packet = json.loads(sent[0]["input"][0]["content"])
+    assert packet["iqRead"]["incidentWindow"] == tool.incident_window
+    assert packet["assessmentScope"]["security"] == "reported-concern"
+    assert sent[1]["tool_choice"] == {"type": "function", "name": "utility_iq_read"}
+    assert sent[2]["tool_choice"] == "none"
+    assert len(sent) == 3
+
+
+def test_current_plant_result_cannot_skip_the_separately_admitted_incident_process_read():
+    model, joined, _, _, call, _ = sentinel_iq_assessment()
+    candidate = {"outcome": "potential-concern", "severity": "medium",
+                 "summary": "Unfinished comparison.", "evidenceIds": [
+                     joined["evaluation"]["observations"][0]["id"]]}
+    final = {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+        {"type": "output_text", "text": json.dumps(candidate)}]}]}
+    responses = [{"status": "completed", "output": [call]}, final, final]
+    model._invoke = lambda _: responses.pop(0)
+    with pytest.raises(AssessmentUnavailable, match="validation"):
+        model.evaluate(joined)
 
 
 def test_monitoring_calls_real_unified_reader_and_returns_output_in_same_bounded_stateless_exchange():

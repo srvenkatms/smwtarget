@@ -152,7 +152,10 @@
         "The installed assessor's production evidence gate returned this decision without calling the model." :
         "The installed Monitoring assessor's returned decision.",
         result ? `${result.summary} Outcome: ${result.outcome}. Severity: ${known(result.severity)}. ` +
-          `Agent version: ${known(assessment.agentVersion)}. Assessed at: ${utc(evaluation?.evaluatedAt)}.` :
+          (assessment.assessmentInterface === "microsoft-decision-v1" ?
+            `Decision deployment: ${known(assessment.modelDeployment)}. Policy SHA-256: ${known(assessment.policySha256)}. ` :
+            `Agent version: ${known(assessment.agentVersion)}. `) +
+          `Assessed at: ${utc(evaluation?.evaluatedAt)}.` :
           block ? "Not run: blocked before generation." : "No assessment result returned."],
       ["Measurements", "Values from normalized assessment evidence, ordered by observation time; not current live readings.",
         observations.length ? `${observations.length} metric readings` +

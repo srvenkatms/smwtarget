@@ -13,6 +13,8 @@ from urllib.request import Request, urlopen
 
 
 def reconcile(endpoint, manifest, token, *, request=None):
+    if manifest.get("interface") == "microsoft-decision-v1":
+        raise ValueError("Decision policy is packaged with the application, never published as a prompt agent")
     def invoke(method, path, body=None):
         req = Request(endpoint + path, method=method, data=json.dumps(body).encode() if body else None,
                       headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})

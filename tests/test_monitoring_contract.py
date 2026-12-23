@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from target.monitoring_contract import (
-    configuration_digest, evidence_gaps, validate_input, validate_result,
+    assessment_permitted, configuration_digest, evidence_gaps, validate_input, validate_result,
 )
 from test_utility_configuration import configuration
 
@@ -135,6 +135,9 @@ def test_stale_missing_uncertain_and_partial_readings_preserve_gaps():
     assert {item["code"] for item in gaps} == {
         "evidence-partial", "reading-uncertain", "reading-stale", "reading-missing"}
     candidate = result(request, policy, "potential-concern")
+    with pytest.raises(ValueError, match="fresh unambiguous"):
+        check_result(candidate, request, policy)
+    candidate.update(outcome="insufficient-evidence", severity="none")
     assert check_result(candidate, request, policy)["gaps"] == gaps
     candidate["gaps"] = []
     with pytest.raises(ValueError, match="preserve"):
@@ -149,7 +152,8 @@ def test_absent_evidence_and_no_measurements_are_not_a_success_default():
     candidate = result(request, policy, "insufficient-evidence")
     assert check_result(candidate, request, policy)["evidenceIds"] == []
     candidate.update(outcome="potential-concern", severity="low")
-    assert check_result(candidate, request, policy)["gaps"]
+    with pytest.raises(ValueError, match="cited evidence"):
+        check_result(candidate, request, policy)
     empty = configuration()
     empty["assets"] = []
     request = packet(empty)
@@ -174,6 +178,69 @@ def test_freshness_boundary_and_equal_time_conflicts_are_explicit():
     request["observations"].reverse()
     assert evidence_gaps(request, policy) == first == [
         {"code": "reading-uncertain", "assetId": "tank-01", "tag": "TankLevelPct"}]
+
+
+def test_fresh_limit_breach_survives_unrelated_missing_coverage_but_requires_its_own_citation():
+    policy = configuration()
+    policy["assets"][0]["limits"].append(
+        {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.2, "maximum": 2})
+    request = packet(policy)
+    request["evidenceStatus"] = "partial"
+    request["observations"][0]["value"] = 5
+    check(request, policy)
+    assert assessment_permitted(request, policy)
+    candidate = result(request, policy, "potential-concern")
+    assert check_result(candidate, request, policy)["gaps"] == evidence_gaps(request, policy)
+    candidate["evidenceIds"] = []
+    with pytest.raises(ValueError, match="cited evidence"):
+        check_result(candidate, request, policy)
+    candidate = result(request, policy)
+    with pytest.raises(ValueError, match="cannot imply"):
+        check_result(candidate, request, policy)
+    normal = deepcopy(request["observations"][0])
+    normal.update(id="reading-normal", value=50, observedAt=(NOW - timedelta(seconds=40)).isoformat())
+    normal["provenance"]["recordId"] = str(uuid.uuid4())
+    request["observations"].append(normal)
+    candidate = result(request, policy, "potential-concern")
+    candidate["evidenceIds"] = [normal["id"]]
+    with pytest.raises(ValueError, match="fresh unambiguous"):
+        check_result(candidate, request, policy)
+    normal["observedAt"] = (NOW - timedelta(seconds=301)).isoformat()
+    candidate["evidenceIds"] = [item["id"] for item in request["observations"]]
+    with pytest.raises(ValueError, match="fresh unambiguous"):
+        check_result(candidate, request, policy)
+
+
+@pytest.mark.parametrize("damage", ["uncertain", "stale", "conflict", "unreviewed"])
+def test_incomplete_coverage_cannot_admit_an_untrustworthy_limit_breach(damage):
+    policy = configuration()
+    request = packet(policy)
+    request["evidenceStatus"] = "partial"
+    reading = request["observations"][0]
+    reading["value"] = 5
+    if damage == "uncertain":
+        reading["quality"] = "uncertain"
+    elif damage == "stale":
+        reading["observedAt"] = (NOW - timedelta(seconds=301)).isoformat()
+    elif damage == "unreviewed":
+        request["context"]["status"] = "unreviewed"
+    else:
+        conflicting = deepcopy(reading)
+        conflicting.update(id="reading-conflicting", value=50)
+        conflicting["provenance"]["recordId"] = str(uuid.uuid4())
+        request["observations"].append(conflicting)
+    check(request, policy)
+    assert not assessment_permitted(request, policy)
+    with pytest.raises(ValueError, match="fresh unambiguous"):
+        check_result(result(request, policy, "potential-concern"), request, policy)
+
+
+def test_complete_fresh_limit_breach_cannot_be_a_no_concern_result():
+    policy = configuration()
+    request = packet(policy)
+    request["observations"][0]["value"] = 5
+    with pytest.raises(ValueError, match="out-of-limit"):
+        check_result(result(request, policy), request, policy)
 
 
 @pytest.mark.parametrize("change", [

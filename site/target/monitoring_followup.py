@@ -20,6 +20,7 @@ from .monitoring_state import (
     WorkflowUnavailable, valid_service_status,
 )
 from .monitoring_workflow import EXPECTED_FAILURES, _identity
+from .reasoning_responses import continuation_items, request_options
 from .response_coordinator_foundry import validate_result as coordinator_result
 from .utility_config import ConfigurationConflict, configuration_digest, encoded, fields, integer
 
@@ -260,6 +261,8 @@ class MonitoringFollowup:
             "max_output_tokens": 2000, "parallel_tool_calls": False,
             "tool_choice": {"type": "function", "name": "utility_iq_read"},
         }
+        if configuration_digest(body) != first["inputSha256"]:
+            body.update(request_options(), include=["reasoning.encrypted_content"])
         if (configuration_digest(body) != first["inputSha256"]
                 or call["name"] != tool["toolName"] or call["call_id"] != tool["callId"]
                 or json.loads(call["arguments"]) != tool["arguments"]
@@ -267,8 +270,13 @@ class MonitoringFollowup:
                 or configuration_digest({key: value for key, value in tool["result"].items()
                                          if key != "contentSha256"}) != tool["result"]["contentSha256"]):
             raise FollowupConflict("Original Plant request or checked IQ content hash differs")
-        body["input"].extend([
-            {"type": "function_call", **call},
+        items = continuation_items({
+            "status": "completed",
+            "output": first.get("continuationItems", [{"type": "function_call", **call}]),
+        })
+        if items[-1]["type"] != "function_call" or any(items[-1][key] != value for key, value in call.items()):
+            raise FollowupConflict("Original opaque reasoning/function transcript differs")
+        body["input"].extend([*items,
             {"type": "function_call_output", "call_id": call["call_id"], "output": encoded(tool["result"])},
         ])
         body["tool_choice"] = "auto"

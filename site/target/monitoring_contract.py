@@ -204,6 +204,39 @@ def evidence_gaps(value: EvaluationInput, configuration) -> list[EvidenceGap]:
     return gaps
 
 
+def _fresh_observations(value: EvaluationInput, configuration) -> list[Observation]:
+    gaps = evidence_gaps(value, configuration)
+    if any(item["code"].startswith("context-") for item in gaps):
+        return []
+    excluded = {(item["assetId"], item["tag"]) for item in gaps
+                if item["code"] in ("reading-uncertain", "reading-bad")}
+    now = utc(value["evaluatedAt"])
+    fresh = []
+    for observation in value["observations"]:
+        key = observation["assetId"], observation["tag"]
+        age = (now - utc(observation["observedAt"])).total_seconds()
+        same_time = [item for item in value["observations"]
+                     if (item["assetId"], item["tag"], utc(item["observedAt"]))
+                     == (*key, utc(observation["observedAt"]))]
+        if (key not in excluded and observation["quality"] == "good"
+                and 0 <= age <= configuration["monitoring"]["freshnessSeconds"]
+                and len({(item["value"], item["quality"]) for item in same_time}) == 1):
+            fresh.append(deepcopy(observation))
+    return fresh
+
+
+def concern_observations(value: EvaluationInput, configuration) -> list[Observation]:
+    """Find trustworthy limit breaches without treating other coverage as complete."""
+    measurements = _measurements(configuration)
+    return [item for item in _fresh_observations(value, configuration)
+            if not measurements[item["assetId"], item["tag"]]["minimum"]
+            <= item["value"] <= measurements[item["assetId"], item["tag"]]["maximum"]]
+
+
+def assessment_permitted(value: EvaluationInput, configuration) -> bool:
+    return not evidence_gaps(value, configuration) or bool(concern_observations(value, configuration))
+
+
 def validate_result(value, request, utility, *, configuration, configuration_version, workspace) -> EvaluationResult:
     """Validate a candidate result, not its factual reasoning or notification authority."""
     request = validate_input(request, utility, configuration=configuration,
@@ -228,13 +261,20 @@ def validate_result(value, request, utility, *, configuration, configuration_ver
     if any(reference not in available for reference in references):
         raise ValueError("Results may cite only admitted utility evidence")
     if value["outcome"] == "potential-concern":
-        if value["severity"] not in ("low", "medium", "high", "critical") or not (references or gaps):
-            raise ValueError("A preliminary concern needs severity and cited evidence or explicit gaps")
+        if value["severity"] not in ("low", "medium", "high", "critical") or not references:
+            raise ValueError("A preliminary concern needs severity and cited evidence; gaps alone are not a concern")
+        if gaps:
+            cited = set(references)
+            if (not cited.intersection(item["id"] for item in concern_observations(request, configuration))
+                    or not cited.issubset(item["id"] for item in _fresh_observations(request, configuration))):
+                raise ValueError("An incomplete assessment needs fresh unambiguous citations and a limit breach")
     elif value["severity"] != "none":
         raise ValueError("Only a preliminary concern may claim operational severity")
     if value["outcome"] == "no-concern":
         if gaps:
             raise ValueError("Missing, stale, uncertain or incomplete evidence cannot imply no concern")
+        if concern_observations(request, configuration):
+            raise ValueError("Fresh out-of-limit observations cannot imply no concern")
         covered = {(available[key]["assetId"], available[key]["tag"]) for key in references
                    if available[key]["quality"] == "good"
                    and (utc(request["evaluatedAt"]) - utc(available[key]["observedAt"])).total_seconds()

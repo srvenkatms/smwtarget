@@ -110,6 +110,7 @@ def test_daily_cap_and_lease_apply_to_events_without_requeueing_or_model_calls(m
     monkeypatch.setattr("target.monitoring_workflow.DAILY_ASSESSMENT_LIMIT", 0)
     assert workflow.tick()["status"] == "daily-assessment-cap-reached"
     assert len(store.read(UTILITY)["tasks"]) == 1 and not assessor.calls
+    assert workflow.signals(UTILITY, 15)["securityFindings"][0]["operational"] == "not-assessed"
 
 
 def test_due_periodic_admission_cannot_starve_event_when_task_history_fills(monkeypatch):
@@ -148,15 +149,62 @@ def test_bad_packet_is_never_replaced_by_ordinary_iq_assessment_and_retries_are_
         assert workflow.tick()["status"] == expected
         time[0] += timedelta(seconds=1)
     assert not assessor.calls and len(store.read(UTILITY)["tasks"]) == 1
+    assert all("decision" not in task for task in store.read(UTILITY)["tasks"].values())
     assert workflow.tick()["status"] == "idle"
 
 
 def test_missing_current_process_evidence_is_not_a_healthy_security_verdict():
-    workflow, store, context, assessor, _, _, _, _ = fixture()
+    workflow, store, context, assessor, _, _, _, ref = fixture()
     context.damage = "missing-reading"
+    assessor.outcome = "insufficient-evidence"
     result = workflow.tick()
-    assert result["status"] == "insufficient-evidence" and not assessor.calls
-    assert store.read(UTILITY)["tasks"][result["taskId"]]["assessment"] is None
+    assert result["status"] == "insufficient-evidence" and len(assessor.calls) == 1
+    task = store.read(UTILITY)["tasks"][result["taskId"]]
+    assert task["assessment"]["outcome"] == "insufficient-evidence"
+    assert task["decision"]["outcome"] == "potential-concern"
+    assert task["decision"]["operational"] == "insufficient-evidence"
+    assert task["decision"]["securityFinding"] == ref
+    assert workflow.signals(UTILITY, 15)["securityFindings"] == [task["decision"]]
+    assert store.read(UTILITY)["notifications"] == {}
+
+
+def test_normal_current_plant_does_not_dismiss_native_security_or_create_a_duplicate_case():
+    workflow, store, _, assessor, _, _, _, ref = fixture()
+    assessor.outcome = "no-concern"
+    result = workflow.tick()
+    document = store.read(UTILITY)
+    decision = document["tasks"][result["taskId"]]["decision"]
+    assert result["status"] == decision["operational"] == "no-concern"
+    assert decision["security"] == "reported-concern" and decision["outcome"] == "potential-concern"
+    assert decision["securityFinding"] == ref and decision["cyberCausation"] == "not-established"
+    assert decision["assessmentSummary"] == document["tasks"][result["taskId"]]["assessment"]["summary"]
+    assert document["lastEvaluation"]["decision"] == decision
+    assert not document["cases"] and not document["notifications"]
+    assert "1 reported Sentinel" in workflow.signals(UTILITY, 15)["summary"]
+
+
+def test_verified_native_concern_is_preserved_when_plant_model_fails():
+    workflow, store, _, assessor, _, _, _, ref = fixture()
+    assessor.failure = True
+    result = workflow.tick()
+    assert result["status"] == "retry-pending"
+    decision = store.read(UTILITY)["tasks"][result["taskId"]]["decision"]
+    assert decision["securityFinding"] == ref and decision["operational"] == "not-assessed"
+    assert workflow.signals(UTILITY, 15)["securityFindings"] == [decision]
+    assert store.read(UTILITY)["notifications"] == {}
+
+
+def test_a_loaded_native_reference_cannot_silently_replace_the_admitted_incident():
+    workflow, store, _, assessor, source, _, _, _ = fixture()
+    load = source.load
+    def swapped(*args):
+        packet = load(*args)
+        packet["reference"] = {**packet["reference"], "packetSha256": "f" * 64}
+        return packet
+    source.load = swapped
+    assert workflow.tick()["status"] == "retry-pending"
+    assert not assessor.calls
+    assert all("decision" not in task for task in store.read(UTILITY)["tasks"].values())
 
 
 @pytest.mark.parametrize("changes", [

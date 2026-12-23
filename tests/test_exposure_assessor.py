@@ -60,6 +60,7 @@ def test_exact_followup_packet_pinned_tool_free_and_nonmutating():
     assert body["agent_reference"] == {
         "type": "agent_reference", "name": "target-exposure-assessor", "version": "2"}
     assert body["store"] is False and "tools" not in body
+    assert body["reasoning"] == {"effort": "medium"} and body["max_output_tokens"] == 8192
     sent = json.loads(body["input"][0]["content"])
     assert sent == {**value, "expectedGaps": result["gaps"], "expectedOutcome": result["outcome"]}
     definition = json.loads((Path(__file__).resolve().parents[1] /

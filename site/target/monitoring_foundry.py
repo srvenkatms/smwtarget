@@ -11,7 +11,7 @@ from azure.core.exceptions import AzureError
 
 from .case_handoff import unique_fields
 from .evidence import UTILITY, invalid_constant, normalize, utc
-from .monitoring_contract import evidence_gaps, validate_input, validate_result
+from .monitoring_contract import assessment_permitted, evidence_gaps, validate_input, validate_result
 from .monitoring_iq import (
     IQWindowRejected, MAX_TOOL_BYTES, MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQTool, TOOL, TOOL_NAME,
 )
@@ -230,34 +230,44 @@ class FoundryAssessor:
         request = validate_input(joined["evaluation"], utility, configuration=policy,
                                  configuration_version=published["version"], workspace=self.workspace)
         gaps = evidence_gaps(request, policy)
-        result = {key: deepcopy(request[key]) for key in (
-            "schemaVersion", "utilityId", "evaluationId", "configurationVersion", "configurationSha256")}
-        result.update(outcome="insufficient-evidence", severity="none", evidenceIds=[], gaps=gaps,
-                      summary="Reviewed, fresh and complete utility evidence is required before assessment.")
-        if gaps or joined["context"]["approvalVerified"] is not True:
-            return validate_result(result, request, utility, configuration=policy,
-                                   configuration_version=published["version"], workspace=self.workspace)
-        if policy["monitoring"]["maintenanceNote"]:
-            result["summary"] = "A maintenance note is configured. Its active scope needs review before automated assessment."
-            return validate_result(result, request, utility, configuration=policy,
-                                   configuration_version=published["version"], workspace=self.workspace)
-        packet = {"configuration": policy, "evaluation": request,
-                  "relationships": joined["context"]["relationships"], "knowledge": joined["knowledge"]}
-        packet.update(self._citation_metadata([item["id"] for item in request["observations"]],
-                                             "evaluation.observations"))
-        if "sentinelEvidence" in joined:
-            from .sentinel_monitoring import checked_reference
+        from .sentinel_monitoring import checked_reference
 
+        reference = None
+        if "sentinelEvidence" in joined:
             reference = checked_reference(joined["sentinelEvidence"]["reference"])
             if (reference["utilityId"] != utility
                     or reference["configurationVersion"] != published["version"]
                     or reference["configurationSha256"] != published["contentSha256"]):
                 raise AssessmentUnavailable("Sentinel context differs from the admitted Monitoring evaluation")
+        result = {key: deepcopy(request[key]) for key in (
+            "schemaVersion", "utilityId", "evaluationId", "configurationVersion", "configurationSha256")}
+        result.update(outcome="insufficient-evidence", severity="none", evidenceIds=[], gaps=gaps,
+                      summary="Reviewed, fresh and complete utility evidence is required before assessment.")
+        if reference is not None:
+            result["summary"] = ("Operational evidence is insufficient. The separately retained Sentinel "
+                                 "concern is not dismissed; operational impact and cyber causation are unknown.")
+        inspect_security = reference is not None and self.iq_reader is not None
+        if ((not assessment_permitted(request, policy) and not inspect_security)
+                or request["context"]["status"] != "reviewed"
+                or joined["context"]["approvalVerified"] is not True):
+            return validate_result(result, request, utility, configuration=policy,
+                                   configuration_version=published["version"], workspace=self.workspace)
+        packet = {"configuration": policy, "evaluation": request,
+                  "relationships": joined["context"]["relationships"], "knowledge": joined["knowledge"],
+                  "assessmentScope": {
+                      "operational": "current-monitored-plant-window",
+                      "security": "reported-concern" if reference else "not-assessed",
+                      "cyberCausation": "not-established",
+                  }}
+        packet.update(self._citation_metadata([item["id"] for item in request["observations"]],
+                                             "evaluation.observations"))
+        if "sentinelEvidence" in joined:
             packet["sentinelEvidence"] = deepcopy(joined["sentinelEvidence"])
         body = {"agent_reference": {"type": "agent_reference", "name": "target-monitoring", "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}], "store": False,
                 "max_output_tokens": 1200}
-        if self.iq_reader is not None:
+        iq_tool = MonitoringIQTool(self.iq_reader, joined, request) if self.iq_reader is not None else None
+        if iq_tool is not None:
             packet["iqRead"] = {
                 "function": TOOL_NAME, "sourceFamilies": list(TOOL["parameters"]["properties"]["sourceFamilies"]["items"]["enum"]),
                 "maximumCalls": MAX_TOOL_CALLS, "maximumOutputBytesPerCall": MAX_TOOL_BYTES,
@@ -266,6 +276,11 @@ class FoundryAssessor:
                     "Only evaluation.observations IDs are admitted final outcome citations; IQ raw/security "
                     "records are context, not independently mapped process measurements or confirmed cyber causes.",
             }
+            if iq_tool.incident_window is not None:
+                packet["iqRead"]["incidentWindow"] = deepcopy(iq_tool.incident_window)
+                packet["iqRead"]["instruction"] += (
+                    " Also read incidentWindow process data; compare timing and reviewed mappings, "
+                    "never infer cause.")
             body["input"][0]["content"] = encoded(packet)
         else:
             body["tool_choice"] = "none"
@@ -276,8 +291,6 @@ class FoundryAssessor:
             payload = encoded(body).encode()
         if len(payload) > 32000:
             raise AssessmentUnavailable("Approved IQ snapshot exceeds the model input budget; no truncation fallback")
-        iq_tool = MonitoringIQTool(self.iq_reader, joined, request) if self.iq_reader is not None else None
-
         def validated(response):
             try:
                 if response["status"] != "completed":
@@ -292,6 +305,8 @@ class FoundryAssessor:
                 if not isinstance(candidate, dict) or set(candidate) != {"outcome", "severity", "summary", "evidenceIds"}:
                     raise ValueError("Agent result shape differs")
                 candidate = self._original_citations(candidate, [item["id"] for item in request["observations"]])
+                if iq_tool is not None and not iq_tool.incident_checked:
+                    raise ValueError("The admitted Sentinel incident process window must also be read")
                 if iq_tool is not None and candidate["outcome"] == "no-concern" and iq_tool.partial:
                     raise ValueError("Partial Unified IQ evidence cannot support no-concern")
                 result.update(candidate)
@@ -336,6 +351,8 @@ class FoundryAssessor:
                                     f"r{index}" if self.citation_encoding == "observation-index-v1" else item["id"]
                                     for index, item in enumerate(tool.evaluation["observations"])],
                                 "partialIQ": tool.partial,
+                                "incidentWindow": tool.incident_window,
+                                "incidentProcessWindowRead": tool.incident_checked,
                                 "instruction": "Return one corrected outcome/severity/summary/evidenceIds JSON object. "
                                     "Copy citation strings exactly from allowedEvidenceIds, not IQ reading/event IDs "
                                     "or incident IDs. Do not combine IDs in one string. Preserve the evidence and gaps; "
@@ -369,7 +386,9 @@ class FoundryAssessor:
                      "call_id": call["call_id"], "arguments": call["arguments"]},
                     {"type": "function_call_output", "call_id": call["call_id"], "output": result},
                 ])
-                body["tool_choice"] = "none" if len(seen) == MAX_TOOL_CALLS else "auto"
+                body["tool_choice"] = (
+                    "none" if len(seen) == MAX_TOOL_CALLS else
+                    {"type": "function", "name": TOOL_NAME} if not tool.incident_checked else "auto")
             except AssessmentUnavailable:
                 raise
             except (ValueError, KeyError, TypeError, RuntimeError, AzureError, OSError) as error:

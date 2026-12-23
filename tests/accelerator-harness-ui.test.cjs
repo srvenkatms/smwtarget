@@ -627,6 +627,22 @@ test("readable results derive counts, ordered values and limitations from the un
   assert.equal(ui.requests.length, 1);
 });
 
+test("Decision receipts show the deployment and policy hash, not a fictional Foundry version", async () => {
+  const receipt = {runId: "decision-run", stage: "completed", passed: true,
+    assessment: {assessmentInterface: "microsoft-decision-v1", agentVersion: null,
+      modelDeployment: "target-monitoring-decision-1-1", policySha256: "a".repeat(64),
+      modelInvocationPerformed: true,
+      result: {outcome: "potential-concern", severity: "medium", summary: "Application-rendered Decision summary",
+        evidenceIds: [], gaps: []}}};
+  const ui = harness([receipt]);
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-readable-panel").textContent, /Decision deployment: target-monitoring-decision-1-1/);
+  assert.ok(ui.node("actual-readable-panel").textContent.includes("a".repeat(64)));
+  assert.doesNotMatch(ui.node("actual-readable-panel").textContent, /Agent version:/);
+  assert.deepEqual(JSON.parse(ui.node("actual-details").textContent), receipt);
+  assert.equal(ui.requests.length, 1);
+});
+
 test("pending and failed receipts stay truthful and preserve independently expanded views", async () => {
   const pending = {runId: "run", scenario: "normal", stage: "awaiting-ingestion", passed: false,
     ingestion: {expected: 6, queryable: 0, complete: false}};

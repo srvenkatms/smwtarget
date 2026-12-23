@@ -3,6 +3,13 @@ import hashlib
 from pathlib import Path
 
 
+def assessor_binding(assessor):
+    if getattr(assessor, "model_deployment", None) is not None:
+        return {"assessmentInterface": "microsoft-decision-v1", "agentVersion": None,
+                "modelDeployment": assessor.model_deployment, "policySha256": assessor.policy_sha256}
+    return {"assessmentInterface": "foundry-responses", "agentVersion": assessor.agent_version}
+
+
 def workflow_readiness(binding):
     from target.monitoring_email import RECIPIENT
 
@@ -464,7 +471,7 @@ def execute(request):
     readiness = {
             "configurationVersion": selected, "policy": binding["configuration"]["configuration"],
             "configurationSha256": binding["configuration"]["contentSha256"],
-            "approvedContext": True, "agentVersion": runtime.assessor.agent_version,
+            "approvedContext": True, **assessor_binding(runtime.assessor),
             "sourceHashes": installed,
             "workflowReadiness": {
                 "sha256": configuration_digest(workflow), "revision": workflow["revision"],
@@ -523,16 +530,29 @@ def execute(request):
                           evaluation["windowStart"], evaluation["windowEnd"])
     gaps = verify_evidence(request, joined, package)
     workflow_result = None
-    model_invoked = not gaps and joined["context"]["approvalVerified"] is True
-    if request["scenario"] == "concern":
-        workflow_readiness(readiness)
-        if gaps:
-            raise RuntimeError("Fresh complete plant evidence is required before the case/notification test")
-        workflow_result, result, evaluation = execute_workflow(runtime, reader, joined, request, store)
-        if result is None:
-            raise RuntimeError("Workflow did not complete an actual model assessment; inspect its durable task")
-    else:
-        result = runtime.assessor.evaluate(joined)
+    transport_name = ("_invoke_decision" if assessor_binding(runtime.assessor)["assessmentInterface"]
+                      == "microsoft-decision-v1" else "_invoke")
+    transport = getattr(runtime.assessor, transport_name)
+    model_attempts = []
+    def recorded_transport(payload):
+        model_attempts.append(True)
+        return transport(payload)
+    setattr(runtime.assessor, transport_name, recorded_transport)
+    try:
+        if request["scenario"] == "concern":
+            workflow_readiness(readiness)
+            if gaps:
+                raise RuntimeError("Fresh complete plant evidence is required before the case/notification test")
+            workflow_result, result, evaluation = execute_workflow(runtime, reader, joined, request, store)
+            if result is None:
+                raise RuntimeError("Workflow did not complete an actual model assessment; inspect its durable task")
+        else:
+            result = runtime.assessor.evaluate(joined)
+    finally:
+        setattr(runtime.assessor, transport_name, transport)
+    model_invoked = bool(model_attempts)
+    if workflow_result is not None:
+        workflow_result["modelInvocationPerformed"] = model_invoked
     if result["gaps"] != gaps:
         raise RuntimeError("Actual result did not preserve the production-derived evidence gaps")
     expectation = outcome_expectation(request["scenario"], evaluation, result)
@@ -547,15 +567,16 @@ def execute(request):
                   (None if expectation["status"] == "context-dependent" else expectation["status"] == "met"),
         "expectation": expectation,
         "configurationVersion": selected, "configurationSha256": request["configurationSha256"],
-        "agentVersion": runtime.assessor.agent_version, "sourceHashes": installed,
+        **assessor_binding(runtime.assessor), "sourceHashes": installed,
         "evaluation": evaluation, "iq": package,
         "before": before, "after": after, "workflowRecordsUnchanged": before == after,
         "protectedRecordsUnchanged": True,
         **({"workflow": workflow_result} if workflow_result else {}),
         "assessmentMode": ("Installed MonitoringWorkflow.tick, persisted case/outbox and bounded ACS submission; workers paused"
                            if workflow_result else
-                           "Installed FoundryAssessor.evaluate; production evidence gate; no Foundry model call"
-                           if not model_invoked else "Installed FoundryAssessor.evaluate with existing IQ history; scheduler/case workflow not exercised"),
+                           f"Installed {type(runtime.assessor).__name__}.evaluate; production evidence gate; no model call"
+                           if not model_invoked else
+                           f"Installed {type(runtime.assessor).__name__}.evaluate with existing IQ history; scheduler/case workflow not exercised"),
         "modelInvocationPerformed": model_invoked,
         "evidenceContext": {
             "generatedProcessRecords": len(request["processEventIds"]),

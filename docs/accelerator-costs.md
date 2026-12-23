@@ -2,6 +2,14 @@
 
 [Back to the solution accelerator overview](solution-accelerator-overview.md).
 
+**December 23 source migration:** Monitoring selects Decision 1.1; all five
+other owned agents now select GPT-6.1 Sol (`2026-09-29`). The dated Luna cost
+basis below is historical, not a Sol quotation or current deployment inventory.
+Sol calls allow 8,192 total output tokens including medium-effort reasoning;
+existing daily/call limits stay unchanged. Obtain actual Sol and Decision usage
+and rates before treating the model subtotal as complete. See the
+[migration guidance](model-migration-plan.md).
+
 ## Ballpark running costs
 
 **Scope: accelerator software/services, collector/forwarder, its DMZ/firewall

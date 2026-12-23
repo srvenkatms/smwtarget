@@ -3,6 +3,8 @@ from copy import deepcopy
 import json
 import re
 
+from azure.core.exceptions import AzureError
+
 from .case_handoff import canonical_guid, unique_fields
 from .cyber_impact_contract import SECURITY_FAMILIES, validate_result
 from .evidence import UTILITY, invalid_constant
@@ -11,6 +13,7 @@ from .monitoring_iq import MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQToo
 from .operator_coach import OperatorCoachAssessor
 from .response_coordinator_foundry import ResponseCoordinatorAssessor
 from .exposure_assessor import ExposureAssessor
+from .reasoning_responses import continuation_items, request_options, response_item, response_text
 from .utility_config import configuration_digest, encoded
 
 PLANT_AGENT = "target-plant-assessment"
@@ -85,12 +88,14 @@ class FollowupInvocation:
             if not isinstance(response_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", response_id):
                 raise AssessmentUnavailable("A bounded actual Foundry response ID is required; outcome held without retry")
             record.update(status="returned", responseSha256=configuration_digest(result), responseId=response_id)
-            output = result.get("output")
-            if isinstance(output, list) and len(output) == 1 and isinstance(output[0], dict):
-                record["outputKind"] = output[0].get("type")
-                if output[0].get("type") == "function_call":
-                    self.current_call_id = output[0].get("call_id")
-                    record["functionCall"] = {key: output[0].get(key) for key in ("name", "call_id", "arguments")}
+            reasoning, output = response_item(result, allow_call=isinstance(self, PlantAssessmentAssessor))
+            record["outputKind"] = output["type"]
+            if output["type"] == "function_call":
+                items = continuation_items(result)
+                self.current_call_id = output["call_id"]
+                record["functionCall"] = {key: output[key] for key in ("name", "call_id", "arguments")}
+                if reasoning or output != {"type": "function_call", **record["functionCall"]}:
+                    record["continuationItems"] = items
             guard()
             return result
         except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
@@ -125,11 +130,43 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
         canonical_guid(packet["caseId"])
         body = {"agent_reference": {"type": "agent_reference", "name": PLANT_AGENT, "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}],
-                "store": False, "max_output_tokens": 2000}
+                "store": False, "include": ["reasoning.encrypted_content"], **request_options()}
         payload = encoded(body).encode()
         if len(payload) > 90_000:
             raise AssessmentUnavailable("Plant input exceeds its byte budget; no truncation")
         return payload
+
+    def _with_iq(self, body, tool):
+        body = deepcopy(body)
+        body.update(parallel_tool_calls=False, tool_choice={"type": "function", "name": TOOL_NAME})
+        seen = set()
+        for turn in range(MAX_TOOL_CALLS + 1):
+            payload = encoded(body).encode()
+            if len(payload) > MAX_TRANSCRIPT_BYTES:
+                raise AssessmentUnavailable("Plant IQ transcript exceeds its cumulative byte budget")
+            response = self._invoke(payload)
+            try:
+                _, call = response_item(response, allow_call=True)
+                if call["type"] == "message":
+                    if not tool.calls:
+                        raise ValueError("Plant must read Unified IQ before returning an assessment")
+                    return response
+                if (turn == MAX_TOOL_CALLS or call["name"] != TOOL_NAME
+                        or call["call_id"] in seen):
+                    raise ValueError("Unexpected, duplicate or over-budget IQ function call")
+                items = continuation_items(response)
+                seen.add(call["call_id"])
+                result = tool.read(call["arguments"])
+                body["input"].extend([*items, {
+                    "type": "function_call_output", "call_id": call["call_id"], "output": result}])
+                body["tool_choice"] = (
+                    "none" if len(seen) == MAX_TOOL_CALLS else
+                    {"type": "function", "name": TOOL_NAME} if not tool.incident_checked else "auto")
+            except AssessmentUnavailable:
+                raise
+            except (ValueError, KeyError, TypeError, RuntimeError, AzureError, OSError) as error:
+                raise AssessmentUnavailable("Plant IQ tool exchange failed; no substituted evidence") from error
+        raise AssessmentUnavailable("Plant IQ function-call budget exhausted")
 
     def evaluate(self, packet):
         if not callable(getattr(self, "current_guard", None)):
@@ -152,13 +189,10 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
         return self._validated_response(response, packet, tool.partial)
 
     def _validated_response(self, response, packet, partial):
+        protocol_valid = False
         try:
-            output = response["output"]
-            if (response["status"] != "completed" or len(output) != 1
-                    or output[0]["type"] != "message" or output[0]["role"] != "assistant"
-                    or len(output[0]["content"]) != 1 or output[0]["content"][0]["type"] != "output_text"):
-                raise ValueError("One literal plant response without action tools is required")
-            raw = output[0]["content"][0]["text"]
+            raw = response_text(response)
+            protocol_valid = True
             if not isinstance(raw, str) or len(raw.encode()) > 16_000:
                 raise ValueError("Plant result exceeds byte budget")
             candidate = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
@@ -168,13 +202,14 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                 raise ValueError(PARTIAL_REJECTION)
             return validate_result(candidate, packet)
         except (ValueError, KeyError, TypeError) as error:
-            retained = len(encoded(response).encode()) <= 64_000
+            retained = protocol_valid and len(encoded(response).encode()) <= 64_000
             self.rejected_response = {
                 "classification": "untrusted-rejected-agent-response",
                 "responseSha256": configuration_digest(response),
                 "retained": retained, "response": deepcopy(response) if retained else None,
                 "responseJson": encoded(response) if retained else None,
-                "retentionReason": None if retained else "response-exceeds-64000-byte-audit-bound",
+                "retentionReason": (None if retained else "response-exceeds-64000-byte-audit-bound"
+                                    if protocol_valid else "unsupported-response-protocol"),
                 "validationError": str(error),
             }
             raise AssessmentUnavailable("Plant output violates historical coverage/citation gates") from error
@@ -191,6 +226,11 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
             raise ValueError("Only a fully returned, partial-IQ outcome rejection with one unused Plant slot is correctable")
         body.update(parallel_tool_calls=False, tool_choice={"type": "function", "name": TOOL_NAME})
         if configuration_digest(body) != trace[0]["inputSha256"]:
+            # Verify archived pre-migration transcripts without reusing their generation settings.
+            body.pop("reasoning")
+            body.pop("include")
+            body["max_output_tokens"] = 2000
+        if configuration_digest(body) != trace[0]["inputSha256"]:
             raise ValueError("Original first Plant input differs")
         tool, call = tools[0], trace[0]["functionCall"]
         result = json.loads(tool["resultJson"], parse_constant=invalid_constant, object_pairs_hook=unique_fields)
@@ -205,8 +245,11 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                 or any(item["status"] in ("unavailable", "unauthorized", "invalid", "not-configured")
                        for item in result["coverage"])):
             raise ValueError("Exact successful, partial scoped IQ transcript required; no new IQ read")
-        body["input"].extend([
-            {"type": "function_call", **call},
+        items = trace[0].get("continuationItems", [{"type": "function_call", **call}])
+        checked = continuation_items({"status": "completed", "output": items})
+        if checked[-1]["type"] != "function_call" or any(checked[-1][key] != value for key, value in call.items()):
+            raise ValueError("Exact original opaque reasoning and IQ function call required")
+        body["input"].extend([*checked,
             {"type": "function_call_output", "call_id": call["call_id"], "output": tool["resultJson"]}])
         body["tool_choice"] = "auto"
         response = (json.loads(rejected["responseJson"], parse_constant=invalid_constant,
@@ -217,12 +260,11 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                 or configuration_digest(response) != trace[1]["responseSha256"]
                 or rejected["responseSha256"] != trace[1]["responseSha256"]
                 or _native_json(response) != _native_json(rejected["response"])
-                or response["id"] != trace[1]["responseId"] or response["status"] != "completed"
-                or len(response["output"]) != 1):
+                or response["id"] != trace[1]["responseId"]):
             raise ValueError("Exact rejected final response and its request hash are required")
-        message = response["output"][0]
-        if (message["type"] != "message" or message["role"] != "assistant"
-                or len(message["content"]) != 1 or message["content"][0]["type"] != "output_text"):
+        replay = continuation_items(response)
+        reasoning, message = replay[:-1], replay[-1]
+        if message["type"] != "message":
             raise ValueError("The rejected response must be one actual assistant message")
         raw = message["content"][0]["text"]
         candidate = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
@@ -232,7 +274,7 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                                  + packet["health"] + packet["security"]))
         if not ids:
             raise ValueError("Actual checked original packet citations are required")
-        body["input"].extend([
+        body["input"].extend([*reasoning,
             {"role": "assistant", "content": raw},
             {"role": "developer", "content": encoded({
                 "validationError": PARTIAL_REJECTION, "checkedGaps": packet["gaps"],
@@ -244,6 +286,7 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                     "cyber-causation or equipment-action conclusion. Cite only original packet event UUIDs. "
                     "No additional tool call is authorized; genuine human review remains required."})}])
         body["tool_choice"] = "none"
+        body.update(request_options(), include=["reasoning.encrypted_content"])
         if _audit_legacy_format:
             properties = {
                 "outcome": {"type": "string", "enum": ["insufficient-evidence"]},

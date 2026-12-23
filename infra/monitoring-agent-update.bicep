@@ -15,7 +15,7 @@ resource deployer 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' 
   name: approved ? 'id-swutgt-monitor-deployer' : fail('Approved exact Target tenant, subscription and platform group required.')
 }
 resource agent 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = {
-  name: 'aci-swutgt-monitor-update-${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'), command, image)}'
+  name: manifest.interface == 'microsoft-decision-v1' ? fail('Decision Monitoring is an application-packaged policy, not a Foundry prompt agent. Use monitoring-model-update and the policy-pinned evidence image rollout.') : 'aci-swutgt-monitor-update-${uniqueString(string(manifest), loadTextContent('../scripts/foundry_reconcile.py'), command, image)}'
   location: 'westus3'
   tags: { managedBy: 'smwtarget', environment: 'swutgt-phase1', component: 'monitoring-agent-reconcile' }
   identity: {

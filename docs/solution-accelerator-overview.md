@@ -250,36 +250,42 @@ below.
 ### Model and decision design
 
 The accelerator design uses **Microsoft-Decision-1.1 (model version `1`) for
-Monitoring triage** and **GPT-6 Luna (`gpt-6-luna`, version `2026-09-22`)** for
-the four generative advisory roles. Microsoft-Decision-1.1 is a separate
-Microsoft model, not GPT-6 Luna's OpenAI Decisions API.
-**This is the documentation target, not a completed model migration. The
-deployed model remains GPT-4.1-mini; code, IaC and agent pins are unchanged.**
+Monitoring triage** and **GPT-6.1 Sol (`gpt-6.1-sol`, version `2026-09-29`)** for
+the five generative roles. Microsoft-Decision-1.1 uses Microsoft's decision API,
+not the OpenAI Decisions API.
+**Source and IaC implement this mapping; live activation requires the compatible
+image, packaged Decision policy hash and actual immutable generative-agent
+versions.** See the [migration guidance](model-migration-plan.md).
 
 | Agent | Model / API in the design | Boundary |
 |---|---|---|
 | Monitoring | `Microsoft-Decision-1.1`, Microsoft decision API, alongside deterministic checks | Classify a bounded evidence window as no concern, potential concern or insufficient evidence, and prioritize review. Threshold/freshness checks remain application-controlled; model output cannot suppress a clear deterministic alarm. |
-| Historical Plant Assessment | `gpt-6-luna`, Responses API with bounded IQ reader tools | Investigate the timeline, cite evidence and distinguish observed impact, no observed impact and insufficient evidence without asserting unproven causation. |
-| Operator Coach | `gpt-6-luna`, Responses API with structured outputs | Select exact-version approved procedures and preserve their references; do not generate operating instructions. |
-| Response Coordinator | `gpt-6-luna`, Responses API with structured outputs | Produce a cited advisory brief and suggested human follow-up; application code retains workflow and notification authority. |
-| Exposure Assessor | `gpt-6-luna`, Responses API with structured outputs | Explain application-validated visibility gaps without changing the computed gap list or claiming the plant is secure. |
+| Historical Plant Assessment | `gpt-6.1-sol`, Responses API with bounded IQ reader tools | Investigate the timeline, cite evidence and distinguish observed impact, no observed impact and insufficient evidence without asserting unproven causation. |
+| Cyber Impact | `gpt-6.1-sol`, Responses API with structured outputs | Assess admitted security findings against scoped plant history; preserve a separate incomplete-history-only version. |
+| Operator Coach | `gpt-6.1-sol`, Responses API with structured outputs | Select exact-version approved procedures and preserve their references; do not generate operating instructions. |
+| Response Coordinator | `gpt-6.1-sol`, Responses API with structured outputs | Produce a cited advisory brief and suggested human follow-up; application code retains workflow and notification authority. |
+| Exposure Assessor | `gpt-6.1-sol`, Responses API with structured outputs | Explain application-validated visibility gaps without changing the computed gap list or claiming the plant is secure. |
 | Perception Attack Investigation Agent | Microsoft-managed | Separate security-platform service; this model choice does not select or replace its underlying model. |
 
 Microsoft-Decision-1.1 returns typed decisions and numerical scores, not a
 written rationale or the current assessment/citation schema. It uses the
 Microsoft provider's `/providers/microsoft/v1/systemone` endpoint, not
 `/openai/v1/decisions`. The application preserves input evidence references
-and validates the decision; any required written explanation uses a separate
-bounded Luna Responses call. Missing evidence, refusal, low-confidence output
-or API failure remains explicit and must not become "normal." Calibrate
-decision thresholds against representative cases before activation.
+and validates the decision. Current Monitoring summaries and references are
+explicitly application-rendered, not model-authored explanations. No extra
+generative summary call is introduced. Missing evidence, ambiguous answers or
+API failure must not become "normal." Probability scores are not workload
+calibrated; no confidence threshold or causal verdict is claimed.
 
 The decision model's catalog lists a **32K input limit (32,767 context tokens)**.
 Prepare a bounded decision packet, allowing room for the questions/instructions;
 do not pass the cost example's 35,000-token Luna packet to it or silently
 truncate evidence.
 
-**Availability checked December 22, 2026 (read-only):**
+**Historical availability check, December 22, 2026 (read-only):** the Luna
+values below are preserved historical evidence, not the current Sol selection.
+The December 23 Sol/Decision source migration has separate preflight and rollout
+requirements in the migration guidance.
 
 | Check | Result |
 |---|---|

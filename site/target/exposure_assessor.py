@@ -7,6 +7,7 @@ from .case_handoff import canonical_evidence_id, canonical_guid, unique_fields
 from .cyber_impact_contract import SECURITY_FAMILIES, SOURCE_CADENCE_SECONDS, SHORT_WINDOW_MAX_GAP_SECONDS
 from .evidence import UTILITY, invalid_constant
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
+from .reasoning_responses import request_options, response_text
 from .utility_config import configuration_digest, encoded, fields, integer, items, text
 from .utility_impact import checked_context
 
@@ -161,7 +162,7 @@ class ExposureAssessor(FoundryAssessor):
         body = {"agent_reference": {"type": "agent_reference", "name": "target-exposure-assessor",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(model_packet)}],
-                "store": False, "max_output_tokens": 2000}
+                "store": False, **request_options()}
         payload = encoded(body).encode("utf-8")
         if len(payload) > 64_000:
             raise AssessmentUnavailable("Exposure input exceeds byte budget; no truncation fallback")
@@ -174,13 +175,7 @@ class ExposureAssessor(FoundryAssessor):
         del snapshot["expectedGaps"], snapshot["expectedOutcome"]
         response = self._invoke(payload)
         try:
-            output = response["output"]
-            if (response["status"] != "completed" or not isinstance(output, list) or len(output) != 1
-                    or output[0]["type"] != "message" or output[0]["role"] != "assistant"
-                    or not isinstance(output[0]["content"], list) or len(output[0]["content"]) != 1
-                    or output[0]["content"][0]["type"] != "output_text"):
-                raise ValueError("Only one literal assistant result is allowed; never tools")
-            raw = output[0]["content"][0]["text"]
+            raw = response_text(response)
             if not isinstance(raw, str) or len(raw.encode("utf-8")) > 16_000:
                 raise ValueError("Exposure result exceeds byte budget")
             result = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
