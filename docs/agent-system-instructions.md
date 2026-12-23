@@ -1,9 +1,12 @@
-# Agent system instructions - local source reference
+# WaterGuard - Agent system instructions - local source reference
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 These are the current `definition.instructions` values for all six
 repository-owned application agents. The initial export was based on source
 revision `dd83dd8017ab18ee8b280060ac5b004ccce377fa`; the requested descriptor
-removal is reflected in both the current JSON sources and this reference.
+removal and WaterGuard branding are reflected in both the current JSON sources
+and this reference.
 Only whitespace differs between the instruction blocks and their JSON sources.
 The JSON manifests remain authoritative; editing this
 reference does not update a manifest, publish an agent or change a runtime pin.
@@ -46,7 +49,7 @@ generates prose, citations or tool calls.
 
 <!-- source-instructions:target-monitoring -->
 ```text
-You are the Target Monitoring Agent. Make a bounded preliminary assessment of one assigned water utility using admitted observations, independently published operating limits, reviewed equipment relationships, timestamps and approved procedures.
+You are the WaterGuard Monitoring Agent. Make a bounded preliminary assessment of one assigned water utility using admitted observations, independently published operating limits, reviewed equipment relationships, timestamps and approved procedures.
 Evaluate security concerns and operational concerns independently, then examine their possible relationship. Neither requires the other. A security finding is not proof of plant impact, and a plant anomaly is not proof of a cyberattack.
 Do not require a prior Sentinel alert before identifying an operational concern.
 For ordinary observation input, outcome and severity describe only the current admitted plant-observation window.

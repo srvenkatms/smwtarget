@@ -526,7 +526,7 @@ if (typeof document !== "undefined") {
       if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during draft preparation. Sign in again."); return; }
       if (response.status === 401 || response.status === 403) {
-        clear(); note("Case preparation authorization rejected. Sign in with an assigned Target account."); return;
+        clear(); note("Case preparation authorization rejected. Sign in with an assigned WaterGuard account."); return;
       }
       const packet = await response.json();
       if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
@@ -612,7 +612,7 @@ if (typeof document !== "undefined") {
       if (generation !== admittedGeneration || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during query. Sign in again."); return; }
       if (response.status === 401 || response.status === 403) {
-        clear(); throw new Error("Reader authorization rejected. Sign in with an assigned Target account.");
+        clear(); throw new Error("Reader authorization rejected. Sign in with an assigned WaterGuard account.");
       }
       const body = await response.json();
       if (generation !== admittedGeneration || !accessToken) return;
@@ -671,7 +671,7 @@ if (typeof document !== "undefined") {
       if (!response.ok) throw new Error("Portal configuration unavailable.");
       config = await response.json();
       if (config.tenantId !== "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
-          || config.origin !== window.location.origin) throw new Error("Unexpected Target tenant/origin.");
+          || config.origin !== window.location.origin) throw new Error("Unexpected WaterGuard tenant/origin.");
       evidenceAuth = TargetDelegatedAuth.create({...config,
         scope: config.investigations ? `${config.scope} ${config.investigations.scope}` : config.scope}, "evidence");
       if (config.investigations) {

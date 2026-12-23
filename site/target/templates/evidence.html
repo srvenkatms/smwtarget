@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Target dashboard</title>
+  <title>WaterGuard dashboard</title>
   <link rel="stylesheet" href="/static/evidence.css">
   <script src="/static/delegated_auth.js" defer></script>
   {% if config.RESPONSE_COORDINATOR_ENABLED %}<script src="/static/response_coordinator.js" defer></script>{% endif %}
@@ -13,9 +13,9 @@
 </head>
 <body class="stale">
   <a class="skip-link" href="#main-content">Skip to main content</a>
-  <aside class="sidebar" aria-label="Target workspace">
-    <a class="brand" href="#main-content"><span class="brand-mark" aria-hidden="true">T</span>
-      <span>Target<span class="brand-caption">Water utility workspace</span></span></a>
+  <aside class="sidebar" aria-label="WaterGuard workspace">
+    <a class="brand" href="#main-content"><span class="brand-mark" aria-hidden="true">W</span>
+      <span>WaterGuard<span class="brand-caption">Small water utilities</span></span></a>
     <nav aria-label="Evidence views">
       <p class="nav-group">Observe</p>
       <button id="signals-tab" aria-pressed="false" aria-current="false">
@@ -54,6 +54,7 @@
   <div class="workspace">
   <header><div><span class="eyebrow">PRIVATE CLOUD / UTILITY-DEMO-001</span>
     <h1 id="view-title">Process overview</h1>
+    <p class="product-tagline">Cybersecurity investigation and response coordination for small water utilities.</p>
     <p id="view-description">Collected water-process readings and feed health. Actual OpenPLC, simulated water process.</p></div>
     <div id="evidence-auth" class="auth-actions"><span class="scope-badge">Read-only evidence</span>
       <button id="sign-in" class="primary">Sign in with Entra</button><button id="sign-out" hidden>Sign out of this dashboard</button></div>

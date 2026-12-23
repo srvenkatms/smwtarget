@@ -153,7 +153,7 @@ def test_graphical_hmi_is_packaged_without_weakening_private_api_access(hmi, mon
     page = client.get("/", base_url="https://hmi.local")
     assert page.status_code == 200 and page.headers["Cache-Control"] == "no-store"
     html = page.get_data(as_text=True)
-    assert "<title>Target local HMI</title>" in html
+    assert "<title>WaterGuard local HMI</title>" in html
     assert 'id="plant-diagram"' in html and 'data-preview="false"' in html
     assert 'id="v"' in html and "prefers-reduced-motion" in html
     assert "https://" not in html and "<script src=" not in html

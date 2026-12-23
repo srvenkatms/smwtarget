@@ -1,6 +1,8 @@
-# Accelerator costs
+# WaterGuard costs
 
-[Back to the solution accelerator overview](solution-accelerator-overview.md).
+*Cybersecurity investigation and response coordination for small water utilities.*
+
+[Back to the WaterGuard overview](solution-accelerator-overview.md).
 
 **December 23 source migration:** Monitoring selects Decision 1.1; all five
 other owned agents now select GPT-6.1 Sol (`2026-09-29`). The dated Luna cost

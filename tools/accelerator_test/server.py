@@ -192,7 +192,7 @@ def page(token, allow_workflow_test=False, hmi_receipts_enabled=False, sentinel_
         f'<input id="sentinel-execution-enabled" type="hidden" value="{str(sentinel_execution_enabled).lower()}">'
     )
     source = source.replace('<button id="step">', addition + '<button id="step">', 1)
-    panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual accelerator test</h2>'
+    panel = ('<section class="panel" id="actual-test" aria-live="polite"><h2>Actual WaterGuard test</h2>'
              '<div class="inset"><p id="actual-status">Select Normal operation or HMI health only to generate test data. '
              'Play simulation never ingests data.</p>'
              '<button id="confirm-delivery" type="button" hidden>Confirm I received the matching test email</button>'

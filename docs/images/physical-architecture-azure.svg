@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2300" height="1850" viewBox="0 0 2300 1850"
 role="img" aria-labelledby="title description">
-<title id="title">smwtarget physical architecture with official Microsoft Azure icons</title>
+<title id="title">WaterGuard physical architecture with official Microsoft Azure icons</title>
 <desc id="description">Physical architecture of an Azure-emulated utility site showing four service-role VMs, firewall,
 VPN-linked private application network, one Container App, private endpoints, managed Azure
 evidence and knowledge services, shared Foundry project and approved public email/ARM connections.
@@ -23,7 +23,7 @@ text{font-family:"Segoe UI",Arial,sans-serif;fill:#203b52}
 <rect width="2300" height="1850" fill="#fff"/>
 <rect width="2300" height="9" fill="#0879bd"/>
 
-<text x="40" y="62" class="heading" style="font-size:38" >smwtarget | Physical deployment architecture</text>
+<text x="40" y="62" class="heading" style="font-size:38" >WaterGuard | Physical deployment architecture</text>
 <text x="40" y="99" class="body" style="font-size:22" >Actual Azure resource boundaries, private connectivity and hosted application responsibilities</text>
 <rect x="1780" y="35" width="475" height="63" rx="12" fill="#eef6fd" stroke="#c5e0f3" stroke-width="1.5"/>
 <text x="1800" y="61" class="body" style="font-weight:650" >Physical architecture</text>
@@ -245,7 +245,7 @@ text{font-family:"Segoe UI",Arial,sans-serif;fill:#203b52}
 <image data-icon="defender" x="64" y="1605" width="48" height="48" preserveAspectRatio="xMidYMid meet" href="data:image/svg+xml;base64,PHN2ZyBpZD0iZmU2MmM0ZGEtYWI5OC00YmIzLWExYTUtOWEyMmIyMjk2MTRjIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImYzNjEzNmU2LWY1NjgtNDEzNC1hYjZmLWMwZmVmYmMwNGY4MyIgeDE9IjkiIHkxPSIxNi43OTUiIHgyPSI5IiB5Mj0iMS4yMDUiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM1ZTk2MjQiIC8+PHN0b3Agb2Zmc2V0PSIwLjMyMSIgc3RvcC1jb2xvcj0iIzYzOWQyNiIgLz48c3RvcCBvZmZzZXQ9IjAuNzk0IiBzdG9wLWNvbG9yPSIjNmZiMTJhIiAvPjxzdG9wIG9mZnNldD0iMC45OTkiIHN0b3AtY29sb3I9IiM3NmJjMmQiIC8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGc+PHBhdGggZD0iTTE2LjA4Myw4LjQzOGMwLDQuNTcxLTUuNjI2LDguMjUtNi44NSw5YS40NDkuNDQ5LDAsMCwxLS40NjYsMGMtMS4yMjQtLjc0Ny02Ljg1LTQuNDI2LTYuODUtOXYtNS41QS40NC40NCwwLDAsMSwyLjM1MSwyLjVDNi43MjgsMi4zODYsNS43Mi41LDksLjVzMi4yNzIsMS44ODYsNi42NDksMmEuNDQuNDQsMCwwLDEsLjQzNC40MzVaIiBmaWxsPSIjNzZiYzJkIiAvPjxwYXRoIGQ9Ik0xNS41LDguNDg1YzAsNC4xOTEtNS4xNiw3LjU2Ni02LjI4Miw4LjI1YS40MTIuNDEyLDAsMCwxLS40MjgsMEM3LjY2NCwxNi4wNTEsMi41LDEyLjY3NiwyLjUsOC40ODVWMy40NDFhLjQuNCwwLDAsMSwuNC0uNEM2LjkxNiwyLjkzNSw1Ljk5MiwxLjIwNSw5LDEuMjA1czIuMDg0LDEuNzMsNi4xLDEuODM3YS40LjQsMCwwLDEsLjQuNFoiIGZpbGw9InVybCgjZjM2MTM2ZTYtZjU2OC00MTM0LWFiNmYtYzBmZWZiYzA0ZjgzKSIgLz48cGF0aCBkPSJNMTEuODUzLDcuNjZoLS40MDhsMC0xLjQxN2EyLjY1MiwyLjY1MiwwLDAsMC0uNy0xLjgwOSwyLjM1OCwyLjM1OCwwLDAsMC0zLjQ4MywwLDIuNjA2LDIuNjA2LDAsMCwwLS43LDEuODA4VjcuNjZINi4xNDdhLjMyOC4zMjgsMCwwLDAtLjMyNi4zMnYzLjY4MmEuMzI5LjMyOSwwLDAsMCwuMzI2LjMyaDUuNzA2YS4zMjkuMzI5LDAsMCwwLC4zMjYtLjMyVjcuOThBLjMyOC4zMjgsMCwwLDAsMTEuODUzLDcuNjZabS0xLjU0OSwwSDcuN1Y2LjIxOWExLjQzNCwxLjQzNCwwLDAsMSwuNDEtLjk5LDEuMiwxLjIsMCwwLDEsMS43ODgsMCwxLjM5NCwxLjM5NCwwLDAsMSwuMTUzLjJoMGExLjQ0NSwxLjQ0NSwwLDAsMSwuMjU4Ljc5MVoiIGZpbGw9IiNmZmYiIC8+PHBhdGggZD0iTTYuMTQ4LDcuNjU4aDUuNzA1YS4zMjguMzI4LDAsMCwxLC4yMS4wOEw1LjkzOCwxMS45YS4zMTMuMzEzLDAsMCwxLS4xMTYtLjI0MVY3Ljk3OUEuMzI4LjMyOCwwLDAsMSw2LjE0OCw3LjY1OFoiIGZpbGw9IiNiM2IzYjMiIG9wYWNpdHk9IjAuMTUiIC8+PHBhdGggZD0iTTExLjg1Myw3LjY1OEg2LjE0N2EuMzI4LjMyOCwwLDAsMC0uMjA5LjA4TDEyLjA2MiwxMS45YS4zMTQuMzE0LDAsMCwwLC4xMTctLjI0MVY3Ljk3OUEuMzI5LjMyOSwwLDAsMCwxMS44NTMsNy42NThaIiBmaWxsPSIjYTNhM2EzIiBvcGFjaXR5PSIwLjA5IiAvPjwvZz48L3N2Zz4="/>
 <text x="128" y="1627" class="title" style="" >Microsoft Defender for Cloud | native ARM reads</text>
 <text x="65" y="1668" class="body" style="font-size:17" >Read-only alerts for the owned site resource group; not XDR/MDE.</text>
-<text x="65" y="1694" class="body" style="font-size:17" >Microsoft-managed security evidence is not a Target database.</text>
+<text x="65" y="1694" class="body" style="font-size:17" >Microsoft-managed security evidence is not a WaterGuard database.</text>
 <text x="65" y="1720" class="body" style="font-size:17" >Perception / reviewed native reports remain a separate boundary.</text>
 </g>
 <g data-node="responsibilities">

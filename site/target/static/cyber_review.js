@@ -418,7 +418,7 @@ const CyberReviewPanel = (() => {
           const section = node("section", ""), result = item.assessment?.result;
           section.append(node("h4", "UC-01: repeated failed HMI sign-ins"), node("p", `Case: ${item.id}`));
           section.append(node("p", `${item.sourceFinding?.records?.length ?? "Unknown number of"} distinct failed logins. `
-            + "Source: Target HMI audit; not a verified Sentinel incident read or Perception report."));
+            + "Source: WaterGuard HMI audit; not a verified Sentinel incident read or Perception report."));
           section.append(node("p", "Plant assessment: " + (result ? outcomes[result.outcome] || result.outcome
             : item.assessment?.visibility ? "Unavailable because the context binding changed"
             : item.assessment?.status || item.assessmentAdmission || "pending")));

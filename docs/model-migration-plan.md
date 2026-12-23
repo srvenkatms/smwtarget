@@ -1,4 +1,6 @@
-# Model-only migration plan
+# WaterGuard - Model-only migration plan
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 Status: implementation and rollout authorized December 23, 2026. Source now
 contains the Decision adapter, five Sol-compatible Responses agents and pinned

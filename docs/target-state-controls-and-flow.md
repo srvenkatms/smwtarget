@@ -1,10 +1,12 @@
-# Target-state controls and flow
+# WaterGuard - Target-state controls and flow
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 This document describes the **intended design, not verified deployment status**.
 Controls, integrations and workflow stages require their own configuration,
 licensing, authorization and acceptance.
 
-See the [solution accelerator overview](solution-accelerator-overview.md#physical-architecture)
+See the [WaterGuard overview](solution-accelerator-overview.md#physical-architecture)
 for the physical architecture diagram and broader solution design.
 
 ## Utility Center - Target State

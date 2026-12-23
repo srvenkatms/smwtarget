@@ -1,4 +1,6 @@
-# Real HMI-to-agent UI lab guide
+# WaterGuard - Real HMI-to-agent UI lab guide
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 ## What this test proves
 
@@ -101,7 +103,7 @@ Do not enter your Microsoft password into the HMI.
 | Cloud evidence and investigations | <https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/> |
 | Utility settings and procedure history | <https://ca-swutgt-evidence.orangewave-0309e8b9.westus3.azurecontainerapps.io/administration/> |
 
-These are private endpoints requiring the approved Target VPN/private route.
+These are private endpoints requiring the approved WaterGuard VPN/private route.
 Do not use the already-open tabs labeled **local design preview**, **offline
 fixture**, a `file://` page, or `127.0.0.1`. They are not this live test.
 Stop on a certificate warning; do not bypass TLS verification or expose a
@@ -159,7 +161,7 @@ VPN/private DNS, published settings/procedure pins, and agent/model readiness.
 An earlier plan or activation timestamp must not be reused.
 
 The configured budget is $1,500/month, not a hard cap. The last planning estimate
-was $1,444.91/month; reported month-to-date Target charges were $328.75 and may
+was $1,444.91/month; reported month-to-date WaterGuard charges were $328.75 and may
 lag. These are historical figures, not a new quote or permission to spend.
 
 - [ ] **Acknowledgment:** "Done 1 - I authorize the bounded real test now."

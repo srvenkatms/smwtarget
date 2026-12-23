@@ -1,4 +1,6 @@
-# Phase 1 implementation and lifecycle
+# WaterGuard - Phase 1 implementation and lifecycle
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 **Status: implementation exists; the four-VM site is not live-accepted.**
 Historically, the user approved full deployment in West US 3, confirmed the
@@ -415,7 +417,7 @@ P1/P2 entitlement, approved categories and tenant diagnostic authorization.
 Existing server P2 and satisfied MFA are not proof of these integrations.
 Recheck existing privileges before proposing grants; no new license or
 tenant-wide role is assumed necessary or approved. Tenant-level exports must
-not mix comparison-lab/other-tenant evidence into the Target utility workspace.
+not mix comparison-lab/other-tenant evidence into the WaterGuard utility workspace.
 Defender-portal onboarding can enable integrations automatically; it is distinct
 from the ARM Sentinel onboarding state inspected here and has not been claimed.
 
@@ -432,7 +434,7 @@ The user selected **Target-only native endpoint evidence retained in Defender**,
 not a workspace export. Existing subscription server Standard/P2 entitlement
 and enabled tenant MTP/WINDEFATP plans were read back without changes. The
 existing authorized Global Reader successfully executed the native hunting
-queries in the Target tenant; the CLI token's absent hunting-read scope was
+queries in the WaterGuard tenant; the CLI token's absent hunting-read scope was
 not bypassed or expanded.
 
 The first four-row CSV verified `DeviceInfo` bindings using both exact ARM
@@ -482,10 +484,10 @@ The deployed signed-out HMI was captured over verified private HTTPS on
 24 November 2026 at 03:15:53Z and rendered in the Browser panel. The capture
 disables scripts and inputs and is explicitly not live control. Azure VPN
 Client and RDP are installed on the operator's current desktop. The corrected
-Target profile was imported and connected; short-name DNS resolved
+WaterGuard profile was imported and connected; short-name DNS resolved
 `vm-tgt-operator` to `10.50.2.5` and private TCP3389 connectivity passed.
 After connecting the approved VPN, `scripts\open_operator.ps1` checks the exact
-Target hostname/IP and opens Entra web-account RDP. Its optional
+WaterGuard hostname/IP and opens Entra web-account RDP. Its optional
 `-ShowHmiCredentials` dialog first validates CurrentUser-DPAPI recovery and its
 independent GitHub fingerprint; it does not log credentials or write them to
 plaintext files. Only a user click copies the lab password, and closure clears
@@ -515,7 +517,7 @@ On November 27, 2026, installed Azure VPN Client **4.0.8.0** logged
 18:29:27 UTC, despite the launcher returning exit code 0. **Do not repeat that
 rejected invocation.** A file in the client's `LocalState` directory is not
 proof of import. The inspected native phonebook contained only the old
-**smwtarget swutgt Phase 1** Target entry, not the new **Private evidence**
+**smwtarget swutgt Phase 1** WaterGuard entry, not the new **Private evidence**
 entry. This establishes rejection of the command, not an XML/schema error;
 the installed serializer's expectations and prior GUI-import outcome remain
 unverified.
@@ -526,12 +528,12 @@ profile. Report whether **smwtarget swutgt Private evidence** appears in the
 profile list or provide the exact displayed import/save error, without account
 or authentication details. A generic "connected" confirmation is insufficient.
 Only after the new profile is demonstrably saved should the human disconnect
-the old Target connection and connect using the new profile, completing MFA.
+the old WaterGuard connection and connect using the new profile, completing MFA.
 Actual effective NRPT rules, private
 registry/data-endpoint addresses and trusted TLS must succeed before publication;
 correct XML alone is not acceptance. No shared/global DNS rule is installed.
 Keep exported/prepared ZIP/XML outside Git.
-Actual Target VPN sign-in and its satisfied MFA claim were independently found
+Actual WaterGuard VPN sign-in and its satisfied MFA claim were independently found
 in Entra logs. The two subsequent fresh RDP attempts each passed MFA/Conditional
 Access but failed token issuance with AADSTS50000 before the retry returned
 AADSTS54005. The exact VM hostname has one enabled AzureAd-joined device, a
@@ -553,7 +555,7 @@ and remain unproven.
 ## Authoritative scope
 
 [The Phase 1 image](reference/phase-1-scope.png) and the Phase 1 assignment take
-precedence over the future inventories in [Target architecture](target-architecture.md).
+precedence over the future inventories in [WaterGuard architecture](target-architecture.md).
 The full future architecture is preserved, not deployed wholesale.
 
 | Implemented declaration/runtime | Boundary |
@@ -793,7 +795,7 @@ Do not destroy retained evidence or claim recoverability on this basis.
 
 The December 4 read-only inventory confirms Standard Firewall, two VpnGw1AZ
 gateways, Basic Search at one replica/one partition, Premium ACR, a DNS resolver,
-serverless Cosmos and a Consumption-profile Target app with minimum replicas 0.
+serverless Cosmos and a Consumption-profile WaterGuard app with minimum replicas 0.
 No shutdown, deletion, tier change or retention change was performed for this
 cost review.
 
@@ -807,7 +809,7 @@ inspected site connectivity; it is not permission to bypass the firewall.
 Resume must restore/verify the firewall and its expected private IP/routes
 before site testing.
 
-Close Target browser tabs when idle so their requests do not keep the app
+Close WaterGuard browser tabs when idle so their requests do not keep the app
 active; it already supports scale-to-zero. This does not stop retained
 networking, storage or other fixed charges. Keep evidence, private endpoints,
 security collection configuration and retention intact. The four custom
@@ -1084,7 +1086,7 @@ The creation/check job times out after five hours; a separate hosted
 deployment once admission was recorded. This targets cleanup before hour six
 with a two-hour reserve, **not an eight-hour Azure TTL**: hosted queue delays,
 platform cancellation/outages and deletion failures can exceed it. Cleanup
-requires exact Target ownership and this attempt's trial tag on every existing
+requires exact WaterGuard ownership and this attempt's trial tag on every existing
 group, deletes only `rg-swutgt-u001-site`, `rg-swutgt-u001-data`,
 `rg-swutgt-platform` and their scoped budget, then verifies absence. Retained
 authentication, vault and GitHub recovery remain. A cleanup failure is a billable,
@@ -1101,7 +1103,7 @@ as `trial_reference` and type
 `DELETE swutgt-phase1 INCLUDING ALL RETAINED EVIDENCE` as `loss_confirmation`.
 The original owner-triggered main workflow must already be completed; an active
 run is rejected to avoid deleting resources while creation is still running.
-Exact Target ownership and the original trial tag on every existing group are
+Exact WaterGuard ownership and the original trial tag on every existing group are
 required. An expired spending approval does not block cleanup. This operation
 does not provision resources, register a runner, restore secrets or enable a
 second trial. It deletes only the three lab groups and their matching budget,
@@ -1231,7 +1233,7 @@ the template containing only `workspaceResourceId`. There is no established
 keyless template workaround for that service authorization check. The action
 permits retrieval of workspace shared keys, so it must **not** be added silently
 to the subscription-wide deployment role.
-The smallest Azure-enforced scope is the exact Target workspace
+The smallest Azure-enforced scope is the exact WaterGuard workspace
 `rg-swutgt-u001-data/providers/Microsoft.OperationalInsights/workspaces/law-target-yrdoxikwabeak`.
 A separately approved administrator Bicep bootstrap can define a custom role
 containing only that action and assign it at the workspace resource (not the
@@ -1254,7 +1256,7 @@ single-workspace inventory must be verified before continuation; a consumed
 bootstrap cannot start another trial.
 `workspace-access.bicep` is an administrator entry point: by default it only
 defines the one-action custom role; `grantAccess=true` assigns it to the
-dedicated deployment identity at the deterministic Target workspace resource.
+dedicated deployment identity at the deterministic WaterGuard workspace resource.
 Existing subscription management/delegation permissions remain unchanged.
 The role definition is retained; deleting the workspace removes its scoped grant.
 
@@ -2054,7 +2056,7 @@ through `site-command.bicep` when quota headroom exists, setting a fresh 32-hex
 The resulting guest proof binds that request and must have successful execution
 and fresh start/end timestamps; neither an old success nor Pending is accepted.
 `verificationMaintenanceApproved=true` additionally permits stopping only the
-HMI/audit or collector/relay containers and their Target bootstrap/UI units.
+HMI/audit or collector/relay containers and their WaterGuard bootstrap/UI units.
 Unexpected running workloads abort maintenance before any stop. No containers,
 data or command records are deleted. Secret configuration, identities and
 permissions are unchanged; reused command records are updated after archival.
@@ -2395,7 +2397,7 @@ authentication, or establish human HMI acceptance.
 
 The current external client TCP443 check failed: source `100.75.192.28` on
 `MSFT-AzVPN-Manual`, with `10.50.0.0/15` and `10.60.0.0/16` routes on that
-interface and no Target `10.250.0.0/24` client address. The approved Target VPN
+interface and no WaterGuard `10.250.0.0/24` client address. The approved WaterGuard VPN
 must be connected and its actual route/source rechecked; do not broaden the
 firewall to that other VPN address. A certificate cannot fix a TCP timeout.
 The public-only CA was exported and attached to the user conversation with
@@ -2404,7 +2406,7 @@ The user's timeout/certificate question is **not** permission to install trust.
 No client trust store was modified; corporate/local permission and real
 TLS/login/audited-action acceptance remain pending.
 
-After the user connected the approved Target VPN, readback found
+After the user connected the approved WaterGuard VPN, readback found
 `10.250.0.2` on `smwtarget swutgt Phase 1` with the correct `10.50.0.0/16`
 and `10.60.0.0/16` routes. TCP443 passed. At 2026-11-24T21:31:24Z, a direct
 HTTPS probe using the independently fingerprint-verified public CA validated
@@ -2413,7 +2415,7 @@ page. This probe used a process-local TLS trust context, **not** an OS/browser
 trust change or certificate-validation bypass.
 The user then said they were unsure whether corporate/local policy permits
 Current User CA installation. Trust installation is therefore **not approved**
-and has not been performed. The network timeout is resolved on the Target VPN;
+and has not been performed. The network timeout is resolved on the WaterGuard VPN;
 normal browser trust, real HMI sign-in and an audited operator action remain
 unverified. Do not retry the same permission question or bypass the warning.
 
@@ -2631,7 +2633,7 @@ also found no temporary VM/NIC/disk or runner registrations after the rollout
 and after the audit run; the latter readback was saved at `23:39:56Z`.
 Receipts are retained locally and in bounded-retention Actions artifacts,
 not an off-site evidence backup/export/restore policy.
-The user can disconnect laptop Target VPN after the manual private-HMI session;
+The user can disconnect laptop WaterGuard VPN after the manual private-HMI session;
 private-runner Azure verification does not depend on that client VPN.
 
 This closes the four-step external working demonstration only. Whole-edge/local
@@ -2862,7 +2864,7 @@ rotate the same named federated credential explicitly, rather than broadening
 trust. Until the matching reviewed code is on `main` and an actual Actions token
 exchange succeeds, the subject mapping is configured but **not live-proven**.
 
-Only the Target repository's OIDC customization is changed, using the ordered
+Only the WaterGuard repository's OIDC customization is changed, using the ordered
 claims above and `use_immutable_subject: true`; its previous configuration is
 saved locally for reviewed recovery. `AZURE_CLIENT_ID` contains the resulting
 nonsecret identity client ID. Current settings can be read with:
@@ -3049,7 +3051,7 @@ uses Azure fabric DNS for public bootstrap; local dnsmasq then forwards only
 the exact owned service names (including ACR data/Cosmos regional endpoints)
 to Cloud and other names to Azure fabric DNS. This preserves unrelated GitHub
 artifact Blob/CNAME resolution without forwarding the whole Blob namespace,
-opening public Target access or using a third-party public resolver. A private
+opening public WaterGuard access or using a third-party public resolver. A private
 upstream NXDOMAIN must not fall through to public DNS. Existing Site private-
 zone links from an older foundation **block before paid deployment**: removing
 a Bicep declaration cannot delete them in incremental mode. Perform a separate
@@ -3145,7 +3147,7 @@ This is a 730-hour USD planning estimate, not a subscription quote, service/SKU
 availability claim or spending cap. West US 3 rates were retrieved directly from
 the [official Azure Retail Prices API](https://prices.azure.com/api/retail/prices)
 on **2026-11-19**, using Consumption prices. Private DNS and Private Link have
-global meters, explicitly distinguished below. Target subscription access is
+global meters, explicitly distinguished below. WaterGuard subscription access is
 now verified, but account-specific negotiated rates/credits and invoice terms
 have not been retrieved; public retail is not a subscription quote.
 The retained Standard vault transaction meter was checked on **2026-11-20**;
@@ -3811,7 +3813,7 @@ Case containers/index foundations remain empty; no advisory workflow is run.
 
 Linux cloud-init installs Docker and starts a systemd bootstrap that retries
 transient identity/RBAC readiness failures, pulls digest-pinned images and
-reconciles only named Target containers. Collector and relay run with different
+reconciles only named WaterGuard containers. Collector and relay run with different
 UIDs and a group-write outbox. They share one host identity/security boundary;
 this is not isolation from root/host compromise. The plant raw OpenPLC runtime
 and IPC listeners are reachable only inside the protected host boundary; NSGs
