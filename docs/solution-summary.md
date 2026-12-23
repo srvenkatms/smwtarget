@@ -48,6 +48,36 @@ review a case -> approve guidance -> track follow-up**. The cloud dashboard is
 not the local HMI: it does not operate pumps, change PLC settings or replace
 real-time plant protection.
 
+### Setup and onboarding
+
+The screenshots below use the application's actual UI templates with
+**synthetic documentation examples**, not live utility readings, saved cases or
+completed agent runs. They illustrate the interfaces without exposing tenant
+data; each image is labelled accordingly.
+
+![Setup UI showing utility selection, equipment, measurement limits and navigation to plant context, monitoring, notifications and publication. Synthetic documentation example.](images/ui-setup-onboarding.png)
+
+*Setup turns equipment details, relationships and reviewed source mappings into
+the utility's versioned semantic model. Example limits are illustrative, not
+operating guidance.*
+
+### Monitoring dashboard
+
+![Monitoring dashboard showing synthetic tank level, chlorine residual, pump and dosing observations, a read-only process diagram and evidence-feed freshness.](images/ui-monitoring-dashboard.png)
+
+*The dashboard connects process observations with evidence freshness and
+coverage. Its navigation also exposes monitoring signals, security activity,
+IQ context and investigation views; it is not an equipment-control screen.*
+
+### Case investigation and human review
+
+![Case workspace showing synthetic investigation findings, evidence gaps, notification state, an exact-version review confirmation and approve, reject or request-changes controls.](images/ui-case-human-review.png)
+
+*Reviewers inspect findings and gaps, check the exact saved version and record a
+human decision. The illustrated findings-review screen does not issue equipment
+commands or automatically resolve the case; notification delivery and approval
+remain separate states.*
+
 ## How it works
 
 1. **Collect and detect.** A read-only collector/relay sends selected plant
