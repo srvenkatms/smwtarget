@@ -32,6 +32,22 @@ and publish a version. Assessments use the selected published version, not
 unreviewed edits. Setup also captures monitoring preferences and notification
 recipients; publication alone does not provision infrastructure or activate workers.
 
+## User interfaces: setup, monitoring and cases
+
+The accelerator's **web portal** gives authorized users three connected work
+areas, with access scoped to their utility and role:
+
+| Interface | What users see and do |
+|---|---|
+| **Setup and onboarding** | Register equipment and relationships, map evidence sources, review procedures, set monitoring preferences and notification recipients, and approve and publish the utility's semantic model. |
+| **Monitoring dashboard** | View read-only plant observations, evidence timestamps, feed freshness and coverage, monitoring concerns and available security findings. Inspect the supporting evidence and move into the relevant investigation or case. |
+| **Case and human-review workspace** | Bring together the concern, timeline, source evidence, agent findings, proposed guidance and notification status. Authorized reviewers approve or reject the exact recommendation version and record follow-up, acknowledgements and outcomes through the controlled case workflow. |
+
+The user journey is **set up the utility -> monitor evidence and concerns ->
+review a case -> approve guidance -> track follow-up**. The cloud dashboard is
+not the local HMI: it does not operate pumps, change PLC settings or replace
+real-time plant protection.
+
 ## How it works
 
 1. **Collect and detect.** A read-only collector/relay sends selected plant
