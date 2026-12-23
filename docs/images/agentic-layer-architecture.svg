@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1180" viewBox="0 0 1920 1180" style="width:100%;height:auto" role="img" aria-labelledby="title description">
-  <title id="title">Agentic layer - Monitoring handoff, IQ reader and initial notification</title>
+  <title id="title">WaterGuard agentic layer - Monitoring handoff, IQ reader and initial notification</title>
   <desc id="description">Agreed logical design, not current deployed behavior. Monitoring flags a potential incident from plant or security evidence and triggers two application-executed actions: a handoff to Historical Plant Assessment and an initial potential-incident notification. Historical Plant Assessment requests more context through a controlled read-only IQ reader tool, and tests whether additional evidence supports or challenges the concern. The application enforces tool scope and limits, validates outputs, delivers notifications and updates case/workflow records. Operator Coach, Response Coordinator and Exposure Assessor provide eligible follow-up. Agents cannot write directly to databases, approve actions or control equipment. Perception remains a separate Microsoft-managed investigation with reviewed report intake.</desc>
   <defs>
     <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L9 4.5 L0 9 Z" fill="#61758a"/></marker>
@@ -14,7 +14,7 @@
   </defs>
   <rect width="1920" height="1180" fill="#fff"/>
   <rect width="1920" height="136" fill="#102b46"/>
-  <text x="40" y="55" font-size="35" font-weight="700" fill="#fff">Role of Agentic Layer</text>
+  <text x="40" y="55" font-size="35" font-weight="700" fill="#fff">WaterGuard - Role of Agentic Layer</text>
   <text x="40" y="99" font-size="23" fill="#c6deef">Monitoring flags. Historical Assessment investigates using IQ. Application code delivers alerts and saves results.</text>
   <rect x="40" y="160" width="1840" height="54" rx="12" fill="#f1f5f9"/>
   <text x="960" y="195" text-anchor="middle" font-size="21" fill="#334155">Validated concern: start historical assessment and queue an initial notification together - do not wait for delivery.</text>

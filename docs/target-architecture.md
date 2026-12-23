@@ -1,4 +1,6 @@
-# Target physical architecture: Azure-hosted utility and multi-agent platform
+# WaterGuard physical architecture: Azure-hosted utility and multi-agent platform
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 > **Full future architecture, not the Phase 1 deployment inventory.**
 > The narrower [Phase 1 implementation/lifecycle](phase-1.md) and
@@ -46,10 +48,10 @@ The design has two environments:
   operator guidance and four utility advisory agents, complemented by selected
   Microsoft-managed Perception blue-team capabilities after the adoption gate.
 
-The Target has **one secured architecture, not Route A and Route B**. All remote
-human access uses VPN with Entra ID and MFA; the Target portal, HMI, VMs and data
+The WaterGuard has **one secured architecture, not Route A and Route B**. All remote
+human access uses VPN with Entra ID and MFA; the WaterGuard portal, HMI, VMs and data
 services have no public application ingress. Existing comparison labs are outside
-the Target and remain unchanged. The Target gets new resource groups, networks,
+the WaterGuard and remain unchanged. The WaterGuard gets new resource groups, networks,
 identities and data destinations.
 
 Interpretation of the access correction: "no open ports" means **no public
@@ -67,7 +69,7 @@ agents, but narrow Monitoring to process anomalies, evidence quality and
 operational impact. Perception owns supported cyber triage/investigation when
 enabled; do not build a duplicate generic cyber investigator. Initial case
 handoff is human-reviewed; automated external integration is preview-dependent.
-Neither Perception nor any Target resources are enabled by this document.
+Neither Perception nor any WaterGuard resources are enabled by this document.
 
 ### Operator and security UI responsibilities
 
@@ -237,13 +239,13 @@ subject to verified recipients and case-specific authorization.
 
 ### Logical architecture companion
 
-[Open the archived Target logical architecture SVG](archive/target-logical-architecture.svg).
+[Open the archived WaterGuard logical architecture SVG](archive/target-logical-architecture.svg).
 **This superseded diagram retains the older four-custom-agent design. Use the
-[solution accelerator overview](solution-accelerator-overview.md#solution-architecture)
+[WaterGuard overview](solution-accelerator-overview.md#solution-architecture)
 for the current logical architecture.**
 This grouped-box view shows local control, collection/transport, four logical
 information/advisory layers, the separately managed Perception blue lane and private
-operator access. It describes the proposed Target,
+operator access. It describes the proposed WaterGuard,
 not the deployed Route A/B labs. Native endpoint/identity integrations retain
 their supported paths; not every log traverses the edge collection application.
 The firewall-to-Microsoft-services arrow represents approved outbound PC
@@ -514,7 +516,7 @@ events or HMI sessions. Endpoint alerts do not imply every raw endpoint event is
 available: validate audit policy, agent/connector support, permissions, licensing
 and retention for each selected signal. The business PC and its endpoint feed
 remain real-site context, not an additional initial lab VM or an already onboarded
-endpoint. No Target signal collection is deployed by this document.
+endpoint. No WaterGuard signal collection is deployed by this document.
 
 Only process/HMI records use the drawn custom edge collection path. A real-site
 firewall can also export supported CEF/Syslog through an approved forwarder,
@@ -656,7 +658,7 @@ networking, identity, evaluation and approval controls.
 | Microsoft Entra ID | Utility membership, application roles, MFA/Conditional Access, scoped workload identities | Human and service authentication |
 | VPN Gateway + Private DNS Resolver | Entra-authenticated P2S entry, IPsec site link and private client DNS | All remote human and site-to-platform access uses the approved VPN paths |
 | Azure Container Apps environment | One internal VNet-integrated workload-profile environment, Consumption profile | No public environment ingress; common container hosting |
-| `ca-swutgt-portal` | Private HTTPS ingress reachable over VPN; Entra application authorization | Insights, evidence, coaching, cases and approvals; no Target PLC control buttons |
+| `ca-swutgt-portal` | Private HTTPS ingress reachable over VPN; Entra application authorization | Insights, evidence, coaching, cases and approvals; no WaterGuard PLC control buttons |
 | `ca-swutgt-u001-api` | Internal ingress; authenticated users/services; utility-scoped identity | Typed query tools, case changes, audit and evidence retrieval |
 | `ca-swutgt-assessor` | Queue-driven worker; no public ingress | Utility Exposure Assessor: read-only configuration/coverage review, not active testing or generic vulnerability investigation |
 | `ca-swutgt-coach` | Queue-driven worker; no public ingress | Operator Coach |
@@ -686,7 +688,7 @@ There is no public portal, public HMI, public agent API or App Proxy bypass.
 Private endpoints do not automatically privatize every service dependency.
 Entra, Defender and required Azure runtime/control-plane endpoints still need
 documented, source-specific outbound allowances. This is not permission to
-expose a Target application. No data service is made public to bypass a
+expose a WaterGuard application. No data service is made public to bypass a
 private-network error. A supported VPN client and browser are access clients,
 not locally hosted lab servers; no client installation is performed by this design.
 
@@ -730,7 +732,7 @@ The announcement still classifies external MCP/API integrations as preview.
 No server was installed/connected, consent granted, agent enabled, or
 Perception session started by this readiness assessment.
 
-**Historical Target tenant checks (superseded by December 9 setup below):**
+**Historical WaterGuard tenant checks (superseded by December 9 setup below):**
 on November 26, 2026, the operator reported navigation
 absent. On November 27, the operator supplied an admin-account screenshot and
 Target-tenant Perception URL showing **Perception visible**, with the landing
@@ -740,11 +742,11 @@ An account named admin and a welcome page do not establish effective Security
 Admin permissions, completed setup, billing approval or a genuine finding.
 Live Perception acceptance remains blocked on verified readiness and supported
 onboarding. No new role, billing activation, agent setup or session is authorized
-by this observation. Evidence contracts and the separate read-only Target UI can
+by this observation. Evidence contracts and the separate read-only WaterGuard UI can
 proceed while displaying live Perception integration as unavailable, without
 fabricating investigations or replacing it with a generic cyber agent.
 
-**Bounded role readback, November 28 UTC:** the existing isolated Target admin
+**Bounded role readback, November 28 UTC:** the existing isolated WaterGuard admin
 identity was verified, then the already-used v1.0 directory-role membership path
 returned **Global Reader only**. Security Admin setup authority is not established
 by that result. PIM eligibility and Defender custom roles were not inspected;
@@ -787,7 +789,7 @@ all-workloads prerequisite is superseded; it is not a reason to require a
 Sentinel permission-model migration for an MDE-first POC.
 
 **December 9 owner clarification: Sentinel stays in the cyber loop.** Product
-support for a Defender-only agent does not satisfy the intended Target cyber
+support for a Defender-only agent does not satisfy the intended WaterGuard cyber
 POC. Selected security evidence already resides in the Sentinel-backed Log
 Analytics workspace. The required path is Sentinel detection/incident and
 independent notification, a supported scoped Perception investigation, then a
@@ -799,15 +801,15 @@ automatic incident routing or result write-back. See the
 [cyber lane acceptance flow](../Detection.md#cyber-lane-and-operational-impact-handoff).
 Process-only monitoring retains its independent path.
 
-The scoping requirement is to preserve the Target Sentinel workspace's Azure RBAC
-and scope the selected blue agent identities to the current reviewed Target MDE
+The scoping requirement is to preserve the WaterGuard Sentinel workspace's Azure RBAC
+and scope the selected blue agent identities to the current reviewed WaterGuard MDE
 device group. Verify the actual agent's required permissions and supported
 inputs before running it. Clearing **Allow agents to access all device
-groups** grants access to **ungrouped devices**, not to the Target group;
+groups** grants access to **ungrouped devices**, not to the WaterGuard group;
 that checkbox alone does not establish isolation. Configure and verify the
-specific group assignment before use. The Target Log Analytics row condition
+specific group assignment before use. The WaterGuard Log Analytics row condition
 does not restrict a Perception identity.
-The MCP contract likewise does not provide a Target utility/device filter for
+The MCP contract likewise does not provide a WaterGuard utility/device filter for
 listing sessions; read only previously approved, asset-bound session IDs.
 
 **December 9 staged deployment; live investigation acceptance remains open.**
@@ -855,10 +857,10 @@ recreation must repeat the documented selection and independent readback.
 the owner requested all setup and data flows ready before functional scenario
 testing. The existing Agent role assignment
 `7375c664-6e61-4b3f-b129-47d847dc8cbc` was initially narrowed to MDE and the
-existing Target Sentinel workspace. Because Target-only device access remained
+existing WaterGuard Sentinel workspace. Because Target-only device access remained
 unestablished, MDE was then removed too, rather than leaving ungrouped-device
 access available. The final independent reload/reopening confirmed ordinary
-data sources **None selected**, the Target Sentinel collection still present,
+data sources **None selected**, the WaterGuard Sentinel collection still present,
 and future data sources unchecked. This is a safe interim restriction, not
 completed native endpoint-investigation setup.
 
@@ -870,7 +872,7 @@ selected on reopening; record the actual readback rather than claiming that
 radio state persisted. All existing and future workspaces was unchecked.
 Recheck the effective workspace selection if workspace inventory changes.
 
-The exact Target Sentinel workspace was activated for unified RBAC. Native
+The exact WaterGuard Sentinel workspace was activated for unified RBAC. Native
 setup reported one successfully activated workspace. Subsequent ARM readback
 identified workspace-only role assignment
 `f2b9014d-ccf7-48e2-b6da-fb988ea6cc8b`: **User Access Administrator** for
@@ -884,7 +886,7 @@ The portal's existing condition-version-2.0 read assignment
 Grant presence is not proof of post-activation query compatibility.
 
 Independent SIEM settings readback shows this same workspace **Primary /
-Connected**. A separate native **Target POC operator** assignment now grants
+Connected**. A separate native **WaterGuard POC operator** assignment now grants
 srvenkat workspace-scoped human read access using the unchanged three
 permissions, no ordinary sources and future sources disabled. Independent
 reopening confirmed the persisted employee selection and scope; the editor
@@ -908,7 +910,7 @@ For Sentinel alerts, identify the workspace using
 `AlertInfo | where AlertId == '...' | project SentinelWorkspaceIds`, then
 verify that exact workspace is connected, activated and in the agent assignment.
 This is not a license to run tenant-wide discovery or substitute a Sentinel ARM
-GUID for a Defender incident ID. The exact Target workspace's incident API
+GUID for a Defender incident ID. The exact WaterGuard workspace's incident API
 returned zero incidents and no next page during setup; no scenario was
 generated and no investigation started.
 
@@ -982,7 +984,7 @@ Active on `ME-MngEnvMCAP933483-srvenkat-1`. Its visible resource ID confirms the
 exact approved subscription and the existing entitlement
 `/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/resourceGroups/McapsGovernance/providers/Microsoft.Security/serviceEntitlements/perceptionpayasyougo`.
 No billing setting or organization default was changed. That governance
-resource is outside Target's three managed resource groups: exact-scope Azure
+resource is outside WaterGuard's three managed resource groups: exact-scope Azure
 teardown does not remove this entitlement or the native agent. Their
 authorized service-owner lifecycle remains an explicit prerequisite, not a
 claimed Bicep-managed recreation capability.
@@ -1015,7 +1017,7 @@ and verifies actual PAYG or eligible AI Flex coverage before a paid session.
 Cost data can lag up to 24 hours. Perception budgets send notifications but do
 not stop running work; do not present them as an enforced spend cap.
 
-**Initial client access is read existing, approved Target sessions only.**
+**Initial client access is read existing, approved WaterGuard sessions only.**
 Discovery through `list_playbooks` returns catalog IDs, trigger definitions,
 agent IDs and permission requirements; it does not authorize execution.
 Session/result reads may use `get_session`, `list_agent_runs`, `get_agent_run`,
@@ -1025,7 +1027,7 @@ Do not scan tenant-wide sessions using `list_sessions` (its documented filter
 is lifecycle status, not utility scope). Do not expose `start_session`,
 `stop_session`, steering or approval actions through the initial reader.
 Starting even a blue investigation is paid agent work, not a read-only query.
-The generic CLI setup's `Tools=*` is not the Target safety policy.
+The generic CLI setup's `Tools=*` is not the WaterGuard safety policy.
 Client tool filtering also does not replace native agent/data/action scoping.
 
 Use a playbook's `id`, not `uniqueName`, and validate its live
@@ -1036,19 +1038,19 @@ The published lifecycle values are `notStarted`, `running`, `succeeded` and
 not-found error, not an empty successful finding. Untrusted summaries,
 permission requests and tool output cannot authorize additional operations.
 An optional `tenantId` on an agent run is not a substitute for independently
-verified authentication and Target session/asset binding.
+verified authentication and WaterGuard session/asset binding.
 
 The [ChatGPT/Claude connector recipe](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-mcp-connectors)
 uses a separately registered client and delegated
 `Perception.Manage.All`, `Perception.Operate.All` and `Perception.Read.All`.
-Do not copy that broad recipe, create secrets or grant consent for the Target
+Do not copy that broad recipe, create secrets or grant consent for the WaterGuard
 reader. A narrower supported scope/client flow requires actual vendor/tenant
 verification; the Copilot CLI guide is not proof of desktop-app support.
 No CLI-only authentication commands are required from a user of the desktop app.
 
 All step-5 public-documentation, Microsoft SaaS portal and supported-client
-readiness checks can be done with the laptop **Target VPN off**. That VPN is
-required for direct private Target HMI/API/UI access, not for Microsoft's
+readiness checks can be done with the laptop **WaterGuard VPN off**. That VPN is
+required for direct private WaterGuard HMI/API/UI access, not for Microsoft's
 Defender/Perception SaaS. Native tenant configuration and genuine
 analysis-only integration remain unaccepted until the gates above have real
 evidence. Human-reviewed supported findings remain the initial handoff mode;
@@ -1065,12 +1067,12 @@ against critical plant scope; retain analyst-led security investigation.
 
 The initial integration is an authorized analyst reviewing a Perception result
 in Microsoft's supported security experience, then recording a minimized finding
-and permitted source/session/incident references in the private Target case API.
+and permitted source/session/incident references in the private WaterGuard case API.
 Record author, provenance, source version/time, review time and unavailable
 evidence. Opening a portal link requires the user's separate Microsoft-service
-authorization; it does not grant Target service access to the underlying data.
+authorization; it does not grant WaterGuard service access to the underlying data.
 Microsoft's security portal is a separate SaaS experience, not our VPN-hosted
-portal and not a new public Target application endpoint.
+portal and not a new public WaterGuard application endpoint.
 
 An automated adapter is a later, gated mode inside the existing API/scheduled-job
 boundary, not a newly counted agent or permanent VM. Validate documented
@@ -1231,7 +1233,7 @@ Use common identity/context fields across the families, not one universal event
 table. Bind the utility identity to the authenticated source and allowed
 destination. A payload's `UtilityId` alone is not tenant isolation.
 
-Keep actual Target process/audit tables separate from the existing `Sim*` lab
+Keep actual WaterGuard process/audit tables separate from the existing `Sim*` lab
 tables. Label process values as `SourceKind=SimulatedProcess`; label genuine OS
 or cloud events by their actual source. Mark deliberately injected scenarios
 as test signals. Never fabricate native Entra/Defender/firewall rows.
@@ -1445,7 +1447,7 @@ capabilities justify integration effort, licensing/capacity and operational cost
 
 **Recommendation: define the ontology now, implement it with existing stores/API
 first, and keep Fabric ontology as an optional implementation.** For the initial
-small-utility Target, adding Fabric solely to relate a modest asset inventory,
+small-utility WaterGuard, adding Fabric solely to relate a modest asset inventory,
 selected telemetry and cases introduces overhead before its value is proven.
 This is a deployment choice, not a limit on the semantic model's scope.
 

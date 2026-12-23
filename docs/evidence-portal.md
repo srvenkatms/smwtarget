@@ -1,4 +1,6 @@
-# Private evidence portal and source-only IQ/case layers
+# WaterGuard - Private evidence portal and source-only IQ/case layers
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 This implements the contracts, API and process/security views of the working-demo
 list. **Code and offline fixtures are not live deployment or acceptance.** The
@@ -603,7 +605,7 @@ complete five-agent advisory workflow. Downstream Monitoring notification opt-in
 and periodic processing remain disabled.
 
 Run commands with the repository virtual environment, the explicit CLI Python
-and isolated Target Azure config directory:
+and isolated WaterGuard Azure config directory:
 
 ```powershell
 python scripts\sentinel_lifecycle.py prepare --cli-python <azure-cli-python> --azure-config <scoped-config> --directory .local\sentinel-session --configuration-version <reviewed-version> --configuration-sha256 <reviewed-policy-sha256>
@@ -640,7 +642,7 @@ the existing validation workflow. It verifies the successful source run,
 archive hash, Linux image identity, disconnected resource-limited listener,
 private registry and dedicated data endpoints before pushing. Its dedicated
 `.local\sentinel-session\publication.json` does not replace the portal's
-publication receipt. The operator's existing Target VPN/private DNS path must
+publication receipt. The operator's existing WaterGuard VPN/private DNS path must
 be connected; public DNS answers fail closed rather than enabling public access.
 If the shared local Docker daemon is unavailable, `publish --registry-client
 <trusted-regctl-binary>` imports the same verified CI archive directly into that
@@ -683,7 +685,7 @@ zero content-share usage and retained proof readback. The approved Consumption/
 job redesign removes that host dependency; no policy exemption, alternative API
 version, storage-key enablement or public-storage fallback is applied.
 The older Azure data v3 VPN profile does not include Blob Storage DNS. Prepare
-a separate v4 profile using the isolated Target Azure config:
+a separate v4 profile using the isolated WaterGuard Azure config:
 
 ```powershell
 python scripts\prepare_operator_vpn.py --profile .local\operator-vpn\azurevpnconfig-private-azure-data-v3.xml --cloud-dns --monitor-dns --cosmos-dns --blob-dns
@@ -1013,7 +1015,7 @@ firewall, Entra or Microsoft-native Defender findings. All submitted records ret
 `Simulation=true`; the local synthetic-run manifest maps its run UUID to exact
 event UUIDs without adding demo fields to production payloads.
 
-The harness requires the existing Target tenant/subscription, private VPN/DNS,
+The harness requires the existing WaterGuard tenant/subscription, private VPN/DNS,
 an already-authorized administrator session, all six site VMs deallocated,
 and reviewed published context. It does not create identities, grant roles,
 enable workers, start VMs or modify network rules. Normal and health-only tests
@@ -1251,7 +1253,7 @@ response ID for the failed third request. A source-only correction now preserves
 HTTP status, an allowlisted error code, a validated request ID and diagnostic
 status for future failures, never raw provider text. It does not change the
 corrective request, release the held attempt or refund its charge.
-Read-only checks found only network events in the Target workspace at the failure
+Read-only checks found only network events in the WaterGuard workspace at the failure
 time. The account's existing policy-managed provider diagnostics target a
 governance workspace, whose query was denied by the current private-link scope.
 No logging, network permissions or governance configuration was changed.
@@ -1502,7 +1504,7 @@ The reproducible access template is
 `tools/accelerator_test/operator-access.bicep`, separately compiled in CI and
 excluded with the rest of the harness from the production image. It accepts
 the approved operator's object ID/principal type, fails outside the fixed
-Target tenant/subscription/data group, and declares only this DCR role
+WaterGuard tenant/subscription/data group, and declares only this DCR role
 assignment. It neither persists an operator login name in source nor adds a
 subscription-wide grant. Compile with the repository-pinned Bicep tool, review
 the resource-group what-if, and deploy incrementally to the exact data group
@@ -1555,10 +1557,10 @@ event IDs and observed native-rule readiness. It cannot certify automation
 binding, private connectivity or actual execution simply because an automation
 resource exists.
 
-At **21:36:50 UTC on December 17**, the exact Target rule
+At **21:36:50 UTC on December 17**, the exact WaterGuard rule
 `cc350529-ac4a-5943-9c92-5922b5d79f58` was enabled, matched the committed KQL,
 used a five-minute frequency/lookback and had incident creation enabled.
-The Target workspace's complete automation-rule response contained **zero
+The WaterGuard workspace's complete automation-rule response contained **zero
 rules**. Preparation `37441530-5b5d-4cc7-aa52-f0bab025cb72` used actual
 published configuration 3, hash
 `27c0dc6be94c91a8c6d348669b7b169836a118ef83cd07b1e511180223033842`.
@@ -1737,10 +1739,10 @@ deployed; the existing native Fusion rule was unchanged.
 enabling all four candidates. A fresh IaC preview and independent readback
 confirmed that only their `enabled` values changed to `true`. Queries,
 five-minute frequency/lookback, thresholds, severity and incident settings
-were unchanged, as were Fusion and the Target application. Matches can now
+were unchanged, as were Fusion and the WaterGuard application. Matches can now
 produce Sentinel alerts/incidents; no attack was generated to claim live
 alert acceptance. There is no automatic containment, PLC action or new
-connector. Target's native Sentinel incident adapter remains unimplemented.
+connector. WaterGuard's native Sentinel incident adapter remains unimplemented.
 The safe template default remains disabled: subsequent deliberate
 reconciliation/recreation must explicitly preserve the approved
 `deployDetections=true` and `enableDetections=true` state rather than
@@ -1761,12 +1763,12 @@ endpoint. Count-only scope checks returned no excluded network resources, but
 the control reader also found none in that period, so **denial against an
 existing foreign-resource record remains unproven**. Human authenticated browser
 acceptance remains separate. No credentials were submitted or exported.
-Refresh the existing Target page, sign in if needed, select **Security & activity**,
+Refresh the existing WaterGuard page, sign in if needed, select **Security & activity**,
 choose the evidence window, then **Load security signals**. The source filter
 does not issue another query. Native Sentinel incident display, detector
 enablement/tuning and full POC acceptance are not implied by this rollout.
 
-Most of this increment is Azure-side configuration and the read-only Target
+Most of this increment is Azure-side configuration and the read-only WaterGuard
 application, **not PLC/HMI control changes**. The existing collector already
 supplies process and HMI audit; AMA supplies selected Windows `Event` and Linux
 `Syslog`; existing firewall/VPN diagnostic settings supply `AzureDiagnostics`.
@@ -1809,10 +1811,10 @@ indefinitely. Locally queued/unuploaded events are not cloud evidence; inspect
 and drain available collection queues before a planned stop when possible.
 VPN gateways remain running and may continue producing connection diagnostics.
 
-**The current Target UI/API security window is only 1-60 minutes.** This is a
+**The current WaterGuard UI/API security window is only 1-60 minutes.** This is a
 query/display bound, not a deletion setting or the retention period. Use the
 workspace's Log Analytics / Sentinel Logs with a longer time range to inspect
-older records. No broader historical Target browser/API view is implemented by
+older records. No broader historical WaterGuard browser/API view is implemented by
 this verification. An empty current-hour view must not be interpreted as lost
 history, healthy equipment or the absence of threats.
 
@@ -1877,7 +1879,7 @@ It does not start/stop VMs, modify routes, enable a connector, change equipment,
 grant tenant roles, create licensing, or deploy application software.
 
 For an approved access-only change, use the actual independently read workspace
-name and adopted Target API managed-identity principal. The existing conditional
+name and adopted WaterGuard API managed-identity principal. The existing conditional
 workspace reader assignment gets an opt-in `AzureDiagnostics` clause restricted
 by the case-sensitive `_ResourceId` dictionary key to the three owned resources,
 with case-insensitive ARM-ID comparison. Existing process/host permissions are
@@ -1929,7 +1931,7 @@ The presence of `SigninLogs`, `AuditLogs`, `SecurityAlert`, `SecurityIncident` o
 `Device*` table schemas did not establish current ingestion; no rows were returned
 for those families in the bounded inventory window. Zero alerts is not proof of
 health. Successful private queries by the existing CLI reader do **not** establish
-Target managed-identity access or a deployed UI.
+WaterGuard managed-identity access or a deployed UI.
 
 Before any new connector, an authorized administrator must verify:
 
@@ -1937,7 +1939,7 @@ Before any new connector, an authorized administrator must verify:
 |---|---|
 | Entra sign-in and audit | For the Sentinel connector, Microsoft documents Sentinel Contributor on the workspace, Security Administrator or equivalent on the tenant, and Entra diagnostic-setting read/write. Sign-in ingestion requires Entra ID P1/P2; other log types have their own licensing (ordinary audit can use a Free/O365 license; risky service-principal feeds require Workload ID Premium). Verify the intended licensed users/features, permitted categories, tenant-data export and costs; never infer readiness from one successful MFA sign-in. |
 | Defender XDR alerts/incidents | Microsoft documents a valid Defender XDR license, Security Administrator or equivalent in the source tenant, workspace read/write, the XDR solution and same-tenant membership for connector changes. Check whether Defender-portal onboarding already manages the connector before attempting manual configuration or duplicating component connectors. |
-| Defender advanced hunting / `Device*` | Raw event collection is a separate choice from incident/alert synchronization. Verify supported products, licensed/onboarded devices, exact tables, connector configuration, volume and costs. A ready VM Defender extension proves neither XDR ingestion nor an active Target findings adapter. |
+| Defender advanced hunting / `Device*` | Raw event collection is a separate choice from incident/alert synchronization. Verify supported products, licensed/onboarded devices, exact tables, connector configuration, volume and costs. A ready VM Defender extension proves neither XDR ingestion nor an active WaterGuard findings adapter. |
 | Native Defender for Cloud | Check the actual subscription plan, supported OS/onboarding and intended alert export/connector independently. Do not equate paid Defender for Servers, MDE/XDR entitlements, Sentinel onboarding and data collection. |
 
 Entitlement, admin authorization, tenant export approval and actual current
@@ -2422,7 +2424,7 @@ The tested private image digest is
    settings and included context together, not two separately timed writes.
 
 The explicit `config/demo-configuration-editors.json` profile gives both
-Target admin and srvenkat view/edit/approve/publish on `utility-demo-001` only.
+WaterGuard admin and srvenkat view/edit/approve/publish on `utility-demo-001` only.
 Existing permissions for other utilities and separate cyber-report assignments
 are unchanged. Having both roles never allows approval of one's own saved
 draft. Editing or restoring after approval requires another independent review.
@@ -2600,7 +2602,7 @@ source bindings remain mandatory, not bypassed by deployment.
 `acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:6b92a01b9bcc8e3a14cc01fd37571078bb7fb74d5bd7ae49936cf723ed000a61`.
 [Exact-source Actions run 48935827393](https://github.com/srvenkatms/smwtarget/actions/runs/48935827393)
 passed all four jobs, including actual OpenPLC and Bicep.
-The existing Target VPN required a human reconnect; the private-network gate
+The existing WaterGuard VPN required a human reconnect; the private-network gate
 stopped before any mutation until normal private DNS/routes were restored.
 The separately inspected IaC preview and single app submission changed only
 the image, with ARM expression/default and probe-order normalization.
@@ -2982,7 +2984,7 @@ cases already holding historical tasks are not rerun or reset.
 Activation with failed-login detection now requires the explicitly pinned
 Monitoring assessor; the previous no-model runtime bypass is rejected.
 `infra/monitoring-agent-update.bicep` is the narrow definition-only deployment
-entry point: exact Target tenant/subscription/platform-group guards, the existing
+entry point: exact WaterGuard tenant/subscription/platform-group guards, the existing
 deployer identity and its existing scoped permissions, and one finite,
 version-specific reconciler container. It does not rewrite the Foundry
 account/project, model deployment, Cosmos store or role assignments.
@@ -4015,7 +4017,7 @@ assessment acceptance.
 Initial notification admission does not require the report, native run or
 human review, but it is an explicit action, not an automatic event listener.
 It requires the app's separate
-`Microsoft.SecurityInsights/incidents/read` permission at the Target workspace.
+`Microsoft.SecurityInsights/incidents/read` permission at the WaterGuard workspace.
 The existing conditional log-query role does not provide it. This additional
 permission was declined for the current test: no automatic grant, impersonation
 or fabricated incident fallback is permitted. The initial route therefore
@@ -4235,7 +4237,7 @@ disconnected **fixture preview**, with sign-in disabled and no network calls.
 It does not read credentials, Azure records or the HMI. Fixture values are not
 acceptance evidence. Production files never use fixtures as a failure fallback.
 
-Coding and offline tests need no Target VPN. Human viewing of the deployed
+Coding and offline tests need no WaterGuard VPN. Human viewing of the deployed
 private portal requires VPN/private DNS and an independently assigned application
 role. Authorized CI runs can query inside approved private networking without the
 operator laptop VPN. Do not change corporate proxy, certificate or DNS settings.
@@ -4251,13 +4253,13 @@ after the actual cost check failed. That later decision controls execution:
 no provider registration, app/identity creation, consent or grants have been
 performed for this portal.
 
-Read-only inventory confirms the Target tenant/subscription, the private West
+Read-only inventory confirms the WaterGuard tenant/subscription, the private West
 US 3 workspace, the existing Premium registry
 `acrtgtyrdoxikwabeak` in `rg-swutgt-u001-data`, and cloud VNet `vnet-cloud` in
 `rg-swutgt-platform`. The candidate dedicated subnet `10.60.5.0/27` is currently
 unused; recheck overlap, delegation and quota before deployment. The
 `Microsoft.App` provider is **NotRegistered**: registering this provider in the
-Target subscription is an explicit part of the requested hosting approval,
+WaterGuard subscription is an explicit part of the requested hosting approval,
 not an operation performed by this proposal.
 
 ### Hosting and access boundary
@@ -4383,7 +4385,7 @@ does not start the HMI, collector or PLC. Selected console/system diagnostics
 use Azure Monitor without granting runtime workspace keys.
 
 The root entry point defaults `deployPortal=false` and fails explicitly unless
-enabled in the exact Target tenant/subscription. This is not proof of budget,
+enabled in the exact WaterGuard tenant/subscription. This is not proof of budget,
 MFA, consent, administrator authority or source admission: those remain
 prerequisites. Mandatory `workspaceName` and `registryName` parameters must come
 from the verified target foundation outputs, not inherited physical names.

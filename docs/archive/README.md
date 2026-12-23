@@ -1,10 +1,12 @@
-# Documentation archive
+# WaterGuard - Documentation archive
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 These documents preserve legacy source-lab guidance and superseded design
-material. They are **not current Target deployment instructions or acceptance
+material. They are **not current WaterGuard deployment instructions or acceptance
 evidence**. Do not execute legacy commands against smwtarget.
 
-Use the [solution accelerator overview](../solution-accelerator-overview.md)
+Use the [WaterGuard overview](../solution-accelerator-overview.md)
 as the current design baseline and its Supporting documentation section for
 active guides. The active detailed architecture still contains older design
 proposals; the overview takes precedence where they differ.
@@ -17,6 +19,6 @@ proposals; the overview takes precedence where they differ.
 | [Target logical diagram](target-logical-architecture.svg) | Superseded four-custom-agent proposal, not the current five-agent design |
 
 Original source documents, the copied source README and the Phase 1 scope image
-remain under [reference](../reference/). Dated Target deployment and test records
+remain under [reference](../reference/). Dated WaterGuard deployment and test records
 remain in their existing guides; archiving these files does not change those
 results, authorize a deployment or complete the remaining documentation alignment.

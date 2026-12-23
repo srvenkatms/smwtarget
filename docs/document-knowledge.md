@@ -1,4 +1,6 @@
-# Document knowledge ingestion
+# WaterGuard - Document knowledge ingestion
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 The first source slice extracts bounded UTF-8 Markdown/text or DOCX body text
 into hash-bound, unpublished review candidates. It identifies only exact

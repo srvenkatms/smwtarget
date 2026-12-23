@@ -1,15 +1,17 @@
-# Small Water Systems Cybersecurity Solution Accelerator - Summary
+# WaterGuard - Summary
 
-The accelerator helps small water utilities connect cybersecurity concerns to
+*Cybersecurity investigation and response coordination for small water utilities.*
+
+WaterGuard helps small water utilities connect cybersecurity concerns to
 plant context: **what happened, which equipment may be involved, and which
 approved guidance people should review**. It combines operational readings,
 operator activity and supported security evidence with reviewed equipment
 knowledge and procedures. It supports cybersecurity investigation, not autonomous
 plant control or general plant optimisation.
 
-## Onboarding water utilities to the accelerator
+## Onboarding water utilities to WaterGuard
 
-The accelerator includes **Infrastructure as Code (IaC)** for repeatable
+WaterGuard includes **Infrastructure as Code (IaC)** for repeatable
 deployment and configuration. It supports a net-new Azure environment and
 provides a foundation for onboarding into an existing architecture through
 reviewed adaptation of networking, identities, evidence destinations and access
@@ -23,7 +25,7 @@ and human-machine interfaces (**HMIs**, the operator screens). They map source
 identifiers and measurement tags to those assets, and record units, scales,
 operating limits and procedure references.
 These reviewed entities, relationships and mappings form the utility's
-**semantic model**. **Utility IQ**, the accelerator's evidence-and-context layer,
+**semantic model**. **Utility IQ**, WaterGuard's evidence-and-context layer,
 uses that meaning to connect a reading or security event to the right equipment
 and approved guidance.
 
@@ -34,7 +36,7 @@ recipients; publication alone does not provision infrastructure or activate work
 
 ## User interfaces: setup, monitoring and cases
 
-The accelerator's **web portal** gives authorized users three connected work
+WaterGuard's **web portal** gives authorized users three connected work
 areas, with access scoped to their utility and role:
 
 | Interface | What users see and do |
@@ -85,14 +87,14 @@ remain separate states.*
    buffering records during outages. Supported host/network feeds add security
    evidence. Microsoft Sentinel detects security concerns in its connected
    evidence and creates alerts/incidents when configured rules match.
-   The accelerator's Monitoring role also assesses scoped plant and security
+   WaterGuard's Monitoring role also assesses scoped plant and security
    evidence. Local PLC control and protection operate in real time independently
    of Azure; cloud monitoring is **near-real-time**, subject to collection,
    ingestion, detection schedules and processing delays. Missing or stale
    evidence stays visible. Sentinel detections and deterministic health checks
    do not depend on AI completing.
 2. **Open a case and send an early alert.** For a validated new concern, the
-   application creates or correlates an accelerator case and queues an initial
+   application creates or correlates a WaterGuard case and queues an initial
    notification to authorized responders without waiting for deeper investigation
    or email delivery. The case brings together evidence, assessments, notifications
    and human decisions; it links to a Sentinel incident where applicable rather
@@ -146,4 +148,4 @@ platform. Its native findings remain in the Defender/Perception security portal;
 automatic result retrieval into this app is not implied. Monitoring does not
 wait for Perception.
 
-Read the [Solution accelerator overview](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md).
+Read the [WaterGuard overview](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md).

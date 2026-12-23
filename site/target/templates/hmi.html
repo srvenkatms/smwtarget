@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Target local HMI</title>
+<title>WaterGuard local HMI</title>
 <style>
 :root{color-scheme:dark;--bg:#09131d;--panel:#10202c;--line:#263b49;--ink:#edf5fa;--muted:#9bb0bf;--teal:#62e1c4;--blue:#69c7f5;--purple:#b7a3ff;--amber:#f1c17d;--red:#ffa5af}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
@@ -40,10 +40,10 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
 <body class="stale" data-preview="{{ 'true' if preview else 'false' }}">
 {% if preview %}<div class="preview-banner">LOCAL DESIGN PREVIEW / FIXTURE READINGS / NOT THE DEPLOYED HMI / CONTROLS DISABLED</div>{% endif %}
 <aside class="sidebar">
-  <a class="brand" href="#process" aria-label="Target Water process overview"><svg viewBox="0 0 36 42" aria-hidden="true"><path d="M18 2C14 10 3 19 3 27a15 15 0 0 0 30 0C33 19 22 10 18 2Z"/></svg><span>Target<small>WATER UTILITY</small></span></a>
+  <a class="brand" href="#process" aria-label="WaterGuard process overview"><svg viewBox="0 0 36 42" aria-hidden="true"><path d="M18 2C14 10 3 19 3 27a15 15 0 0 0 30 0C33 19 22 10 18 2Z"/></svg><span>WaterGuard<small>LOCAL HMI</small></span></a>
   <div class="nav-label">LOCAL OPERATIONS</div>
   <nav aria-label="HMI sections"><a class="active" href="#process"><span>01</span>Process overview</a><a href="#operator"><span>02</span>Operator controls</a><a href="#diagnostics"><span>03</span>Register readback</a></nav>
-  <div class="sidebar-bottom"><span class="badge">PHASE 1 / UTILITY 001</span><strong>Control stays local.</strong><p>External access via Target VPN.<br>Internal operator browser direct.<br>Cloud collection is read-only.</p></div>
+  <div class="sidebar-bottom"><span class="badge">PHASE 1 / UTILITY 001</span><strong>Control stays local.</strong><p>Cybersecurity investigation and response coordination for small water utilities.</p><p>External access via the approved utility VPN.<br>Internal operator browser direct.<br>Cloud collection is read-only.</p></div>
 </aside>
 <main>
 <header class="topbar"><span>Small water utility <span class="slash">/</span><strong>Local operator HMI</strong></span><span class="badge">AZURE-EMULATED OT</span></header>
@@ -115,7 +115,7 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
         </form>
         <div id="session-panel" hidden><div id="session-user" class="session-user"></div><p class="small">Local session, maximum 15 minutes. A successful read does not prove command execution.</p><button id="logout-button" class="wide" type="button">Sign out</button></div>
         <div id="login-result" class="operation-result" role="status" aria-live="polite"></div>
-        <div class="safety-note">External operator: keep the Target VPN connected.<br>Internal operator PC: direct private HTTPS.</div>
+        <div class="safety-note">External operator: keep the approved utility VPN connected.<br>Internal operator PC: direct private HTTPS.</div>
       </section>
       <section id="operator" class="card">
         <div class="section-index">02 / LOCAL CONTROL</div><h2>PLC setpoints</h2>
@@ -131,7 +131,7 @@ details summary{color:#c3d6e0;cursor:pointer;font-size:12px}pre{white-space:pre-
       </section>
     </div>
   </div>
-  <footer><span>Target / utility-demo-001 / Private local HMI</span><span id="last-read">Last successful read: none</span></footer>
+  <footer><span>WaterGuard / utility-demo-001 / Private local HMI</span><span id="last-read">Last successful read: none</span></footer>
 </div>
 </main>
 <script>

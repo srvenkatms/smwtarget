@@ -1,6 +1,6 @@
-# Small Water Systems Cybersecurity Solution Accelerator
+# WaterGuard
 
-### Connect utility evidence to informed cybersecurity decisions
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 Bring operational telemetry, security evidence, asset knowledge, and approved
 procedures into a unified investigation experience. Help water-system operators
@@ -17,14 +17,14 @@ coordinate an evidence-grounded response while keeping equipment control local.
 
 ## Solution overview
 
-Small water systems need practical cybersecurity support that reflects how
+Small water utilities need practical cybersecurity support that reflects how
 their plants operate. Access events, endpoint findings, process readings,
 equipment inventories, and operating procedures often sit in separate systems.
 Connecting them gives operators a more useful question than "Was there an
 alert?": **"What does this concern mean for our utility, and what approved
 guidance should we review?"**
 
-The accelerator organizes that journey around four activities:
+WaterGuard organizes that journey around four activities:
 
 | Connect | Understand | Assess | Coordinate |
 |---|---|---|---|
@@ -34,7 +34,7 @@ It serves plant operators, utility managers, security analysts, authorized
 administrators, and deployment partners through a shared, utility-specific
 evidence and knowledge model.
 
-## Why this accelerator exists
+## Why WaterGuard exists
 
 Small water utilities provide an essential public service, but they may have
 limited cybersecurity staff, older control equipment and systems that must
@@ -73,9 +73,9 @@ These examples show why the solution must connect **cybersecurity evidence,
 plant context and human response**, rather than assuming every alert is a
 confirmed attack or every attack causes a water-supply failure.
 
-### What the accelerator proposes
+### What WaterGuard proposes
 
-This accelerator combines stronger protection at the utility site with
+WaterGuard combines stronger protection at the utility site with
 cybersecurity monitoring and investigation in Azure. It brings security activity
 together with plant readings, equipment knowledge and approved procedures so
 that potential incidents can be flagged and investigated in the utility's
@@ -159,7 +159,7 @@ This is not a map of deployed resources, network connections or physical
 locations. A logical layer does not have to be a separate application or Azure
 deployment.
 
-![Small Water Systems Cybersecurity Solution Accelerator architecture: Utility IQ groups evidence access, governed knowledge, scheduling and context assembly; advisory agents and application workflow/case management remain outside IQ; the utility workspace publishes approved setup knowledge back into IQ and supports human review.](images/solution-accelerator-architecture.png)
+![WaterGuard architecture: Utility IQ groups evidence access, governed knowledge, scheduling and context assembly; advisory agents and application workflow/case management remain outside IQ; the utility workspace publishes approved setup knowledge back into IQ and supports human review.](images/solution-accelerator-architecture.png)
 
 [Open full-size diagram](images/solution-accelerator-architecture.png) |
 [Editable vector diagram](images/solution-accelerator-architecture.svg)
@@ -173,7 +173,7 @@ deployment.
 | Advisory agents | **The five custom agents assess the information IQ supplies and help people understand what to review next.**<br>Each has a different job:<br>1. Monitoring assesses the supplied plant and security evidence for concerns.<br>2. Historical Plant Assessment looks at plant readings around an event.<br>3. Operator Coach identifies relevant approved procedures and guidance.<br>4. Response Coordinator helps summarize the case and suggest human follow-up.<br>5. Exposure Assessor highlights gaps in the supplied evidence and visibility.<br>**Perception Attack Investigation Agent (Microsoft-managed):** separately investigates security incidents using supported security evidence. Reviewed findings can supplement the utility assessment. It requires separate authorization; automatic invocation and result retrieval are not currently integrated with Target.<br>**The five custom agents run in Microsoft Foundry, outside IQ; the Perception investigation agent runs in Microsoft's security platform. Assessments retain evidence references. Agents do not control equipment or approve their own recommendations.** |
 | Application workflow and case management | **This part manages the assessment process and keeps the investigation record up to date.**<br>It:<br>1. Checks each agent response and the evidence references it includes.<br>2. Connects related findings to cases without creating duplicates.<br>3. Tracks processing progress, execution limits and retries, and stores case and workflow records in Cosmos DB.<br>4. Handles notifications and records human reviews, decisions and outcomes.<br>**It sits outside IQ: IQ prepares the information, while this part manages the processing and case history.** |
 | Utility workspace | **This is the application people use to set up the utility and work on investigations.**<br>Authorized users can:<br>1. Use Setup to enter plant details, map evidence sources and provide documents.<br>2. Review, approve and publish that knowledge back into IQ.<br>3. Open an investigation to see its timeline, evidence and suggested guidance.<br>4. Record decisions, assign follow-up and track outcomes.<br>**People remain responsible for approving knowledge and deciding what action to take.** |
-| Accelerator security and operations | Protects and operates the accelerator across all layers through Entra ID sign-in and approved MFA policies, role-based and utility-scoped access, managed identities and protected secrets, controlled connectivity, audit trails, health monitoring and deployment controls. Bicep and versioned scripts support repeatable deployment and lifecycle management. **Tenant policies, licensing and recovery acceptance remain explicit prerequisites, not automatic guarantees.** |
+| Accelerator security and operations | Protects and operates WaterGuard across all layers through Entra ID sign-in and approved MFA policies, role-based and utility-scoped access, managed identities and protected secrets, controlled connectivity, audit trails, health monitoring and deployment controls. Bicep and versioned scripts support repeatable deployment and lifecycle management. **Tenant policies, licensing and recovery acceptance remain explicit prerequisites, not automatic guarantees.** |
 
 ## Role of IQ layer
 
@@ -249,7 +249,7 @@ below.
 
 ### Model and decision design
 
-The accelerator design uses **Microsoft-Decision-1.1 (model version `1`) for
+WaterGuard design uses **Microsoft-Decision-1.1 (model version `1`) for
 Monitoring triage** and **GPT-6.1 Sol (`gpt-6.1-sol`, version `2026-09-29`)** for
 the five generative roles. Microsoft-Decision-1.1 uses Microsoft's decision API,
 not the OpenAI Decisions API.
@@ -531,7 +531,7 @@ checkpoints do not establish current deployment or acceptance.
 
 | Guide | Purpose |
 |---|---|
-| [Accelerator costs](accelerator-costs.md) | Collector/DMZ, Azure services, security licensing, consumption assumptions and pricing references |
+| [WaterGuard costs](accelerator-costs.md) | Collector/DMZ, Azure services, security licensing, consumption assumptions and pricing references |
 | [Getting started](getting-started.md) | Utility registration, access, configuration, publication and deliberate activation |
 | [Architecture design](target-architecture.md) | Detailed network, identity and component proposals; older agent-count/hosting sections await alignment with this overview |
 | [Target-state controls and flow](target-state-controls-and-flow.md) | Intended site protections, onboarding, assessment, notifications and human approval |

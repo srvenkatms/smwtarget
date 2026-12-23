@@ -1,6 +1,8 @@
-# Getting started
+# WaterGuard - Getting started
 
-[Back to the solution accelerator overview](solution-accelerator-overview.md).
+*Cybersecurity investigation and response coordination for small water utilities.*
+
+[Back to the WaterGuard overview](solution-accelerator-overview.md).
 
 ## Onboard a utility: registration and configuration
 

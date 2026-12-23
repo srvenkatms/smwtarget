@@ -1,4 +1,6 @@
-# Unified IQ Read API
+# WaterGuard - Unified IQ Read API
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 This API combines reviewed utility configuration and context,
 approved procedure versions, plant observations, HMI audit, collection health,

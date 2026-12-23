@@ -1,4 +1,6 @@
-# Target detections
+# WaterGuard detections
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 Concise working design, seeded 7 December 2026. **Detection is broader than
 Sentinel:** it covers cyber signals, plant/process conditions and loss of
@@ -160,7 +162,7 @@ its assessment must remain insufficient; initial notification remains possible.
 
 **Optional native-enrichment readiness, not a primary-path prerequisite:** verify that Perception supports the actual
 HMI-derived Sentinel incident/alert and that srvenkat has the required access.
-If unsupported, select a supported benign Target security scenario while
+If unsupported, select a supported benign WaterGuard security scenario while
 preserving the same end-to-end objective; do not substitute a fabricated report.
 Collection freshness, reviewed asset mappings, policy/context publication,
 review/impact integration and notification delivery must also be ready.
@@ -183,7 +185,7 @@ This defines the test target only. It does not authorize VM startup, event
 generation, paid investigation, broader permissions or equipment changes.
 Equipment control remains human-operated and cloud assessment remains read-only.
 
-**Earlier UC-01 access check, not current authorization:** the separate Target
+**Earlier UC-01 access check, not current authorization:** the separate WaterGuard
 admin's user-activated Security Administrator role was independently verified.
 After a fresh in-app sign-in, the native agent shows **Run access** and enables
 Edit. The ordinary operator still is not offered in the explicit View/Run
@@ -229,7 +231,7 @@ in source only; that definition has not been deployed or invoked.
 
 **Current live prerequisites:** demo utility draft revision 1 is saved but
 unapproved/unpublished, and reviewed context pins are empty. The app lacks
-`Microsoft.SecurityInsights/incidents/read` at the Target workspace; the owner
+`Microsoft.SecurityInsights/incidents/read` at the WaterGuard workspace; the owner
 declined that narrowly scoped grant, so it must not be added or bypassed.
 Runtime and notifications remain disabled. One native metered investigation
 was separately authorized after the subscription estimator returned
@@ -264,7 +266,7 @@ hour. Ignored operator receipts are in `.local/uc01-live-20261211-03/`; they
 are not guaranteed in a fresh clone.
 
 **Subsequent native investigation, December 12 UTC:** the owner activated the
-ordinary Target operator's Security Administrator role; Graph and the native
+ordinary WaterGuard operator's Security Administrator role; Graph and the native
 browser independently verified that operator's identity, role and Run access.
 After explicit renewed authorization covering the expired lab window, that
 operator and uncapped cost, exactly one native Start accepted existing incident
@@ -331,7 +333,7 @@ implement the agreed gaps through IaC and verify end-to-end delivery.
 ### Log Analytics inputs, Sentinel use and ingestion evidence
 
 **Recorded status as of December 11, not a fresh live-health check.** Sentinel
-analytics rules query the Target Log Analytics workspace; no separate raw-log
+analytics rules query the WaterGuard Log Analytics workspace; no separate raw-log
 copy is required. Being queryable does not mean a configured rule detects it.
 
 | Data | Log Analytics table | Sentinel can query? | Current Sentinel detection | Data already flowing into Log Analytics? |
@@ -479,7 +481,7 @@ supported findings rather than replacing Sentinel or handling every alert
 automatically. Security notification must not wait for Perception completion.
 Do not assume the four custom Sentinel rules are valid Perception inputs until
 their actual trigger contracts and integration are tested. Preserve source
-incident and Target case identifiers; a proposed linkage is not synchronized
+incident and WaterGuard case identifiers; a proposed linkage is not synchronized
 cross-service incident state.
 
 **December 9 owner decision: Sentinel must be in the cyber POC loop.**
@@ -497,10 +499,10 @@ Selected security evidence -> Log Analytics / Sentinel analytics
 ```
 
 Sentinel access is optional in the Microsoft product, but the Sentinel-to-Perception
-connection is a required acceptance item for this Target cyber POC. The initial
+connection is a required acceptance item for this WaterGuard cyber POC. The initial
 Defender-only staging is superseded by the scoped Sentinel setup below, not by
 an accepted cyber integration. Verify the
-Target workspace access, native permission prerequisites, supported incident
+WaterGuard workspace access, native permission prerequisites, supported incident
 mapping and playbook input before enabling the connection. Preserve existing
 Sentinel Azure RBAC and collection; do not activate tenant-wide access or broaden
 workspace permissions merely to satisfy this diagram. A manual,
@@ -509,7 +511,7 @@ write-back are separate capabilities, not implied by granting data access.
 If the supported native path cannot meet the scope, record the blocker rather
 than bypassing Sentinel or broadening access.
 
-Acceptance requires one supported Target Sentinel incident and its permitted
+Acceptance requires one supported WaterGuard Sentinel incident and its permitted
 evidence to produce a traceable Perception result, followed by a reviewed,
 asset-mapped operational-impact handoff. No supported incident type or successful
 test is assumed for the four custom rules. Process-only monitoring tests can
@@ -534,7 +536,7 @@ all-device-group access and Sentinel access were cleared during initial setup.
 The tenant's listed Triage Agent describes phishing-email submissions and
 automatic incident resolution, so it was not deployed for this utility POC.
 
-This is **not ready for live investigation**: exact Target data scope, effective
+This is **not ready for live investigation**: exact WaterGuard data scope, effective
 run restrictions and the handoff to Monitoring still require verification.
 Clearing all-device-group access leaves ungrouped-device access; it does not
 establish Target-only scope. The device-group page reported no groups; its
@@ -545,23 +547,23 @@ The owner's subsequent request to finish setup before scenario testing advanced
 the Sentinel configuration:
 
 - The native Agent assignment was narrowed from its broad defaults, first to
-  MDE and the existing Target Sentinel workspace, then to the **Target Sentinel
+  MDE and the existing WaterGuard Sentinel workspace, then to the **WaterGuard Sentinel
   collection only**. Independent reload/reopening confirmed ordinary workload
   sources **None selected** and future sources unchecked. MDE is deliberately
   withheld until Target-only device access is established.
 - The Sentinel selector reopened with **All existing workspaces**, **1 of 1
-  selected**, showing only `law-target-full-d1fe7993eaa1c` in the exact Target
+  selected**, showing only `law-target-full-d1fe7993eaa1c` in the exact WaterGuard
   subscription and `rg-swutgt-u001-data`. It did not persist the requested
   Custom selection radio state; do not describe that radio state as verified.
   **All existing and future workspaces** was not selected.
-- Unified RBAC was activated for that exact Target workspace. ARM readback
+- Unified RBAC was activated for that exact WaterGuard workspace. ARM readback
   confirmed Microsoft's **MTP Unified RBAC** principal now has User Access
   Administrator at that workspace, not a new subscription-wide grant.
   The existing portal identity's condition-bound Monitor read assignment
   remains present. Actual post-activation private querying is not yet verified.
-- Independent SIEM settings readback shows the exact Target workspace
+- Independent SIEM settings readback shows the exact WaterGuard workspace
   **Primary / Connected**; the workload settings separately show unified RBAC
-  **Active**. The new **Target POC operator** assignment grants only srvenkat
+  **Active**. The new **WaterGuard POC operator** assignment grants only srvenkat
   the same workspace-scoped read permissions, with no ordinary sources or
   automatic future sources. It was independently reopened and canceled unchanged.
   This is human data access, not per-agent View/Run permission.
@@ -589,7 +591,7 @@ the scoped human assignment. These were human setup queries, not agent runs.
 Microsoft's [Private Link support guidance](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#private-link-support)
 explicitly excludes Defender-portal/API queries of private-only Sentinel
 workspace data, including Advanced Hunting. At that time, ARM readback confirmed
-Target public query and ingestion **Disabled**. This established a documented
+WaterGuard public query and ingestion **Disabled**. This established a documented
 compatibility blocker, not the precise internal cause of each semantic error.
 Extra roles or an operator VPN connection do not make that SaaS query path
 supported. Do not enable public access, copy data elsewhere or change the
@@ -653,10 +655,10 @@ VMs were independently confirmed deallocated. The full POC remains **6/22**;
 security notification routing and authentic reviewed operational-impact
 handoff remain incomplete.
 
-PAYG readback shows Active on the approved Target subscription, backed by an
+PAYG readback shows Active on the approved WaterGuard subscription, backed by an
 existing `Microsoft.Security/serviceEntitlements/perceptionpayasyougo` resource
-in **McapsGovernance**, outside the three managed Target resource groups.
-It was inspected, not changed or adopted into Target teardown. The cost page
+in **McapsGovernance**, outside the three managed WaterGuard resource groups.
+It was inspected, not changed or adopted into WaterGuard teardown. The cost page
 reports billing-account-scope requests unsupported for MS Internal accounts;
 this is not zero cost or a successful cost review. Credits/Flexible Plans
 returned no plans from the available source and warned other plans could not
@@ -827,7 +829,7 @@ West US 3, with a public AI endpoint, key authentication disabled and a
 `gpt-4.1-mini` deployment.
 The model uses Global Standard capacity; the resource location is not a promise
 of region-bound inference. Private Cosmos, Monitor and Blob access remains with
-the Target worker's identity. Foundry receives bounded admitted context, not PLC
+the WaterGuard worker's identity. Foundry receives bounded admitted context, not PLC
 credentials, arbitrary query authority or direct access to private stores.
 The ordinary prompt agent has no equipment, configuration or notification tools.
 
@@ -863,7 +865,7 @@ The confirmed budget is $1,500 **Monthly**, still an alert rather than a hard
 spending cap. Deployment smoke calls are separate, bounded deployment costs.
 
 The only approved initial email recipient is `srvenkat@microsoft.com`, not the
-Target tenant's reviewer login. An active policy with other recipients is
+WaterGuard tenant's reviewer login. An active policy with other recipients is
 blocked rather than silently rerouted. Messages state preliminary concern,
 severity, case ID, cited observations and pending further assessment.
 HTTP 202 and a successful service send operation mean **submitted**, not
@@ -1027,7 +1029,7 @@ of the production-hardening backlog.
   fallback. The adapter requires private TLS before acquiring/sending a token.
 - `infra/evidence-permissions.bicep` adds opt-in `Configuration.Manage` and
   `Configuration.Administrator`, an explicit administrator assignment and the
-  `/administration/` SPA redirect on the **existing Target apps**. It preserves
+  `/administration/` SPA redirect on the **existing WaterGuard apps**. It preserves
   the evidence scope/role when enabled. Configuration tokens do not authorize
   evidence queries, and Evidence.Reader tokens do not authorize draft writes.
 - `infra/evidence-rollout.bicep` accepts explicit `configurationEditors` for the
@@ -1048,7 +1050,7 @@ of the production-hardening backlog.
   onboard sources or grant access to other utilities' telemetry.
 
 **Deployment prerequisite resolved:** the owner signed the CLI into the existing
-Target app-owner account. Its owned-application permissions were sufficient for
+WaterGuard app-owner account. Its owned-application permissions were sufficient for
 the scoped deployment; no tenant-wide role was granted. Storage, identity and
 the existing private app were updated through IaC. App identity, ingress,
 scaling, resources, probes and original evidence bindings were preserved.
@@ -1147,7 +1149,7 @@ networking, probes, resources and scaling were preserved. Focused signed-token/A
 and browser-script tests exercise approval, publication, concurrency and restore.
 No live approval/publication or settings write was performed by this rollout.
 The shared browser requires a fresh authorized sign-in; available Windows account
-tiles are not proof of membership in the Target tenant.
+tiles are not proof of membership in the WaterGuard tenant.
 
 Copy any unsaved edits before a **full browser refresh** to load the new page;
 the old page's **Reload saved settings** button does not update its JavaScript.
@@ -1353,7 +1355,7 @@ complete historical coverage or guaranteed one-minute freshness.
 
 Approved procedure artifacts have exact JSON fields `schemaVersion: "1"`,
 `utilityId`, `documentId`, `version` and bounded `content` (up to 8,000 characters).
-The adapter admits only an owned Target private Blob endpoint and reads
+The adapter admits only an owned WaterGuard private Blob endpoint and reads
 `approved-knowledge/<utility>/<documentId>/<version>.json?versionid=<exact-version>`.
 The separately approved hash binds the original artifact bytes. Retrieval is
 at most 64,000 bytes and uses managed identity after private DNS/TLS admission.

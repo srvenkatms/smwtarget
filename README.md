@@ -1,11 +1,18 @@
-# Small Water Systems Cybersecurity Solution Accelerator
+# WaterGuard
+
+*Cybersecurity investigation and response coordination for small water utilities.*
 
 Connect operational evidence, reviewed utility knowledge, and AI-assisted
-assessment to help small water systems identify suspicious access, understand
+assessment to help small water utilities identify suspicious access, understand
 potential operational implications, and retrieve approved response procedures.
-The accelerator provides an Azure-based reference implementation with private
+WaterGuard provides an Azure-based reference implementation with private
 access, infrastructure as code, traceable case processing, and human review.
 **Process control stays local; cloud agents do not operate equipment.**
+
+WaterGuard is the product name; **Utility IQ** remains its evidence-and-context
+layer. Existing `smwtarget`, `target-*` and Azure/API identifiers are unchanged.
+Archived references and versioned procedure source retain their original
+content and provenance.
 
 [Solution overview](#solution-overview) |
 [Business scenario](#business-scenario) |
@@ -31,7 +38,7 @@ and operating procedures. An access alert alone does not explain what equipment
 is involved, whether observations show operational consequences, or which
 approved procedure applies.
 
-This accelerator connects those sources through **Utility IQ**: reviewed asset
+WaterGuard connects those sources through **Utility IQ**: reviewed asset
 identities, relationships, tag mappings, evidence provenance, and exact-version
 procedures. Scoped agents use that context to produce cited assessments and
 advisory case updates, while operators retain authority over plant actions.
@@ -88,7 +95,7 @@ The failed attempts remain held without replay. See the
 
 ## Solution architecture
 
-![Small Water Systems Cybersecurity Solution Accelerator reference architecture](docs/images/solution-accelerator-architecture.png)
+![WaterGuard reference architecture](docs/images/solution-accelerator-architecture.png)
 
 [Open full-size diagram](docs/images/solution-accelerator-architecture.png) |
 [Editable vector diagram](docs/images/solution-accelerator-architecture.svg)
@@ -120,7 +127,7 @@ checkpoint; creating or reading documentation does not activate them.
 1. **Understand scope and boundaries.** Read the
    [accelerator overview](docs/solution-accelerator-overview.md) and
    [Phase 1 implementation/lifecycle](docs/phase-1.md). The
-   [full Target architecture](docs/target-architecture.md) includes future
+   [full WaterGuard architecture](docs/target-architecture.md) includes future
    capabilities and is not the current deployment inventory.
 2. **Prepare the approved environment.** Review tenant/subscription binding,
    regional availability and quota, permissions/licensing, private connectivity,
@@ -146,7 +153,7 @@ without a separately verified export/restore plan.
 |---|---|
 | [Accelerator overview](docs/solution-accelerator-overview.md) | Business value, architecture, key features, user journey, and configuration |
 | [Getting started](docs/getting-started.md) | Registration, configuration review/publication and deliberate activation |
-| [Accelerator costs](docs/accelerator-costs.md) | Current accelerator/collector/DMZ planning assumptions and licensing; not historical lab totals |
+| [WaterGuard costs](docs/accelerator-costs.md) | Current accelerator/collector/DMZ planning assumptions and licensing; not historical lab totals |
 | [Real UI lab guide](docs/real-ui-e2e-lab-guide.md) | Actual HMI-to-agent scenario, acknowledgments, stop conditions, and shutdown |
 | [Phase 1 lifecycle](docs/phase-1.md) | Deployment prerequisites, scoped operations, costs, and acceptance history |
 | [Evidence portal](docs/evidence-portal.md) | Authorization, configuration, procedure publication, and agent/case boundaries |
@@ -546,11 +553,11 @@ guidance status. It does not claim a native Sentinel incident read, AI reasoning
 compromise or causation. The existing native report is separate and unchanged.
 This continuation is not deployed or activated by revision 20.
 
-**Group-based approval deployed (December 12):** both srvenkat and Target admin
-belong to **Target Approvers and Publishers**. Either can save, approve and
+**Group-based approval deployed (December 12):** both srvenkat and WaterGuard admin
+belong to **WaterGuard Approvers and Publishers**. Either can save, approve and
 publish settings/context, and import and review a genuine report, on
 `utility-demo-001` without switching to the other account.
-**Target Approvers** is a separate, initially empty approval-only group.
+**WaterGuard Approvers** is a separate, initially empty approval-only group.
 Self-review records the real author/reviewer and is not independent review;
 existing POC publication history is not relabeled.
 Existing reader and other-utility access, published data and disabled runtime
@@ -573,21 +580,21 @@ Agent is deployed, with read-only permissions and no explicit View/Run
 assignments or sessions. The service reports Active, not paused. Target-only
 data scoping, billing verification and the operational-impact handoff remain
 open; no investigation was started. Subsequent setup enabled unified RBAC for
-the single Target Sentinel workspace. The final agent assignment allows that
+the single WaterGuard Sentinel workspace. The final agent assignment allows that
 existing workspace only, with ordinary workload sources and automatic future
-data sources disabled. MDE access is withheld until Target device isolation
+data sources disabled. MDE access is withheld until WaterGuard device isolation
 is established, rather than leaving ungrouped-device access exposed.
 This is configured access, not an accepted incident-to-investigation flow.
 The workspace is Connected/Primary and unified RBAC is Active.
 Following the owner's December 9 demo exception, authenticated public **query**
-access is enabled only on the exact Target Sentinel workspace. The previously
+access is enabled only on the exact WaterGuard Sentinel workspace. The previously
 failing workspace-qualified Advanced Hunting count now succeeds, as does the
 public Log Analytics API count; anonymous access is denied. These human counts
 returned zero recent rows, not fresh-ingestion or agentic-user acceptance.
 Ingestion, AMPLS settings, private portal/VM networking and existing grants
 remain unchanged. The incident-to-investigation-to-reviewed-impact flow is
 still incomplete.
-The scoped **Target POC operator** data-read assignment is not an agent Run grant.
+The scoped **WaterGuard POC operator** data-read assignment is not an agent Run grant.
 See the [cyber lane status](Detection.md#cyber-lane-and-operational-impact-handoff).
 
 **Monitoring POC deployed (December 8):** the private portal now includes
@@ -640,7 +647,7 @@ Full rebuild staging now supports generation-specific private workspaces, avoidi
 silent recovery of old evidence. Declarative custom VPN application/group setup
 is provided for an authorized Entra application administrator. After the user
 activated that role, the custom VPN app and its two approved human-group
-assignments were deployed and independently verified. Actual Target VPN sign-in,
+assignments were deployed and independently verified. Actual WaterGuard VPN sign-in,
 its Entra MFA claim, private desktop DNS and TCP connectivity are verified.
 Windows desktop sign-in and full four-VM teardown/recreation remain unverified.
 Run `45258059966` published both real tested images privately, provisioned all
@@ -719,7 +726,7 @@ HMI `https://10.50.2.4/`**, and **internal operator -> browser on the local
 operator machine -> private HMI**, without a VPN for the internal site path.
 RDP is optional desktop administration, not a prerequisite for HMI access.
 The HMI uses separate local operator
-credentials, not the Entra password. Target VPN/MFA and direct private HTTPS
+credentials, not the Entra password. WaterGuard VPN/MFA and direct private HTTPS
 are verified, including the actual external HMI sign-in and bounded simulated
 control/audit demonstration. Normal client TLS trust was observed after the
 user's manual CA import; corporate-use permission is not inferred.
@@ -775,7 +782,7 @@ license, consent or role was enabled.
 
 Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
 and [the scope image](docs/reference/phase-1-scope.png).
-[Target architecture](docs/target-architecture.md) preserves the full **future**
+[WaterGuard architecture](docs/target-architecture.md) preserves the full **future**
 design; Utility IQ reasoning/query, advisory agents/portal, Foundry and Perception
 are **not** implemented/enabled in Phase 1.
 
@@ -850,7 +857,7 @@ No Owner/Contributor, tenant role or managed-identity trust-write grant was made
 
 Copied source documents (`docs/archive/architecture.md`, `docs/archive/acceptance.md`,
 `docs/archive/operations.md`, the source README and attack-path DOCX under `docs/reference`)
-describe **legacy Route A/B reference labs**, not Target deployment manifests or
+describe **legacy Route A/B reference labs**, not WaterGuard deployment manifests or
 current acceptance. Original source documents and the scope screenshot are
 preserved. The original Level 1 build-requirements DOCX is **unavailable and was
 not copied**. Runtime reuse/provenance is documented in [NOTICE](NOTICE).

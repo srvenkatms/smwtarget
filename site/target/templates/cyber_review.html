@@ -34,7 +34,7 @@
     <p id="investigation-counts"></p>
     <p id="investigation-status" role="status" aria-live="polite"></p>
     <div class="table-scroll"><table>
-      <caption>Admitted Target investigations; select a case to inspect its timeline.</caption>
+      <caption>Admitted WaterGuard investigations; select a case to inspect its timeline.</caption>
       <thead><tr><th>Investigation</th><th>Status</th><th>Assets in source scope</th><th>Progress / waiting on</th><th>Last recorded update (UTC)</th></tr></thead>
       <tbody id="investigation-rows"></tbody>
     </table></div>
@@ -62,7 +62,7 @@
       <legend>Open a saved case</legend>
       <label>Sentinel incident GUID <input id="cyber-case-id" maxlength="36" required></label>
       <button id="cyber-load" type="submit">Load saved case</button>
-      <p class="help">Use the actual Target Sentinel incident GUID, not its display number.
+      <p class="help">Use the actual utility's Microsoft Sentinel incident GUID, not its display number.
         The history above lists saved imports, not native reports retrieved from the provider or automatically created incidents.</p>
     </fieldset>
   </form>

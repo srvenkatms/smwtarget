@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2560" height="2070" viewBox="0 0 2560 2070" style="width:100%;height:auto" role="img" aria-labelledby="title description">
-  <title id="title">Physical deployment architecture - built smwtarget lab</title>
+  <title id="title">WaterGuard physical deployment architecture - built smwtarget lab</title>
   <desc id="description">Documented deployment checkpoint, December 14, 2026, not a live Azure inventory. The utility site is emulated in Azure, with four functional VM roles and two retained original VMs. The site and cloud VNets connect through VPN gateways. A site firewall and NSGs constrain local and cloud traffic. A private Container App hosts the portal, API, IQ preparation and application workflows. Private endpoints connect to Monitor, Cosmos DB, Blob, ACR, Search and a separately retained Key Vault. Five advisory agent definitions share one Microsoft Foundry project; Foundry and ACS email use approved public HTTPS egress, not private endpoints. Defender-native evidence and human-reviewed report intake remain separate from automatic Log Analytics ingestion. GitHub Actions, federated identity, Bicep, temporary management runners and one-shot agent reconcilers provide the deployment control plane.</desc>
   <defs>
     <marker id="blue-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L10 5 L0 10 Z" fill="#2877b5"/></marker>
@@ -20,7 +20,7 @@
   </defs>
   <rect width="2560" height="2070" fill="#fff"/>
   <rect width="2560" height="130" fill="#102b46"/>
-  <text x="40" y="55" font-size="37" font-weight="700" style="fill:#fff">Physical deployment architecture - built lab</text>
+  <text x="40" y="55" font-size="37" font-weight="700" style="fill:#fff">WaterGuard - Physical deployment architecture - built lab</text>
   <text x="40" y="100" font-size="23" style="fill:#c6deef">smwtarget | Recorded checkpoint: 14 December 2026 | Primary Azure region: West US 3 | Not a live power-state view</text>
 
   <g data-card="identity">
@@ -281,7 +281,7 @@
   <g data-card="native-security">
     <rect x="40" y="1780" width="820" height="200" rx="14" fill="#f6f1fc" stroke="#b9a2d4"/>
     <text x="60" y="1815" class="title">Separate Microsoft-managed security boundary</text>
-    <text x="60" y="1847" class="body">Defender-native endpoint evidence is not a Target database.</text>
+    <text x="60" y="1847" class="body">Defender-native endpoint evidence is not a WaterGuard database.</text>
     <text x="60" y="1877" class="small">No automatic Defender XDR / Entra workspace export is represented here.</text>
     <text x="60" y="1907" class="small">Native investigations / Perception stay outside the five Foundry agents.</text>
     <text x="60" y="1937" class="small">Reviewed native report -&gt; authorized human intake in the private portal.</text>
