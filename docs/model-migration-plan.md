@@ -37,6 +37,8 @@ IaC retains `target-monitoring-mini` for explicit rollback and declares the two
 new version-pinned Global Standard deployments in the existing West US 3
 account, capped at 50 capacity units each. This is pay-as-you-go throughput, not
 provisioned throughput. Sol pricing is not inferred from the old Luna estimate.
+Model deployment writes are serialized because the provider takes an
+account-level lock even for separate deployment names.
 The Decision inference grant contains only the provider-advertised
 `Microsoft.CognitiveServices/accounts/OpenAI/decisions/write` operation and is
 scoped to the owned Foundry account and existing portal identity.
