@@ -4,33 +4,21 @@
 
 [Back to the WaterGuard overview](solution-accelerator-overview.md).
 
-**December 23 source migration:** Monitoring selects Decision 1.1; all five
-other owned agents now select GPT-6.1 Sol (`2026-09-29`). The dated Luna cost
-basis below is historical, not a Sol quotation or current deployment inventory.
-Sol calls allow 8,192 total output tokens including medium-effort reasoning;
-existing daily/call limits stay unchanged. Obtain actual Sol and Decision usage
-and rates before treating the model subtotal as complete. See the
-[migration guidance](model-migration-plan.md).
+**Model basis:** Monitoring uses Microsoft-Decision-1.1; the five other custom
+agents use GPT-6.1 Sol. The table retains a historical Luna cost example;
+replace it with current Sol rates and measured usage when finalizing the budget.
+See the [migration guidance](model-migration-plan.md).
 
 ## Ballpark running costs
 
 **Scope: accelerator software/services, collector/forwarder, its DMZ/firewall
 boundary, Azure connectivity and security licensing only.** Existing plant
 equipment, PLC/HMI/operations desktops, utility staffing and general plant
-operating costs are excluded. There are no simulated plant VMs in this estimate.
+operating costs are excluded.
 
-**USD planning reference, December 22, 2026; not an invoice or fixed production
-quote.** The reference configuration uses West US 3, 730 service hours/month,
+The reference configuration uses West US 3, 730 service hours/month,
 one collector/forwarder host, one Azure Standard firewall and one Azure
-`VpnGw1AZ` gateway. The physical DMZ firewall supplies the other VPN termination;
-a second Azure gateway is not assumed. This is a costing configuration, not
-confirmation of deployed topology, capacity or availability.
-
-**Model basis:** this estimate uses Microsoft-Decision-1.1 for Monitoring and
-`gpt-6-luna / 2026-09-22` for the other four roles, following the
-[model and decision design](solution-accelerator-overview.md#model-and-decision-design).
-The model migration is documentation-only so far; it does not change deployed
-code, agent pins or the actual Azure bill.
+`VpnGw1AZ` gateway. The physical DMZ firewall supplies the other VPN termination.
 
 | Component | Quantity / costing basis | Estimated USD/month |
 |---|---|---:|
@@ -62,37 +50,23 @@ code, agent pins or the actual Azure bill.
 | Other Azure usage or selected production options | Internet/P2S egress, incremental DNS/endpoint/storage capacity, longer log retention/archive/querying, independent exports/restores, extra replicas/DR, build/CI runners or ACR tasks, certificate services and paid Azure support must be priced if used. Dedicated Container Apps profiles/environment private endpoints can add fees not assumed above. | **Usage / selected option; not in subtotal** |
 | One-time collector/DMZ and accelerator setup | Installation, network rules, source integration and commissioning of this solution only; not utility equipment or general plant operations | **Separate implementation quote** |
 
-**Recurring accelerator total:** about **$1,657/month in the priced Azure
-scenario**, plus collector/DMZ hosting and firewall costs, uncovered Entra and
-Defender licences, Microsoft-Decision-1.1 consumption, Perception consumption and
-any selected/unpriced Azure options. Quoted and variable rows are **not zero**.
-This replaces the earlier
-$730 partial baseline; Azure Firewall and networking are now explicit rather
-than left in an incomplete allowance. No second shared-platform subtotal should
-be added to this table.
+**Monthly cost summary**
 
-**Usage and licensing assumptions:** the 30 GB log volume and model exchanges
-are examples, not measured production demand. Monitoring uses
-Microsoft-Decision-1.1 in the design; the four generative roles use GPT-6 Luna
-Responses. Multi-step calls, retries, IQ tool exchanges, reasoning tokens and
-complete investigations increase token use. The 2,000-token output assumption
-includes reasoning, not just visible text; longer-context requests have
-different rates. No cache-hit, Flex or provisioned-throughput discount is
-assumed. The 35,000-token Responses example is not a valid input-size assumption
-for Microsoft-Decision-1.1. Collector polling (~10 seconds)
-and local outbox checks (~2 seconds) use the host above, not a per-poll AI call.
-Queue polling and workflow requests consume the allowance: a single 15-second
-loop makes about 173,000 checks in 30 days. Confirm actual Sentinel unified vs
-legacy billing before using the combined ingestion rate. No free grants,
-trial licences, negotiated discounts or spare tenant entitlements are assumed.
-Production sizing, redundancy and recovery requirements can increase the bill.
+- **Priced Azure services:** approximately **$1,657/month**, using the table's assumptions and historical Luna example.
+- **Additional budget:** collector/DMZ hosting and firewall, uncovered Entra and Defender licences, Decision consumption, Perception and selected Azure extras.
+- **Current Sol usage:** replace the historical Luna example with current Sol costs; those rates are not yet included.
 
-Use [Perception Cost & usage > Estimate costs](https://aka.ms/perceptioncostestimator)
-to export the outcome-based estimate after the required tenant sign-in.
-[Perception cost guidance](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-manage-costs)
-and [prerequisites](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started)
-describe its PAYG setup and qualifying workloads. Security Copilot SCU rates
-must not be substituted; a Perception budget is a notification, not a hard cap.
+**Usage and licensing assumptions**
+
+- **Log volume:** 30 GB/month is an example, not measured production demand. Confirm Sentinel unified or legacy billing before applying the combined ingestion rate.
+- **Models:** Monitoring uses Microsoft-Decision-1.1; the five other custom agents use GPT-6.1 Sol. Actual charges depend on measured usage and each model's rates.
+- **Token usage:** multi-step calls, retries, IQ tool exchanges and reasoning increase consumption. The historical Luna example assumes 35,000 input and 2,000 total output tokens, including reasoning; it is not a Decision input-size assumption.
+- **Discounts:** no cache-hit, Flex, provisioned-throughput or negotiated discount is assumed.
+- **Collector polling:** approximately 10-second collection and 2-second local outbox checks use the collector host, not an AI call per poll.
+- **Workflow allowance:** queue polling and workflow requests consume the allowance. One 15-second loop makes approximately 173,000 checks in 30 days.
+- **Licensing:** no free grants, trial licences or spare tenant entitlements are assumed. Price only uncovered users and eligible hosts.
+- **Production capacity:** higher volumes, redundancy and recovery requirements can increase costs.
+- **Perception:** use [Estimate costs](https://aka.ms/perceptioncostestimator) after tenant sign-in for an outcome-based PAYG estimate. Check its [cost guidance](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-manage-costs) and [prerequisites](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started). Security Copilot SCU rates are not interchangeable; a Perception budget sends notifications rather than enforcing a hard cap.
 
 Public pricing/billing references:
 [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices),
