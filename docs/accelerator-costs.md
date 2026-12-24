@@ -5,8 +5,8 @@
 [Back to the WaterGuard overview](solution-accelerator-overview.md).
 
 **Model basis:** Monitoring uses Microsoft-Decision-1.1; the five other custom
-agents use GPT-6.1 Sol. The table retains a historical Luna cost example;
-replace it with current Sol rates and measured usage when finalizing the budget.
+agents use GPT-6.1 Sol. Sol consumption below uses current Azure Global Standard
+short-context rates.
 See the [migration guidance](model-migration-plan.md).
 
 ## Ballpark running costs
@@ -38,12 +38,12 @@ one collector/forwarder host, one Azure Standard firewall and one Azure
 | Cosmos DB context and workflow/case records | Serverless: 10 million RUs + 5 GB billed data/index storage | **$3.75** |
 | Cosmos backup storage reserve | 20 GB billed periodic-backup storage at $0.12/GB; not a complete disaster-recovery or independent export plan | **$2.40** |
 | Key Vault | Standard vault, 10,000 secret operations; no separate Standard vault instance fee | **$0.03** |
-| Foundry reasoning/text consumption | GPT-6 Luna Global Standard, short context: 48 Responses exchanges/day for 30 days, each 35,000 input + 2,000 total billable output tokens (including reasoning), at $0.10/$0.50 per million tokens. Not 48 complete five-agent investigations/day. | **$6.48** |
-| Monitoring decision-model consumption | Microsoft-Decision-1.1, model version 1, through the Microsoft decision API. Confirm its own quoted token rates and measured usage/decision frequency; do not substitute Luna token prices. Decision packets must fit its 32K input limit. Separate from the Luna Responses example above and from Perception. | **Variable; not included in priced subtotal** |
+| Foundry reasoning/text consumption | GPT-6.1 Sol Global Standard, short context: 48 Responses exchanges/day for 30 days, each averaging 35,000 input + 2,000 total billable output tokens (including reasoning), at $2/$10 per million input/output tokens. Monthly usage: 50.4 million input + 2.88 million output tokens. Not 48 complete five-agent investigations/day. | **$129.60** |
+| Monitoring decision-model consumption | Microsoft-Decision-1.1, model version 1, through the Microsoft decision API. Confirm its own quoted token rates and measured usage/decision frequency; do not substitute Sol token prices. Decision packets must fit its 32K input limit. Separate from Sol Responses consumption and Perception. | **Variable; not included in priced subtotal** |
 | Queues, playbooks/jobs and email delivery | Explicit usage allowance for queue polling, Logic Apps executions/connectors, dispatch-job compute and Communication Services email; excludes the separately priced Blob/Cosmos operations above | **$10.00 allowance** |
 | Collection-health and process alerts | Two five-minute scheduled-query rules at $1.50/rule-month; their log ingestion is already counted above | **$3.00** |
 | VNets, DMZ subnets, NSGs, routes, managed identities and RBAC | No separate base instance fee for these configuration objects; underlying services, traffic and diagnostics are priced in their own rows | **$0 base fee** |
-| **Priced Azure subtotal** | **Sum of the numeric Azure rows above, including the $10 allowance; before Microsoft-Decision-1.1 consumption and the other quoted/variable additions** | **$1,656.52 (about $1,657)** |
+| **Priced Azure subtotal** | **Sum of the numeric Azure rows above, including Sol consumption and the $10 allowance; before Microsoft-Decision-1.1 consumption and the other quoted/variable additions** | **$1,779.64 (about $1,780)** |
 | Entra ID P1 **or** P2 | P1: $7/user/month; P2: $10/user/month, both paid yearly. Five users would be $35 or $50/month. Do not buy both for the same user; qualifying existing Microsoft 365 plans may already cover them. | **$7 or $10 per uncovered user** |
 | Defender for the collector/accelerator servers | Servers Plan 1: $0.00672/server-hour; Plan 2: $0.02/server-hour. Price only eligible hosts requiring coverage; select one plan, not both. Other Defender workload entitlements require a separate check. | **About $5 or $15 per uncovered server** |
 | Perception Attack Investigation Agent | Outcome-based PAYG; use the tenant estimator for expected investigations/outcomes. Add any missing qualifying Defender P2 workload entitlement; no numeric tenant estimate obtained. | **Variable; estimate pending, not $0** |
@@ -52,19 +52,18 @@ one collector/forwarder host, one Azure Standard firewall and one Azure
 
 **Monthly cost summary**
 
-- **Priced Azure services:** approximately **$1,657/month**, using the table's assumptions and historical Luna example.
+- **Priced Azure services:** approximately **$1,780/month**, including **$129.60/month** for Sol under the usage assumptions below.
 - **Additional budget:** collector/DMZ hosting and firewall, uncovered Entra and Defender licences, Decision consumption, Perception and selected Azure extras.
-- **Current Sol usage:** replace the historical Luna example with current Sol costs; those rates are not yet included.
 
 **Usage and licensing assumptions**
 
 - **Log volume:** 30 GB/month is an example, not measured production demand. Confirm Sentinel unified or legacy billing before applying the combined ingestion rate.
 - **Models:** Monitoring uses Microsoft-Decision-1.1; the five other custom agents use GPT-6.1 Sol. Actual charges depend on measured usage and each model's rates.
-- **Token usage:** multi-step calls, retries, IQ tool exchanges and reasoning increase consumption. The historical Luna example assumes 35,000 input and 2,000 total output tokens, including reasoning; it is not a Decision input-size assumption.
+- **Token usage:** the Sol estimate assumes 35,000 input and 2,000 total output tokens per exchange, including reasoning. The 2,000-token average is a budgeting assumption, not the configured 8,192-token output limit. Multi-step calls, retries and IQ tool exchanges increase costs; longer contexts have different rates. Sol token assumptions do not apply to Decision.
 - **Discounts:** no cache-hit, Flex, provisioned-throughput or negotiated discount is assumed.
 - **Collector polling:** approximately 10-second collection and 2-second local outbox checks use the collector host, not an AI call per poll.
 - **Workflow allowance:** queue polling and workflow requests consume the allowance. One 15-second loop makes approximately 173,000 checks in 30 days.
-- **Licensing:** no free grants, trial licences or spare tenant entitlements are assumed. Price only uncovered users and eligible hosts.
+- **Licensing:** no free grants, trial licences or spare tenant entitlements are assumed.
 - **Production capacity:** higher volumes, redundancy and recovery requirements can increase costs.
 - **Perception:** use [Estimate costs](https://aka.ms/perceptioncostestimator) after tenant sign-in for an outcome-based PAYG estimate. Check its [cost guidance](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-manage-costs) and [prerequisites](https://learn.microsoft.com/en-us/security/agentic-security/agentic-security-get-started). Security Copilot SCU rates are not interchangeable; a Perception budget sends notifications rather than enforcing a hard cap.
 
@@ -85,10 +84,11 @@ Public pricing/billing references:
 [Perception cost estimator (sign-in required)](https://aka.ms/perceptioncostestimator).
 Most network/storage rates reuse the [November 19-20 retail review](phase-1.md#explicit-usage-retention-and-security-assumptions);
 Firewall deployment and VPN gateway rates were rechecked December 22, as were
-the security licensing references. GPT-6 Luna token rates were also retrieved
-December 22 from the retail API's West US 3 `Azure OpenAI GPT6` product,
-`6-luna ShortCo Inp Std Gl` and `6-luna ShortCo Opt Std Gl` meters, per one
-million tokens. Other meters are planning references, not a newly retrieved
+the security licensing references. GPT-6.1 Sol token rates were checked
+December 24 against the retail API's West US 3 `Azure OpenAI GPT6` product:
+`6.1-sol ShortCo Inp Std Gl 1M Tokens` at $2 and
+`6.1-sol ShortCo Opt Std Gl 1M Tokens` at $10 per million tokens.
+Other meters are planning references, not a newly retrieved
 account-specific price sheet.
 Defender server rates above use the nontrial West US 3 `Standard P1 Node` and
 `Standard P2 Node` meters, not the discounted MDATP-benefit meter.
