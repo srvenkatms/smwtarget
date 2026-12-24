@@ -2,11 +2,11 @@
 
 > **Legacy source-lab reference only.** Statements below concern the original
 > Route A/B/Level 1 lab, not smwtarget resources. Current Target scope and lifecycle:
-> [Phase 1](../phase-1.md). Do not execute legacy deployment commands against Target.
+> [WaterGuard overview](../solution-accelerator-overview.md). Do not execute legacy deployment commands against Target.
 
 This repository implements a test lab, not autonomous cyber defense or a production utility integration.
 
-The separate [Target physical architecture](../target-architecture.md) describes the
+The separate [archived Target physical architecture](target-architecture.md) describes the
 proposed Azure-hosted utility emulation and multi-agent service. It is a design,
 not a claim that Target resources or agents have been deployed.
 

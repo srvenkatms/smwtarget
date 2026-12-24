@@ -2,11 +2,11 @@
 
 *Cybersecurity investigation and response coordination for small water utilities.*
 
-This document describes the **intended design, not verified deployment status**.
+This archived document describes the **intended design, not verified deployment status**.
 Controls, integrations and workflow stages require their own configuration,
 licensing, authorization and acceptance.
 
-See the [WaterGuard overview](solution-accelerator-overview.md#physical-architecture)
+See the [WaterGuard overview](../solution-accelerator-overview.md#physical-architecture)
 for the physical architecture diagram and broader solution design.
 
 ## Utility Center - Target State
@@ -41,7 +41,7 @@ physical components in the overview diagram.
 operational recommendations pass through human approval before release to
 operators. Equipment actions remain with authorized local staff.
 
-The [model design and availability checks](solution-accelerator-overview.md#model-and-decision-design)
+The [model design and availability checks](../solution-accelerator-overview.md#model-and-decision-design)
 use `Microsoft-Decision-1.1 / 1` for Monitoring and `gpt-6-luna / 2026-09-22`
 for the other four roles. The Microsoft decision API is not the OpenAI
 Decisions API.

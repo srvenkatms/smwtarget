@@ -7,7 +7,6 @@
 **Model basis:** Monitoring uses Microsoft-Decision-1.1; the five other custom
 agents use GPT-6.1 Sol. Sol consumption below uses current Azure Global Standard
 short-context rates.
-See the [migration guidance](model-migration-plan.md).
 
 ## Ballpark running costs
 
@@ -82,7 +81,7 @@ Public pricing/billing references:
 [Defender for Cloud pricing](https://azure.microsoft.com/en-us/pricing/details/defender-for-cloud/),
 [Azure retail pricing meters](https://prices.azure.com/api/retail/prices),
 [Perception cost estimator (sign-in required)](https://aka.ms/perceptioncostestimator).
-Most network/storage rates reuse the [November 19-20 retail review](phase-1.md#explicit-usage-retention-and-security-assumptions);
+Most network/storage rates reuse the November 19-20 retail review;
 Firewall deployment and VPN gateway rates were rechecked December 22, as were
 the security licensing references. GPT-6.1 Sol token rates were checked
 December 24 against the retail API's West US 3 `Azure OpenAI GPT6` product:

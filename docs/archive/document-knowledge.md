@@ -2,6 +2,8 @@
 
 *Cybersecurity investigation and response coordination for small water utilities.*
 
+Archived design reference; commands below assume the repository root.
+
 The first source slice extracts bounded UTF-8 Markdown/text or DOCX body text
 into hash-bound, unpublished review candidates. It identifies only exact
 existing asset IDs and tag names from the supplied context. It does not infer
@@ -9,7 +11,7 @@ new equipment, relationships, approval or operating instructions.
 
 ```powershell
 python scripts\knowledge_documents.py extract `
-  --source docs\target-architecture.md --document-id target-architecture `
+  --source docs\archive\target-architecture.md --document-id target-architecture `
   --version 1.0.0 --context seed\context.json `
   --output .local\knowledge-target-architecture.json
 python scripts\knowledge_documents.py preview `

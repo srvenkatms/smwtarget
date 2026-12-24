@@ -2,6 +2,8 @@
 
 *Cybersecurity investigation and response coordination for small water utilities.*
 
+Archived source reference; the JSON manifests remain authoritative.
+
 These are the current `definition.instructions` values for all six
 repository-owned application agents. The initial export was based on source
 revision `dd83dd8017ab18ee8b280060ac5b004ccce377fa`; the requested descriptor
@@ -15,7 +17,7 @@ These are application prompts, not instructions for a coding session.
 Monitoring now selects `target-monitoring-decision-1-1`
 (`Microsoft-Decision-1.1 / 1`); the other five source manifests select
 `target-reasoning-6-1` (`gpt-6.1-sol / 2026-09-29`). These are source settings,
-not proof of live deployment. See the [migration and rollout guidance](model-migration-plan.md).
+not proof of live deployment.
 
 | Agent | Agent ID | Instructions |
 |---|---|---|
@@ -39,7 +41,7 @@ also affect behavior; they are not replaced by these instruction blocks.
 
 Agent ID: `target-monitoring`
 
-Source: [config/monitoring-agent.json](../config/monitoring-agent.json)
+Source: [config/monitoring-agent.json](../../config/monitoring-agent.json)
 
 The application supplies the policy below to typed Decision questions.
 `monitoring_decision.py` owns bounded IQ reads, result validation, evidence
@@ -122,7 +124,7 @@ All potential concerns require human review. No claims of action taken or confir
 
 Agent ID: `target-plant-assessment`
 
-Source: [config/plant-assessment-agent.json](../config/plant-assessment-agent.json)
+Source: [config/plant-assessment-agent.json](../../config/plant-assessment-agent.json)
 
 <!-- source-instructions:target-plant-assessment -->
 ```text
@@ -158,7 +160,7 @@ Return exactly JSON with outcome, severity, summary and evidenceIds; a concise l
 
 Agent ID: `target-cyber-impact`
 
-Source: [config/cyber-impact-agent.json](../config/cyber-impact-agent.json)
+Source: [config/cyber-impact-agent.json](../../config/cyber-impact-agent.json)
 
 <!-- source-instructions:target-cyber-impact -->
 ```text
@@ -205,7 +207,7 @@ Return exactly JSON with outcome, severity, summary and evidenceIds; no tools or
 
 Agent ID: `target-operator-coach`
 
-Source: [config/operator-coach-agent.json](../config/operator-coach-agent.json)
+Source: [config/operator-coach-agent.json](../../config/operator-coach-agent.json)
 
 <!-- source-instructions:target-operator-coach -->
 ```text
@@ -238,7 +240,7 @@ Return exactly JSON with outcome and references; no tools, explanations, actions
 
 Agent ID: `target-response-coordinator`
 
-Source: [config/response-coordinator-agent.json](../config/response-coordinator-agent.json)
+Source: [config/response-coordinator-agent.json](../../config/response-coordinator-agent.json)
 
 <!-- source-instructions:target-response-coordinator -->
 ```text
@@ -264,7 +266,7 @@ Return exactly JSON with outcome, summary, evidenceIds and followUpMinutes; no t
 
 Agent ID: `target-exposure-assessor`
 
-Source: [config/exposure-assessor-agent.json](../config/exposure-assessor-agent.json)
+Source: [config/exposure-assessor-agent.json](../../config/exposure-assessor-agent.json)
 
 <!-- source-instructions:target-exposure-assessor -->
 ```text

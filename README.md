@@ -56,7 +56,7 @@ Microsoft Foundry IQ**.
 | Human-centered investigations | Review a case timeline, citations, complete approved procedure text, and explicit processing gaps |
 | Reproducible operation | Bicep/Python lifecycle, pinned software, scoped identities, guarded startup/parking, and explicit destruction/data-loss boundaries |
 
-An [optional Azure test-data section](docs/evidence-portal.md#optional-azure-test-data-section)
+An optional Azure test-data section
 adds authenticated, bounded synthetic ingestion to Setup after a separate
 IaC activation. It is not the browser-only simulation or the local harness's
 agent/email runner; source availability does not establish live deployment.
@@ -77,7 +77,6 @@ A failed password is not proof of compromise. Missing plant evidence is not
 proof that the plant was unaffected. Completing analysis is not incident
 resolution or verified procedure execution.
 
-Follow the [real UI end-to-end lab guide](docs/real-ui-e2e-lab-guide.md).
 For manual UI acceptance, the user performs the HMI actions; fixtures and
 simulated agent responses do not count. A separately owner-authorized unattended
 actual-HMI exercise is recorded below. Startup remains separately authorized,
@@ -90,8 +89,7 @@ no-impact outcome despite explicit incomplete-history gaps. Coordinator,
 Exposure and the final assessment email therefore did not run. Both initial
 email operations succeeded, and ACS reported one SMTP delivery in each test's
 notification interval; this is not inbox-placement or human-read proof.
-The failed attempts remain held without replay. See the
-[actual evidence and limitations](docs/evidence-portal.md#december-17-unattended-actual-hmi-test).
+The failed attempts remain held without replay.
 
 ## Solution architecture
 
@@ -125,9 +123,8 @@ checkpoint; creating or reading documentation does not activate them.
 ## Get started
 
 1. **Understand scope and boundaries.** Read the
-   [accelerator overview](docs/solution-accelerator-overview.md) and
-   [Phase 1 implementation/lifecycle](docs/phase-1.md). The
-   [full WaterGuard architecture](docs/target-architecture.md) includes future
+   [accelerator overview](docs/solution-accelerator-overview.md). The
+   [archived full WaterGuard architecture](docs/archive/target-architecture.md) includes future
    capabilities and is not the current deployment inventory.
 2. **Prepare the approved environment.** Review tenant/subscription binding,
    regional availability and quota, permissions/licensing, private connectivity,
@@ -136,9 +133,8 @@ checkpoint; creating or reading documentation does not activate them.
    Route A/B documents.
 3. **Configure reviewed utility knowledge.** Establish authorized asset context,
    mappings, policy, and exact-version procedures using the
-   [private administration workflow](docs/evidence-portal.md).
-4. **Validate the real scenario.** Follow the
-   [step-by-step UI guide](docs/real-ui-e2e-lab-guide.md), including a human
+   private administration UI.
+4. **Validate the real scenario.** Require a human
    acknowledgment after each step and independent shutdown verification.
 
 This repository does not currently offer the references' `azd up` or one-click
@@ -154,14 +150,11 @@ without a separately verified export/restore plan.
 | [Accelerator overview](docs/solution-accelerator-overview.md) | Business value, architecture, key features, user journey, and configuration |
 | [Getting started](docs/getting-started.md) | Registration, configuration review/publication and deliberate activation |
 | [WaterGuard costs](docs/accelerator-costs.md) | Current accelerator/collector/DMZ planning assumptions and licensing; not historical lab totals |
-| [Real UI lab guide](docs/real-ui-e2e-lab-guide.md) | Actual HMI-to-agent scenario, acknowledgments, stop conditions, and shutdown |
-| [Phase 1 lifecycle](docs/phase-1.md) | Deployment prerequisites, scoped operations, costs, and acceptance history |
-| [Evidence portal](docs/evidence-portal.md) | Authorization, configuration, procedure publication, and agent/case boundaries |
-| [Document knowledge](docs/document-knowledge.md) | Unreviewed extraction candidates versus approved retrieval knowledge |
+| [Archived document knowledge](docs/archive/document-knowledge.md) | Historical extraction design and review/publication boundaries |
 | [Unified IQ Read API](docs/unified-iq-read-api.md) | Bounded evidence/context reads, authorization and existing agent-tool contract |
-| [Target-state controls and flow](docs/target-state-controls-and-flow.md) | Intended site controls, notifications and human-approved guidance |
+| [Archived Target-state controls and flow](docs/archive/target-state-controls-and-flow.md) | Historical intended controls, notifications and human-approved guidance |
 | [Detection and agent inventory](Detection.md) | Detection scope, processing stages, and known gaps |
-| [Full Target architecture](docs/target-architecture.md) | Detailed proposals; older agent-count/hosting sections await alignment with the overview |
+| [Archived Target architecture](docs/archive/target-architecture.md) | Future proposals; not the current deployment inventory |
 | [Documentation archive](docs/archive/README.md) | Legacy source-lab guides and superseded diagram; not current Target instructions |
 | [NOTICE](NOTICE) | Selected runtime reuse and upstream OpenPLC provenance |
 
@@ -186,9 +179,7 @@ older entries can be superseded by later dated records. They are not a single
 current deployment specification. Use the readiness summary and linked
 capability-specific records above when assessing what is accepted.
 
-**Real UI test guide:** follow the
-[step-by-step HMI-to-agent lab guide](docs/real-ui-e2e-lab-guide.md).
-It includes a human acknowledgment after every step, actual evidence/agent
+**Human-led UI acceptance:** require a human acknowledgment after every step, actual evidence/agent
 acceptance criteria, and verified shutdown. The owner postponed startup until
 their next session; no live test is scheduled or authorized by this document.
 
@@ -217,7 +208,6 @@ readback is verified; review and publication remain unset. An assigned
 authorized human must review it before versioned Blob publication and separate
 linking through reviewed, published utility settings. Drafts cannot reach Coach.
 No worker, email or equipment action was activated.
-See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
 **POC procedure self-review update:** the deployed policy reuses the same explicit
 per-utility `approve-own` authority as configuration approval. Assigned
@@ -274,7 +264,31 @@ the selected batch is already generated; refresh never replays uploads, models
 or mail and never requests recipient acknowledgement. The completed audit-only run shows
 all nine actual checkpoints completed and both emails processed, with inbox
 receipt explicitly unverified.
-See [harness modes and boundaries](docs/evidence-portal.md#separate-accelerator-test-harness).
+
+**Connected Sentinel generation in the local administrator harness:**
+
+```powershell
+python -m tools.accelerator_test --cli-python <azure-cli-python> --azure-config-dir <scoped-config> --receipts .local\accelerator-test-runs --allow-sentinel-test --sentinel-integration-directory .local\sentinel-session --sentinel-publication .local\sentinel-session\publication.json
+```
+
+Starting the UI does not generate data. Explicitly selecting **Sentinel to
+Monitoring** and clicking **Generate test data** submits 67 synthetic
+incident-window records and at most thirteen separate six-record current
+telemetry batches. It can create a real native incident and initial test email
+to the existing approved recipient. Azure evidence branches to Sentinel and
+returns through verified private intake to the **same Monitoring step 4**.
+The harness observes the existing worker; it never invokes it twice or
+changes worker settings. Installed source, private image, reviewed policy,
+Sentinel-only enablement and remaining assessment capacity are checked before
+ingestion. Missing prerequisites block the test.
+
+Stages require exact native/packet/task receipts, not animation. Monitoring's
+actual evidence-gated outcome is preserved, including `insufficient-evidence`;
+model-call counts are not inferred. Security concern and current plant outcome
+stay separate. Refresh and **Show test result** only read saved progress.
+No automatic replay, Perception invocation, later advisory stages, final
+impact email, human approval, VM startup or equipment control occurs.
+The canonical deployed simulation remains browser-only.
 
 The full-context HMI fixture additionally generates 31 complete plant register
 snapshots and 31 HMI collection-health records at 30-second sampling intervals.
@@ -320,8 +334,7 @@ rule enabled, source-matching and configured to create incidents, but found
 **zero Sentinel automation rules**. No fixture records were uploaded, no
 incident/notification/worker run is claimed, and this is **not another passed
 Sentinel E2E test**. Notification/playbook and authenticated private-worker
-dispatch were not yet implemented at that preparation checkpoint; see the
-[Sentinel preparation guide](docs/evidence-portal.md#synthetic-sentinel-flow-test-preparation).
+dispatch were not yet implemented at that preparation checkpoint.
 
 **On-demand Sentinel integration:** the new
 [`sentinel_lifecycle.py`](scripts/sentinel_lifecycle.py) separates disposable
@@ -334,8 +347,6 @@ The worker re-reads the exact native incident, alerts and entities, joins review
 IQ context with actual process/audit/health history, and saves an immutable packet
 plus a Cosmos case index before acknowledging work. It does not expose a public
 worker, invoke models, approve a cyber report or bypass human review.
-See the
-[on-demand deployment/removal contract](docs/evidence-portal.md#on-demand-sentinel-runtime).
 The actual-intake runner and read-only simulation progress view distinguish
 native detection/dispatch/IQ receipts from preparation and from the separately
 gated AI/advisory stages. On December 18, the policy-compatible Consumption/job
@@ -421,7 +432,6 @@ reservation was used. The earlier 90-minute gap was delayed health-log publicati
 not demonstrated alert-processing delay. This verifies the fresh synthetic
 Sentinel-to-Monitoring path, not real equipment actions, cyber causation,
 recipient inbox delivery or the complete five-agent advisory workflow.
-See [configuration, acceptance and limits](docs/evidence-portal.md#proactive-sentinel-to-monitoring-handoff).
 
 **Earlier agent deployment (2026-12-13):** private application revision
 `ca-swutgt-evidence--0000026` runs the verified source `df26b17` image.
@@ -440,7 +450,7 @@ one durable attempt per case are required. Proposals never set deadlines, create
 approved drafts, send messages or operate equipment. Human ownership,
 acknowledgement, immutable drafts, independent review/verification and exact
 source/revision binding are implemented in the existing private investigations
-workspace. See [Coordinator configuration](docs/evidence-portal.md#response-coordinator).
+workspace.
 Deployment and live acceptance are separate from source implementation.
 
 **Operator Coach, first slice:** an independently pinned Coach can
@@ -452,7 +462,6 @@ acknowledge the exact guidance and mark complete procedures reviewed or reopen
 them, with revision checks and actor/time audit history. These are human review
 records, not verified execution, case resolution or equipment control. The
 Coach is opt-in and sends no additional emails.
-See [Operator Coach configuration](docs/evidence-portal.md#case-based-operator-coach).
 
 **Current deployment checkpoint (December 12):** routing and Utility IQ
 enrichment are deployed at ready revision `ca-swutgt-evidence--0000025`,
@@ -489,7 +498,6 @@ context or procedure changes suppress stale results; unknown calls are not
 retried or replaced with a deterministic verdict. Existing tasks/defaults stay
 deterministic. This change does not deploy the updated agent/application,
 activate workers or send emails.
-See [opt-in configuration](docs/evidence-portal.md#grounded-agentic-historical-follow-up).
 
 **Utility IQ enrichment deployed:** Monitoring signal intake now joins the
 full reviewed asset graph/tag mappings, context provenance and effective time,
@@ -542,7 +550,6 @@ Ready revision `ca-swutgt-evidence--0000020` runs exact application source
 `07c6e637d68e905edd1051e8a73cbdd10680d1e6`, including the combined historical
 plant, HMI, host and network evidence reader. The image update does not enable
 analysis/notification workers; the separate agent definition remains source-only.
-See [dashboard investigations](docs/evidence-portal.md#security-investigations-on-the-dashboard).
 
 **UC-01 continuation, source only:** the basic failed-HMI-login path no longer
 requires a Perception report. It reuses existing approved audit/history readers,
@@ -565,7 +572,6 @@ gates are preserved in the dashboard update.
 Save unsaved edits before refreshing; sign in again once to obtain new group
 role claims. Human sign-in/action acceptance after this update remains separate.
 No report approval, investigation, monitoring activation or email was performed.
-See [group authorization and deployment](docs/evidence-portal.md#normal-group-based-approval-and-publication).
 
 The POC's end-to-end objective remains **notify the plant team of a security
 concern promptly, then update the same case with evidence-based operational
@@ -618,8 +624,7 @@ handoff still prevent full demo readiness.
 **Security-signals increment deployed (December 4):** bounded Windows, Linux,
 firewall, VPN and HMI visibility, source filters and scoped log access are live
 in Target. Reads using the actual app managed identity are verified. The four
-Sentinel candidate rules were **enabled with owner approval at 20:12 UTC**. See
-[the security increment](docs/evidence-portal.md#security-signals-increment-five-existing-feeds).
+Sentinel candidate rules were **enabled with owner approval at 20:12 UTC**.
 The app-only rollout preserved identities, private ingress and configuration.
 It did not enable new connectors, grant tenant permissions, change utility VMs
 or PLC controls, or copy telemetry into Cosmos. Full POC acceptance remains open.
@@ -690,9 +695,7 @@ The fresh Windows sign-in still returned AADSTS54005 on 2026-11-24 at 14:36Z.
 Its earlier token/MFA result is not yet available in the scoped Entra readback;
 the previously verified 50000-before-54005 chain must not be assumed for it.
 The guarded `finalize` operation completes only data configuration and verification
-without rebuilding or replacing site resources. See
-[current status and recovery safeguards](docs/phase-1.md) for remaining acceptance
-and earlier [foundation trials](docs/phase-1.md#approved-foundation-only-trial).
+without rebuilding or replacing site resources.
 
 **Working external HMI demonstration verified on 25 November 2026:** the
 [HMI-only rollout](https://github.com/srvenkatms/smwtarget/actions/runs/45677596292)
@@ -705,10 +708,9 @@ matched the login, both intent/completion audit pairs and actual PLC process
 observations, including restored dosing output. Temporary-runner removal was
 independently verified. These are the first four working-demo steps, not full
 Phase 1, internal Windows/RDP, physical equipment or agentic-layer acceptance.
-See the [exact acceptance and boundaries](docs/phase-1.md#verified-external-graphical-hmi-demonstration).
 
-**Read-only cloud portal, steps 6-9:** [contracts, API and process/security
-views](docs/evidence-portal.md) are implemented for offline validation and a
+**Read-only cloud portal, steps 6-9:** contracts, API and process/security
+views are implemented for offline validation and a
 disconnected fixture preview. Live hosting, app consent/assignments and private
 query/display acceptance are not deployed or claimed. Perception/native Defender
 finding adapters remain explicitly unavailable; the integrated demo still requires
@@ -776,13 +778,12 @@ On 2026-11-24, exported native hunting results verified all four exact ARM/MDE
 identity and VM-generation mappings, then 1,895 process, 580 file and 47 network
 events after the recovery baseline. Independent ARM readback still matched the
 original VM generations and managed identities. This accepts the selected
-[native endpoint evidence](docs/phase-1.md#selected-native-endpoint-evidence-verified),
+native endpoint evidence,
 not Log Analytics export, Sentinel incidents or human control. No new connector,
 license, consent or role was enabled.
 
-Start with [Phase 1 scope, prerequisites, lifecycle and acceptance](docs/phase-1.md)
-and [the scope image](docs/reference/phase-1-scope.png).
-[WaterGuard architecture](docs/target-architecture.md) preserves the full **future**
+Start with [the scope image](docs/reference/phase-1-scope.png).
+[Archived WaterGuard architecture](docs/archive/target-architecture.md) preserves the full **future**
 design; Utility IQ reasoning/query, advisory agents/portal, Foundry and Perception
 are **not** implemented/enabled in Phase 1.
 
@@ -800,24 +801,22 @@ Actions runs. The full provision also verified the container-image archive and
 actual private registry publication; foundation-only trials do not perform those steps.
 The selected routine shutdown mode is **deallocate only the four utility VMs,
 then resume them without rebuilding the network**. Firewall, both VPN gateways,
-disks and evidence stores remain and continue billing. See
-[VM-only pause/resume](docs/phase-1.md#vm-only-pause-and-resume).
+disks and evidence stores remain and continue billing.
 Full teardown/recreation from IaC remains available. The manual
 `.github\workflows\environment.yml` entry point orchestrates provision/teardown,
 but requires owner-authorized OIDC/private-runner setup and all deployment
 gates. Foundation creation and teardown have run; the complete four-VM site
 has not yet passed live acceptance.
-See [disposable lab operation](docs/phase-1.md#disposable-lab-operation).
 Fresh rebuild preflight blocks soft-deleted Log Analytics workspaces instead
 of silently recovering old logs. Same-name recreation can require the 14-day
 recovery window to expire; no permanent purge is performed.
 Preferred candidate region is West US 3. The user confirmed **$1,500 per month**;
 this does not authorize exceeding the budget or dropping other security requirements.
-The [actual-default cost estimate](docs/phase-1.md#actual-default-indicative-monthly-estimate-2026-11-19)
+The November 19 actual-default cost estimate
 for the selected D2s_v4 planning defaults, including the vault endpoint/DNS, is **$1,950.05/month before usage/security licensing**, above that limit;
 the same-region modest-usage scenario is **$2,032.54/month** before
 security add-ons and other unresolved costs.
-[On-demand scenarios for the selected VM plan](docs/phase-1.md#selected-vm-plan-disposable-lab-cost-scenarios-2026-11-19)
+Historical on-demand scenarios for the selected VM plan
 price full teardown/rebuild with D2s_v4 VMs, billing-granularity
 reserves and explicit outstanding external/license costs. Those historical
 estimates do not account for the newly selected retained-infrastructure pause
@@ -826,7 +825,7 @@ The user selected four D2s_v4 VMs and subsequently requested
 deployment with owner-triggered manual authorization instead of independent
 GitHub Environment review. This does not mark unverified cost/security prerequisites
 as complete; their manifest flags remain unchanged.
-The selected [temporary management runner](docs/phase-1.md#temporary-management-runner)
+The selected temporary management runner
 has bootstrap/cleanup IaC and a per-attempt workflow, reusing the existing
 firewall/VPNs with no peering or standing runner identity. It is an extra
 short-lived management VM, **not a fifth utility VM**. Hosted control-plane jobs
@@ -839,7 +838,7 @@ Private runner readiness, registration, network checks and automatic cleanup
 have run successfully. Earlier retained-runner proposals are
 historical, unselected alternatives, not required always-on charges.
 
-The [authentication bootstrap](docs/phase-1.md#one-time-authentication-bootstrap)
+The authentication bootstrap
 declares a separate, retained Actions identity and exact owner/commit-bound
 OIDC trust in Bicep. It grants **Reader only**, not permission to deploy the lab.
 The user approved using the existing Azure login for this one-time bootstrap;
