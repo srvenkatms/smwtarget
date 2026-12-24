@@ -148,4 +148,5 @@ platform. Its native findings remain in the Defender/Perception security portal;
 automatic result retrieval into this app is not implied. Monitoring does not
 wait for Perception.
 
-Read the [WaterGuard overview](https://github.com/srvenkatms/smwtarget/blob/srvenkatms-phase-1-iac/docs/solution-accelerator-overview.md).
+For detailed information about the project, solution, architecture and other
+artifacts, read the [WaterGuard overview](solution-accelerator-overview.md).
