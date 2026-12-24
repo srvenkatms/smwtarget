@@ -525,18 +525,12 @@ required before offering that service.
 
 ## Supporting documentation
 
-This overview is the current design baseline. Supporting guides distinguish
-implementation contracts and dated evidence from intended design; historical
-checkpoints do not establish current deployment or acceptance.
+This overview is the current design baseline. The supporting guides below are
+available directly in the `docs` folder.
 
 | Guide | Purpose |
 |---|---|
+| [Solution summary](solution-summary.md) | Concise introduction to WaterGuard, utility onboarding and human-reviewed guidance |
 | [WaterGuard costs](accelerator-costs.md) | Collector/DMZ, Azure services, security licensing, consumption assumptions and pricing references |
 | [Getting started](getting-started.md) | Utility registration, access, configuration, publication and deliberate activation |
-| [Archived architecture design](archive/target-architecture.md) | Future network, identity and component proposals; not the current deployment inventory |
-| [Archived Target-state controls and flow](archive/target-state-controls-and-flow.md) | Historical intended controls and workflow design |
-| [Archived document knowledge](archive/document-knowledge.md) | Historical extraction design, review candidates and publication boundaries |
 | [Unified IQ Read API](unified-iq-read-api.md) | Developer usage: authorization, request example, bounded selections and response/error handling |
-| [Detection and assessment](../Detection.md) | Detection definitions, agent processing, and engineering records |
-| [Source notices](../NOTICE) | Runtime reuse and upstream attribution |
-| [Documentation archive](archive/README.md) | Legacy Route A/B guides and superseded logical diagram; not current Target instructions |
