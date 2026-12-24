@@ -24,7 +24,6 @@ five-minute after-window, then separate Coordinator and Exposure advisory
 models run. Original work is excluded by the activation window; model
 reservations, budgets, stale suppression and unknown-call holds are durable.
 Automatic advice does not perform human acknowledgement, approval or actions.
-See [integration and activation contract](docs/evidence-portal.md#automatic-failed-sign-in-demo-integration).
 Corrected source `37147f2a82bf34598153c768553e7b302dbc36ed` passed
 [exact-source CI](https://github.com/srvenkatms/smwtarget/actions/runs/49165531633):
 2,128 Python cases, 114 browser cases and nine actual OpenPLC cases; Bicep
@@ -79,7 +78,6 @@ read-only reconciliation, never automatically retried. Only confirmed versions
 explicitly linked through published utility settings can reach Coach. Human
 approval, publication and settings linking are now verified for edition 1.0.2;
 that does not establish a fresh live Coach result.
-See [procedure management](docs/evidence-portal.md#approved-procedure-management).
 
 **Current guided-test gate:** procedure 1.0.2 is approved, published and linked
 through published utility configuration version 2. Bounded runtime activation
@@ -96,7 +94,6 @@ checks and case GET rendering keep failures/staleness explicit. A separate
 explicit `coach` grant permits human acknowledgement and reversible procedure
 review tracking with actor/time audit and fresh guidance/progress bindings.
 This does not verify execution, resolve incidents or operate equipment.
-See [Coach scope and configuration](docs/evidence-portal.md#case-based-operator-coach).
 
 **Grounded follow-up (deployed; live acceptance separate):** UC-01 now has
 an explicit opt-in pinned historical agent using the existing durable worker,
@@ -104,7 +101,6 @@ unchanged evidence windows, reviewed Utility IQ and approved procedure reference
 Missing historical readings still gate out model calls; changed bindings and
 unknown calls cannot produce a fallback verdict. Existing deterministic tasks
 stay unchanged. Activation and live acceptance remain separate.
-See [configuration and safeguards](docs/evidence-portal.md#grounded-agentic-historical-follow-up).
 
 **December 12 application integration deployed:** ready revision
 `ca-swutgt-evidence--0000020`, source
@@ -119,7 +115,6 @@ in-window process-observation gap cannot be replaced by other logs.
 The existing saved native report remains unchanged; source changes do not
 approve it, enable the worker, invoke an agent or send an email. The matching
 agent definition remains source-only; this was an application-image-only update.
-See [combined historical evidence](docs/evidence-portal.md#historical-impact-worker-and-linked-notifications).
 Earlier deployment/readiness entries below are dated historical checkpoints,
 not evidence that combined analysis or the full POC has been accepted live.
 
@@ -213,7 +208,7 @@ anonymous/method/origin denials were verified. Exact-source Actions run
 `d9a419c6dbc532bfa3f8294051f63151c1a94868`. Explicit
 `config/demo-cyber-reviewers.json` grants admin submission and independent
 srvenkat review for the demo utility only. Authenticated real-report review
-acceptance remains unverified. See [the review-gate contract](docs/evidence-portal.md#uc-01-native-export-review-gate).
+acceptance remains unverified.
 That application deployment did not itself generate an incident, invoke a
 native investigation or send mail. The separate controlled trial is below.
 The full POC acceptance remains **6/22**.
@@ -663,7 +658,7 @@ reports billing-account-scope requests unsupported for MS Internal accounts;
 this is not zero cost or a successful cost review. Credits/Flexible Plans
 returned no plans from the available source and warned other plans could not
 be loaded; that is not proof of no entitlement.
-See the [current adoption gate](docs/target-architecture.md#51-perception-availability-and-adoption-gate).
+See the [archived adoption-gate design](docs/archive/target-architecture.md#51-perception-availability-and-adoption-gate).
 The managed service reports the agent **Active**; this deployment status is
 not proof that Target-scoped runtime acceptance is complete.
 
@@ -1442,5 +1437,4 @@ are not included. Monitoring remains **off**.
 
 Sources: [process/health IaC](infra/data.bicep),
 [security rules](infra/security-detections.bicep),
-[security evidence and limitations](docs/evidence-portal.md),
-[agent dispatch design](docs/target-architecture.md#92-agentic-flow-triggers-dispatch-and-reaction).
+[archived agent dispatch design](docs/archive/target-architecture.md#92-agentic-flow-triggers-dispatch-and-reaction).

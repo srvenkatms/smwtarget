@@ -69,7 +69,7 @@ def main():
         operator_hostname(next(vm for vm in vms if vm["name"] == "vm-tgt-operator"))
     print(json.dumps({"inventory": "passed", "privateDnsTls": "passed" if args.private_network else "NOT RUN",
                       "privateOperatorDns": "passed" if args.private_network else "NOT RUN",
-                      "liveAcceptance": "NOT COMPLETE: execute docs/phase-1.md acceptance matrix"}, indent=2))
+                      "liveAcceptance": "NOT COMPLETE: environment-specific live acceptance required"}, indent=2))
 
 
 if __name__ == "__main__":

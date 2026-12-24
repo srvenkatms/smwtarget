@@ -255,7 +255,7 @@ the five generative roles. Microsoft-Decision-1.1 uses Microsoft's decision API,
 not the OpenAI Decisions API.
 **Source and IaC implement this mapping; live activation requires the compatible
 image, packaged Decision policy hash and actual immutable generative-agent
-versions.** See the [migration guidance](model-migration-plan.md).
+versions.**
 
 | Agent | Model / API in the design | Boundary |
 |---|---|---|
@@ -477,7 +477,7 @@ The diagram uses [official Microsoft Azure architecture icons](https://learn.mic
 For an animated walkthrough, open the
 [data, decision and notification simulation](simulations/data-decision-simulation.html).
 
-See [Target-state controls and flow](target-state-controls-and-flow.md) for the
+See [archived Target-state controls and flow](archive/target-state-controls-and-flow.md) for the
 detailed utility-site controls and Azure workflow responsibilities (intended
 design, not verified deployment status).
 
@@ -533,13 +533,10 @@ checkpoints do not establish current deployment or acceptance.
 |---|---|
 | [WaterGuard costs](accelerator-costs.md) | Collector/DMZ, Azure services, security licensing, consumption assumptions and pricing references |
 | [Getting started](getting-started.md) | Utility registration, access, configuration, publication and deliberate activation |
-| [Architecture design](target-architecture.md) | Detailed network, identity and component proposals; older agent-count/hosting sections await alignment with this overview |
-| [Target-state controls and flow](target-state-controls-and-flow.md) | Intended site protections, onboarding, assessment, notifications and human approval |
-| [Deployment and lifecycle](phase-1.md) | Environment preparation, configuration, deployment, recovery, and scoped teardown |
-| [Application and administration](evidence-portal.md) | Evidence views, access policy, knowledge publication, investigations, and review |
-| [Document knowledge](document-knowledge.md) | Extraction, source provenance, review candidates, and publication considerations |
-| [Unified IQ Read API](unified-iq-read-api.md) | Current bounded read contract, authorization and existing Responses-based agent connection; not the deferred model migration |
+| [Archived architecture design](archive/target-architecture.md) | Future network, identity and component proposals; not the current deployment inventory |
+| [Archived Target-state controls and flow](archive/target-state-controls-and-flow.md) | Historical intended controls and workflow design |
+| [Archived document knowledge](archive/document-knowledge.md) | Historical extraction design, review candidates and publication boundaries |
+| [Unified IQ Read API](unified-iq-read-api.md) | Developer usage: authorization, request example, bounded selections and response/error handling |
 | [Detection and assessment](../Detection.md) | Detection definitions, agent processing, and engineering records |
-| [End-to-end walkthrough](real-ui-e2e-lab-guide.md) | Operator-led validation and evidence review |
 | [Source notices](../NOTICE) | Runtime reuse and upstream attribution |
 | [Documentation archive](archive/README.md) | Legacy Route A/B guides and superseded logical diagram; not current Target instructions |

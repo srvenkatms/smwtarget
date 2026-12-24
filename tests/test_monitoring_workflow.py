@@ -590,16 +590,16 @@ def test_budget_is_per_utility_not_per_configuration_and_resets_at_utc_day():
 def test_reservation_cas_retry_charges_once_and_conflict_exhaustion_never_calls_model(monkeypatch):
     worker, store, container, context, assessor, time = fixture()
     original = worker._reserve_assessment
-    def reserve_with_conflicts(task_id, token):
+    def reserve_with_conflicts(task_id, token, *, security_reference=None):
         container.conflicts = 2
-        return original(task_id, token)
+        return original(task_id, token, security_reference=security_reference)
     monkeypatch.setattr(worker, "_reserve_assessment", reserve_with_conflicts)
     worker.tick()
     assert len(assessor.calls) == 1
     assert store.read("utility-01")["assessmentDays"] == {NOW.date().isoformat(): 1}
-    def reserve_exhausted(task_id, token):
+    def reserve_exhausted(task_id, token, *, security_reference=None):
         container.conflicts = CAS_ATTEMPTS
-        return original(task_id, token)
+        return original(task_id, token, security_reference=security_reference)
     monkeypatch.setattr(worker, "_reserve_assessment", reserve_exhausted)
     time[0] += timedelta(minutes=1)
     with pytest.raises(WorkflowConflict):

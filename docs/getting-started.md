@@ -21,8 +21,7 @@ activation are separate operations.
 2. **Prepare the utility's connections.** Through controlled infrastructure as
    code, establish the required site VPN, collector/relay, approved source
    access, private connectivity and data permissions. Verify subscription scope,
-   licensing, retention and costs using the
-   [deployment and lifecycle guide](phase-1.md). Keep credentials outside saved
+   licensing, retention and [costs](accelerator-costs.md). Keep credentials outside saved
    utility settings.
 3. **Open Setup and enter utility details.** Connect through the authorized human
    VPN, sign in with Entra ID and required MFA, and open Setup
@@ -52,13 +51,10 @@ activation are separate operations.
 8. **Verify readiness and activate deliberately.** Confirm connectivity, fresh
    evidence, source references, utility isolation and visible coverage gaps.
    Exercise concern, insufficient-evidence, notification and approval/rejection
-   paths using the [end-to-end walkthrough](real-ui-e2e-lab-guide.md). Authorized
+   paths with a human-led walkthrough. Authorized
    deployment operations select the exact published configuration version and
    explicitly enable the worker and notification delivery. Saving or publishing
    settings alone does not start monitoring, send email or operate equipment.
-
-See the [application and administration guide](evidence-portal.md) for the Setup
-and publication workflow.
 
 Deployment evidence and operational run records belong in the linked lifecycle
 and validation documents rather than being duplicated here.

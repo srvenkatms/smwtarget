@@ -2,9 +2,9 @@
 
 *Cybersecurity investigation and response coordination for small water utilities.*
 
-> **Full future architecture, not the Phase 1 deployment inventory.**
-> The narrower [Phase 1 implementation/lifecycle](phase-1.md) and
-> [scope image](reference/phase-1-scope.png) define the current implementation.
+> **Archived future architecture, not the current deployment inventory.**
+> The narrower [accelerator overview](../solution-accelerator-overview.md) and
+> [scope image](../reference/phase-1-scope.png) describe the implementation scope.
 > Future platform/agent sections below remain proposals, not deployed services.
 
 ## Index
@@ -239,9 +239,9 @@ subject to verified recipients and case-specific authorization.
 
 ### Logical architecture companion
 
-[Open the archived WaterGuard logical architecture SVG](archive/target-logical-architecture.svg).
+[Open the archived WaterGuard logical architecture SVG](target-logical-architecture.svg).
 **This superseded diagram retains the older four-custom-agent design. Use the
-[WaterGuard overview](solution-accelerator-overview.md#solution-architecture)
+[WaterGuard overview](../solution-accelerator-overview.md#solution-architecture)
 for the current logical architecture.**
 This grouped-box view shows local control, collection/transport, four logical
 information/advisory layers, the separately managed Perception blue lane and private
@@ -798,7 +798,7 @@ The initial Defender-only deployment below is staging, not acceptance of a
 Sentinel-free design. Exact workspace/data access and supported incident input
 must be verified for runtime acceptance; data permission alone is not
 automatic incident routing or result write-back. See the
-[cyber lane acceptance flow](../Detection.md#cyber-lane-and-operational-impact-handoff).
+[cyber lane acceptance flow](../../Detection.md#cyber-lane-and-operational-impact-handoff).
 Process-only monitoring retains its independent path.
 
 The scoping requirement is to preserve the WaterGuard Sentinel workspace's Azure RBAC
@@ -959,7 +959,7 @@ over five minutes, each returning zero rows. Anonymous API access was rejected
 can now query this workspace from outside the private network. These are human
 query checks, not fresh-ingestion, agentic-user investigation or reviewed-impact
 acceptance. No paid investigation was started or billing setting changed.
-See [the rollout and rollback boundaries](../Detection.md#cyber-lane-and-operational-impact-handoff).
+See [the rollout and rollback boundaries](../../Detection.md#cyber-lane-and-operational-impact-handoff).
 
 **Monitoring authorization prerequisite repaired:** the live app previously
 gave admin only view/edit on the actual `utility-demo-001`; its publisher and

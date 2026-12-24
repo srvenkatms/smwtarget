@@ -2,7 +2,7 @@
 
 > **Legacy source-lab runbook only.** Commands and deployed-service statements
 > below describe the original Route A/B lab; do not run them for Target.
-> Use the [Target Phase 1 lifecycle](../phase-1.md) instead.
+> Refer to the [WaterGuard overview](../solution-accelerator-overview.md) for current Target scope.
 
 ## Azure console
 

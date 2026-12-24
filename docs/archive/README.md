@@ -13,6 +13,10 @@ proposals; the overview takes precedence where they differ.
 
 | Archived document | Reason retained |
 |---|---|
+| [Agent system instructions](agent-system-instructions.md) | Source prompt snapshot; current JSON manifests remain authoritative |
+| [Document knowledge](document-knowledge.md) | Historical extraction design, candidate-review boundaries and implementation notes |
+| [Target architecture](target-architecture.md) | Full future architecture proposal, not the current deployment inventory |
+| [Target-state controls and flow](target-state-controls-and-flow.md) | Historical intended controls and workflow design |
 | [Level 1 architecture](architecture.md) | Original Route A/B lab architecture and requirements traceability |
 | [Operations runbook](operations.md) | Original source-lab operations, not Target lifecycle commands |
 | [Acceptance and evidence](acceptance.md) | Historical source-lab results and remaining acceptance requirements |

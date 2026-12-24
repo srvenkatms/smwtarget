@@ -874,6 +874,16 @@ def test_run_uses_observed_results_and_persists_receipt(tmp_path):
     assert stages.index("ingestion-verified") < stages.index("assessment-submitted")
 
 
+def test_direct_assessment_blocks_before_upload_when_monitoring_is_already_enabled(tmp_path):
+    cloud = Cloud()
+    inspect = cloud.inspect
+    cloud.inspect = lambda: {**inspect(), "sentinelMonitoring": {"configuredEnabled": True}}
+    value = run_inline(tmp_path, cloud).read()
+    assert value["stage"] == "failed" and not value["passed"]
+    assert "select Sentinel" in value["error"]["message"]
+    assert not cloud.uploads and not cloud.assessments
+
+
 def test_context_dependent_assessment_completes_without_claiming_scenario_pass_or_failure(tmp_path):
     cloud = Cloud()
     cloud.assess = lambda plan: cloud.assessments.append(plan) or {

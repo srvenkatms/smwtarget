@@ -1,5 +1,6 @@
 """One actual synthetic Azure Sentinel-to-IQ intake; never fabricates incidents or model results."""
 import argparse
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 import hashlib
@@ -93,7 +94,10 @@ class Credential:
 
 
 class Journal:
-    def __init__(self, directory, *, resume_preflight=False):
+    def __init__(self, directory, *, resume_preflight=False, run_id=None, on_save=None):
+        self.on_save = on_save
+        if run_id is not None:
+            canonical_guid(run_id)
         self.directory = Path(directory).resolve()
         if self.directory.parent != (ROOT / ".local").resolve():
             raise ValueError("Use a new named directory directly inside this worktree's .local")
@@ -111,7 +115,7 @@ class Journal:
         self.directory.mkdir()
         self.value = {
             "scenario": "sentinel", "mode": "actual-azure-intake", "status": "preflight",
-            "runId": str(uuid.uuid4()), "startedAt": datetime.now(timezone.utc).isoformat(),
+            "runId": run_id or str(uuid.uuid4()), "startedAt": datetime.now(timezone.utc).isoformat(),
             "steps": [{"id": key, "name": label, "status": "pending"} for key, label in STEPS],
             "uploadedEventIds": [], "intakeVerified": False, "fullAdvisoryFlowVerified": False,
             "modelCalls": 0, "equipmentActions": 0, "actualHmiRequests": 0, "events": [],
@@ -129,6 +133,8 @@ class Journal:
         temporary = self.directory / "execution.tmp"
         temporary.write_text(json.dumps(self.value, indent=2, allow_nan=False), encoding="utf-8")
         temporary.replace(self.directory / "execution.json")
+        if self.on_save is not None:
+            self.on_save(deepcopy(self.value))
 
     def step(self, key, status, **updates):
         step = next(item for item in self.value["steps"] if item["id"] == key)
@@ -395,7 +401,8 @@ def delivery_proof(azure, settings, case_id, run_id, submission):
     return {"execution": delivery, "queueDelivery": receipt}
 
 
-def execute(cloud, azure, directory, journal, publication_path, *, keep_current_telemetry=False):
+def execute(cloud, azure, directory, journal, publication_path, *, keep_current_telemetry=False,
+            on_context=None):
     value = lifecycle.load(directory)
     settings = value["settings"]
     digest = lifecycle.publication(publication_path)
@@ -524,6 +531,8 @@ def execute(cloud, azure, directory, journal, publication_path, *, keep_current_
                         queueDelivery=delivery["queueDelivery"])
                 journal.step("context", "passed", contextVerification=verified, workerReceipt=receipt,
                              caseIndexVerified=True)
+                if on_context is not None:
+                    on_context(journal.value)
                 if (ingestion["complete"] and mail and mail["serviceSucceeded"]
                         and run["properties"]["status"] == "Succeeded"
                         and delivery and delivery["execution"]["properties"]["status"] == "Succeeded"
@@ -533,6 +542,138 @@ def execute(cloud, azure, directory, journal, publication_path, *, keep_current_
                     return
         time.sleep(20)
     raise TimeoutError("Native Sentinel-to-IQ intake not verified in 25 minutes; no replay, fake incident or substituted result")
+
+
+class ScopedAzureRead(AzureRead):
+    def __init__(self, cloud):
+        self.cloud = cloud
+        super().__init__(cloud.cli_python)
+
+    def invoke(self, *args, timeout=40):
+        lifecycle.lifecycle.guard_azure_command(
+            ["az", *args, "--subscription", lifecycle.lifecycle.SUBSCRIPTION])
+        return self.cloud.az(*args)
+
+
+def monitoring_progress(tasks, intake, configuration):
+    """Correlate persisted worker state, never infer an assessment from successful intake."""
+    from target.sentinel_monitoring import checked_reference
+
+    receipt = intake["workerReceipt"]
+    expected = {
+        "incidentResourceId": SENTINEL_RESOURCE_ID + "/incidents/" + canonical_guid(intake["caseId"]),
+        "packetBlob": receipt["packetBlob"], "packetSha256": receipt["packetSha256"],
+        "configurationVersion": configuration["configurationVersion"],
+        "configurationSha256": configuration["configurationSha256"],
+    }
+    matches = [task for task in tasks
+               if all(task.get("sentinelTrigger", {}).get(key) == value for key, value in expected.items())]
+    if len(matches) > 1:
+        raise ValueError("Multiple Monitoring tasks match the same native packet; no substituted result")
+    if not matches:
+        return {"status": "waiting", "readOnly": True, "task": None, "modelCalls": None}
+    task = matches[0]
+    reference = checked_reference(task["sentinelTrigger"])
+    if task["configurationVersion"] != configuration["configurationVersion"]:
+        raise ValueError("The correlated Monitoring task uses a different configuration")
+    if task["status"] == "completed":
+        decision = task.get("decision", {})
+        if (task["assessmentStatus"] not in ("no-concern", "potential-concern", "insufficient-evidence")
+                or decision.get("securityFinding") != reference
+                or decision.get("security") != "reported-concern"
+                or decision.get("operational") != task["assessmentStatus"]
+                or decision.get("outcome") != "potential-concern"
+                or decision.get("cyberCausation") != "not-established"):
+            raise ValueError("Completed Monitoring task lacks its exact native finding and separate operational outcome")
+    return {
+        "status": task["status"], "readOnly": True, "modelCalls": None,
+        "task": {key: deepcopy(task[key]) for key in
+                 ("id", "configurationVersion", "status", "assessmentStatus", "completedAt", "error",
+                  "sentinelTrigger", "assessment", "decision") if key in task},
+    }
+
+
+class SentinelTest:
+    """Run native intake once, then only observe the already enabled Monitoring worker."""
+    def __init__(self, integration_directory, publication):
+        self.directory = Path(integration_directory).resolve(strict=True)
+        self.publication = Path(publication).resolve(strict=True)
+        lifecycle.load(self.directory)
+
+    def execute(self, cloud, run_id, update):
+        from target.monitoring_state import DAILY_ASSESSMENT_LIMIT
+
+        progress = {"status": "waiting", "readOnly": True, "task": None, "modelCalls": None}
+        journal = None
+
+        def publish(value):
+            details = {key: deepcopy(item) for key, item in value.items()
+                       if key not in ("mode", "events", "modelCalls", "runId", "scenario", "steps")}
+            state = "passed" if progress["status"] == "completed" else (
+                "failed" if progress["status"] == "expired" else
+                "running" if progress["task"] else "pending")
+            details["steps"] = [*deepcopy(value["steps"]), {
+                "id": "monitoring", "name": "Observe the same native packet in the existing Monitoring worker",
+                "status": state,
+            }]
+            details["limitations"] = [
+                "Synthetic collector-format inputs, not live utility equipment or actual HMI sign-ins.",
+                "Native intake and existing Monitoring completion are verified separately.",
+                "Model-call counts are not collected; Monitoring may stop at its evidence gate.",
+                "No Perception, later advisory stages, human approval or equipment actions are invoked.",
+                "Native findings do not establish compromise or cyber-to-plant causation; ACS success is not inbox receipt.",
+            ]
+            update(value["status"], **details, mode="actual-azure-monitoring",
+                   modelCalls=None, monitoring=deepcopy(progress), passed=False,
+                   nativeJournal=str(journal.directory / "execution.json") if journal else None)
+
+        journal = Journal(ROOT / ".local" / ("sentinel-generated-" + canonical_guid(run_id)),
+                          run_id=run_id, on_save=publish)
+        if getattr(cloud, "inspection_source_hashes", None) is not None:
+            raise ValueError("Diagnostic source overrides cannot authorize generated Sentinel tests")
+        binding = cloud.inspect()
+        configuration = lifecycle.load(self.directory)["settings"]["workerSettings"]["worker"]
+        state = binding["sentinelMonitoring"]
+        day = datetime.now(timezone.utc).date().isoformat()
+        if (state["configuredEnabled"] is not True or state["scheduledEnabled"] is not False
+                or state["sourceConfigured"] is not True or binding["approvedContext"] is not True
+                or binding["policy"]["monitoring"]["enabled"] is not True
+                or binding["configurationVersion"] != configuration["configurationVersion"]
+                or binding["configurationSha256"] != configuration["configurationSha256"]
+                or state["assessmentDays"].get(day, 0) >= DAILY_ASSESSMENT_LIMIT):
+            raise ValueError("Enabled Sentinel-only Monitoring, reviewed matching policy and assessment capacity "
+                             "are required before generating any records; no worker settings were changed")
+        pins = ("configurationVersion", "configurationSha256", "assessmentInterface",
+                "modelDeployment", "policySha256", "agentVersion")
+        journal.save(monitoringPreflight={key: binding[key] for key in pins if key in binding})
+
+        def observe_monitoring(value):
+            nonlocal progress
+            observed = cloud.probe("inspect")
+            if any(observed.get(key) != binding.get(key) for key in pins):
+                raise ValueError("Monitoring binding changed during the test; no substitute invocation")
+            progress = monitoring_progress(observed["sentinelMonitoring"]["tasks"], value, configuration)
+            publish(value)
+            if progress["status"] == "expired" or progress["task"] and (
+                    progress["task"]["assessmentStatus"] == "daily-assessment-cap-reached"):
+                raise RuntimeError("The correlated Monitoring task is blocked or expired; inspect its saved state")
+
+        execute(cloud, ScopedAzureRead(cloud), self.directory, journal, self.publication,
+                keep_current_telemetry=True, on_context=observe_monitoring)
+        native = SentinelExecution(journal.directory / "execution.json").read()
+        if native is None or native["status"] != "intake-passed":
+            raise ValueError("Native intake did not produce a verified completion receipt")
+        deadline = time.monotonic() + 180
+        while progress["status"] != "completed":
+            observe_monitoring(journal.value)
+            if progress["status"] == "completed":
+                break
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Native intake passed, but matching Monitoring completion is not verified; "
+                                   "no manual invocation, retry or fabricated result")
+            time.sleep(20)
+        publish(journal.value)
+        update("monitoring-passed", status="monitoring-passed", passed=True, monitoringVerified=True)
 
 
 def main():

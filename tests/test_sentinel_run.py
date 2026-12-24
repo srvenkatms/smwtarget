@@ -12,13 +12,140 @@ from target.evidence import normalize
 from target.utility_config import encoded
 from tools.accelerator_test import sentinel_run as run
 from tools.accelerator_test.scenarios import sentinel_failed_logins_with_plant, UTILITY
-from tools.accelerator_test.server import create_app
+from tools.accelerator_test.server import Runs, create_app
 
 NOW = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
 RUN = "22222222-2222-4222-8222-222222222222"
 CASE = "2eb89109-2d72-4aeb-a751-7929fb245e7b"
 ALERT = "736c379d-d48d-b497-df2a-d7bd9e5bf19e"
 WORKSPACE = "cd517900-4f94-4115-b407-70638447aebe"
+
+
+def monitoring_fixture(outcome="no-concern"):
+    from target.sentinel_monitoring import monitoring_decision
+
+    configuration = {"configurationVersion": 3, "configurationSha256": "c" * 64}
+    reference = {
+        "schemaVersion": "1", "utilityId": UTILITY,
+        "incidentResourceId": run.SENTINEL_RESOURCE_ID + "/incidents/" + CASE,
+        "packetBlob": f"sentinel-iq/packets/{CASE}/{'a' * 64}.json", "packetSha256": "b" * 64,
+        **configuration, "createdAt": NOW.isoformat(),
+    }
+    intake = {"caseId": CASE, "workerReceipt": {key: reference[key] for key in ("packetBlob", "packetSha256")}}
+    task = {
+        "id": RUN, "configurationVersion": 3, "sentinelTrigger": reference,
+        "status": "completed", "assessmentStatus": outcome, "assessment": None,
+        "decision": monitoring_decision(outcome, reference=reference),
+    }
+    return configuration, intake, task
+
+
+@pytest.mark.parametrize("outcome", ["no-concern", "insufficient-evidence", "potential-concern"])
+def test_monitoring_completion_requires_the_same_packet_and_keeps_security_separate(outcome):
+    configuration, intake, task = monitoring_fixture(outcome)
+    observed = run.monitoring_progress([task], intake, configuration)
+    assert observed["status"] == "completed" and observed["readOnly"]
+    assert observed["task"]["decision"]["security"] == "reported-concern"
+    assert observed["task"]["decision"]["operational"] == outcome
+    assert observed["modelCalls"] is None
+    task["sentinelTrigger"]["packetSha256"] = "d" * 64
+    assert observed["task"]["sentinelTrigger"]["packetSha256"] == "b" * 64
+    assert run.monitoring_progress([task], intake, configuration)["task"] is None
+
+
+def test_ambiguous_or_unbound_monitoring_decision_cannot_complete_the_flow():
+    configuration, intake, task = monitoring_fixture()
+    with pytest.raises(ValueError, match="Multiple Monitoring"):
+        run.monitoring_progress([task, deepcopy(task)], intake, configuration)
+    task["decision"]["securityFinding"]["packetSha256"] = "d" * 64
+    with pytest.raises(ValueError, match="exact native finding"):
+        run.monitoring_progress([task], intake, configuration)
+
+
+@pytest.mark.parametrize("failure", [None, "disabled", "uncertain-upload"])
+def test_explicit_connected_generation_uses_native_runner_once_and_only_observes_monitoring(
+        tmp_path, monkeypatch, failure):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    (tmp_path / ".local").mkdir()
+    integration = tmp_path / ".local" / "integration"
+    integration.mkdir()
+    publication = integration / "publication.json"
+    publication.write_text("{}", encoding="utf-8")
+    configuration, intake, task = monitoring_fixture()
+    monkeypatch.setattr(run.lifecycle, "load", lambda _: {
+        "settings": {"workerSettings": {"worker": configuration}}})
+    monkeypatch.setattr(run, "ScopedAzureRead", lambda _: object())
+    monkeypatch.setattr("tools.accelerator_test.server.threading.Thread",
+                        lambda target, daemon: SimpleNamespace(start=target))
+    binding = {
+        **configuration, "approvedContext": True, "policy": {"monitoring": {"enabled": True}},
+        "assessmentInterface": "microsoft-decision-v1", "modelDeployment": "decision",
+        "policySha256": "e" * 64,
+        "sentinelMonitoring": {"readOnly": True, "configuredEnabled": failure != "disabled",
+                               "scheduledEnabled": False, "sourceConfigured": True,
+                               "assessmentDays": {}, "tasks": [task]},
+    }
+    calls = []
+
+    def native(cloud, azure, directory, journal, path, *, keep_current_telemetry, on_context):
+        calls.append("native")
+        assert keep_current_telemetry and path == publication
+        assert journal.value["runId"] == runs.read()["runId"]
+        if failure == "uncertain-upload":
+            journal.step("ingestion", "running")
+            raise TimeoutError("Upload outcome uncertain")
+        for key, _ in run.STEPS:
+            journal.step(key, "passed")
+        journal.save(status="intake-passed", intakeVerified=True, caseIndexVerified=True,
+                     contextVerification={"matchedRecords": 67}, **intake)
+        on_context(journal.value)
+
+    def inspect():
+        calls.append("preflight")
+        return deepcopy(binding)
+
+    def probe(operation):
+        calls.append(operation)
+        assert operation == "inspect", "Never invoke the Monitoring assessor or workflow from this runner"
+        return deepcopy(binding)
+
+    monkeypatch.setattr(run, "execute", native)
+    cloud = SimpleNamespace(inspect=inspect, probe=probe)
+    runs = Runs(cloud, tmp_path / "receipts", sentinel_test=run.SentinelTest(integration, publication))
+    runs.start(scenario="sentinel")
+    result = runs.read()
+    if failure:
+        assert result["stage"] == result["status"] == "failed" and not result["passed"]
+        assert calls == (["preflight"] if failure == "disabled" else ["preflight", "native"])
+        assert result.get("monitoringVerified") is not True
+    else:
+        assert result["stage"] == "monitoring-passed" and result["monitoringVerified"]
+        assert result["mode"] == "actual-azure-monitoring" and result["modelCalls"] is None
+        assert len(result["steps"]) == 6 and all(step["status"] == "passed" for step in result["steps"])
+        assert calls == ["preflight", "native", "inspect"]
+        assert Runs(cloud, runs.directory).read() == result
+    assert (runs.directory / (result["runId"] + ".json")).is_file()
+    with pytest.raises(ValueError, match="current run changed"):
+        runs.start(scenario="sentinel")
+
+
+def test_sentinel_api_is_write_capable_only_when_explicitly_armed(tmp_path, monkeypatch):
+    monkeypatch.setattr("tools.accelerator_test.server.threading.Thread",
+                        lambda target, daemon: SimpleNamespace(start=lambda: None))
+    calls = []
+    runner = SimpleNamespace(execute=lambda *args: calls.append(args))
+    runs = Runs(SimpleNamespace(), tmp_path, sentinel_test=runner)
+    client = create_app(runs, "http://127.0.0.1:8766").test_client()
+    base = {"base_url": "http://127.0.0.1:8766"}
+    page = client.get("/", **base).get_data(as_text=True)
+    token = re.search(r'id="harness-token"[^>]*value="([^"]+)"', page).group(1)
+    assert 'id="sentinel-generation-enabled" type="hidden" value="true"' in page
+    body = {"scenario": "sentinel", "previousRunId": None}
+    headers = {"X-Harness-Token": token, "Origin": base["base_url"]}
+    assert client.post("/api/run", json=body, **base).status_code == 403
+    assert client.post("/api/run", json=body, headers=headers, **base).status_code == 202
+    assert client.post("/api/run", json=body, headers=headers, **base).status_code == 409
+    assert not calls
 
 
 def saved_packet():

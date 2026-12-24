@@ -220,6 +220,9 @@ def test_packaged_decision_image_configuration_is_paused_without_network_or_fake
     import sys
     import verify_evidence_image
     from target.evidence_api import from_environment
+    from target.configuration_cosmos import CosmosConfigurationStore
+    from test_configuration_cosmos import Container
+    from test_utility_configuration import configuration as utility_configuration, ACTOR, APPROVER
 
     commands = []
     monkeypatch.setattr(sys, "argv", ["verify", "--image", "fixture", "--decision"])
@@ -232,7 +235,18 @@ def test_packaged_decision_image_configuration_is_paused_without_network_or_fake
     monkeypatch.setattr("target.monitoring_decision.POLICY_PATH",
                         Path(__file__).resolve().parents[1] / "config" / "monitoring-agent.json")
     monkeypatch.setattr(socket.socket, "connect", lambda *_: pytest.fail("Paused Decision startup cannot connect"))
-    instance = from_environment().config["MONITORING_RUNTIME"]
+    container = Container()
+    published = CosmosConfigurationStore(container, [UTILITY], publication_enabled=True, monitoring_supported=True)
+    policy = utility_configuration(UTILITY)
+    policy["monitoring"]["enabled"] = True
+    published.change(UTILITY, ACTOR, "create", 0, policy)
+    published.change(UTILITY, APPROVER, "approve", 1)
+    published.change(UTILITY, ACTOR, "publish", 2)
+    monkeypatch.setattr("target.configuration_cosmos.PrivateConfigurationContainer", lambda *a, **k: container)
+    app = from_environment()
+    assert app.config["MONITORING_CONTEXT_PROVIDER"].configurations.read_published(
+        UTILITY, 1)["configuration"] == policy
+    instance = app.config["MONITORING_RUNTIME"]
     instance.start()
     assert not instance.enabled and instance.thread is None
     assert instance.assessor.agent_version is None

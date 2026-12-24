@@ -146,7 +146,7 @@ def provision(manifest_path, context_path, image_archive=None):
         lifecycle.deploy(effective, "deploy")
     finish_configuration(effective_path, context_path)
     print("Provisioned from IaC, initialized reviewed seed/index and checked inventory/private DNS and TLS.")
-    print("This is not full live acceptance; complete docs/phase-1.md. Preserve the manifest for teardown.")
+    print("This is not full live acceptance; complete environment-specific checks. Preserve the manifest for teardown.")
 
 
 def finish_configuration(effective_path, context_path):
@@ -172,7 +172,7 @@ def finalize(manifest_path, context_path):
     write_json(effective_path, effective)
     finish_configuration(effective_path, context_path)
     print("Completed data configuration and private inventory checks without redeploying or restarting site VMs.")
-    print("This is not full live acceptance; complete docs/phase-1.md.")
+    print("This is not full live acceptance; complete environment-specific checks.")
 
 
 def main():

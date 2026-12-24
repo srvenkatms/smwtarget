@@ -4,7 +4,8 @@ const vm = require("node:vm");
 const {readFileSync} = require("node:fs");
 const source = readFileSync(require("node:path").join(__dirname, "../tools/accelerator_test/harness.js"), "utf8");
 
-function harness(responses = [], {workflowEnabled = false, sentinelExecutionEnabled = false} = {}) {
+function harness(responses = [], {workflowEnabled = false, sentinelExecutionEnabled = false,
+  sentinelGenerationEnabled = false} = {}) {
   const nodes = new Map(), requests = [], timers = new Map();
   let nextTimer = 0;
   function createNode(tag = "div") {
@@ -42,6 +43,7 @@ function harness(responses = [], {workflowEnabled = false, sentinelExecutionEnab
       value.id = id;
       value.value = id === "harness-token" ? "session-token" :
         id === "workflow-test-enabled" ? String(workflowEnabled) :
+        id === "sentinel-generation-enabled" ? String(sentinelGenerationEnabled) :
         ["sentinel-test-enabled", "sentinel-execution-enabled"].includes(id) ? String(sentinelExecutionEnabled) : "";
     }
     return nodes.get(id);
@@ -76,6 +78,81 @@ test("simulation selection and playback cannot initiate ingestion", () => {
   assert.equal(ui.node("generate").disabled, true);
   ui.node("generate").click();
   assert.equal(ui.requests.length, 0);
+});
+
+function connectedSentinel() {
+  const resource = "/subscriptions/cdc3a3af-3639-47eb-89d6-31497f8b169f/resourceGroups/rg-swutgt-u001-data/" +
+    "providers/Microsoft.OperationalInsights/workspaces/law-target-full-d1fe7993eaa1c/" +
+    "providers/Microsoft.SecurityInsights/incidents/22222222-2222-4222-8222-222222222222";
+  const reference = {incidentResourceId: resource, packetBlob: "sentinel-iq/packets/exact-packet.json",
+    packetSha256: "b".repeat(64), configurationVersion: 3, configurationSha256: "c".repeat(64)};
+  return {
+    scenario: "sentinel", mode: "actual-azure-monitoring", runId: "new-native-run",
+    stage: "monitoring-passed", status: "monitoring-passed", monitoringVerified: true,
+    uploadedEventIds: Array.from({length: 67}, (_, index) => String(index)),
+    ingestion: {queryable: 67}, caseId: resource.split("/").at(-1), caseIndexVerified: true,
+    nativeFindings: {incident: {resourceId: resource}},
+    workerReceipt: {packetBlob: reference.packetBlob, packetSha256: reference.packetSha256},
+    monitoringPreflight: {configurationVersion: 3, configurationSha256: reference.configurationSha256},
+    steps: ["ingestion", "detection", "notification", "dispatch", "context", "monitoring"].map(id =>
+      ({id, name: id, status: "passed"})),
+    monitoring: {readOnly: true, status: "completed", task: {id: "same-worker-task",
+      status: "completed", assessmentStatus: "no-concern", sentinelTrigger: reference,
+      decision: {security: "reported-concern", operational: "no-concern", cyberCausation: "not-established"}}}
+  };
+}
+
+test("armed Sentinel generation submits once and reconnects real receipts to the single main Monitoring step", async () => {
+  const finished = connectedSentinel();
+  const initial = {scenario: "sentinel", mode: "actual-azure-monitoring",
+    runId: finished.runId, stage: "preflight"};
+  const ui = harness([null, null, initial, finished], {sentinelGenerationEnabled: true});
+  assert.equal(ui.node("scenario").value, "sentinel");
+  assert.equal(ui.node("generate").disabled, false);
+  assert.equal(ui.node("map").hidden, false);
+  await ui.node("generate").click();
+  const writes = ui.requests.filter(request => request.options.method === "POST");
+  assert.equal(writes.length, 1);
+  assert.deepEqual(JSON.parse(writes[0].options.body), {scenario: "sentinel", previousRunId: null});
+  assert.equal(ui.node("map").hidden, false);
+  assert.equal(ui.node("sentinel-map").hidden, true);
+  for (const id of ["native-detection", "native-intake", "monitoring", "validation"]) {
+    assert.equal(ui.node(id).classList.contains("done"), true, id);
+  }
+  for (const id of ["sentinel-detect", "sentinel-intake", "sentinel-monitor"]) {
+    assert.equal(ui.node(`e-${id}`).classList.contains("visited"), true, id);
+  }
+  assert.match(ui.node("finding").textContent, /Security: reported-concern\. Plant: no-concern/);
+  assert.equal(ui.node("tool-count").textContent, "Not counted");
+  assert.equal(ui.node("historical").classList.contains("done"), false);
+  assert.equal(ui.node("advisory").classList.contains("done"), false);
+  assert.match(ui.node("actual-readable-panel").textContent, /Perception, later advisory agents/);
+  assert.equal(ui.timers.length, 0);
+});
+
+test("a missing or mismatched native packet cannot paint the Monitoring return path as verified", async () => {
+  for (const change of ["missing", "hash"]) {
+    const finished = connectedSentinel();
+    if (change === "missing") finished.monitoring.task = null;
+    else finished.monitoring.task.sentinelTrigger.packetSha256 = "d".repeat(64);
+    const ui = harness([finished], {sentinelGenerationEnabled: true});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.node("monitoring").classList.contains("done"), false);
+    assert.equal(ui.node("e-sentinel-monitor").classList.contains("visited"), false);
+    assert.match(ui.node("finding").textContent, /waiting is not simulated completion/);
+  }
+});
+
+test("Sentinel readiness failures show no ingestion or Monitoring completion and never retry writes", async () => {
+  const blocked = {scenario: "sentinel", mode: "actual-azure-monitoring", runId: "blocked-native-run",
+    stage: "failed", status: "failed", error: {message: "Reviewed matching policy required before generating records"}};
+  const ui = harness([blocked, blocked], {sentinelGenerationEnabled: true});
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.node("show-result").click();
+  assert.match(ui.node("actual-status").textContent, /Reviewed matching policy/);
+  assert.match(ui.node("record-count").textContent, /0 uploaded; 0 queryable/);
+  assert.equal(ui.node("monitoring").classList.contains("done"), false);
+  assert.equal(ui.requests.filter(request => request.options.method === "POST").length, 0);
 });
 
 test("Sentinel preparation exposes real readiness gaps without generating or claiming an executed flow", async () => {
