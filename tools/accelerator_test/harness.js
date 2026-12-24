@@ -10,11 +10,13 @@
   const hmiEnabled = document.getElementById("hmi-receipts-enabled").value === "true";
   const sentinelEnabled = document.getElementById("sentinel-test-enabled")?.value === "true";
   const sentinelExecutionEnabled = document.getElementById("sentinel-execution-enabled")?.value === "true";
+  const sentinelGenerationEnabled = document.getElementById("sentinel-generation-enabled")?.value === "true";
   const admittedScenarios = ["normal", "gap"];
+  if (sentinelGenerationEnabled) admittedScenarios.push("sentinel");
   if (document.getElementById("workflow-test-enabled").value === "true") admittedScenarios.push("concern");
   const flowEdges = ["ingest", "context", "monitor", "validate", "decide", "case", "historical",
     "initial", "request", "response", "read", "finding", "save", "advice", "advice-return",
-    "review", "update", "normal", "gap"];
+    "review", "update", "normal", "gap", "sentinel-detect", "sentinel-intake", "sentinel-monitor"];
   function element(tag, text, className) {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -303,6 +305,9 @@
     return readiness(run) ? stages["blocked-readiness"] : stages[run.stage] || run.stage;
   }
   function terminal(run) {
+    if (run.mode === "actual-azure-monitoring") {
+      return ["monitoring-passed", "failed"].includes(run.stage);
+    }
     if (run.scenario === "sentinel") return run.mode !== "actual-azure-intake" ||
       ["intake-passed", "failed", "blocked-private-connectivity"].includes(run.status);
     return ["completed", "failed-expectation", "failed", "held", "blocked-readiness", "awaiting-recipient-confirmation"].includes(run.stage);
@@ -311,7 +316,7 @@
     const busy = submitting || uncertain || Boolean(currentRun && (!terminal(currentRun) || currentRun.interrupted));
     const receiptPending = currentRun?.stage === "awaiting-recipient-confirmation";
     generate.disabled = busy || receiptPending || !admittedScenarios.includes(scenario.value);
-    generate.textContent = scenario.value === "sentinel" ? (sentinelExecutionEnabled ?
+    generate.textContent = scenario.value === "sentinel" && !sentinelGenerationEnabled ? (sentinelExecutionEnabled ?
       "Native Sentinel intake - read-only progress" : "Sentinel execution not wired - preparation only") :
       scenario.value === "hmi" ? "HMI data already generated - observing only" : "Generate test data";
     showResult.textContent = scenario.value === "sentinel" ? (sentinelExecutionEnabled ?
@@ -340,11 +345,16 @@
     flowEdges.forEach(id => document.getElementById(`e-${id}`).classList.remove("visited"));
     sentinelEdges.forEach(id => document.getElementById(`s-e-${id}`).classList.remove("visited"));
     sentinelNodes.forEach(id => setNode(`s-${id}`, "Not independently verified", "waiting"));
+    for (const id of ["native-detection", "native-intake"]) setNode(id, "Not verified in this run", "waiting");
   }
   function visitPath(id) {
     document.getElementById(`e-${id}`).classList.add("visited");
   }
   function renderInspector(run) {
+    if (run.scenario === "sentinel") {
+      document.getElementById("inspector").textContent = JSON.stringify(run, null, 2);
+      return;
+    }
     if (run.scenario === "hmi") {
       const packets = {records: {synthetic: true, runId: run.runId, records: run.plan.records},
         knowledge: run.procedure, assessment: {caseId: run.caseId, steps: run.steps, calls: run.calls},
@@ -671,6 +681,8 @@
       setNode(id, "Not exercised by native intake", "skipped");
     }
     setNode("sources", `${uploaded}/67 synthetic records uploaded`, uploaded ? "partial" : "waiting");
+    ["Synthetic failed HMI logins", "Synthetic plant + health readings", "No real sign-ins or OT commands"].forEach(
+      (text, index) => { document.getElementById("sources").querySelectorAll(".description")[index].textContent = text; });
     for (const [id, key, label] of [["evidence", "ingestion", "Exact Azure records"], ["monitoring", "detection", "Native Sentinel detection"],
       ["case", "detection", "Native incident"], ["notice", "notification", "Initial email service outcome"],
       ["reader", "dispatch", "Private worker dispatch"], ["iq", "context", "Native findings + plant IQ"], ["saved", "context", "Blob + Cosmos case index"]]) {
@@ -706,7 +718,104 @@
     }
     if (passed("context") && run.caseIndexVerified === true) document.getElementById("s-e-index").classList.add("visited");
   }
+  function renderConnectedSentinel(run) {
+    resetPaths();
+    const steps = run.steps || [];
+    const passed = key => steps.some(step => step.id === key && step.status === "passed");
+    const task = run.monitoring?.readOnly === true ? run.monitoring.task : null;
+    const reference = task?.sentinelTrigger;
+    const correlated = Boolean(reference && run.workerReceipt &&
+      reference.incidentResourceId === run.nativeFindings?.incident?.resourceId &&
+      reference.packetBlob === run.workerReceipt.packetBlob &&
+      reference.packetSha256 === run.workerReceipt.packetSha256 &&
+      reference.configurationVersion === run.monitoringPreflight?.configurationVersion &&
+      reference.configurationSha256 === run.monitoringPreflight?.configurationSha256);
+    const completed = correlated && task.status === "completed" &&
+      run.monitoring.status === "completed" && passed("monitoring");
+    const uploaded = run.uploadedEventIds?.length || 0;
+    const currentBatches = run.currentTelemetry?.batches || [];
+    const mail = run.notification;
+    const message = `Actual Sentinel to Monitoring: ${run.stage}. ` +
+      (run.error?.message || (completed ? `Worker outcome: ${task.assessmentStatus}.` :
+        "Only recorded Azure checkpoints are highlighted; waiting is not simulated completion."));
+    status.textContent = message;
+    flowStatus.hidden = false;
+    flowStatus.textContent = message;
+    flowStatus.setAttribute("data-outcome", run.stage === "failed" ? "insufficient-evidence" : "pending");
+    details.textContent = JSON.stringify(run, null, 2);
+    document.getElementById("inspector").textContent = details.textContent;
+    document.querySelector(".badge").textContent = "ACTUAL AZURE FLOW / SYNTHETIC UTILITY INPUTS";
+    document.querySelector(".map-note").textContent =
+      "Azure evidence -> configured Sentinel detection -> admitted private intake -> the same Monitoring Agent at step 4. " +
+      "Green means verified receipt evidence, not animation. Monitoring is observed, never invoked twice. " +
+      "Perception is separately gated and not invoked; downstream advisory and human actions remain unverified.";
+    readable.replaceChildren(element("p", message), table(["Actual stage", "Recorded evidence"], [
+      ["Input", `${uploaded}/67 incident-window records uploaded; ${currentBatches.length} separate current-telemetry batches recorded.`],
+      ["Log Analytics", `${run.ingestion?.queryable ?? 0}/67 exact incident-window records queryable.`],
+      ["Native incident", run.caseId || "Not observed"],
+      ["Private intake", passed("context") && run.caseIndexVerified === true ?
+        "Native findings and all 67 records verified in the immutable packet and Cosmos case index." : "Not verified"],
+      ["Monitoring", completed ? `Persisted task ${task.id}: ${task.assessmentStatus}.` :
+        correlated ? `Persisted task ${task.id}: ${task.status}; completion not verified.` : "Matching worker task not observed"],
+      ["Security and plant status", completed ?
+        `Security: ${task.decision.security}; current plant: ${task.decision.operational}; cyber causation: ${task.decision.cyberCausation}.` :
+        "No assessment outcome inferred from intake or normal synthetic readings."],
+      ["Model calls", "Not counted by this receipt. Monitoring may stop at its evidence gate; no forced or substitute model call."],
+      ["Initial test email", mail ? `ACS ${mail.serviceOperation.status}; inbox receipt unverified. No resend.` : "Not observed"],
+      ["Not exercised", "Perception, later advisory agents, final impact email, human approval and equipment actions."]
+    ]));
+    for (const id of ["sources", "evidence", "iq", "native-detection", "native-intake", "monitoring", "validation",
+      "decision", "case", "historical", "reader", "notice", "finding-node", "saved", "advisory", "human", "normal", "gap"]) {
+      setNode(id, "Not verified in this run", "skipped");
+    }
+    setNode("sources", `${uploaded}/67 synthetic records uploaded`, uploaded ? "partial" : "waiting");
+    for (const [id, key, label] of [
+      ["evidence", "ingestion", "Exact Azure records"],
+      ["native-detection", "detection", "Native incident"],
+      ["native-intake", "context", "Verified packet + case index"],
+      ["iq", "context", "Native findings + scoped plant context"]
+    ]) {
+      setNode(id, `${label}: ${passed(key) ? "verified" : "waiting"}`, passed(key) ? "done" : "waiting");
+    }
+    setNode("monitoring", completed ? `Worker: ${task.assessmentStatus}` :
+      correlated ? `Actual task: ${task.status}` : "Awaiting matching native packet",
+      completed ? task.assessmentStatus === "insufficient-evidence" ? "evidence-gap" : "done" :
+        correlated ? "partial" : "waiting");
+    if (completed) {
+      setNode("validation", "Persisted worker decision verified", "done");
+      setNode("decision", `Security retained; plant: ${task.decision.operational}`, "done");
+    }
+    for (const [edge, verified] of [
+      ["ingest", passed("ingestion")], ["sentinel-detect", passed("detection")],
+      ["sentinel-intake", passed("context") && run.caseIndexVerified === true],
+      ["context", passed("context")], ["monitor", completed],
+      ["sentinel-monitor", correlated], ["validate", completed], ["decide", completed]
+    ]) if (verified) document.getElementById(`e-${edge}`).classList.add("visited");
+    document.getElementById("timeline").replaceChildren(...steps.map(step => element("li", `${step.name}: ${step.status}.`)));
+    document.getElementById("record-count").textContent = `${uploaded} uploaded; ${run.ingestion?.queryable ?? 0} queryable`;
+    document.getElementById("case-count").textContent = run.caseId ? "1 native incident" : "Not observed";
+    document.getElementById("tool-count").textContent = "Not counted";
+    document.getElementById("notice-label").textContent = "Initial Sentinel email";
+    document.getElementById("notice-count").textContent = mail ? `${mail.serviceOperation.status}; inbox unverified` : "Not observed";
+    document.getElementById("notification-heading").textContent = "Actual initial Sentinel notification";
+    document.getElementById("notifications").replaceChildren(...(mail ?
+      [element("li", `Initial Sentinel email: ACS ${mail.serviceOperation.status}; inbox receipt unverified.`)] : []));
+    document.getElementById("no-notifications").hidden = Boolean(mail);
+    document.getElementById("progress").max = 1;
+    document.getElementById("progress").value = steps.length ? steps.filter(step => step.status === "passed").length / steps.length : 0;
+    document.getElementById("clock").textContent = utc(run.observedAt);
+    for (const id of ["run-status", "step-title"]) document.getElementById(id).textContent = run.stage;
+    document.getElementById("step-description").textContent = "Real native detection and private intake, followed by receipt-backed observation of the existing Monitoring worker.";
+    document.getElementById("expected").textContent = "The generated native incident and exact saved packet reach the same Monitoring worker, without fabricated incidents or duplicate invocation.";
+    document.getElementById("finding").textContent = completed ?
+      `Security: ${task.decision.security}. Plant: ${task.decision.operational}. Cyber causation: ${task.decision.cyberCausation}.` : message;
+    document.getElementById("review").hidden = true;
+    confirmDelivery.hidden = true;
+  }
   function render(run) {
+    if (run.scenario === "sentinel" && run.mode === "actual-azure-monitoring") {
+      renderConnectedSentinel(run); return;
+    }
     if (run.scenario === "sentinel") { renderSentinel(run); return; }
     if (run.scenario === "hmi") { renderHmi(run); return; }
     const block = readiness(run);
@@ -847,7 +956,7 @@
     }
   }
   async function readRun() {
-    const response = await fetch(scenario.value === "sentinel" ? (sentinelExecutionEnabled ?
+    const response = await fetch(scenario.value === "sentinel" && !sentinelGenerationEnabled ? (sentinelExecutionEnabled ?
       "/api/sentinel-execution" : "/api/sentinel-preparation") :
       scenario.value === "hmi" ? "/api/hmi-run" : "/api/run",
       {headers: {"X-Harness-Token": token}});
@@ -910,6 +1019,12 @@
       }
       if (!run) {
         clearOutput("No generated run yet. Generate test data to create one; Show test result only reads its progress.");
+        return;
+      }
+      if (sentinelGenerationEnabled && scenario.value === "sentinel" && run.scenario !== "sentinel" && terminal(run)) {
+        currentRun = run;
+        clearOutput("Ready for a new Sentinel test. Generation can create a real native incident and initial test email; the previous run stays saved.");
+        selection();
         return;
       }
       follow(run);
@@ -1006,6 +1121,15 @@
     }
   });
   scenario.addEventListener("change", () => {
+    if (scenario.value === "sentinel" && sentinelGenerationEnabled) {
+      ++readVersion;
+      stopPolling();
+      currentRun = null;
+      clearOutput("Ready for a real Sentinel test: synthetic ingestion, a native incident and initial test email, then observation of the existing Monitoring worker. Perception is not invoked.");
+      selection();
+      poll();
+      return;
+    }
     if (scenario.value === "hmi") {
       ++readVersion;
       stopPolling();
@@ -1028,7 +1152,7 @@
     }
     selection();
   });
-  scenario.value = sentinelEnabled ? "sentinel" : hmiEnabled ? "hmi" : "normal";
+  scenario.value = sentinelEnabled || sentinelGenerationEnabled ? "sentinel" : hmiEnabled ? "hmi" : "normal";
   scenario.dispatchEvent(new Event("change", {bubbles: true}));
   selection();
   if (sentinelExecutionEnabled) poll();

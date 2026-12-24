@@ -448,7 +448,10 @@ def from_environment():
         store = CosmosConfigurationStore(
             PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
             utilities, publication_enabled=publishing,
-            **({"monitoring_supported": True} if runtime_settings and runtime_settings.get("agentVersion") else {}))
+            **({"monitoring_supported": True} if runtime_settings and (
+                runtime_settings.get("agentVersion")
+                or runtime_settings.get("assessmentInterface") == "microsoft-decision-v1"
+                and runtime_settings.get("decisionPolicySha256")) else {}))
         knowledge_source, procedures = None, None
         if monitoring == "true":
             from .monitoring_context import MonitoringContext
