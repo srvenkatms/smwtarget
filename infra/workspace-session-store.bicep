@@ -15,7 +15,13 @@ resource sessions 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers
       id: 'workspace-sessions'
       defaultTtl: 3600
       partitionKey: { paths: ['/partition'], kind: 'Hash' }
-      indexingPolicy: { indexingMode: 'none', automatic: false }
+      // TTL requires consistent indexing; keep session and token payloads out of the index.
+      indexingPolicy: {
+        indexingMode: 'consistent'
+        automatic: true
+        includedPaths: [{ path: '/_ts/?' }]
+        excludedPaths: [{ path: '/*' }]
+      }
     }
   }
 }
