@@ -120,9 +120,12 @@ No new role, consent, credential or deployment is authorized by this document.
    approve and preview `infra/workspace-session-foundation.bicep`. Its typed
    tenant/subscription guards restrict the deployment to Target. It declares
    `target/workspace-sessions` on the existing owned private Cosmos account,
-   disables indexing, sets a one-hour default TTL and grants only point
-   read/create/replace on that container. A separate secret-scoped role grants
-   that identity read access to the named Key Vault secret. It does not activate
+   uses TTL-compatible consistent automatic indexing with only `/_ts/?`
+   explicitly included and `/*` excluded, keeping session/token payload fields
+   unindexed (Cosmos always indexes system `id` and `_ts` in consistent mode).
+   It retains the one-hour default TTL and per-item TTL overrides and grants
+   only point read/create/replace on that container. A separate secret-scoped
+   role grants that identity read access to the named Key Vault secret. It does not activate
    sessions, workers, models, notifications or equipment actions.
 4. Build and verify the image before a separately approved application rollout.
    Set `enableWorkspaceSession=true` and a **version-pinned Key Vault URI**
