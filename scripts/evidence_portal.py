@@ -143,7 +143,8 @@ def generation_rollout_properties(before):
 def workspace_session_properties(before, secret_uri):
     snapshot = generation_rollout_properties(before)
     entries = snapshot["template"]["containers"][0]["env"]
-    if any(item["name"].startswith("EVIDENCE_WORKSPACE_") for item in entries):
+    if any(item["name"].startswith("EVIDENCE_WORKSPACE_") and item["name"] != "EVIDENCE_WORKSPACE_ID"
+           for item in entries):
         raise ValueError("Workspace activation is not replayed; inspect and preserve the existing configuration")
     if not any(item["name"] == "EVIDENCE_IQ_COSMOS_ENDPOINT" and item["value"] for item in entries):
         raise ValueError("Existing private Cosmos binding and separately approved session foundation required")
