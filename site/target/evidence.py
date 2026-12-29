@@ -81,8 +81,9 @@ class PortalSettings:
         if not isinstance(self.readers, dict) or not self.readers:
             raise ValueError("Explicit server-side reader assignments are required")
         for actor, utilities in self.readers.items():
-            if str(uuid.UUID(actor)) != actor or utilities != [UTILITY]:
-                raise ValueError("Reader must be an exact Entra object ID scoped to the initial utility")
+            if (actor != "role:Target.ApproverPublisher" and str(uuid.UUID(actor)) != actor
+                    or utilities != [UTILITY]):
+                raise ValueError("Reader must be an exact Entra object ID or publisher role scoped to the initial utility")
 
 
 def normalize(row, workspace, now):

@@ -61,10 +61,14 @@ class EntraReader:
         return actor, assigned_permissions(actor, claims["roles"], assignments)
 
     def authorize(self, token):
-        actor = self.identity(token)
-        if actor not in self.settings.readers:
+        claims = self.claims(token, "Evidence.Read", "Evidence.Reader")
+        actor = str(uuid.UUID(claims["oid"]))
+        principals = (actor, *(f"role:{role}" for role in APPLICATION_ROLES if role in claims["roles"]))
+        utilities = tuple(dict.fromkeys(
+            utility for principal in principals for utility in self.settings.readers.get(principal, ())))
+        if not utilities:
             raise jwt.InvalidTokenError("No server-side utility assignment")
-        return tuple(self.settings.readers[actor])
+        return utilities
 
 
 def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None, monitoring_provider=None,

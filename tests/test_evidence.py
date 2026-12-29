@@ -107,9 +107,16 @@ def test_non_string_cloud_identifiers_are_explicit_contract_failures():
 @pytest.mark.parametrize("field,value", [
     ("origin", "http://localhost"), ("origin", "https://public.example.com"),
     ("readers", {}), ("readers", {ACTOR: ["other-utility"]}),
+    ("readers", {"role:Target.Approver": [UTILITY]}),
+    ("readers", {"role:Target.ApproverPublisher": ["other-utility"]}),
 ])
 def test_deployment_config_rejects_public_origin_or_unscoped_readers(field, value):
     values = vars(settings()).copy()
     values[field] = value
     with pytest.raises(ValueError):
         PortalSettings(**values)
+
+
+def test_publisher_evidence_binding_preserves_explicit_reader_scope():
+    readers = {**settings().readers, "role:Target.ApproverPublisher": [UTILITY]}
+    assert PortalSettings(**{**vars(settings()), "readers": readers}).readers == readers

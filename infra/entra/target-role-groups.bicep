@@ -45,6 +45,12 @@ resource fullAssignment 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
   appRoleId: fullRoleId
   dependsOn: [apiApplication]
 }
+resource fullEvidenceAssignment 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
+  principalId: fullGroup.id
+  resourceId: apiPrincipal.id
+  appRoleId: guid(tenant().tenantId, 'smwtarget-evidence-reader')
+  dependsOn: [apiApplication]
+}
 resource approvalAssignment 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
   principalId: approvalGroup.id
   resourceId: apiPrincipal.id

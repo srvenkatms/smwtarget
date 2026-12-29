@@ -140,8 +140,12 @@ def verify(azure, plan, directory):
         expected = {(plan["principals"][api["appId"]]["id"], expected_id),
                     (plan["principals"][current[APPLICATIONS[1]]["appId"]]["id"],
                      "00000000-0000-0000-0000-000000000000")}
+        if value == "Target.ApproverPublisher":
+            expected.add((plan["principals"][api["appId"]]["id"],
+                str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+                    lifecycle.TENANT + "-smwtarget-evidence-reader"))))
         if {(item["resourceId"], item["appRoleId"]) for item in assignments} != expected:
-            raise ValueError("Only the two expected Target application assignments may be present")
+            raise ValueError("Only the expected Target application assignments may be present")
         groups.append({"id": group["id"], "name": display, "members": members,
                        "applicationRole": value, "assignments": list(sorted(expected))})
     result = {"sourceSha": plan["sourceSha"], "groups": groups, "status": "verified",

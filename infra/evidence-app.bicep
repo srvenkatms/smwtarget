@@ -12,6 +12,8 @@ param spaAppId string
 @minLength(36)
 @maxLength(36)
 param readerObjectId string
+@description('Additional exact evidence principals scoped to utility-demo-001; only the publisher application-role binding is supported alongside user object IDs. Existing explicit reader access remains.')
+param evidenceReaders object = {}
 param workspaceGuid string
 @minLength(71)
 @maxLength(71)
@@ -110,7 +112,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_SPA_CLIENT_ID', value: spaAppId }
           { name: 'EVIDENCE_WORKSPACE_ID', value: workspaceGuid }
           { name: 'EVIDENCE_PORTAL_ORIGIN', value: portalOrigin }
-          { name: 'EVIDENCE_READERS', value: '{"${readerObjectId}":["utility-demo-001"]}' }
+          { name: 'EVIDENCE_READERS', value: string(union(evidenceReaders, { '${readerObjectId}': ['utility-demo-001'] })) }
           { name: 'EVIDENCE_IQ_COSMOS_ENDPOINT', value: iqCosmosEndpoint }
           { name: 'EVIDENCE_IQ_CONTEXT_VERSION', value: iqContextVersion }
           { name: 'EVIDENCE_REPLACEMENT_GENERATION', value: replacementGeneration }
