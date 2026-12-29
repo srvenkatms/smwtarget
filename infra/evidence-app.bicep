@@ -43,7 +43,7 @@ param responseCoordinator object = {}
 param monitoringRuntime object = {}
 @description('Opt-in bounded manual continuation of one existing Monitoring case. No scheduler; assessment-ready notification follows saved findings, with human review separate.')
 param monitoringFollowup object = {}
-@description('Explicit lab-only synthetic ingestion endpoint, immutable DCR and published version. Separate scoped DCR grant and test-generate assignment are required.')
+@description('Opt-in bounded lab ingestion for Setup and same-page simulation controls. Requires existing private DCE/DCR, published version, scoped DCR identity grant and explicit test-generate utility assignment; view grants permit saved-result reads only. Same-page controls use the separately enabled shared workspace session. Never activates Monitoring, notifications or Sentinel.')
 param syntheticData object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
 param cyberReviewAssignments object = {}

@@ -202,6 +202,10 @@ if (typeof document !== "undefined") {
   let securityRevision = 0, securityBusy = false, securitySnapshot = null;
   let signalsRevision = 0, signalsBusy = false, activeView = "signals";
   let sharedSession = false;
+  let syntheticRun = new URLSearchParams(window.location.search).get("runId") || "";
+  const runQuery = () => syntheticRun ? `&runId=${encodeURIComponent(syntheticRun)}` : "";
+  el("synthetic-filter").hidden = !syntheticRun;
+  el("synthetic-filter-id").textContent = syntheticRun;
   let evidenceAuth = null, investigationsAuth = null, investigations = null, investigationSession = null;
   const note = text => {
     el("notice").textContent = text;
@@ -219,6 +223,7 @@ if (typeof document !== "undefined") {
     el("sign-in").hidden = false; el("sign-out").hidden = true; el("refresh").disabled = true;
     el("workspace-auth-status").textContent = "Sign in to WaterGuard to view your utility's monitoring information and cases.";
     el("activity-rows").replaceChildren(); el("health-rows").replaceChildren(); el("coverage").replaceChildren();
+    el("synthetic-evidence-rows").replaceChildren(); el("synthetic-evidence").hidden = true;
     el("record-count").textContent = "No authorized query.";
     selected.clear(); clearDraft(); el("case-source-rows").replaceChildren();
     el("case-title").value = ""; el("case-summary").value = ""; syncCaseButtons();
@@ -259,7 +264,7 @@ if (typeof document !== "undefined") {
     signalsBusy = true; syncIQ();
     el("signals-notice").textContent = "Reading persisted concerns and monitoring visibility...";
     try {
-      const response = await portalFetch(`/api/utilities/utility-demo-001/signals?windowMinutes=${encodeURIComponent(minutes)}`, {
+      const response = await portalFetch(`/api/utilities/utility-demo-001/signals?windowMinutes=${encodeURIComponent(minutes)}${runQuery()}`, {
         headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
         signal:AbortSignal.timeout(30000)});
       const body = await response.json();
@@ -274,6 +279,7 @@ if (typeof document !== "undefined") {
       }
       if (!response.ok) throw new Error(body.error || "Signals unavailable; monitoring coverage is unknown.");
       EvidenceView.validateSignals(body, Number(minutes), config.workspaceId);
+      if (syntheticRun && body.syntheticRunId !== syntheticRun) throw new Error("Signals differ from the selected synthetic run.");
       el("signals-visibility").textContent = body.visibility.summary;
       el("signals-count").textContent = body.concerns.length
         ? `${body.concerns.length} preliminary concern(s) active or updated in the last ${minutes} minutes. Human review required.`
@@ -281,7 +287,7 @@ if (typeof document !== "undefined") {
       el("signals-cards").replaceChildren(...body.concerns.map(concern => {
         const card = document.createElement("article"); card.className = "card signal-concern";
         card.setAttribute("data-severity", concern.severity);
-        const title = document.createElement("h2"); title.textContent = `${concern.severity.toUpperCase()} - Potential concern`;
+        const title = document.createElement("h2"); title.textContent = `${concern.severity.toUpperCase()} - Potential concern${syntheticRun ? " / SYNTHETIC RUN" : ""}`;
         const summary = document.createElement("p"); summary.className = "signal-summary"; summary.textContent = concern.summary;
         const timing = document.createElement("p");
         timing.textContent = `First seen ${concern.firstSeenAt}; last supported update ${concern.lastSeenAt}. Case ${concern.id}.`;
@@ -297,7 +303,8 @@ if (typeof document !== "undefined") {
         }
         card.append(title, summary, timing, notification, details); return card;
       }));
-      el("signals-notice").textContent = "Persisted preliminary concerns only. No routine readings, confirmed incidents or automatic equipment actions.";
+      el("signals-notice").textContent = body.correlation
+        || "Persisted preliminary concerns only. No routine readings, confirmed incidents or automatic equipment actions.";
     } catch (error) {
       if (revision === signalsRevision && admittedGeneration === generation && minutes === el("window").value
           && accessToken && Date.now() < tokenExpires) {
@@ -602,6 +609,13 @@ if (typeof document !== "undefined") {
   function render(body) {
     snapshot = body; renderProcess();
     renderCaseSources();
+    const synthetic = body.records.filter(record => record.payload.SyntheticRunId);
+    el("synthetic-evidence").hidden = !synthetic.length && !syntheticRun;
+    el("synthetic-evidence-rows").replaceChildren(...synthetic.map(record => row([
+      record.observedAt, `${record.payload.SyntheticRunId} / ${record.payload.SyntheticScenario} / ${record.kind}`,
+      `${JSON.stringify(record.payload)}\n${record.provenance.table} / ${record.eventId}`,
+      `${record.delivery} / ${record.freshness}`
+    ], 2)));
     el("coverage").replaceChildren(...body.coverage.map(c => {
       const div = document.createElement("div"); div.className = "coverage-item";
       const title = document.createElement("strong"); title.textContent = `${c.source}: ${c.status}`;
@@ -623,13 +637,14 @@ if (typeof document !== "undefined") {
     inFlight = true; el("refresh").disabled = true;
     clearDraft(); syncCaseButtons();
     try {
-      const response = await portalFetch(`/api/utilities/utility-demo-001/evidence?windowMinutes=${requestedWindow}`,
+      const response = await portalFetch(`/api/utilities/utility-demo-001/evidence?windowMinutes=${requestedWindow}${runQuery()}`,
         {headers: {Authorization: `Bearer ${accessToken}`}, cache: "no-store", credentials: "omit", redirect: "error",
          signal: AbortSignal.timeout(95000)});
       if (generation !== admittedGeneration || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during query. Sign in again."); return; }
       if (response.status === 401 || response.status === 403) {
         snapshot = null; renderProcess(); clearDraft(); clearIQ();
+        el("synthetic-evidence-rows").replaceChildren(); el("synthetic-evidence").hidden = true;
         note(evidenceDenied()); return;
       }
       const body = await response.json();
@@ -638,12 +653,14 @@ if (typeof document !== "undefined") {
       if (requestedWindow !== el("window").value) return;
       if (!response.ok && !(response.status === 503 && Array.isArray(body.sourceErrors)))
         throw new Error(`Evidence query unavailable (HTTP ${response.status}).`);
+      if (syntheticRun && body.syntheticRunId !== syntheticRun) throw new Error("Evidence differs from the selected synthetic run.");
       render(EvidenceView.validate(body));
       note(body.sourceErrors.length ? `PARTIAL / failed sources: ${body.sourceErrors.join(", ")}. Not a healthy verdict.`
         : `Queried cloud evidence at ${body.generatedAt}. Check freshness and coverage; no agent findings inferred.`);
     } catch (error) {
       if (generation !== admittedGeneration) return;
       snapshot = null; renderProcess(); renderCaseSources();
+      el("synthetic-evidence-rows").replaceChildren(); el("synthetic-evidence").hidden = true;
       note(`${error.message} Previous activity, if visible, is historical; process animation stopped.`);
     } finally {
       inFlight = false; el("refresh").disabled = !accessToken;
@@ -687,7 +704,8 @@ if (typeof document !== "undefined") {
   }
   async function initialize() {
     const callback = new URLSearchParams(window.location.search);
-    if (window.location.search) history.replaceState(null, "", window.location.pathname);
+    if (window.location.search) history.replaceState(null, "", window.location.pathname
+      + (syntheticRun ? "?" + new URLSearchParams({runId: syntheticRun}) : "") + window.location.hash);
     try {
       const response = await fetch("/portal-config", {cache: "no-store", credentials: "omit", redirect: "error"});
       if (!response.ok) throw new Error("Portal configuration unavailable.");
@@ -779,6 +797,13 @@ if (typeof document !== "undefined") {
       : "This dashboard session is cleared. Other WaterGuard pages and Microsoft sessions are unchanged.");
   });
   el("refresh").addEventListener("click", () => activeView === "signals" ? loadSignals() : refresh());
+  el("synthetic-filter-clear").addEventListener("click", () => {
+    syntheticRun = ""; el("synthetic-filter").hidden = true; snapshot = null;
+    history.replaceState(null, "", window.location.pathname + window.location.hash);
+    generation++; clearSignals();
+    el("synthetic-evidence-rows").replaceChildren(); el("synthetic-evidence").hidden = true;
+    if (activeView === "signals") loadSignals(); else refresh();
+  });
   el("signals-load").addEventListener("click", loadSignals);
   el("iq-load").addEventListener("click", loadIQ);
   el("security-load").addEventListener("click", loadSecurity);

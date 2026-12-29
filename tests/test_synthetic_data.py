@@ -13,6 +13,7 @@ from target.monitoring_state import WorkflowCapacity, WorkflowConflict, Workflow
 from target.synthetic_data import PrivateSyntheticUploader, SyntheticData
 from target.utility_admin import create_admin_app
 from test_evidence import ACTOR, settings
+from test_evidence_api import portal
 from test_utility_configuration import configuration
 
 NOW = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)
@@ -223,12 +224,13 @@ def test_generator_api_requires_utility_permission_origin_and_explicit_json_conf
     assert call("POST", route=path + "?endpoint=attacker", headers=headers, json=request()).status_code == 400
     assert call("POST", headers=headers, json={**request(), "confirmed": False}).status_code == 400
     assert uploads == []
-    assert call("GET", headers=headers).json == {"utilityId": UTILITY, "run": None}
+    assert call("GET", headers=headers).json == {"utilityId": UTILITY, "run": None, "runs": [], "latestRunId": None}
     assert call("POST", headers=headers, json=request()).status_code == 202
     assert call("GET", headers=headers).json["run"]["status"] == "upload-accepted"
     denied = create_admin_app(settings(), LocalConfigurationStore(tmp_path / "denied.db"),
                               {ACTOR: {UTILITY: ["view"]}}, reader=reader, synthetic_data=service).test_client()
-    assert denied.get(path, base_url=settings().origin, headers=headers).status_code == 403
+    assert denied.get(path, base_url=settings().origin, headers=headers).status_code == 200
+    assert denied.post(path, base_url=settings().origin, headers=headers, json=request()).status_code == 403
     assert len(uploads) == 1
     page = client.get("/", base_url=settings().origin).text
     assert "Generate test data" in page
@@ -238,3 +240,195 @@ def test_generator_api_requires_utility_permission_origin_and_explicit_json_conf
                                 grants, reader=reader).test_client()
     assert "Generate test data" not in disabled.get("/", base_url=settings().origin).text
     assert disabled.get(path, base_url=settings().origin, headers=headers).status_code == 403
+
+
+def test_selected_run_never_substitutes_latest_and_paused_downstream_is_explicit():
+    service, _, uploads = build()
+    service.downstream = lambda: {"monitoringEnabled": False, "notificationsEnabled": False}
+    first = service.start(ACTOR, request(scenario="gap"))
+    service.clock = lambda: NOW + timedelta(minutes=2)
+    second = service.start(ACTOR, request(first["runId"], scenario="concern"))
+    result = service.read(first["runId"])
+    assert result["run"]["scenario"] == "gap" and result["latestRunId"] == second["runId"]
+    assert result["ingestion"]["expected"] == 3 and result["assessment"]["status"] == "blocked"
+    assert result["notifications"]["status"] == "blocked"
+    assert result["dashboard"]["status"] == "not-evaluated"
+    assert len(result["runs"]) == 2 and len(uploads) == 2
+    with pytest.raises(KeyError):
+        service.read(str(uuid.uuid4()))
+    with pytest.raises(ValueError):
+        service.read("not-a-run")
+    service.downstream = lambda: {"monitoringEnabled": True, "notificationsEnabled": True}
+    assert service.read()["assessment"]["status"] == "not-evaluated"
+    assert service.read()["notifications"]["status"] == "not-evaluated"
+
+
+def test_shared_session_csrf_and_scoped_role_and_utility_are_independent(tmp_path):
+    import jwt
+    from werkzeug.middleware.dispatcher import DispatcherMiddleware
+    from target.evidence_api import create_app
+    from target.utility_config import LocalConfigurationStore
+    from target.workspace_session import WorkspaceSession
+    from test_workspace_session import Identity, Store, sign_in
+
+    service, _, uploads = build()
+    permissions = {ACTOR: {UTILITY: ["view", "test-generate"]}}
+    def identity(token, **kwargs):
+        assert kwargs == {"scope": "Configuration.Manage", "role": "Configuration.Administrator"}
+        if token != "fixture-server-held-token":
+            raise jwt.InvalidTokenError()
+        return ACTOR
+    admin = create_admin_app(settings(), LocalConfigurationStore(tmp_path / "session.db"), permissions,
+                             reader=SimpleNamespace(identity=identity), synthetic_data=service,
+                             base_path="/administration")
+    root = create_app(settings(), None)
+    root.wsgi_app = DispatcherMiddleware(root.wsgi_app, {"/administration": admin.wsgi_app})
+    WorkspaceSession(settings(), Store(), "fixture-secret", clock=lambda: 1000,
+                     client_factory=Identity).install(root)
+    client = root.test_client()
+    sign_in(SimpleNamespace(client=client), "/administration/simulation")
+    path = f"/administration/api/configuration/utilities/{UTILITY}/synthetic-data"
+    assert client.get(path, base_url=settings().origin).status_code == 200
+    csrf = client.get("/auth/session", base_url=settings().origin).json["csrfToken"]
+    for headers in ({}, {"Origin": settings().origin},
+                    {"Origin": settings().origin, "X-WaterGuard-CSRF": "bad"},
+                    {"Origin": "https://foreign.test", "X-WaterGuard-CSRF": csrf}):
+        assert client.post(path, base_url=settings().origin, json=request(), headers=headers).status_code == 403
+    headers = {"Origin": settings().origin, "X-WaterGuard-CSRF": csrf}
+    assert client.post(path.replace(UTILITY, "utility-other"), base_url=settings().origin,
+                       json=request(), headers=headers).status_code == 403
+    body = request()
+    assert client.post(path, base_url=settings().origin, json=body, headers=headers).status_code == 202
+    assert client.post(path, base_url=settings().origin, json=body, headers=headers).status_code == 409
+    assert client.get(path + "?runId=" + body["runId"], base_url=settings().origin).json["run"]["runId"] == body["runId"]
+    assert client.get(path + "?runId=" + str(uuid.uuid4()), base_url=settings().origin).status_code == 404
+    assert client.get(path + "?runId=" + body["runId"] + "&runId=" + body["runId"],
+                      base_url=settings().origin).status_code == 400
+    assert len(uploads) == 1
+    rejected = root.test_client().get(path, base_url=settings().origin,
+                                     headers={"Authorization": "Bearer evidence-reader-only"})
+    assert rejected.status_code == 401
+
+
+@pytest.mark.parametrize("scenario,count,outcome,concerns", [
+    ("normal", 6, "no-concern", 0), ("gap", 3, "insufficient-evidence", 0),
+    ("concern", 6, "potential-concern", 1),
+])
+def test_generated_contract_reaches_portal_and_real_persisted_signals_without_reader_execution(
+        monkeypatch, scenario, count, outcome, concerns):
+    """Local source transport and assessor doubles; actual normalizer/context/store/read models."""
+    from target.evidence_api import create_app
+    from target.evidence_query import MonitorEvidence
+    from target.monitoring_runtime import MonitoringRuntime, RuntimeContext
+    from target.monitoring_state import CosmosWorkflowStore
+    from target.monitoring_workflow import APPROVED_RECIPIENT, MonitoringWorkflow
+    from test_monitoring_context import NOW as now, sources
+    from test_monitoring_contract import result
+    from test_monitoring_runtime import configuration as runtime_configuration
+    from test_monitoring_workflow import MemoryContainer
+    from test_evidence import WORKSPACE
+    from test_utility_configuration import APPROVER
+
+    context, configurations, policy, control, _ = sources(monitoring=True)
+    policy["monitoring"]["enabled"] = True
+    policy["notifications"]["recipients"] = [APPROVED_RECIPIENT]
+    policy["assets"][0]["limits"].append({"tag": "ClResidual", "unit": "mg/L", "minimum": .2, "maximum": 3})
+    configurations.change(UTILITY, ACTOR, "save", 3, policy)
+    configurations.change(UTILITY, APPROVER, "approve", 4)
+    configurations.change(UTILITY, ACTOR, "publish", 5)
+    uploads = []
+    evidence = MonitorEvidence(WORKSPACE, None)
+    def query(statement):
+        rows = [[r["EventId"], r["ObservedAt"], now.isoformat(), r["Source"], r["Kind"], r["Payload"], ""]
+                for plan in uploads for r in plan["records"]]
+        if '| where Source == "plant" and Kind == "process"' in statement:
+            return [row for row in rows if row[4] == "process"]
+        return rows
+    monkeypatch.setattr(evidence, "_query", query)
+    monkeypatch.setattr("target.evidence_query.datetime", SimpleNamespace(now=lambda tz: now))
+    context.evidence = evidence
+    generator = SyntheticData(Container(), configurations, SimpleNamespace(upload=uploads.append), evidence, 2,
+                              clock=lambda: now, downstream=lambda: {
+                                  "monitoringEnabled": False, "notificationsEnabled": False})
+    entry = generator.start(ACTOR, request(scenario=scenario))
+    run_id = entry["runId"]
+    assert generator.read(run_id)["ingestion"]["complete"] is True
+    snapshot = evidence.synthetic_snapshot(run_id, 60)
+    assert len(snapshot["records"]) == count
+    assert all(record["payload"]["SyntheticRunId"] == run_id for record in snapshot["records"])
+    assert all(record["payload"]["SyntheticScenario"] == scenario for record in snapshot["records"])
+    assert snapshot["process"] is None if scenario == "gap" else snapshot["process"]["payload"]["ClResidual"] > 0
+
+    calls = []
+    def evaluate(joined):
+        calls.append(deepcopy(joined))
+        value = result(joined["evaluation"], policy, outcome)
+        if scenario == "concern":
+            value["evidenceIds"] = [item["id"] for item in joined["evaluation"]["observations"]
+                                    if item["tag"] == "ClResidual"]
+        return value
+    state = CosmosWorkflowStore(MemoryContainer(), [UTILITY])
+    workflow = MonitoringWorkflow(state, RuntimeContext(context, APPROVED_RECIPIENT),
+                                  SimpleNamespace(evaluate=evaluate), utility=UTILITY,
+                                  configuration_version=2, recipient=APPROVED_RECIPIENT, clock=lambda: now)
+    runtime = MonitoringRuntime(runtime_configuration(configurationVersion=2),
+                                "https://cosmos-target-fixture.documents.azure.com", None,
+                                context, clock=lambda: now)
+    runtime.workflow = workflow
+    app = create_app(settings(), evidence, reader=SimpleNamespace(authorize=lambda token: [UTILITY]),
+                     monitoring_runtime=runtime)
+    client = app.test_client()
+    paths = [f"/api/utilities/{UTILITY}/{kind}?windowMinutes=60&runId={run_id}"
+             for kind in ("evidence", "signals")]
+    headers = {"Authorization": "Bearer fixture"}
+    for path in paths:
+        assert client.get(path, base_url=settings().origin, headers=headers).status_code == 200
+    assert calls == [] and state.read(UTILITY)["tasks"] == {}  # Readers cannot start evaluation.
+    before = client.get(paths[1], base_url=settings().origin, headers=headers).json
+    assert before["runAssessment"]["status"] == "not-evaluated"
+    assert generator.read(run_id)["assessment"]["status"] == "blocked"
+    # Explicit local-only worker exercise, never reached from either reader or generator.
+    assert workflow.tick()["status"] == outcome
+    persisted = state.read(UTILITY)
+    after = client.get(paths[1], base_url=settings().origin, headers=headers).json
+    assert len(after["concerns"]) == concerns
+    assert after["worker"]["enabled"] is False
+    assert state.read(UTILITY) == persisted
+    assert len(calls) == (0 if scenario == "gap" else 1)
+    if concerns:
+        assert after["runAssessment"]["status"] == "persisted-concern"
+        assert after["concerns"][0]["evidence"][0]["provenance"]["recordId"] in {
+            r["EventId"] for r in uploads[0]["records"] if r["Kind"] == "process"}
+        assert after["concerns"][0]["notificationStatus"] == "not-configured"
+    assert len(uploads) == 1
+
+
+def test_selected_portal_snapshot_rejects_foreign_run_rows_and_backend_failure(monkeypatch, portal):
+    from target.evidence_api import create_app
+    from target.evidence_query import MonitorEvidence, SourceUnavailable
+    from test_evidence import WORKSPACE
+    service, _, uploads = build()
+    entry = service.start(ACTOR, request())
+    evidence = MonitorEvidence(WORKSPACE, None)
+    monkeypatch.setattr("target.evidence_query.datetime", SimpleNamespace(now=lambda tz: NOW))
+    row = uploads[0]["records"][0]
+    values = [row["EventId"], row["ObservedAt"], NOW.isoformat(), row["Source"], row["Kind"], row["Payload"], ""]
+    evidence._query = lambda query: [values]
+    assert evidence.synthetic_snapshot(entry["runId"], 60)["records"]
+    payload = json.loads(values[5])
+    payload["SyntheticRunId"] = str(uuid.uuid4())
+    values[5] = json.dumps(payload)
+    with pytest.raises(SourceUnavailable):
+        evidence.synthetic_snapshot(entry["runId"], 60)
+    client = create_app(settings(), evidence, reader=SimpleNamespace(authorize=lambda token: [UTILITY])).test_client()
+    path = f"/api/utilities/{UTILITY}/evidence?runId={entry['runId']}"
+    assert client.get(path, base_url=settings().origin).status_code == 503
+    signed, token, provider = portal
+    for suffix in ("evidence", "signals"):
+        base = f"/api/utilities/{UTILITY}/{suffix}"
+        assert signed.get(base + "?runId=bad", base_url=settings().origin,
+                          headers={"Authorization": "Bearer " + token()}).status_code == 400
+        assert signed.get(base + "?runId=" + entry["runId"] + "&runId=" + entry["runId"],
+                          base_url=settings().origin, headers={"Authorization": "Bearer " + token()}).status_code == 400
+        assert signed.get(base + "?runId=" + entry["runId"], base_url=settings().origin,
+                          headers={"Authorization": "Bearer " + token({"roles": []})}).status_code == 401

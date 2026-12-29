@@ -63,6 +63,12 @@ async function browser(options = {}) {
     knowledgePending:false, knowledgeResolve:null,
     securityPending:false, securityResolve:null, securityPacket:securityPacket(),
     signalsPending:false, signalsResolve:null, signalsPacket:signalsPacket(), signalsError:null};
+  if (options.runId) {
+    body.syntheticRunId = options.runId;
+    body.records = options.syntheticRecords || [];
+    state.signalsPacket.syntheticRunId = options.runId;
+    state.signalsPacket.correlation = "Persisted concerns citing exact synthetic run EventIds; other inputs may be included.";
+  }
   const config = {tenantId:"bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf",
     clientId:"22222222-2222-4222-8222-222222222222", origin:"https://portal.platform.swutgt.internal",
     scope:"api://33333333-3333-4333-8333-333333333333/Evidence.Read",
@@ -74,7 +80,7 @@ async function browser(options = {}) {
   const callbackState = kind === "evidence" ? "fixture-state" : "investigations.fixture-state";
   storage.set(`target-${kind}-pkce`, JSON.stringify({
     verifier:"fixture-verifier", state:options.storedState || callbackState, createdAt:now - (options.transactionAge || 0)}));
-  const location = {search:options.callback === false ? "" : `?code=fixture&state=${callbackState}`,
+  const location = {search:options.runId ? `?runId=${options.runId}` : options.callback === false ? "" : `?code=fixture&state=${callbackState}`,
     pathname:"/", origin:config.origin, hash:options.hash || "",
     assign:url => { state.authorizeUrl = url; }};
   const response = data => ({ok:true, status:200, json:async () => data});
@@ -150,7 +156,7 @@ async function browser(options = {}) {
         if (state.iqPending) return new Promise(resolve => { state.iqResolve = () => resolve(result); });
         return result;
       }
-      assert.match(path, /^\/api\/utilities\/utility-demo-001\/evidence\?windowMinutes=(15|30|60)$/);
+      assert.match(path, /^\/api\/utilities\/utility-demo-001\/evidence\?windowMinutes=(15|30|60)(?:&runId=[a-f0-9-]+)?$/);
       if (state.pending) return new Promise(resolve => { state.resolve = () => resolve(response(body)); });
       return response(body);
     }
@@ -171,6 +177,28 @@ function signalsPacket() {
         observedAt:new Date(now - 10000).toISOString(),
         provenance:{workspaceId:"11111111-1111-4111-8111-111111111111", table:"TargetEvidence_CL", recordId:"fixture-record"}}]}]};
 }
+
+test("same-portal synthetic deep link renders actual labelled records and run-filtered persisted Signals", async () => {
+  const runId = "11111111-2222-4333-8444-555555555555";
+  const record = {eventId: "22222222-2222-4333-8444-555555555555", kind: "process",
+    observedAt: new Date(now - 10000).toISOString(), delivery: "timely", freshness: "fresh",
+    payload: {TankLevelPct: 51, ClResidual: .1, SyntheticRunId: runId, SyntheticScenario: "concern"},
+    provenance: {table: "TargetEvidence_CL", recordId: "22222222-2222-4333-8444-555555555555"}};
+  const ui = await browser({sharedSession:true, callback:false, hash:"#process", runId, syntheticRecords:[record]});
+  assert.equal(ui.element("synthetic-filter").hidden, false);
+  assert.equal(ui.element("synthetic-filter-id").textContent, runId);
+  assert.ok(ui.state.calls.some(call => call.path.includes("/evidence?windowMinutes=15&runId=" + runId)));
+  assert.equal(ui.element("synthetic-evidence").hidden, false);
+  assert.equal(ui.element("synthetic-evidence-rows").children.length, 1);
+  assert.match(ui.element("synthetic-evidence-rows").children[0].children[1].textContent, /concern \/ process/);
+  await ui.element("signals-tab").events.click(); await settle(); await settle();
+  assert.ok(ui.state.calls.some(call => call.path.includes("/signals?windowMinutes=15&runId=" + runId)));
+  assert.match(ui.element("signals-cards").children[0].children[0].textContent, /SYNTHETIC RUN/);
+  assert.match(ui.element("signals-notice").textContent, /exact synthetic run EventIds/);
+  await ui.element("sign-out").events.click();
+  assert.equal(ui.element("synthetic-evidence-rows").children.length, 0);
+  assert.equal(ui.element("signals-cards").children.length, 0);
+});
 
 test("Security investigations is a first-class dashboard view and normal sign-in reuses separately checked access", async () => {
   const b = await browser({investigations:true});

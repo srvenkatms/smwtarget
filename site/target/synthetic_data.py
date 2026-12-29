@@ -22,7 +22,7 @@ MAX_RUNS = 64
 DAILY_LIMIT = 4
 
 
-def fixture(scenario, run_id, end, policy):
+def fixture(scenario, run_id, end, policy, *, labelled=False):
     """Canonical source shared by the external harness and the optional Azure UI."""
     outcomes = {"normal": "no-concern", "gap": "insufficient-evidence", "concern": "potential-concern"}
     if scenario not in outcomes:
@@ -56,6 +56,8 @@ def fixture(scenario, run_id, end, policy):
         for source, kind, body in (("plant", "process", payload), ("hmi", "hmi-health", {"auditCursor": 0})):
             if scenario == "gap" and source == "plant":
                 continue
+            if labelled:
+                body = {**body, "SyntheticRunId": run_id, "SyntheticScenario": scenario}
             records.append({
                 "TimeGenerated": observed, "ObservedAt": observed,
                 "EventId": str(uuid.uuid5(namespace, f"{source}:{index}")),
@@ -111,11 +113,13 @@ class PrivateSyntheticUploader:
 
 
 class SyntheticData:
-    def __init__(self, container, configurations, uploader, evidence, configuration_version, *, clock=None):
+    def __init__(self, container, configurations, uploader, evidence, configuration_version, *, clock=None,
+                 downstream=None):
         self.container, self.configurations = container, configurations
         self.uploader, self.evidence = uploader, evidence
         self.configuration_version = configuration_version
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.downstream = downstream
 
     def _read(self):
         try:
@@ -138,7 +142,8 @@ class SyntheticData:
             raise ValueError("Confirm that synthetic records enter the real lab evidence pipeline")
         now = self.clock()
         published = self.configurations.read_published(UTILITY, self.configuration_version)
-        plan = fixture(body["scenario"], body["runId"], now - timedelta(seconds=1), published["configuration"])
+        plan = fixture(body["scenario"], body["runId"], now - timedelta(seconds=1), published["configuration"],
+                       labelled=True)
         document = self._read()
         runs = document["runs"]
         if any(run["runId"] == body["runId"] for run in runs):
@@ -177,11 +182,18 @@ class SyntheticData:
     def _projection(entry):
         return {key: deepcopy(value) for key, value in entry.items() if key != "plan"}
 
-    def read(self):
+    def read(self, run_id=None):
+        if run_id is not None:
+            canonical_guid(run_id)
         document = self._read()
+        runs = [self._projection(entry) for entry in document["runs"]]
+        summary = {"utilityId": UTILITY, "runs": runs,
+                   "latestRunId": runs[-1]["runId"] if runs else None}
+        if run_id is not None and not any(entry["runId"] == run_id for entry in runs):
+            raise KeyError("Synthetic run not found")
         if not document["runs"]:
-            return {"utilityId": UTILITY, "run": None}
-        entry = document["runs"][-1]
+            return {**summary, "run": None}
+        entry = next(entry for entry in document["runs"] if entry["runId"] == run_id) if run_id else document["runs"][-1]
         identifiers = {row["EventId"]: row for row in entry["plan"]["records"]}
         for value in identifiers:
             canonical_guid(value)
@@ -204,7 +216,22 @@ TargetEvidence_CL
                     or json.loads(row[5]) != json.loads(original["Payload"])):
                 raise WorkflowUnavailable("Queryable synthetic evidence differs from the admitted run")
             seen.add(row[0])
-        return {"utilityId": UTILITY, "run": self._projection(entry),
+        gates = self.downstream() if self.downstream else {}
+        return {**summary, "run": self._projection(entry),
                 "ingestion": {"expected": len(identifiers), "queryable": len(seen),
                               "complete": seen == set(identifiers)},
-                "assessmentInvokedByGenerator": False}
+                "assessmentInvokedByGenerator": False,
+                "assessment": {
+                    "scope": "current-monitoring-scheduling-gate",
+                    "status": "blocked" if gates.get("monitoringEnabled") is False else "not-evaluated",
+                    "reason": ("Monitoring scheduling is disabled; saved concerns, if any, are read separately in Signals."
+                               if gates.get("monitoringEnabled") is False else
+                               "No assessment receipt has been correlated to this exact synthetic run.")},
+                "notifications": {
+                    "scope": "current-monitoring-notification-gate",
+                    "status": "blocked" if gates.get("notificationsEnabled") is False else "not-evaluated",
+                    "reason": ("Monitoring notifications are disabled."
+                               if gates.get("notificationsEnabled") is False else
+                               "No delivery receipt has been correlated to this exact synthetic run.")},
+                "dashboard": {"status": "not-evaluated", "scope": "generator-receipt-only",
+                              "reason": "Ingestion is not proof of assessment or dashboard delivery."}}

@@ -309,9 +309,15 @@ def test_setup_links_to_self_contained_simulation_with_hash_limited_scripts(admi
     source = (Path(__file__).resolve().parents[1] / "docs" / "simulations"
               / "data-decision-simulation.html").read_text(encoding="utf-8")
     assert response.status_code == 200 and response.mimetype == "text/html"
-    assert response.data.decode("utf-8") == source
+    rendered = response.data.decode("utf-8")
+    assert "Generate utility test data" in rendered and "Show test result" in rendered
+    assert rendered.index('id="play"') < rendered.index('id="utility-generate"') < rendered.index('id="step"')
+    assert "Actual Azure utility test - separate from animation" in rendered
+    assert "http-equiv=\"Content-Security-Policy\"" not in rendered
+    assert "/static/workspace_session.js" in rendered and "/static/simulation_data.js" in rendered
+    assert "Generate utility test data" not in source  # Standalone artifact remains offline.
     policy = response.headers["Content-Security-Policy"]
-    assert "connect-src 'none'" in policy and "'unsafe-inline'" not in policy
+    assert "connect-src 'self'" in policy and "'unsafe-inline'" not in policy
     assert "frame-ancestors 'none'" in policy
     for tag in ("script", "style"):
         blocks = re.findall(fr"<{tag}>(.*?)</{tag}>", source, re.DOTALL)

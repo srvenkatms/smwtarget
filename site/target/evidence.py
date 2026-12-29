@@ -38,6 +38,17 @@ METRICS = {
     "DoseRate": ("mg/L", 0, 5),
 }
 COLUMNS = ("EventId", "ObservedAt", "IngestedAt", "Source", "Kind", "Payload", "ResourceId")
+SYNTHETIC_FIELDS = {"SyntheticRunId", "SyntheticScenario"}
+
+
+def synthetic_labels(payload):
+    present = SYNTHETIC_FIELDS & payload.keys()
+    if present:
+        run = payload.get("SyntheticRunId")
+        if (present != SYNTHETIC_FIELDS or not isinstance(run, str) or str(uuid.UUID(run)) != run
+                or payload["SyntheticScenario"] not in ("normal", "gap", "concern")):
+            raise ValueError("Invalid synthetic run labels")
+    return present
 
 
 def utc(value):
@@ -107,10 +118,12 @@ def normalize(row, workspace, now):
             raise ValueError("Unexpected custom evidence source")
         source_asset = {"plant": "plc-01", "hmi": "hmi-01", "edge": "edge-01"}[source]
         source_kind = "SimulatedProcess" if kind == "process" else "HmiAudit" if kind == "hmi-audit" else "CollectionHealth"
+        labels = synthetic_labels(payload) if kind in ("process", "hmi-health") else set()
         if kind == "process":
-            if set(payload) != set(METRICS):
+            if set(payload) - labels != set(METRICS):
                 raise ValueError("Incomplete process register snapshot")
-            for tag, value in payload.items():
+            for tag in METRICS:
+                value = payload[tag]
                 _, low, high = METRICS[tag]
                 if (type(value) not in (int, float) or not math.isfinite(value)
                         or not low <= value <= high
@@ -125,7 +138,7 @@ def normalize(row, workspace, now):
                     and (type(payload["result"]) is not int or not 100 <= payload["result"] <= 599)):
                 raise ValueError("Invalid HMI audit result")
         elif kind == "hmi-health":
-            if set(payload) != {"auditCursor"} or type(payload["auditCursor"]) is not int or payload["auditCursor"] < 0:
+            if set(payload) - labels != {"auditCursor"} or type(payload["auditCursor"]) is not int or payload["auditCursor"] < 0:
                 raise ValueError("Invalid HMI collection health")
         elif payload not in ({"source": "plant"}, {"source": "hmi"}):
             raise ValueError("Invalid collection failure source")

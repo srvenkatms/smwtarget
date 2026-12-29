@@ -18,12 +18,13 @@ function ui(responses) {
   return {panel, node: name => node("synthetic-" + name), calls};
 }
 test("page/connect/refresh never generate; explicit authority and confirmation required", async () => {
-  const value = ui([{utilityId: utility, run: null}]);
+  const value = ui([{utilityId: utility, run: null}, {utilityId: utility, run: null}]);
   assert.equal(value.calls.length, 0);
+  assert.equal(value.node("generate").disabled, true);
   await value.panel.connect(utility, ["view", "edit"]);
-  assert.equal(value.calls.length, 0);
-  await value.panel.connect(utility, ["view", "test-generate"]);
   assert.equal(value.calls.length, 1);
+  await value.panel.connect(utility, ["view", "test-generate"]);
+  assert.equal(value.calls.length, 2);
   assert.equal(value.calls[0].body, undefined);
   assert.equal(value.node("generate").disabled, true);
   value.node("confirm").checked = true; value.node("confirm").events.change();

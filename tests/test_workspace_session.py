@@ -256,12 +256,21 @@ def test_expiry_storage_outage_and_wrong_callback_never_restore_access(shared):
 
 
 @pytest.mark.parametrize("target", ["https://foreign.example/", "//foreign.example/", "/administration/evil",
-    "/?return=https://foreign.example", "/#arbitrary", "/administration/#../../elsewhere"])
+    "/?return=https://foreign.example", "/#arbitrary", "/administration/#../../elsewhere",
+    "/?runId=bad", "/?runId=11111111-2222-4333-8444-555555555555&runId=11111111-2222-4333-8444-555555555555",
+    "/administration/simulation#untrusted", "/administration/simulation?runId=11111111-2222-4333-8444-555555555555"])
 def test_open_redirects_and_unsupported_returns_are_rejected(shared, target):
     with pytest.raises(ValueError):
         return_path(target)
     assert shared.client.get("/auth/login", base_url=settings().origin, query_string={"returnTo": target}).status_code == 400
     assert not shared.store.records
+
+
+@pytest.mark.parametrize("target", ["/administration/simulation",
+    "/?runId=11111111-2222-4333-8444-555555555555#process",
+    "/?runId=11111111-2222-4333-8444-555555555555#signals"])
+def test_shared_login_preserves_exact_simulation_and_selected_portal_run(shared, target):
+    sign_in(shared, target)
 
 
 def test_real_reader_role_validation_is_not_bypassed_by_shared_authentication(portal):

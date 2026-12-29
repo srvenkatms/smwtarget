@@ -56,10 +56,76 @@ Microsoft Foundry IQ**.
 | Human-centered investigations | Review a case timeline, citations, complete approved procedure text, and explicit processing gaps |
 | Reproducible operation | Bicep/Python lifecycle, pinned software, scoped identities, guarded startup/parking, and explicit destruction/data-loss boundaries |
 
-An optional Azure test-data section
-adds authenticated, bounded synthetic ingestion to Setup after a separate
-IaC activation. It is not the browser-only simulation or the local harness's
-agent/email runner; source availability does not establish live deployment.
+Optional Azure test-data controls reuse authenticated, bounded synthetic ingestion
+in Setup and **on the same `/administration/simulation` page**, beside Play.
+They require separate activation; source availability does not establish live deployment.
+Play/Next/Reset remain browser-only and independent of real ingestion.
+
+### Same-page utility test data (separate rollout required)
+
+**Generate utility test data** admits only the selected normal, missing-plant-reading,
+or utility-low-chlorine scenario for `utility-demo-001`. Security, explained-history,
+reader-fault and Sentinel design scenarios remain demonstration-only; this generator
+does not manufacture native findings or start a second assessor. The low-chlorine
+fixture uses half the selected published chlorine minimum, not a browser limit.
+Each batch has 3 health-only or 6 plant/health records over 20 seconds. Existing
+limits remain four admissions per UTC day, at least 60 seconds apart, and 64
+retained journal entries; nothing is silently evicted.
+
+**Show test result** reads the selected durable run and its exact EventIds (one-day
+ingestion scan), not simply the latest run or the animation's progress. New
+Azure-generated payloads carry validated `SyntheticRunId` and `SyntheticScenario`
+labels in addition to `Simulation=true`. The existing WaterGuard **Process**
+view displays the actual normalized records and labels. Same-portal links retain
+the selected run through shared sign-in. Process and Signals accept an optional
+canonical `runId` filter within their existing 15/30/60-minute view windows.
+Older, unlabelled runs are not retroactively relabelled; a run outside a view's
+window can have no visible records without implying failed ingestion.
+
+**Signals** continues to read the real persisted Monitoring concern model. Its
+run filter joins saved citation references to the run's exact process EventIds,
+workspace and table; it never injects a signal from a generator receipt. A saved
+concern can include other inputs and is not proof of cyber causation. Normal
+or gap runs do not promise a concern row. Disabled scheduling is reported as
+blocked/not evaluated, not successful dashboard delivery. The generator never
+invokes an agent, advances a worker, enables a gate or sends email. Already-enabled
+downstream policies may nevertheless consume its real records; the confirmation
+explicitly acknowledges this. Actual receipt, assessment, and notification state
+remain distinct from deterministic animation.
+
+Activation prerequisites and approvals (none are applied merely by these changes):
+
+- Existing private portal shared-session foundation, confidential-client credential
+  reference and `EVIDENCE_WORKSPACE_SESSION=true`; no browser token or CLI credential
+  is embedded. Cookie-backed POSTs require the existing same-origin CSRF token.
+- `EVIDENCE_CONFIGURATION_PUBLISHING=true`, a published utility configuration/version,
+  explicit `Configuration.Manage` and accepted administrator/app-role authority plus
+  server-side `view` / `test-generate` grants for the lab utility. `view` can read saved
+  runs but cannot generate. Evidence/Signals additionally require independent
+  `Evidence.Read`, `Evidence.Reader` and server-side evidence utility access;
+  configuration authority or sign-in alone never grants those rights.
+- Existing private DCE `dce-target`, DCR `dcr-target-evidence`, stream
+  `Custom-TargetEvidence`, Log Analytics `TargetEvidence_CL`, private DNS/connectivity,
+  and existing identity's scoped query and Cosmos `target/monitoring-workflow`
+  point read/write access. `EVIDENCE_SYNTHETIC_DATA` must explicitly bind the owned
+  ingestion endpoint, immutable DCR ID and published configuration version.
+  `infra/evidence-synthetic-access.bicep` describes the separately approved
+  **DCR-scoped** Monitoring Metrics Publisher grant for the existing portal identity.
+  No new service, job, broad write grant or scale increase is needed.
+- Build/publish/deploy the pinned portal image only with separate rollout approval.
+  Existing `scripts/synthetic_activation.py` is an explicit opt-in rollout, not a
+  request to run it here. Any human utility grant still needs separate approval.
+  A live ingestion acceptance run needs its own approval. Scheduling, reviewed
+  context/policy/agent bindings and notifications must be approved independently
+  before expecting real assessments or email; keep current disabled gates unchanged.
+
+One irreversible upload follows durable compare-and-swap admission. Duplicate,
+stale, concurrent and uncertain submissions are held; POSTs are never automatically
+retried. Closing the page, Reset or sign-out cannot cancel or recall admitted
+ingestion. Inspect an unknown outcome before further generation. Result/portal reads
+are read-only and report denied or unavailable sources rather than sample data.
+The standalone HTML file and existing local harness remain separate offline/lab
+tools; neither is exposed as the Azure backend.
 
 These are scoped implementation capabilities, not a claim that every connector,
 agent path, or production operating condition has passed live acceptance.
@@ -288,7 +354,9 @@ model-call counts are not inferred. Security concern and current plant outcome
 stay separate. Refresh and **Show test result** only read saved progress.
 No automatic replay, Perception invocation, later advisory stages, final
 impact email, human approval, VM startup or equipment control occurs.
-The canonical deployed simulation remains browser-only.
+The simulation animation remains browser-only. Optional same-page real utility
+generation controls require the separate activation described above; this source
+change alone does not establish live deployment.
 
 The full-context HMI fixture additionally generates 31 complete plant register
 snapshots and 31 HMI collection-health records at 30-second sampling intervals.

@@ -274,11 +274,12 @@ class MonitoringContext:
         return result
 
     def _records(self, records, start, now):
+        from .evidence import synthetic_labels
         checked, seen = [], set()
         for record in records:
             if (record["schemaVersion"] != "1" or record["utilityId"] != self.utility or record["kind"] != "process"
                     or record["sourceKind"] != "SimulatedProcess" or record["sourceAssetId"] != "plc-01"
-                    or set(record["payload"]) != set(METRICS)):
+                    or set(record["payload"]) - synthetic_labels(record["payload"]) != set(METRICS)):
                 raise SourceUnavailable("Unexpected process evidence family or utility")
             reference = {key: record["provenance"][key] for key in ("workspaceId", "table", "recordId")}
             selected = selection_key(reference, self.workspace)

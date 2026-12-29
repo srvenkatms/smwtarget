@@ -31,7 +31,8 @@ const WaterGuardSession = (() => {
     return {...value, credentials: "same-origin", headers};
   }
   function signIn() {
-    const target = window.location.pathname + window.location.hash;
+    const run = new URLSearchParams(window.location.search).get("runId");
+    const target = window.location.pathname + (run ? "?" + new URLSearchParams({runId: run}) : "") + window.location.hash;
     window.location.assign("/auth/login?" + new URLSearchParams({returnTo: target}));
   }
   async function signOut() {

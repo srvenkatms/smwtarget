@@ -176,6 +176,22 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     def simulation():
         path = Path(__file__).resolve().parents[2] / "docs" / "simulations" / "data-decision-simulation.html"
         content = path.read_text(encoding="utf-8")
+        # The standalone artifact stays offline; only this private portal response can use the API.
+        content = re.sub(r'\s*<meta http-equiv="Content-Security-Policy"[^>]+>', "", content)
+        content = content.replace('<button id="step">', render_template(
+            "simulation_data.html", part="controls") + '\n      <button id="step">', 1)
+        content = content.replace('<p class="hint">', render_template(
+            "simulation_data.html", part="panel") + '\n    <p class="hint">', 1)
+        content = content.replace(
+            "This self-contained page makes no network requests, invokes no agents, writes nothing to Azure, sends no email and controls no equipment.",
+            "Play, Next and Reset are browser-only. The separate real-data controls use the private Azure API only after sign-in and explicit confirmation.")
+        content = content.replace(
+            "The future Log Analytics synthetic-data generator and end-to-end testing are separate.",
+            "Real ingestion results appear separately above; animation is never evidence of Azure processing.")
+        content = content.replace("</body>", render_template(
+            "simulation_data.html", part="scripts", admin_base=base_path) + "\n</body>")
+        content = content.replace("WATERGUARD / DESIGN SIMULATION / NO LIVE DATA OR CONTROL",
+                                  "WATERGUARD / DEMO ANIMATION + SEPARATE REAL UTILITY TEST")
         sources = {
             tag: " ".join(
                 "'sha256-" + base64.b64encode(hashlib.sha256(block.encode("utf-8")).digest()).decode() + "'"
@@ -184,8 +200,8 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         }
         response = make_response(content)
         response.headers["Content-Security-Policy"] = (
-            f"default-src 'none'; script-src {sources['script']}; style-src {sources['style']}; "
-            "connect-src 'none'; img-src data:; frame-ancestors 'none'; base-uri 'none'; "
+            f"default-src 'none'; script-src 'self' {sources['script']}; style-src {sources['style']}; "
+            "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; "
             "form-action 'none'; object-src 'none'")
         return response
 
@@ -214,17 +230,21 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     def synthetic_tests(utility):
         from .evidence import UTILITY
         from .evidence_query import SourceUnavailable
-        assigned(utility, "test-generate")
+        assigned(utility, "test-generate" if request.method == "POST" else "view")
         source = app.config["SYNTHETIC_DATA"]
         if source is None or utility != UTILITY:
             abort(403, "Synthetic generation is not enabled for this utility")
-        if request.args:
-            abort(400, "Synthetic tests do not accept query parameters")
+        if request.method == "POST" and request.args or (
+                request.method == "GET" and (set(request.args) - {"runId"}
+                                            or len(request.args.getlist("runId")) > 1)):
+            abort(400, "Only one selected runId is accepted for read-only results")
         try:
             if request.method == "POST":
                 value = procedure_body("runId previousRunId scenario confirmed")
                 return jsonify(utilityId=utility, run=source.start(g.actor, value)), 202
-            return jsonify(source.read())
+            return jsonify(source.read(request.args.get("runId")))
+        except KeyError:
+            abort(404, "Synthetic run not found in this utility")
         except (WorkflowConflict, WorkflowCapacity) as error:
             LOG.warning("Synthetic submission held: %s", error)
             abort(409, str(error))

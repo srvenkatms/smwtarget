@@ -259,6 +259,43 @@ TargetEvidence_CL
                 failures.add(family)
         return response(records, self.workspace, minutes, now, failures)
 
+    def synthetic_snapshot(self, run_id, minutes):
+        """A labelled utility batch in the existing evidence contract; no receipt or model substitution."""
+        if (not isinstance(run_id, str) or str(uuid.UUID(run_id)) != run_id
+                or type(minutes) is not int or not 1 <= minutes <= 60):
+            raise ValueError("One canonical synthetic run and bounded evidence window required")
+        identifiers = {str(uuid.uuid5(uuid.UUID(run_id), f"{source}:{index}"))
+                       for source in ("plant", "hmi") for index in range(3)}
+        selected_ids = ",".join(json.dumps(value) for value in sorted(identifiers))
+        rows = self._query(f"""
+TargetEvidence_CL
+| where TimeGenerated > ago(1d) and ObservedAt between (ago({minutes}m) .. now())
+| where UtilityId == "{UTILITY}" and SchemaVersion == "1" and Simulation == true
+| where (Source == "plant" and Kind == "process") or (Source == "hmi" and Kind == "hmi-health")
+| where tostring(todynamic(Payload).SyntheticRunId) == "{run_id}"
+| where EventId in ({selected_ids})
+| extend IngestedAt=ingestion_time()
+| summarize arg_max(IngestedAt, *) by EventId
+| top 250 by ObservedAt desc
+| project EventId, ObservedAt, IngestedAt, Source, Kind, Payload, ResourceId=""
+""")
+        now = datetime.now(timezone.utc)
+        records = [normalize(row, self.workspace, now) for row in rows]
+        if any(record["payload"].get("SyntheticRunId") != run_id
+               or record["eventId"] not in identifiers
+               or record["kind"] not in ("process", "hmi-health")
+               or not now - timedelta(minutes=minutes) <= utc(record["observedAt"]) <= now
+               for record in records):
+            raise SourceUnavailable("Evidence differs from the selected synthetic utility run")
+        body = response(records, self.workspace, minutes, now, set())
+        body.update(syntheticRunId=run_id, synthetic=True, limitReached=len(rows) == 250)
+        body["health"] = [item for item in body["health"] if item["kind"] != "heartbeat"]
+        body["coverage"] = [{
+            "source": "Selected synthetic utility run",
+            "status": "records-returned" if records else "no-records-in-window",
+            "note": "Only labelled process/health records for this run; not complete plant or security coverage."}]
+        return body
+
     def security_snapshot(self, minutes):
         records, failures = [], set()
         for family in security_evidence.FAMILIES:

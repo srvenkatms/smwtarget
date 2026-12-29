@@ -7,7 +7,8 @@ import math
 import re
 import secrets
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
+import uuid
 
 from flask import abort, jsonify, redirect, request
 import msal
@@ -33,17 +34,25 @@ class SessionConflict(SessionUnavailable):
 
 def return_path(value):
     parsed = urlsplit(value)
-    if parsed.scheme or parsed.netloc or parsed.query or parsed.path not in ("/", "/administration/"):
+    if parsed.scheme or parsed.netloc or parsed.path not in ("/", "/administration/", "/administration/simulation"):
         raise ValueError("Only a WaterGuard workspace return path is permitted")
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    if parsed.query:
+        run = query.get("runId", [])
+        if (parsed.path != "/" or set(query) != {"runId"} or len(run) != 1
+                or str(uuid.UUID(run[0])) != run[0]):
+            raise ValueError("Only a canonical synthetic run filter is permitted")
     fragment = parsed.fragment
     if parsed.path == "/":
         if fragment and fragment not in VIEWS:
             raise ValueError("Unsupported dashboard view")
+    elif parsed.path == "/administration/simulation" and fragment:
+        raise ValueError("Simulation return does not accept a fragment")
     elif fragment and not (
             re.fullmatch(r"[a-z][a-z-]{0,40}", fragment)
             or re.fullmatch(r"monitoring-followup/utility-demo-001/[a-f0-9-]{36}", fragment)):
         raise ValueError("Unsupported administration view")
-    return parsed.path + ("#" + fragment if fragment else "")
+    return parsed.path + ("?" + urlencode(query, doseq=True) if query else "") + ("#" + fragment if fragment else "")
 
 
 class WorkspaceSession:

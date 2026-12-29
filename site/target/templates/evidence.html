@@ -68,6 +68,9 @@
     <div id="evidence-toolbar" class="toolbar evidence-toolbar"><span class="toolbar-label">Evidence window</span>
       <label class="window-filter">Look back <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="refresh" disabled>Refresh evidence</button></div>
+    <p id="synthetic-filter" hidden>Showing labelled synthetic run <strong id="synthetic-filter-id"></strong>.
+      This filter applies to the evidence snapshot and persisted Signals citations only, not IQ or the independent security feeds.
+      <button id="synthetic-filter-clear">Clear synthetic run filter</button></p>
     <section id="signals-panel" aria-label="Monitoring concerns">
       <article class="card">
         <span class="card-eyebrow">MONITORING / HUMAN REVIEW REQUIRED</span>
@@ -82,6 +85,13 @@
       <div id="signals-cards"></div>
     </section>
     <section id="process-panel" class="process-layout" aria-label="Process overview" hidden>
+      <article id="synthetic-evidence" class="card" hidden>
+        <h2>Generated utility test records - SYNTHETIC</h2>
+        <p>Actual ingested utility-format observations, not animation output. Missing plant rows are a coverage gap,
+          not a healthy result. Run-labelled records may be mixed with other inputs in an assessment.</p>
+        <div class="table-scroll"><table><thead><tr><th>Observed (UTC)</th><th>Run / scenario / kind</th><th>Payload / EventId</th><th>Delivery / freshness</th></tr></thead>
+          <tbody id="synthetic-evidence-rows"></tbody></table></div>
+      </article>
       <div class="metrics">
         <article><span>TANK LEVEL</span><strong id="tank-value">--</strong></article>
         <article><span>CHLORINE RESIDUAL</span><strong id="chlorine-value">--</strong></article>

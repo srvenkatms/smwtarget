@@ -1,0 +1,34 @@
+{% if part == "controls" %}
+<button id="utility-generate" disabled>Generate utility test data</button>
+<button id="utility-read" disabled>Show test result</button>
+<button id="utility-signin" disabled>Sign in for real utility data</button>
+{% elif part == "panel" %}
+<section class="panel" aria-labelledby="utility-test-heading">
+  <h2 id="utility-test-heading">Actual Azure utility test - separate from animation</h2>
+  <div class="inset">
+    <p>Only utility-demo-001 is admitted. Uses the selected scenario: normal operation, missing
+      plant readings (health only), or utility low chlorine. Other scenarios are demonstration-only;
+      no security records, native incident, agent call or equipment action is generated here.</p>
+    <p>One batch is 3 or 6 utility-format records over 20 seconds, marked Simulation=true and
+      labelled with its run ID. At most 4 runs/day, 60 seconds apart; 64 retained runs.
+      Existing downstream policies may consume these records and cause assessment, cases or email
+      if separately enabled. This button never enables those policies.</p>
+    <label><input id="utility-confirm" type="checkbox" disabled> I authorize one real synthetic
+      batch into the lab ingestion pipeline, including consumption by already-enabled downstream policies.</label>
+    <p id="utility-scenario"></p>
+    <label>Actual run <select id="utility-run" disabled><option value="">No saved run selected</option></select></label>
+    <p id="utility-status" role="status" aria-live="polite">Checking the private Azure feature configuration. No upload started.</p>
+    <pre id="utility-result"></pre>
+    <p><a id="utility-evidence" hidden>View this run in WaterGuard process evidence</a>
+      <a id="utility-signals" hidden>View persisted concerns citing this run in Signals</a></p>
+    <p>Show test result only reads the selected saved run and checks its exact EventIds.
+      Ingestion is not an assessment or verified dashboard/email delivery. No automatic polling or POST retry.
+      Once submitted, ingestion cannot be cancelled or recalled; closing this page or Reset does not cancel it.
+      An uncertain submission is held for operator inspection.</p>
+  </div>
+</section>
+{% elif part == "scripts" %}
+<script src="{{ admin_base }}/static/workspace_session.js" defer></script>
+<script src="{{ admin_base }}/static/synthetic_data.js" defer></script>
+<script src="{{ admin_base }}/static/simulation_data.js" defer></script>
+{% endif %}

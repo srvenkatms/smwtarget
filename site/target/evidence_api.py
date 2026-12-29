@@ -18,7 +18,7 @@ from defusedxml.common import DefusedXmlException
 
 from .case_handoff import SelectionUnavailable, prepare_selection, selected_case_input, unique_fields, validate_selection
 from .evidence import PortalSettings, TENANT, UTILITY, bounded_minutes, invalid_constant
-from .evidence_query import MonitorEvidence
+from .evidence_query import MonitorEvidence, SourceUnavailable
 from .iq import AssetNotFound, ContextUnavailable, CosmosContext, UtilityIQ, asset_identifier, context_version
 from .iq_transport import PrivateContextContainer
 from .utility_impact import build_impact_draft, checked_context, read_input
@@ -141,39 +141,52 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             value["investigations"] = {"scope": f"api://{settings.audience}/Configuration.Manage"}
         return jsonify(value)
 
-    def query_snapshot(minutes):
+    def query_snapshot(minutes, run_id=None):
         try:
+            if run_id is not None:
+                return provider.synthetic_snapshot(run_id, minutes)
             return provider.snapshot(minutes)
-        except AzureError:
+        except (AzureError, SourceUnavailable, ValueError, TypeError, KeyError):
             LOG.exception("Managed identity/cloud evidence unavailable")
             abort(503, "Cloud evidence authorization unavailable; no credential fallback")
+
+    def selected_run():
+        from .case_handoff import canonical_guid
+        value = request.args.get("runId")
+        if value is not None:
+            try:
+                canonical_guid(value)
+            except (ValueError, TypeError):
+                abort(400, "One canonical synthetic runId is required")
+        return value
 
     @app.get("/api/utilities/<utility>/evidence")
     def evidence(utility):
         if utility != UTILITY:
             abort(403, "Utility is outside assigned scope")
-        if set(request.args) - {"windowMinutes"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
-            abort(400, "Only one bounded windowMinutes parameter is accepted")
+        if set(request.args) - {"windowMinutes", "runId"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
+            abort(400, "Only one bounded windowMinutes and optional synthetic runId are accepted")
         try:
             minutes = bounded_minutes(request.args.get("windowMinutes", "15"))
         except ValueError as error:
             LOG.warning("Rejected out-of-contract evidence query")
             abort(400, str(error))
-        body = query_snapshot(minutes)
+        body = query_snapshot(minutes, selected_run())
         return jsonify(body), 503 if body["sourceErrors"] else 200
 
     @app.get("/api/utilities/<utility>/signals")
     def signals(utility):
         if utility != UTILITY:
             abort(403, "Utility is outside assigned evidence scope")
-        if set(request.args) - {"windowMinutes"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
-            abort(400, "Only one bounded windowMinutes parameter is accepted")
+        if set(request.args) - {"windowMinutes", "runId"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
+            abort(400, "Only one bounded windowMinutes and optional synthetic runId are accepted")
         try:
             minutes = bounded_minutes(request.args.get("windowMinutes", "15"))
             if minutes not in (15, 30, 60):
                 raise ValueError("Signals supports only the last 15, 30 or 60 minutes")
         except ValueError as error:
             abort(400, str(error))
+        run_id = selected_run()
         source = app.config["MONITORING_RUNTIME"]
         if source is None:
             abort(503, "Monitoring is not configured. No automated assessment or notification is running.")
@@ -181,6 +194,23 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             body = source.signals(utility, minutes)
             if body["utilityId"] != utility or body["windowMinutes"] != minutes:
                 raise ValueError("Signals differ from the authorized request")
+            if run_id is not None:
+                snapshot = query_snapshot(minutes, run_id)
+                identifiers = {record["eventId"] for record in snapshot["records"] if record["kind"] == "process"}
+                body["concerns"] = [concern for concern in body["concerns"] if any(
+                    reference["provenance"]["workspaceId"] == settings.workspace
+                    and reference["provenance"]["table"] == "TargetEvidence_CL"
+                    and reference["provenance"]["recordId"] in identifiers
+                    for reference in concern["evidence"])]
+                body.update(syntheticRunId=run_id, synthetic=True, securityFindings=[])
+                body["runAssessment"] = {
+                    "status": "persisted-concern" if body["concerns"] else "not-evaluated",
+                    "reason": ("Saved preliminary concerns cite this run; not proof of cyber causation."
+                               if body["concerns"] else
+                               "No persisted concern cites this run in the selected window; this is not a no-concern verdict.")}
+                body["correlation"] = ("Persisted concerns citing exact process EventIds of this synthetic run. "
+                                       "A concern can include other inputs. No match is not a no-concern evaluation; "
+                                       "only the selected time window is searched.")
         except (RuntimeError, AzureError, ValueError, KeyError, TypeError):
             LOG.exception("Persisted monitoring signals are unavailable; no healthy empty-state fallback")
             abort(503, "Signals unavailable. No claim about utility health or complete monitoring coverage.")
@@ -499,7 +529,13 @@ def from_environment():
                 raise ValueError("Synthetic generation requires an explicit initial-utility test-generate assignment")
             admin.config["SYNTHETIC_DATA"] = SyntheticData(
                 PrivateWorkflowContainer(endpoint, credential, document_id="synthetic-tests"),
-                store, uploader, provider, configured["configurationVersion"])
+                store, uploader, provider, configured["configurationVersion"],
+                downstream=lambda: {
+                    "monitoringEnabled": bool(app.config.get("MONITORING_RUNTIME")
+                                              and app.config["MONITORING_RUNTIME"].enabled
+                                              and app.config["MONITORING_RUNTIME"].scheduled_enabled),
+                    "notificationsEnabled": bool(app.config.get("MONITORING_RUNTIME")
+                                                  and app.config["MONITORING_RUNTIME"].notifications_enabled)})
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/administration": admin.wsgi_app})
         app.config["UTILITY_ADMIN_ENABLED"] = True
     if runtime_settings is not None:

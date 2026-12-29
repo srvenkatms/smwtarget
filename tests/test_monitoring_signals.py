@@ -40,3 +40,27 @@ def test_unconfigured_failed_or_foreign_signals_do_not_become_a_healthy_empty_li
         client.application.config["MONITORING_RUNTIME"] = SimpleNamespace(signals=method)
         result = get(client, token(), path)
         assert result.status_code == 503 and "signals" not in result.json
+
+
+def test_synthetic_run_signals_require_exact_persisted_evidence_workspace_and_table(portal):
+    from copy import deepcopy
+    from test_evidence import WORKSPACE
+    client, token, provider = portal
+    run = "11111111-2222-4333-8444-555555555555"
+    event = "22222222-2222-4333-8444-555555555555"
+    provider.synthetic_snapshot = lambda selected, minutes: {
+        "records": [{"eventId": event, "kind": "process"}], "sourceErrors": []}
+    reference = {"provenance": {"workspaceId": WORKSPACE, "table": "TargetEvidence_CL", "recordId": event}}
+    concerns = [{"id": "actual-persisted-concern", "evidence": [reference]}]
+    for field, foreign in (("workspaceId", run), ("table", "Event"), ("recordId", run)):
+        altered = deepcopy(reference)
+        altered["provenance"][field] = foreign
+        concerns.append({"id": "foreign-" + field, "evidence": [altered]})
+    client.application.config["MONITORING_RUNTIME"] = SimpleNamespace(signals=lambda utility, minutes: {
+        "utilityId": utility, "windowMinutes": minutes, "concerns": deepcopy(concerns),
+        "securityFindings": [{"unrelated": "not a run-specific finding"}]})
+    response = get(client, token(), f"/api/utilities/{UTILITY}/signals?runId={run}")
+    assert response.status_code == 200 and response.json["syntheticRunId"] == run
+    assert [concern["id"] for concern in response.json["concerns"]] == ["actual-persisted-concern"]
+    assert response.json["securityFindings"] == []
+    assert response.json["runAssessment"]["status"] == "persisted-concern"
