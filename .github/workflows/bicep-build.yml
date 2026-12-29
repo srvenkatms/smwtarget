@@ -73,6 +73,7 @@ jobs:
           bicep build infra/evidence-rollout.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-rollout.json"
           bicep build infra/workspace-session-foundation.bicep --outfile "$RUNNER_TEMP/target-bicep-build/workspace-session-foundation.json"
           bicep build infra/workspace-session-registration.bicep --outfile "$RUNNER_TEMP/target-bicep-build/workspace-session-registration.json"
+          bicep build infra/workspace-session-credential.bicep --outfile "$RUNNER_TEMP/target-bicep-build/workspace-session-credential.json"
           bicep build infra/evidence-email-egress.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-email-egress.json"
           bicep build infra/evidence-foundry-egress.bicep --outfile "$RUNNER_TEMP/target-bicep-build/evidence-foundry-egress.json"
           bicep build infra/replacement-pair.bicep --outfile "$RUNNER_TEMP/target-bicep-build/replacement-pair.json"

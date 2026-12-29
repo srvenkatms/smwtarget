@@ -104,8 +104,15 @@ No new role, consent, credential or deployment is authorized by this document.
 2. Separately approve creation/rotation of a confidential-client credential.
    Deliver it through the protected secret-provisioning process into
    `waterguard-workspace-client` in an owned private RBAC-enabled Key Vault in
-   the managed data or retained-Target-secrets resource group. This credential issuance and secret write
-   are external prerequisites, **not automated by the callback template**.
+   the managed data or retained-Target-secrets resource group. Credential issuance
+   remains an external prerequisite, **not automated by the callback template**.
+   `infra/workspace-session-credential.bicep` can store that credential in the
+   existing private retained Target vault using an ARM secure parameter, expiry
+   and credential-key metadata. Supply its secure parameter directly in memory
+   through the protected deployment process, never an argument or disk file.
+   This does not require adding a human data-plane role or changing the vault's
+   network/RBAC policy. If the deployment identity is denied, stop rather than
+   self-grant additional access.
    Do not put credential values in source, parameter files, shell arguments,
    browser storage or deployment receipts. Verify the app can reach that
    private vault and Entra token endpoints without broadening network access.

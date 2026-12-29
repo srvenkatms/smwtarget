@@ -78,7 +78,7 @@ def test_admitted_nested_evidence_row_condition_requires_dictionary_key_marker(b
 
 
 @pytest.mark.parametrize("entry", ["runner", "utility-configuration", "workspace-session-foundation",
-                                  "workspace-session-registration"])
+                                  "workspace-session-registration", "workspace-session-credential"])
 def test_actions_consumes_verified_compiled_template_without_local_compiler(build, monkeypatch, entry):
     directory, commit, digest = build
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
