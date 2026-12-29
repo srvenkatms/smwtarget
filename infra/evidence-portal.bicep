@@ -9,6 +9,8 @@ param deployPortal bool = false
 param apiAppId string
 param spaAppId string
 param readerObjectId string
+@description('Approved additional demo-utility evidence readers; preserved explicit-user grants and publisher-role binding only.')
+param evidenceReaders object = {}
 @minLength(71)
 @maxLength(71)
 param runtimeDigest string
@@ -85,6 +87,7 @@ module app 'evidence-app.bicep' = {
     apiAppId: apiAppId
     spaAppId: spaAppId
     readerObjectId: readerObjectId
+    evidenceReaders: evidenceReaders
     workspaceGuid: workspace.properties.customerId
     runtimeDigest: runtimeDigest
     registryName: registryName

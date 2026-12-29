@@ -16,8 +16,8 @@ from test_evidence import ACTOR, WORKSPACE, process_row, settings
 
 
 @pytest.fixture
-def portal():
-    config = settings()
+def portal(request):
+    config = replace(settings(), readers=getattr(request, "param", settings().readers))
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     reader = EntraReader(config)
     reader.keys = SimpleNamespace(get_signing_key_from_jwt=lambda token: SimpleNamespace(key=key.public_key()))
@@ -150,6 +150,37 @@ def test_valid_signed_scoped_reader_can_read_but_cannot_write_or_cross_scope(por
     assert client.get("/", base_url=settings().origin).status_code == 200
     assert client.get("/", base_url="http://portal.platform.swutgt.internal").status_code == 403
     assert client.get("/", base_url="https://other.swutgt.internal").status_code == 403
+
+
+@pytest.mark.parametrize("portal", [
+    {ACTOR: [UTILITY], "role:Target.ApproverPublisher": [UTILITY]},
+], indirect=True)
+@pytest.mark.parametrize("change,status", [
+    ({"roles": ["Evidence.Reader", "Target.ApproverPublisher"]}, 200),
+    ({"roles": ["Target.ApproverPublisher"]}, 401),
+    ({"roles": ["Evidence.Reader", "Target.Approver"]}, 401),
+    ({"roles": ["Evidence.Reader"]}, 401),
+    ({"roles": ["Evidence.Reader", "Target.ApproverPublisher"], "scp": "Configuration.Manage"}, 401),
+    ({"roles": ["Evidence.Reader", "Target.ApproverPublisher"], "idtyp": "app"}, 401),
+])
+def test_publisher_members_need_native_reader_and_scope_for_demo_evidence(portal, change, status):
+    client, token, provider = portal
+    calls = []
+    provider.snapshot = lambda minutes: calls.append(minutes) or response(
+        [], WORKSPACE, minutes, datetime.now(timezone.utc), set())
+    signed = token({"oid": "99999999-9999-4999-8999-999999999999", **change})
+    assert get(client, signed).status_code == status
+    assert bool(calls) is (status == 200)
+    if status == 200:
+        assert get(client, signed, "/api/utilities/other-utility/evidence").status_code == 403
+    assert get(client, token()).status_code == 200
+
+
+def test_publisher_role_without_server_side_evidence_policy_remains_denied(portal):
+    client, token, _ = portal
+    signed = token({"oid": "99999999-9999-4999-8999-999999999999",
+                    "roles": ["Evidence.Reader", "Target.ApproverPublisher"]})
+    assert get(client, signed).status_code == 401
 
 
 def test_draft_storage_is_not_admitted_through_the_stateless_reader_api(portal):

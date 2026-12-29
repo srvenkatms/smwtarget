@@ -97,6 +97,32 @@ def generation_rollout_features(variables):
     return result
 
 
+def checked_evidence_readers(readers):
+    if not isinstance(readers, dict) or not readers:
+        raise ValueError("Explicit initial-utility evidence readers required")
+    for principal, utilities in readers.items():
+        if principal != "role:Target.ApproverPublisher":
+            evidence_registration.identifier(principal)
+        if utilities != ["utility-demo-001"]:
+            raise ValueError("Evidence readers cannot expand beyond the initial utility")
+    if not any(not principal.startswith("role:") for principal in readers):
+        raise ValueError("Existing explicit-user evidence access must be retained")
+    return readers
+
+
+def publisher_evidence_properties(before):
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    portal_environment(entries)
+    for index, entry in enumerate(entries):
+        if entry["name"] == "EVIDENCE_READERS":
+            readers = checked_evidence_readers(json.loads(entry["value"]))
+            readers["role:Target.ApproverPublisher"] = ["utility-demo-001"]
+            entry["value"] = json.dumps(readers, separators=(",", ":"))
+            return snapshot, {f"properties.template.containers.0.env.{index}.value"}
+    raise ValueError("Existing explicit evidence reader binding required")
+
+
 def rollout_change_paths(change):
     def leaves(items, prefix=""):
         for item in items:
@@ -252,13 +278,15 @@ def synthetic_ingestion_change(change, principal):
 
 
 def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False,
-                               monitoring_agent=None, synthetic_settings=None, workspace_session_secret_uri=None):
+                               monitoring_agent=None, synthetic_settings=None, workspace_session_secret_uri=None,
+                               enable_publisher_evidence=False):
     """Preserve existing bindings; each activation requires its own independently approved rollout."""
     import replacement_lifecycle as recovery
     import replacement_pair as pair
     if sum(value is not None for value in (
-            sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri)) > 1:
-        raise ValueError("Agent protocol, Sentinel, synthetic and workspace activation require separate reviewed rollouts")
+            sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri,
+            True if enable_publisher_evidence else None)) > 1:
+        raise ValueError("Evidence access, agent protocol, Sentinel, synthetic and workspace activation require separate reviewed rollouts")
     active = session.read(lifecycle.replacement_binding_path())
     plan_path = session.safe_path(active["planPath"])
     if not plan_path.is_relative_to(lifecycle.ROOT / ".local"):
@@ -310,9 +338,7 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
     prefix = registry + "/target-runtime@"
     if not re.fullmatch(re.escape(prefix) + r"sha256:[a-f0-9]{64}", publication.get("image", "")):
         raise ValueError("Tested image must use the current registry and immutable digest")
-    readers = json.loads(variables["EVIDENCE_READERS"])
-    if len(readers) != 1 or next(iter(readers.values())) != ["utility-demo-001"]:
-        raise ValueError("The existing single-utility reader assignment must be retained")
+    readers = checked_evidence_readers(json.loads(variables["EVIDENCE_READERS"]))
     values = {
         "allowedTenantId": lifecycle.TENANT, "allowedSubscriptionId": lifecycle.SUBSCRIPTION,
         "rolloutApproved": True, "location": "westus3", "replacementGeneration": "r1",
@@ -322,7 +348,8 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
             "pullIdentityId": registries[0]["identity"], "registryName": registry.split(".")[0],
             "apiAppId": variables["EVIDENCE_API_AUDIENCE"],
             "spaAppId": variables["EVIDENCE_SPA_CLIENT_ID"],
-            "readerObjectId": next(iter(readers)), "workspaceGuid": variables["EVIDENCE_WORKSPACE_ID"],
+            "readerObjectId": next(principal for principal in readers if not principal.startswith("role:")),
+            "evidenceReaders": readers, "workspaceGuid": variables["EVIDENCE_WORKSPACE_ID"],
             "iqCosmosEndpoint": variables["EVIDENCE_IQ_COSMOS_ENDPOINT"],
             "iqContextVersion": variables["EVIDENCE_IQ_CONTEXT_VERSION"],
         },
@@ -332,6 +359,13 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
     allowed_paths = {"properties.template.containers.0.image"}
     if variables.get("EVIDENCE_WORKSPACE_SESSION") == "true":
         values["workspaceSessionClientSecretUri"] = props["configuration"]["secrets"][0]["keyVaultUrl"]
+    if enable_publisher_evidence:
+        snapshot, paths = publisher_evidence_properties(before)
+        values["retainedAppProperties"] = snapshot
+        values["settings"]["evidenceReaders"] = json.loads(next(
+            entry["value"] for entry in snapshot["template"]["containers"][0]["env"]
+            if entry["name"] == "EVIDENCE_READERS"))
+        allowed_paths.update(paths)
     if workspace_session_secret_uri is not None:
         snapshot, paths = workspace_session_properties(before, workspace_session_secret_uri)
         values.update(retainedAppProperties=snapshot, enableWorkspaceSession=True,
@@ -408,7 +442,8 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
         azure, directory, before, publication,
         expected_template=(values["retainedAppProperties"]["template"]
                            if any(value is not None for value in (
-                               sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri)) else None),
+                               sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri))
+                           or enable_publisher_evidence else None),
         expected_configuration=(values["retainedAppProperties"]["configuration"]
                                 if workspace_session_secret_uri is not None else None))
     if synthetic_enabled:
@@ -646,6 +681,8 @@ def deploy(manifest, *, access_only=False, reuse_existing_access=False):
         "location": manifest["location"], "approvalReference": portal["approvalReference"], "deployPortal": True,
         "apiAppId": ids["smwtarget-evidence-api"], "spaAppId": ids["smwtarget-evidence-portal"],
         "readerObjectId": portal["readerObjectId"], "runtimeDigest": receipt["image"][len(prefix):],
+        "evidenceReaders": checked_evidence_readers({
+            **portal.get("evidenceReaders", {}), portal["readerObjectId"]: ["utility-demo-001"]}),
         "workspaceName": report["foundations"]["workspace"]["name"], "registryName": registry,
     }
     iq = iq_read(portal)
@@ -831,8 +868,9 @@ def verify_hosting(manifest, portal, outputs, image, foundations):
         raise ValueError("Duplicate runtime environment bindings are not admitted")
     ids = application_ids()
     workspace = resource(foundations["workspace"]["id"], "2023-09-01")
-    if (variables.get("EVIDENCE_READERS") != json.dumps(
-            {portal["readerObjectId"]: ["utility-demo-001"]}, separators=(",", ":"))
+    expected_readers = checked_evidence_readers({
+        **portal.get("evidenceReaders", {}), portal["readerObjectId"]: ["utility-demo-001"]})
+    if (checked_evidence_readers(json.loads(variables.get("EVIDENCE_READERS", "{}"))) != expected_readers
             or variables.get("EVIDENCE_HOSTING_MODE") != "container-apps"
             or variables.get("EVIDENCE_API_AUDIENCE") != ids["smwtarget-evidence-api"]
             or variables.get("EVIDENCE_SPA_CLIENT_ID") != ids["smwtarget-evidence-portal"]

@@ -101,7 +101,21 @@ def test_readback_requires_exact_members_roles_and_unchanged_application_propert
             {"resourceId": plan["principals"]["app-0"]["id"], "appRoleId": role_id},
             {"resourceId": plan["principals"]["app-1"]["id"],
              "appRoleId": "00000000-0000-0000-0000-000000000000"}]}
+        if index == 0:
+            directory.pages[f"/groups/{group_id}/appRoleAssignments"]["value"].append({
+                "resourceId": plan["principals"]["app-0"]["id"],
+                "appRoleId": str(uuid.uuid5(uuid.UUID("11fb06fb-712d-4ddd-98c7-e71bbd588830"),
+                    groups.lifecycle.TENANT + "-smwtarget-evidence-reader"))})
     assert groups.verify(directory, plan, tmp_path)["status"] == "verified"
+    full_assignments = directory.pages["/groups/group-0/appRoleAssignments"]["value"]
+    reader_assignment = full_assignments.pop()
+    with pytest.raises(ValueError, match="expected Target application assignments"):
+        groups.verify(directory, plan, tmp_path)
+    full_assignments.append(reader_assignment)
+    directory.pages["/groups/group-1/appRoleAssignments"]["value"].append(reader_assignment)
+    with pytest.raises(ValueError, match="expected Target application assignments"):
+        groups.verify(directory, plan, tmp_path)
+    directory.pages["/groups/group-1/appRoleAssignments"]["value"].pop()
     group_pages = {}
     for unique, _, _ in groups.GROUPS:
         path = f"/groups?$filter=uniqueName%20eq%20'{unique}'"

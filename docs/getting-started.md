@@ -27,6 +27,28 @@ shown separately from session status; another sign-in does not grant missing
 rights. An investigation-history outage likewise does not sign out an otherwise
 authenticated user or imply that no incidents exist.
 
+For `utility-demo-001`, the approved evidence policy can also bind
+`role:Target.ApproverPublisher` to that utility in `EVIDENCE_READERS`. This uses
+the existing **Target Approvers and Publishers** group's application role, not
+Azure administrator status or a client-supplied group name. Members still need
+the native `Evidence.Reader` role and delegated scope. Existing explicit-user
+readers remain valid; approval-only members and other utilities gain nothing.
+`infra/evidence-reader-group.bicep` adds only the existing API's reader role to
+the existing publisher group, with explicit approval and tenant/subscription
+guards; it preserves direct assignments. New group provisioning includes that
+same reader association in `infra/entra/target-role-groups.bicep`.
+
+The approved app rollout uses
+`rollout_current_generation(..., enable_publisher_evidence=True)` separately
+from worker, synthetic-data or session activation. It preserves all existing
+reader entries and other settings, adds only the demo publisher-role entry and
+verifies the resulting revision. Subsequent image rollouts retain the complete
+policy in `settings.evidenceReaders`. When recreating hosting, pass the same
+approved mapping as `evidencePortal.evidenceReaders` in the deployment manifest
+(`evidenceReaders` in `infra/evidence-portal.bicep`); an empty
+mapping retains only the original explicit reader. Neither the group association
+nor the utility policy activates generation, monitoring or notifications.
+
 Shared-session mode is **off until its prerequisites and deployment are
 independently approved and completed**. Existing credential-free browser-PKCE
 deployments retain page-specific memory-only sessions and page-specific logout.

@@ -16,6 +16,41 @@ VERIFY_ACCESS = portal.verify_access
 VERIFY_HOSTING = portal.verify_hosting
 
 
+def test_publisher_evidence_rollout_preserves_users_and_every_other_binding():
+    readers = {READER: ["utility-demo-001"], API: ["utility-demo-001"]}
+    before = {"properties": {"environmentId": "owned", "workloadProfileName": "Consumption",
+        "configuration": {"secrets": []}, "template": {
+        "scale": {"minReplicas": 0}, "containers": [{"image": "immutable", "env": [
+            {"name": "EVIDENCE_READERS", "value": json.dumps(readers)},
+            {"name": "EVIDENCE_MONITORING_RUNTIME", "value": '{"enabled":true,"scheduledEnabled":false}'},
+        ]}]}}}
+    original = deepcopy(before)
+    snapshot, paths = portal.publisher_evidence_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    expected = {**readers, "role:Target.ApproverPublisher": ["utility-demo-001"]}
+    assert json.loads(entries[0]["value"]) == expected
+    assert portal.checked_evidence_readers(expected) == expected
+    assert entries[1:] == original["properties"]["template"]["containers"][0]["env"][1:]
+    assert snapshot["template"]["scale"] == original["properties"]["template"]["scale"]
+    assert paths == {"properties.template.containers.0.env.0.value"}
+    assert before == original
+    assert portal.publisher_evidence_properties({"properties": snapshot}) == (snapshot, paths)
+
+
+@pytest.mark.parametrize("readers", [
+    {}, {READER: ["other-utility"]}, {"role:Target.ApproverPublisher": ["utility-demo-001"]},
+    {READER: ["utility-demo-001"], "role:Target.Approver": ["utility-demo-001"]},
+])
+def test_evidence_rollout_rejects_scope_expansion_and_loss_of_explicit_users(readers):
+    with pytest.raises(ValueError):
+        portal.checked_evidence_readers(readers)
+
+
+def test_evidence_alignment_cannot_be_combined_with_synthetic_activation():
+    with pytest.raises(ValueError, match="separate reviewed"):
+        portal.rollout_current_generation(None, None, None, enable_publisher_evidence=True, synthetic_settings={})
+
+
 def test_synthetic_rollout_adds_only_opted_in_lab_permission_and_exact_endpoint():
     configured = {"endpoint": "https://dce-target-ya5d.westus3-1.ingest.monitor.azure.com",
                   "ruleId": "dcr-" + "a" * 32, "configurationVersion": 3}
@@ -390,6 +425,14 @@ def test_approved_deployment_uses_private_digest_and_only_the_selected_reader(ta
     assert receipt["status"] == "deployed-awaiting-live-acceptance"
     assert receipt["costReviewDeferred"] is True and receipt["costWithinBudgetVerified"] is False
     assert receipt["liveAcceptanceVerified"] is False
+
+
+def test_recreated_hosting_passes_the_complete_approved_reader_policy_to_iac(target):
+    readers = {API: ["utility-demo-001"], "role:Target.ApproverPublisher": ["utility-demo-001"]}
+    target.manifest["evidencePortal"]["evidenceReaders"] = readers
+    portal.deploy(target.manifest)
+    assert target.control["calls"][0][1]["evidenceReaders"] == {
+        **readers, READER: ["utility-demo-001"]}
 
 
 def test_reviewed_cost_path_does_not_claim_a_deferral(target, monkeypatch):

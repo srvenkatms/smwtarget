@@ -50,6 +50,7 @@ module app 'evidence-app.bicep' = {
     apiAppId: settings.apiAppId
     spaAppId: settings.spaAppId
     readerObjectId: settings.readerObjectId
+    evidenceReaders: settings.?evidenceReaders ?? {}
     workspaceGuid: settings.workspaceGuid
     runtimeDigest: runtimeDigest
     registryName: settings.registryName
