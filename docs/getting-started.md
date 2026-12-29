@@ -95,7 +95,7 @@ No new role, consent, credential or deployment is authorized by this document.
 1. Independently verify the existing owned portal client, exact tenant and
    subscription, private portal origin, Entra/MFA policy and delegated API
    consent. After explicit approval,
-   `infra/entra/workspace-session-registration.bicep` declares the confidential
+   `infra/workspace-session-registration.bicep` declares the confidential
    Web callback at `<portal-origin>/auth/callback`; it does not add API roles,
    delegated consent, owners or a password. Review its Graph what-if/diff against
    the existing owned application. Preserve existing SPA redirects during
@@ -104,7 +104,7 @@ No new role, consent, credential or deployment is authorized by this document.
 2. Separately approve creation/rotation of a confidential-client credential.
    Deliver it through the protected secret-provisioning process into
    `waterguard-workspace-client` in an owned private RBAC-enabled Key Vault in
-   the managed data resource group. This credential issuance and secret write
+   the managed data or retained-Target-secrets resource group. This credential issuance and secret write
    are external prerequisites, **not automated by the callback template**.
    Do not put credential values in source, parameter files, shell arguments,
    browser storage or deployment receipts. Verify the app can reach that
