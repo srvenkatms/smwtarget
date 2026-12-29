@@ -163,6 +163,7 @@ def test_workspace_activation_and_later_image_rollout_preserve_only_protected_se
         "configuration": {"ingress": {"external": True}},
         "template": {"scale": {"minReplicas": 1}, "containers": [{
             "image": "unchanged-tested-image", "env": [
+                {"name": "EVIDENCE_WORKSPACE_ID", "value": "fixture-workspace-guid"},
                 {"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": "https://cosmos-target-fixture.documents.azure.com"},
                 {"name": "EVIDENCE_MONITORING_RUNTIME", "value": '{"enabled":false}'},
             ]}]}}}
@@ -171,11 +172,12 @@ def test_workspace_activation_and_later_image_rollout_preserve_only_protected_se
     assert before == original
     assert snapshot["template"]["containers"][0]["image"] == "unchanged-tested-image"
     assert snapshot["template"]["scale"] == before["properties"]["template"]["scale"]
-    assert snapshot["template"]["containers"][0]["env"][:2] == before["properties"]["template"]["containers"][0]["env"]
+    assert snapshot["template"]["containers"][0]["env"][:3] == before["properties"]["template"]["containers"][0]["env"]
     assert snapshot["configuration"]["secrets"] == [{
         "name": "workspace-client-secret", "identity": "system", "keyVaultUrl": uri}]
     assert "properties.configuration.secrets" in paths
-    assert "properties.template.containers.0.env.3.secretRef" in paths
+    assert "properties.template.containers.0.env.4.secretRef" in paths
+    assert not any(path.startswith("properties.template.containers.0.env.0") for path in paths)
     assert portal.generation_rollout_properties({"properties": snapshot}) == snapshot
     variables = portal.portal_environment(snapshot["template"]["containers"][0]["env"])
     assert "EVIDENCE_WORKSPACE_CLIENT_SECRET" not in variables
@@ -195,6 +197,29 @@ def test_workspace_activation_and_later_image_rollout_preserve_only_protected_se
             secret["keyVaultUrl"] = uri.rsplit("/", 1)[0]
         with pytest.raises(ValueError):
             portal.generation_rollout_properties({"properties": changed})
+
+
+@pytest.mark.parametrize("binding", [
+    {"name": "EVIDENCE_WORKSPACE_SESSION", "value": "false"},
+    {"name": "EVIDENCE_WORKSPACE_CLIENT_ID", "value": "existing-client"},
+    {"name": "EVIDENCE_WORKSPACE_ID_EXTRA", "value": "conflicting-binding"},
+    {"name": "EVIDENCE_WORKSPACE_CLIENT_SECRET", "value": "credential-value"},
+    {"name": "EVIDENCE_WORKSPACE_CLIENT_SECRET", "secretRef": "workspace-client-secret"},
+])
+def test_workspace_activation_rejects_existing_session_or_credential_bindings(binding):
+    before = {"properties": {
+        "environmentId": "owned", "workloadProfileName": "Consumption",
+        "configuration": {"secrets": []},
+        "template": {"containers": [{"env": [
+            {"name": "EVIDENCE_WORKSPACE_ID", "value": "fixture-workspace-guid"},
+            {"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": "https://cosmos-target-fixture.documents.azure.com"},
+            binding,
+        ]}]}}}
+    original = deepcopy(before)
+    with pytest.raises(ValueError):
+        portal.workspace_session_properties(before,
+            "https://kv-target-fixture.vault.azure.net/secrets/waterguard-workspace-client/" + "a" * 32)
+    assert before == original
 
 
 @pytest.mark.parametrize("entries", [
