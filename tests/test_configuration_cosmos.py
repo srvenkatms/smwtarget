@@ -364,8 +364,11 @@ def test_mounted_cloud_ui_preserves_reader_and_separates_signed_write_authority(
     setup = client.get("/administration/", base_url=origin)
     assert b'href="/administration/simulation"' in setup.data
     simulation = client.get("/administration/simulation", base_url=origin)
-    assert simulation.status_code == 200 and b"NO LIVE DATA OR CONTROL" in simulation.data
-    assert "connect-src 'none'" in simulation.headers["Content-Security-Policy"]
+    assert simulation.status_code == 200 and b"DEMO ANIMATION + SEPARATE REAL UTILITY TEST" in simulation.data
+    assert b"Play, Next and Reset are browser-only." in simulation.data
+    assert b'<button id="utility-generate" disabled>' in simulation.data
+    assert "connect-src 'self'" in simulation.headers["Content-Security-Policy"]
+    assert "'unsafe-inline'" not in simulation.headers["Content-Security-Policy"]
     config = client.get("/administration/admin-config", base_url=origin).json
     assert config["basePath"] == "/administration" and config["publicationScope"] == "cloud-draft"
     path = "/administration/api/configuration/utilities/utility-01/create"
