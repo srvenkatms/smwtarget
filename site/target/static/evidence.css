@@ -25,7 +25,8 @@ h2{font-size:17px;font-weight:600;line-height:1.45;margin:4px 0 12px}
 p{color:var(--muted)}
 header p{margin:0;max-width:700px;font-size:13px}
 .eyebrow,.card-eyebrow{font-size:10px;font-weight:600;letter-spacing:1px;color:var(--muted)}
-.auth-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.auth-actions{display:flex;flex-direction:column;align-items:flex-start;gap:8px;flex:0 1 370px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.auth-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .scope-badge{border:1px solid #d5e0f0;background:#f5f8fe;color:#3b587d;border-radius:20px;padding:4px 10px;font-size:11px;white-space:nowrap}
 button,select{font:inherit;border:1px solid #c6d3e6;background:var(--panel);color:var(--accent);border-radius:8px;padding:8px 13px}
 button{cursor:pointer;transition:background .15s,border-color .15s}

@@ -268,6 +268,7 @@ if (typeof document !== "undefined") (() => {
   const basePath = document.body?.dataset.adminBase || "";
   const selection = new UtilityAdministration.Selection();
   let config, token = "", expiry = 0, assignments = [], current = null, dirty = false, busy = false, loaded = false;
+  let sharedSession = false;
   let selectedController;
   const procedurePanel = typeof ProcedureManagement === "undefined" ? null : ProcedureManagement.create(document, api, basePath);
   const followupPanel = typeof MonitoringFollowup === "undefined" ? null : MonitoringFollowup.create(document, api, basePath);
@@ -447,15 +448,19 @@ if (typeof document !== "undefined") (() => {
   }
   async function api(path, body, signal) {
     if (!token || Date.now() >= expiry) { clearSession(); throw new Error("Session expired. Sign in again."); }
-    const response = await fetch(path, {method: body ? "POST" : "GET",
+    const options = {method: body ? "POST" : "GET",
       headers: {Authorization: `Bearer ${token}`, ...(body ? {"Content-Type": "application/json"} : {})},
       body: body ? JSON.stringify(body) : undefined, credentials: "omit", cache: "no-store",
-      redirect: "error", signal: signal || AbortSignal.timeout(20000)});
-    if (response.status === 401) { clearSession(); throw new Error("Authentication rejected. Sign in again."); }
+      redirect: "error", signal: signal || AbortSignal.timeout(20000)};
+    const response = await fetch(path, sharedSession ? WaterGuardSession.options(options) : options);
+    if (response.status === 401 && !sharedSession) { clearSession(); throw new Error("Authentication rejected. Sign in again."); }
     if (Date.now() >= expiry) { clearSession(); throw new Error("Session expired during request."); }
     const value = await response.json();
     if (!response.ok) {
-      const error = new Error(value.error || `Request failed (${response.status}).`);
+      const denied = sharedSession && [401, 403].includes(response.status);
+      const error = new Error(denied
+        ? "Signed in to WaterGuard, but Administration access is denied. An assigned administrator role and utility grant are required; signing in again does not grant permission."
+        : value.error || `Request failed (${response.status}).`);
       error.status = response.status; throw error;
     }
     return value;
@@ -527,6 +532,7 @@ if (typeof document !== "undefined") (() => {
   const base64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   async function signIn(returnTo = "") {
     try {
+      if (sharedSession) { WaterGuardSession.signIn(); return; }
       if (!config || !window.isSecureContext) throw new Error("Secure configuration unavailable.");
       const verifier = base64(crypto.getRandomValues(new Uint8Array(32)));
       const state = base64(crypto.getRandomValues(new Uint8Array(32)));
@@ -539,6 +545,24 @@ if (typeof document !== "undefined") (() => {
         code_challenge: challenge, code_challenge_method: "S256", state});
       window.location.assign(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize?${query}`);
     } catch (error) { note(error.message); }
+  }
+  async function loadAssignments(pending) {
+    const body = await api(`${basePath}/api/configuration/utilities`);
+    if (!Array.isArray(body.utilities) || body.utilities.some(item => !/^[a-z][a-z0-9-]{1,63}$/.test(item.utilityId)
+        || !Array.isArray(item.permissions))) throw new Error("Invalid utility assignments.");
+    assignments = body.utilities;
+    el("utility").replaceChildren(...assignments.map(item => {
+      const option = document.createElement("option"); option.value = item.utilityId;
+      option.textContent = item.utilityId.replace(/^utility-/, "Utility "); return option;
+    }));
+    const followupTarget = followupPanel && MonitoringFollowup.target(pending.returnTo);
+    el("utility").value = followupTarget && assignments.some(item => item.utilityId === followupTarget.utility)
+      ? followupTarget.utility : assignments[0]?.utilityId || "";
+    el("utility").disabled = false; el("sign-in").hidden = true; el("sign-out").hidden = false;
+    if (followupTarget) window.location.hash = pending.returnTo;
+    await load();
+    if (config.cyberReviewEnabled && pending.returnTo === "#security-review")
+      window.location.hash = "#security-review";
   }
   async function initialize() {
     const callback = new URLSearchParams(window.location.search);
@@ -556,6 +580,17 @@ if (typeof document !== "undefined") (() => {
           || !/^api:\/\/[a-f0-9-]{36}\/Configuration\.Manage$/.test(config.scope))
         throw new Error("Unexpected administration scope/origin.");
       el("sign-in").disabled = false;
+      sharedSession = config.authMode === "server-session";
+      if (sharedSession) {
+        el("sign-out").textContent = "Sign out of WaterGuard";
+        const session = await WaterGuardSession.connect();
+        if (!session) { note("Sign in once to WaterGuard to open assigned workspaces."); return; }
+        token = "server-session"; expiry = session.expiresAt;
+        el("sign-in").hidden = true; el("sign-out").hidden = false;
+        try { await loadAssignments({returnTo: window.location.hash}); }
+        catch (error) { note(error.message); }
+        return;
+      }
       if (callback.has("error")) throw new Error("Entra sign-in did not complete.");
       if (!callback.has("code")) { note("Sign in to choose a utility and manage its settings."); return; }
       const raw = sessionStorage.getItem("target-admin-pkce"); sessionStorage.removeItem("target-admin-pkce");
@@ -573,29 +608,27 @@ if (typeof document !== "undefined") (() => {
           || !Number.isFinite(access.expires_in) || access.expires_in <= 0)
         throw new Error("Invalid token exchange response.");
       token = access.access_token; expiry = Date.now() + Math.min(access.expires_in, 3600) * 1000;
-      const body = await api(`${basePath}/api/configuration/utilities`);
-      if (!Array.isArray(body.utilities) || body.utilities.some(item => !/^[a-z][a-z0-9-]{1,63}$/.test(item.utilityId)
-          || !Array.isArray(item.permissions))) throw new Error("Invalid utility assignments.");
-      assignments = body.utilities;
-      el("utility").replaceChildren(...assignments.map(item => {
-        const option = document.createElement("option"); option.value = item.utilityId;
-        option.textContent = item.utilityId.replace(/^utility-/, "Utility "); return option;
-      }));
-      const followupTarget = followupPanel && MonitoringFollowup.target(pending.returnTo);
-      el("utility").value = followupTarget && assignments.some(item => item.utilityId === followupTarget.utility)
-        ? followupTarget.utility : assignments[0]?.utilityId || "";
-      el("utility").disabled = false; el("sign-in").hidden = true; el("sign-out").hidden = false;
-      if (followupTarget) window.location.hash = pending.returnTo;
-      await load();
-      if (config.cyberReviewEnabled && pending.returnTo === "#security-review")
-        window.location.hash = "#security-review";
+      await loadAssignments(pending);
     } catch (error) { clearSession(); note(error.message); }
   }
   el("sign-in").addEventListener("click", signIn);
-  function signOut() {
-    clearSession(); note("Local session cleared; other Microsoft sessions unchanged.");
+  async function signOut() {
+    if (dirty && !window.confirm("Discard unsaved settings and sign out of WaterGuard?")) return;
+    if (sharedSession) {
+      try { await WaterGuardSession.signOut(); }
+      catch (error) { note(error.message); return; }
+    }
+    clearSession(); note(sharedSession ? "Signed out of WaterGuard; other Microsoft sessions unchanged."
+      : "This page session is cleared. Other WaterGuard pages and Microsoft sessions are unchanged.");
   }
   el("sign-out").addEventListener("click", signOut);
+  window.addEventListener("waterguard-signed-out", () => {
+    if (!sharedSession) return;
+    clearSession(); note("Signed out of WaterGuard in another workspace. Copy any unsaved edits before leaving.");
+  });
+  window.addEventListener("waterguard-session-unavailable", () => {
+    if (sharedSession) note("WaterGuard session verification is unavailable. Your edits remain here; access and sign-out are not confirmed.");
+  });
   async function reloadWithWarning() {
     if (dirty && !window.confirm("You have unsaved changes. Discard them and load saved settings?")) {
       el("utility").value = selection.utility; return;

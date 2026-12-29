@@ -192,6 +192,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     @app.get("/admin-config")
     def config():
         return jsonify(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin,
+                       authMode="server-session" if app.config.get("WORKSPACE_SESSION_ENABLED") else "browser-pkce",
                        scope=f"api://{settings.audience}/Configuration.Manage",
                        publicationScope=publication_scope, runtimeActivation="not-connected",
                        cyberReviewEnabled=cyber_review_enabled,

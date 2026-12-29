@@ -71,7 +71,8 @@ const CyberReviewPanel = (() => {
       const latest = current?.versions.at(-1);
       for (const {control, locked} of coachButtons)
         control.disabled = busy || coachUncertain || locked || !access?.permissions.includes("coach");
-      el("sign-in").hidden = !!access; el("sign-out").hidden = !access;
+      el("sign-in").hidden = !!access || actions.globalSession === true;
+      el("sign-out").hidden = !access || actions.globalSession === true;
       el("open").disabled = !access || busy;
       el("failed-signins-load").disabled = !access || busy;
       el("submit-form").hidden = !permissions.includes("submit");

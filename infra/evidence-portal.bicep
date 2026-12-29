@@ -19,6 +19,8 @@ param workspaceName string
 @maxLength(50)
 param registryName string
 param enableIqContextRead bool = false
+param enableWorkspaceSession bool = false
+param workspaceSessionClientSecretUri string = ''
 param nativeSecurityEgressApproved bool = false
 param iqReadApprovalReference string = ''
 param cosmosAccountName string = ''
@@ -88,6 +90,8 @@ module app 'evidence-app.bicep' = {
     registryName: registryName
     iqCosmosEndpoint: enableIqContextRead ? cosmos.properties.documentEndpoint : ''
     iqContextVersion: enableIqContextRead ? iqContextVersion : ''
+    enableWorkspaceSession: enableWorkspaceSession
+    workspaceSessionClientSecretUri: workspaceSessionClientSecretUri
   }
   dependsOn: [pull, privateDns]
 }

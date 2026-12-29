@@ -6,6 +6,7 @@
   <title>WaterGuard dashboard</title>
   <link rel="stylesheet" href="/static/evidence.css">
   <script src="/static/delegated_auth.js" defer></script>
+  <script src="/static/workspace_session.js" defer></script>
   {% if config.RESPONSE_COORDINATOR_ENABLED %}<script src="/static/response_coordinator.js" defer></script>{% endif %}
   {% if config.CYBER_REVIEW_ENABLED %}<script src="/static/investigations.js" defer></script>
   <script src="/static/cyber_review.js" defer></script>{% endif %}
@@ -18,10 +19,10 @@
       <span>WaterGuard<span class="brand-caption">Small water utilities</span></span></a>
     <nav aria-label="Evidence views">
       <p class="nav-group">Observe</p>
-      <button id="signals-tab" aria-pressed="false" aria-current="false">
+      <button id="signals-tab" aria-pressed="true" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20ZM12 9v5m0 3v1"/></svg>
         <span>Signals</span></button>
-      <button id="process-tab" aria-pressed="true" aria-current="page">
+      <button id="process-tab" aria-pressed="false" aria-current="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l3-8 4 14 3-6h4"/></svg>
         <span>Process overview</span></button>
       <button id="security-tab" aria-pressed="false" aria-current="false">
@@ -53,18 +54,21 @@
   </aside>
   <div class="workspace">
   <header><div><span class="eyebrow">PRIVATE CLOUD / UTILITY-DEMO-001</span>
-    <h1 id="view-title">Process overview</h1>
+    <h1 id="view-title">Signals</h1>
     <p class="product-tagline">Cybersecurity investigation and response coordination for small water utilities.</p>
-    <p id="view-description">Collected water-process readings and feed health. Actual OpenPLC, simulated water process.</p></div>
-    <div id="evidence-auth" class="auth-actions"><span class="scope-badge">Read-only evidence</span>
-      <button id="sign-in" class="primary">Sign in with Entra</button><button id="sign-out" hidden>Sign out of this dashboard</button></div>
+    <p id="view-description" hidden></p></div>
+    <div id="evidence-auth" class="auth-actions" aria-label="WaterGuard session">
+      <p id="workspace-auth-status" role="status">Sign in to WaterGuard to view your utility's monitoring information and cases.</p>
+      <div class="auth-buttons"><button id="sign-in" class="primary" aria-describedby="workspace-auth-status">Sign in with Entra</button>
+        <button id="sign-out" hidden>Sign out of this dashboard</button>
+        <span class="scope-badge">Permission-checked access</span></div></div>
   </header>
   <main id="main-content" tabindex="-1">
-    <p id="notice" class="notice" role="status" aria-live="polite">Sign in to query authorized cloud evidence. This is not the local HMI.</p>
+    <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
     <div id="evidence-toolbar" class="toolbar evidence-toolbar"><span class="toolbar-label">Evidence window</span>
       <label class="window-filter">Look back <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="refresh" disabled>Refresh evidence</button></div>
-    <section id="signals-panel" aria-label="Monitoring concerns" hidden>
+    <section id="signals-panel" aria-label="Monitoring concerns">
       <article class="card">
         <span class="card-eyebrow">MONITORING / HUMAN REVIEW REQUIRED</span>
         <h2>Concerns, not a log dump</h2>
@@ -77,7 +81,7 @@
       </article>
       <div id="signals-cards"></div>
     </section>
-    <section id="process-panel" class="process-layout" aria-label="Process overview">
+    <section id="process-panel" class="process-layout" aria-label="Process overview" hidden>
       <div class="metrics">
         <article><span>TANK LEVEL</span><strong id="tank-value">--</strong></article>
         <article><span>CHLORINE RESIDUAL</span><strong id="chlorine-value">--</strong></article>
