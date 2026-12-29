@@ -12,7 +12,7 @@ TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-a
              "workspace-bootstrap", "workspace-access", "workspace-query-access", "tenant-vpn", "site-command",
              "operator-user-access", "hmi-vpn-access", "hmi-update", "session-network", "session-firewall",
              "evidence-registration", "evidence-portal", "evidence-permissions", "evidence-rollout",
-             "evidence-reader-group",
+             "evidence-reader-group", "evidence-utility-sync-access",
              "workspace-session-foundation", "workspace-session-registration", "workspace-session-credential",
              "replacement-pair", "replacement-addresses", "replacement-maintenance", "replacement-access",
              "paired-runtime-maintenance", "security-configuration", "utility-configuration",
