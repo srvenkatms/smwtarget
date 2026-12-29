@@ -68,6 +68,7 @@ def generation_rollout_features(variables):
         "monitoringRuntime": "EVIDENCE_MONITORING_RUNTIME",
         "monitoringFollowup": "EVIDENCE_MONITORING_FOLLOWUP",
         "syntheticData": "EVIDENCE_SYNTHETIC_DATA",
+        "utilitySync": "EVIDENCE_UTILITY_SYNC",
         "cyberReviewAssignments": "EVIDENCE_CYBER_REVIEW_ASSIGNMENTS",
         "cyberImpactRuntime": "EVIDENCE_CYBER_IMPACT_RUNTIME",
     }
@@ -103,9 +104,12 @@ def checked_evidence_readers(readers):
     for principal, utilities in readers.items():
         if principal != "role:Target.ApproverPublisher":
             evidence_registration.identifier(principal)
-        if utilities != ["utility-demo-001"]:
-            raise ValueError("Evidence readers cannot expand beyond the initial utility")
-    if not any(not principal.startswith("role:") for principal in readers):
+        if (not isinstance(utilities, list) or not utilities
+                or any(utility not in ("utility-demo-001", "utility-sync") for utility in utilities)
+                or len(set(utilities)) != len(utilities)):
+            raise ValueError("Evidence readers require exact distinct admitted utility scopes")
+    if not any(not principal.startswith("role:") and "utility-demo-001" in utilities
+               for principal, utilities in readers.items()):
         raise ValueError("Existing explicit-user evidence access must be retained")
     return readers
 
@@ -117,10 +121,67 @@ def publisher_evidence_properties(before):
     for index, entry in enumerate(entries):
         if entry["name"] == "EVIDENCE_READERS":
             readers = checked_evidence_readers(json.loads(entry["value"]))
-            readers["role:Target.ApproverPublisher"] = ["utility-demo-001"]
+            readers.setdefault("role:Target.ApproverPublisher", ["utility-demo-001"])
             entry["value"] = json.dumps(readers, separators=(",", ":"))
             return snapshot, {f"properties.template.containers.0.env.{index}.value"}
     raise ValueError("Existing explicit evidence reader binding required")
+
+
+def utility_sync_rollout_properties(before, configured=None):
+    """Two staged opt-ins: scopes for genuine human publication, then independently approved runtime."""
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    variables = portal_environment(entries)
+    if (any(variables.get(flag) != "true" for flag in (
+            "EVIDENCE_WORKSPACE_SESSION", "EVIDENCE_CONFIGURATION_PUBLISHING", "EVIDENCE_MONITORING_CONTEXT_ENABLED"))
+            or "EVIDENCE_UTILITY_SYNC" in variables):
+        raise ValueError("Existing shared-session publication is required; Utility-Sync cannot be reinitialized")
+    role = "role:Target.ApproverPublisher"
+    readers = checked_evidence_readers(json.loads(variables["EVIDENCE_READERS"]))
+    editors = json.loads(variables["EVIDENCE_CONFIGURATION_EDITORS"])
+    existing = editors.get(role, {}).get("utility-demo-001", [])
+    if readers.get(role) not in (["utility-demo-001"], ["utility-demo-001", "utility-sync"]):
+        raise ValueError("Existing approved publisher/reader role binding required")
+    allowed = {"view", "edit", "approve", "publish", "approve-own", "test-generate"}
+    permissions = [permission for permission in existing if permission in allowed]
+    if not {"view", "edit", "approve", "publish", "test-generate"} <= set(permissions):
+        raise ValueError("Existing publisher role must already hold corresponding lab configuration/generation authority")
+    if editors[role].get("utility-sync") not in (None, permissions):
+        raise ValueError("Existing Utility-Sync grants differ; no replacement or scope broadening")
+    readers[role] = ["utility-demo-001", "utility-sync"]
+    editors[role]["utility-sync"] = permissions
+    changed = {"EVIDENCE_READERS": readers, "EVIDENCE_CONFIGURATION_EDITORS": editors}
+    paths = set()
+    for index, entry in enumerate(entries):
+        if entry["name"] in changed:
+            entry["value"] = json.dumps(changed[entry["name"]], separators=(",", ":"))
+            paths.add(f"properties.template.containers.0.env.{index}.value")
+    if configured is not None:
+        from target.evidence import utc
+        if not isinstance(configured, dict) or set(configured) != {"configurationVersion", "monitoring", "synthetic", "followup"}:
+            raise ValueError("Exact reviewed Utility-Sync runtime bindings required")
+        runtime = json.loads(variables["EVIDENCE_MONITORING_RUNTIME"])
+        runtime.pop("sentinelStorageAccount", None)
+        runtime.update(enabled=True, configurationVersion=1, scheduledEnabled=True, notificationsEnabled=True)
+        ingestion = json.loads(variables["EVIDENCE_SYNTHETIC_DATA"])
+        ingestion["configurationVersion"] = 1
+        follow = configured["followup"]
+        if (type(configured["configurationVersion"]) is not int or configured["configurationVersion"] != 1
+                or configured["monitoring"] != runtime or configured["synthetic"] != ingestion
+                or not isinstance(follow, dict)
+                or set(follow) != {"enabled", "configurationVersion", "activatedAt", "dailyLimit"}
+                or follow["enabled"] is not True or type(follow["configurationVersion"]) is not int
+                or follow["configurationVersion"] != 1 or type(follow["dailyLimit"]) is not int
+                or not 1 <= follow["dailyLimit"] <= 2):
+            raise ValueError("Only fresh Utility-Sync version 1 may reuse existing model/email/ingestion resources")
+        utc(follow["activatedAt"])
+        entries.append({"name": "EVIDENCE_UTILITY_SYNC", "value": json.dumps(configured, separators=(",", ":"))})
+        paths.update((f"properties.template.containers.0.env.{len(entries) - 1}",
+                      "properties.template.containers.0.env"))
+        if snapshot["template"]["scale"]["minReplicas"] == 0:
+            snapshot["template"]["scale"]["minReplicas"] = 1
+            paths.add("properties.template.scale.minReplicas")
+    return snapshot, paths
 
 
 def rollout_change_paths(change):
@@ -138,6 +199,36 @@ def rollout_change_paths(change):
                 yield path
 
     return set(leaves(change.get("delta") or []))
+
+
+def utility_sync_query_change(change, before_assignment, principal, workspace_name):
+    """Admit only the added Sync row predicate on the independently read existing assignment."""
+    identifier = (
+        f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+        f"/providers/Microsoft.OperationalInsights/workspaces/{workspace_name}"
+        "/providers/Microsoft.Authorization/roleAssignments/")
+    original = before_assignment.get("properties", {})
+    after = (change.get("after") or {}).get("properties", {})
+    predicate = ("@Resource[Microsoft.OperationalInsights/workspaces/tables/record:"
+                 "UtilityId<$key_case_sensitive$>] StringEquals 'utility-demo-001'")
+    condition = original.get("condition", "")
+    if not isinstance(condition, str):
+        return False
+    expected = condition.replace(predicate, "(" + predicate + " OR "
+                                 + predicate.replace("utility-demo-001", "utility-sync") + ")")
+    def normalized(value):
+        return re.sub(r"'(?:[^'\\]|\\.)*'|\s+", lambda match:
+                      match[0] if match[0].startswith("'") else "", value) if isinstance(value, str) else None
+    return (
+        change.get("changeType") == "Modify"
+        and re.fullmatch(re.escape(identifier) + r"[a-f0-9-]{36}", before_assignment.get("id", ""), re.I) is not None
+        and change.get("resourceId", "").casefold() == before_assignment["id"].casefold()
+        and rollout_change_paths(change) == {"properties.condition"}
+        and original.get("principalId") == after.get("principalId") == principal
+        and original.get("roleDefinitionId") == after.get("roleDefinitionId")
+        and original.get("conditionVersion") == after.get("conditionVersion") == "2.0"
+        and condition.count(predicate) == 1 and "utility-sync" not in condition
+        and normalized(after.get("condition")) == normalized(expected))
 
 
 def image_only_rollout_change(change):
@@ -279,13 +370,14 @@ def synthetic_ingestion_change(change, principal):
 
 def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False,
                                monitoring_agent=None, synthetic_settings=None, workspace_session_secret_uri=None,
-                               enable_publisher_evidence=False):
+                               enable_publisher_evidence=False, enable_utility_sync_scopes=False, utility_sync_settings=None):
     """Preserve existing bindings; each activation requires its own independently approved rollout."""
     import replacement_lifecycle as recovery
     import replacement_pair as pair
     if sum(value is not None for value in (
             sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri,
-            True if enable_publisher_evidence else None)) > 1:
+            True if enable_publisher_evidence else None,
+            True if enable_utility_sync_scopes or utility_sync_settings is not None else None)) > 1:
         raise ValueError("Evidence access, agent protocol, Sentinel, synthetic and workspace activation require separate reviewed rollouts")
     active = session.read(lifecycle.replacement_binding_path())
     plan_path = session.safe_path(active["planPath"])
@@ -366,6 +458,15 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
             entry["value"] for entry in snapshot["template"]["containers"][0]["env"]
             if entry["name"] == "EVIDENCE_READERS"))
         allowed_paths.update(paths)
+    if enable_utility_sync_scopes or utility_sync_settings is not None:
+        snapshot, paths = utility_sync_rollout_properties(before, utility_sync_settings)
+        values["retainedAppProperties"] = snapshot
+        staged = portal_environment(snapshot["template"]["containers"][0]["env"])
+        values["settings"]["evidenceReaders"] = json.loads(staged["EVIDENCE_READERS"])
+        values["configurationEditors"] = json.loads(staged["EVIDENCE_CONFIGURATION_EDITORS"])
+        if utility_sync_settings is not None:
+            values["utilitySync"] = utility_sync_settings
+        allowed_paths.update(paths)
     if workspace_session_secret_uri is not None:
         snapshot, paths = workspace_session_properties(before, workspace_session_secret_uri)
         values.update(retainedAppProperties=snapshot, enableWorkspaceSession=True,
@@ -443,7 +544,8 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
         expected_template=(values["retainedAppProperties"]["template"]
                            if any(value is not None for value in (
                                sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri))
-                           or enable_publisher_evidence else None),
+                           or enable_publisher_evidence or enable_utility_sync_scopes
+                           or utility_sync_settings is not None else None),
         expected_configuration=(values["retainedAppProperties"]["configuration"]
                                 if workspace_session_secret_uri is not None else None))
     if synthetic_enabled:

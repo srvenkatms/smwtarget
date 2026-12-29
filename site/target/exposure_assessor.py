@@ -10,6 +10,7 @@ from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from .reasoning_responses import request_options, response_text
 from .utility_config import configuration_digest, encoded, fields, integer, items, text
 from .utility_impact import checked_context
+from .utility_scope import UTILITY_SYNC, admitted_utility
 
 FAMILIES = ("process", "audit", "health", *SECURITY_FAMILIES)
 SUMMARIES = {
@@ -31,15 +32,16 @@ def _ids(value, maximum=64, *, collector_only=False):
     return set(value)
 
 
-def validate_packet(packet, *, workspace):
+def validate_packet(packet, *, workspace, utility=UTILITY):
     """Validate server attestations, not authenticate client-supplied evidence."""
     try:
+        admitted_utility(utility)
         fields(packet, "utilityId caseId utilityIQ coverage evidenceIds")
         canonical_guid(packet["caseId"])
         canonical_guid(workspace)
         cited = _ids(packet["evidenceIds"])
         iq = packet["utilityIQ"]
-        if (packet["utilityId"] != UTILITY or iq["utilityId"] != UTILITY
+        if (packet["utilityId"] != utility or iq["utilityId"] != utility
                 or iq["workspaceId"] != workspace or iq["approvalVerified"] is not True
                 or iq["tool"] != "utility-iq.read-context"
                 or iq["source"] not in ("published-configuration", "CosmosDB/target/context")):
@@ -50,7 +52,7 @@ def validate_packet(packet, *, workspace):
                 or iq["context"]["status"] != "approved"
                 or iq["contentSha256"] != configuration_digest(iq["context"])):
             raise ValueError("Reviewed configuration version/hash and exact context hash required")
-        checked_context(iq["context"], utility=UTILITY)
+        checked_context(iq["context"], utility=utility)
         items(packet["coverage"], len(FAMILIES))
         seen = set()
         for record in packet["coverage"]:
@@ -60,7 +62,9 @@ def validate_packet(packet, *, workspace):
             if family not in FAMILIES or family in seen:
                 raise ValueError("Distinct supported historical coverage families required")
             seen.add(family)
-            if record.get("status") in ("unavailable", "unauthorized"):
+            if (record.get("status") in ("unavailable", "unauthorized")
+                    or utility == UTILITY_SYNC and family not in ("process", "health")
+                    and record.get("status") == "not-configured"):
                 fields(record, "family status" + (" recordsRetained" if "recordsRetained" in record else ""))
             else:
                 expected = "family count limit truncated lateIngestedRecords"
@@ -109,6 +113,8 @@ def coverage_gaps(packet):
             reason = "missing-coverage"
         elif record.get("status") in ("unavailable", "unauthorized"):
             reason = record["status"]
+        elif record.get("status") == "not-configured":
+            reason = "missing-coverage"
         elif record.get("recordsRetained") is False:
             reason = "records-not-retained"
         elif record["truncated"]:
@@ -155,7 +161,7 @@ def validate_result(result, packet):
 
 class ExposureAssessor(FoundryAssessor):
     def prepare(self, packet):
-        packet = validate_packet(packet, workspace=self.workspace)
+        packet = validate_packet(packet, workspace=self.workspace, utility=self.utility)
         gaps = coverage_gaps(packet)
         model_packet = {**packet, "expectedGaps": gaps,
                         "expectedOutcome": coverage_outcome(packet, gaps)}

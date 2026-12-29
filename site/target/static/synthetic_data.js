@@ -1,8 +1,9 @@
 "use strict";
 const SyntheticData = (() => {
-  const utility = "utility-demo-001", guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-  function validate(value) {
-    if (value?.utilityId !== utility || !Object.hasOwn(value, "run")
+  const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  function validate(value, utility = "utility-demo-001") {
+    if (!["utility-demo-001", "utility-sync"].includes(utility)
+        || value?.utilityId !== utility || !Object.hasOwn(value, "run")
         || value.run !== null && (!guid.test(value.run.runId)
           || !["upload-accepted", "upload-outcome-unknown"].includes(value.run.status)
           || !["normal", "gap", "concern"].includes(value.run.scenario)))
@@ -26,7 +27,7 @@ const SyntheticData = (() => {
   function create(document, api, basePath) {
     const el = name => document.getElementById("synthetic-" + name);
     const root = document.getElementById("synthetic-data");
-    const path = `${basePath}/api/configuration/utilities/${utility}/synthetic-data`;
+    let utility = "", path = "";
     let generation = 0, connected = false, allowed = false, busy = false, loaded = false, current = null, uncertain = false;
     function buttons() {
       el("generate").disabled = !connected || !allowed || !loaded || busy || uncertain || !el("confirm").checked;
@@ -39,7 +40,7 @@ const SyntheticData = (() => {
       el("status").textContent = "Sign in and select the assigned lab utility."; buttons();
     }
     function render(value) {
-      current = validate(value);
+      current = validate(value, utility);
       loaded = true;
       uncertain = current.run?.status === "upload-outcome-unknown";
       el("result").textContent = JSON.stringify(current, null, 2);
@@ -81,7 +82,9 @@ const SyntheticData = (() => {
     clear();
     return {clear, async connect(selected, permissions) {
       clear();
-      if (selected !== utility || !permissions.some(permission => ["view", "test-generate"].includes(permission))) return;
+      if (!["utility-demo-001", "utility-sync"].includes(selected)
+          || !permissions.some(permission => ["view", "test-generate"].includes(permission))) return;
+      utility = selected; path = `${basePath}/api/configuration/utilities/${utility}/synthetic-data`;
       connected = true; allowed = permissions.includes("test-generate"); root.hidden = false; await read();
     }};
   }

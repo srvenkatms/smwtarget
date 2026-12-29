@@ -4,6 +4,7 @@ import json
 
 from .case_handoff import unique_fields
 from .evidence import UTILITY, invalid_constant, utc
+from .utility_scope import admitted_utility
 from .iq_read import SOURCE_FAMILIES, read_request
 from .utility_config import configuration_digest, encoded
 from .sentinel_monitoring import checked_reference
@@ -91,9 +92,10 @@ def _factored_read(result):
 class MonitoringIQTool:
     def __init__(self, reader, joined, evaluation):
         published = joined["configuration"]
-        if (reader.utility != UTILITY or joined["utilityId"] != UTILITY
-                or published["utilityId"] != UTILITY
-                or evaluation["utilityId"] != UTILITY
+        self.utility = admitted_utility(reader.utility)
+        if (joined["utilityId"] != self.utility
+                or published["utilityId"] != self.utility
+                or evaluation["utilityId"] != self.utility
                 or published["version"] != evaluation["configurationVersion"]
                 or published["contentSha256"] != evaluation["configurationSha256"]
                 or published["contentSha256"] != configuration_digest(published["configuration"])
@@ -109,7 +111,7 @@ class MonitoringIQTool:
         sentinel = joined.get("sentinelEvidence")
         if sentinel is not None:
             reference = checked_reference(sentinel["reference"])
-            if (reference["utilityId"] != UTILITY
+            if (reference["utilityId"] != self.utility
                     or reference["configurationVersion"] != published["version"]
                     or reference["configurationSha256"] != published["contentSha256"]):
                 raise ValueError("Incident IQ window differs from the admitted Sentinel binding")
@@ -118,7 +120,7 @@ class MonitoringIQTool:
                 if not isinstance(incident_request, dict):
                     raise ValueError("Explicit saved Sentinel IQ window required")
                 incident = read_request(
-                    UTILITY, published["version"], self.assets, ["process"],
+                    self.utility, published["version"], self.assets, ["process"],
                     incident_request["windowStart"], incident_request["windowEnd"],
                     utc(evaluation["evaluatedAt"]))
                 self.incident_window = {key: incident[key] for key in ("windowStart", "windowEnd")}
@@ -135,7 +137,7 @@ class MonitoringIQTool:
             raise ValueError("Only source families and an admitted subwindow may be selected")
         request = self.evaluation
         selection = read_request(
-            UTILITY, request["configurationVersion"], self.assets, values["sourceFamilies"],
+            self.utility, request["configurationVersion"], self.assets, values["sourceFamilies"],
             values["windowStart"], values["windowEnd"], utc(request["evaluatedAt"]))
         windows = [request, *([self.incident_window] if self.incident_window else [])]
         if not any(utc(window["windowStart"]) <= utc(selection["windowStart"])
@@ -143,9 +145,9 @@ class MonitoringIQTool:
             raise IQWindowRejected("Monitoring IQ cannot expand the server-authorized evaluation window")
         self.calls += 1
         result = self.reader.read(
-            UTILITY, request["configurationVersion"], self.assets, selection["sourceFamilies"],
+            self.utility, request["configurationVersion"], self.assets, selection["sourceFamilies"],
             selection["windowStart"], selection["windowEnd"])
-        if (result["utilityId"] != UTILITY or result["workspaceId"] != self.reader.workspace
+        if (result["utilityId"] != self.utility or result["workspaceId"] != self.reader.workspace
                 or result["tool"] != "utility-iq.read" or result["request"] != selection
                 or result["configuration"]["version"] != request["configurationVersion"]
                 or result["configuration"]["contentSha256"] != request["configurationSha256"]

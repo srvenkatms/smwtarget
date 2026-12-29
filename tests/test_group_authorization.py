@@ -55,7 +55,8 @@ def test_dashboard_shared_token_does_not_merge_reader_and_investigation_authorit
         scopes, roles, read_status, review_status):
     reader, token = signed_reader()
     workflow, *_ = setup_review()
-    evidence = create_app(settings(), SimpleNamespace(snapshot=lambda _: {"sourceErrors": []}), reader).test_client()
+    evidence = create_app(settings(), SimpleNamespace(snapshot=lambda _: {
+        "utilityId": UTILITY, "records": [], "sourceErrors": []}), reader).test_client()
     review = create_cyber_review_app(settings(), workflow, profile("demo-cyber-reviewers.json"),
                                     reader=reader).test_client()
     bearer = token(ACTOR, roles[0], roles=roles, scp=scopes)

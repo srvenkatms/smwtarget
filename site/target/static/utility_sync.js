@@ -1,0 +1,156 @@
+"use strict";
+const UtilitySync = (() => {
+  const utility = "utility-sync";
+  function validate(value, kind, minutes, runId) {
+    if (!value || value.utilityId !== utility || value.schemaVersion !== "1" || value.windowMinutes !== minutes
+        || runId && (value.syntheticRunId !== runId || value.synthetic !== true)
+        || kind === "evidence" && (!Array.isArray(value.records) || value.records.length > 1000
+          || value.records.some(row => row.utilityId !== utility || !row.payload?.SyntheticRunId
+            || !["process", "hmi-health"].includes(row.kind)) || !Array.isArray(value.sourceErrors))
+        || kind === "signals" && (!Array.isArray(value.concerns)
+          || value.concerns.some(row => row.utilityId !== utility) || !value.visibility))
+      throw new Error("Response differs from the selected Utility-Sync scope/window/run.");
+    return value;
+  }
+  return {validate};
+})();
+if (typeof module !== "undefined") module.exports = UtilitySync;
+if (typeof document !== "undefined") (async () => {
+  const el = name => document.getElementById("sync-" + name);
+  const utility = "utility-sync", query = new URLSearchParams(window.location.search);
+  const runId = query.get("runId") || "";
+  let session = null, epoch = 0, busy = false, review = null, reviewEpoch = 0;
+  async function api(path, body) {
+    const response = await fetch(path, WaterGuardSession.options({
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000),
+      ...(body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {})}));
+    const value = await response.json();
+    if (!response.ok) throw new Error(value.error || `Private portal HTTP ${response.status}`);
+    return value;
+  }
+  function clearReview(message) {
+    reviewEpoch++; review = null;
+    el("review").disabled = el("reviewed").disabled = true;
+    el("reviewed").checked = false;
+    el("review-draft").textContent = "";
+    el("review-status").textContent = message;
+  }
+  function clear(message) {
+    epoch++; session = null; busy = false;
+    el("refresh").disabled = el("utility").disabled = true;
+    el("utility").replaceChildren();
+    el("signin").disabled = false; el("signin").hidden = false; el("signout").hidden = true;
+    el("process").textContent = el("signals").textContent = "";
+    el("readings").textContent = "No authorized query.";
+    el("visibility").textContent = "No authorized query. Empty Signals is not proof of health.";
+    el("status").textContent = message;
+    clearReview("No authorized draft.");
+    el("review-case").replaceChildren(); el("review-case").disabled = true;
+  }
+  async function refresh() {
+    if (!session || busy) return;
+    const ticket = epoch, minutes = Number(el("window").value);
+    busy = true; el("refresh").disabled = true;
+    clearReview("Refresh clears the prior review selection.");
+    el("review-case").replaceChildren(); el("review-case").disabled = true;
+    el("process").textContent = el("signals").textContent = "";
+    el("readings").textContent = "Reading actual Azure records...";
+    el("visibility").textContent = "Reading persisted Monitoring state...";
+    const suffix = `?windowMinutes=${minutes}` + (runId ? `&runId=${encodeURIComponent(runId)}` : "");
+    const results = await Promise.allSettled(["evidence", "signals"].map(async kind =>
+      UtilitySync.validate(await api(`/api/utilities/${utility}/${kind}${suffix}`), kind, minutes, runId)));
+    if (ticket !== epoch || !session) return;
+    results.forEach((result, index) => {
+      const field = index ? "signals" : "process", status = index ? "visibility" : "readings";
+      if (result.status === "rejected") {
+        el(status).textContent = "Unavailable: " + result.reason.message + " No demo-state or healthy fallback.";
+        return;
+      }
+      const value = result.value;
+      if (index) {
+        const blank = document.createElement("option"); blank.value = ""; blank.textContent = "Select a saved advisory draft";
+        const options = value.concerns.filter(row => row.followup?.status === "awaiting-human-review"
+          && !row.followup.review).map(row => {
+          const option = document.createElement("option"); option.value = row.id; option.textContent = row.id; return option;
+        });
+        el("review-case").replaceChildren(blank, ...options); el("review-case").disabled = options.length === 0;
+      }
+      el(field).textContent = JSON.stringify(value, null, 2);
+      el(status).textContent = index ? value.visibility.summary
+        : value.process ? `SYNTHETIC tank ${value.process.payload.TankLevelPct}%; chlorine ${
+          value.process.payload.ClResidual} mg/L; pump ${value.process.payload.PumpState ? "ON" : "OFF"
+          }; observed ${value.process.observedAt}.` : "No process observation in this window; not a healthy result.";
+    });
+    el("status").textContent = "Read-only refresh finished. No upload, model invocation or notification was initiated by this page.";
+    busy = false; el("refresh").disabled = false;
+  }
+  el("signin").addEventListener("click", WaterGuardSession.signIn);
+  el("signout").addEventListener("click", async () => {
+    await WaterGuardSession.signOut(); clear("Signed out of WaterGuard.");
+  });
+  el("utility").addEventListener("change", () => {
+    if (el("utility").value === "utility-demo-001") window.location.assign("/");
+  });
+  el("refresh").addEventListener("click", refresh);
+  el("window").addEventListener("change", () => { epoch++; busy = false; void refresh(); });
+  el("review-case").addEventListener("change", async () => {
+    clearReview("Reading exact saved draft...");
+    const ticket = epoch, selected = reviewEpoch, caseId = el("review-case").value;
+    if (!caseId) { clearReview("No draft selected."); return; }
+    try {
+      const value = await api(`/administration/api/configuration/utilities/${utility}/advisory-followup/${caseId}`);
+      if (ticket !== epoch || selected !== reviewEpoch || !session) return;
+      if (value.utilityId !== utility || value.caseId !== caseId || !Number.isInteger(value.revision)
+          || value.followup?.status !== "awaiting-human-review" || value.followup.review
+          || !/^[a-f0-9]{64}$/.test(value.followup.findingsSha256)
+          || value.followup.draft?.utilityId !== utility || value.followup.draft?.caseId !== caseId)
+        throw new Error("Saved draft differs from the selected review scope.");
+      review = value; el("review-draft").textContent = JSON.stringify(value.followup.draft, null, 2);
+      el("reviewed").disabled = false;
+      el("review-status").textContent = "Read the saved draft and its gaps before acknowledging review.";
+    } catch (error) {
+      if (ticket === epoch && selected === reviewEpoch) clearReview("Review unavailable: " + error.message);
+    }
+  });
+  el("reviewed").addEventListener("change", () => { el("review").disabled = !review || !el("reviewed").checked; });
+  el("review").addEventListener("click", async () => {
+    if (!session || !review || !el("reviewed").checked || el("review").disabled) return;
+    const saved = review, ticket = epoch, selected = reviewEpoch;
+    el("review").disabled = el("reviewed").disabled = true;
+    try {
+      const value = await api(`/administration/api/configuration/utilities/${utility}/advisory-followup/${saved.caseId}`, {
+        expectedRevision: saved.revision, findingsSha256: saved.followup.findingsSha256, contentReviewed: true});
+      if (ticket !== epoch || selected !== reviewEpoch || !session) return;
+      if (value.utilityId !== utility || value.caseId !== saved.caseId || !value.followup?.review)
+        throw new Error("Review response differs; inspect saved state before any new action.");
+      clearReview("Human review recorded. No adoption, equipment action, incident resolution or closure was authorized.");
+    } catch (error) {
+      if (ticket === epoch && selected === reviewEpoch)
+        clearReview("Review outcome unavailable: " + error.message + " Refresh saved state before acting; no automatic retry.");
+    }
+  });
+  window.addEventListener("waterguard-signed-out", () => clear("Shared WaterGuard session ended."));
+  window.addEventListener("waterguard-session-unavailable", () => clear("Session service unavailable; no authorized query."));
+  try {
+    if (query.getAll("runId").length > 1 || [...query.keys()].some(key => key !== "runId")
+        || runId && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(runId))
+      throw new Error("Only one canonical synthetic run filter is accepted.");
+    if (runId) { el("run-filter").hidden = false; el("run-filter").textContent = `Exact SYNTHETIC run ${runId}`; }
+    const connecting = epoch, value = await WaterGuardSession.connect();
+    if (connecting !== epoch) return;
+    session = value;
+    el("signin").disabled = false;
+    if (!session) { clear("Sign in to WaterGuard. Utility reader permission remains a separate check."); return; }
+    const ticket = epoch, grants = await api("/api/utilities");
+    if (ticket !== epoch || !session) return;
+    if (!Array.isArray(grants.utilities) || !grants.utilities.some(item => item.utilityId === utility))
+      throw new Error("Evidence.Reader and explicit Utility-Sync access are required; signing in again does not grant them.");
+    el("utility").replaceChildren(...grants.utilities.map(item => {
+      const option = document.createElement("option"); option.value = item.utilityId;
+      option.textContent = item.displayName; return option;
+    }));
+    el("utility").value = utility; el("utility").disabled = false;
+    el("signin").hidden = true; el("signout").hidden = false; el("refresh").disabled = false;
+    await refresh();
+  } catch (error) { clear(error.message); }
+})();

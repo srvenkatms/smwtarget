@@ -12,7 +12,7 @@ param spaAppId string
 @minLength(36)
 @maxLength(36)
 param readerObjectId string
-@description('Additional exact evidence principals scoped to utility-demo-001; only the publisher application-role binding is supported alongside user object IDs. Existing explicit reader access remains.')
+@description('Additional exact evidence principals scoped only to the two admitted utilities; publisher-role and user object bindings only. Existing explicit reader access remains.')
 param evidenceReaders object = {}
 param workspaceGuid string
 @minLength(71)
@@ -47,6 +47,8 @@ param monitoringRuntime object = {}
 param monitoringFollowup object = {}
 @description('Opt-in bounded lab ingestion for Setup and same-page simulation controls. Requires existing private DCE/DCR, published version, scoped DCR identity grant and explicit test-generate utility assignment; view grants permit saved-result reads only. Same-page controls use the separately enabled shared workspace session. Never activates Monitoring, notifications or Sentinel.')
 param syntheticData object = {}
+@description('Separately reviewed Utility-Sync published-version/runtime/ingestion/fresh-advisory binding on existing resources. Empty is disabled. Never initializes or approves context, grants query access, imports demo history, or enables the demo worker.')
+param utilitySync object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
 param cyberReviewAssignments object = {}
 @description('Separate historical cyber-impact runtime. Empty is disabled; notification enablement and reviewed source prerequisites remain independent.')
@@ -141,6 +143,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_FOLLOWUP', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(monitoringFollowup) : fail('Monitoring follow-up requires reviewed context and explicit administration grants.') }
         ], empty(syntheticData) ? [] : [
           { name: 'EVIDENCE_SYNTHETIC_DATA', value: enableConfigurationPublishing && !empty(configurationEditors) ? string(syntheticData) : fail('Synthetic generation requires explicit lab administration and published configuration.') }
+        ], empty(utilitySync) ? [] : [
+          { name: 'EVIDENCE_UTILITY_SYNC', value: enableWorkspaceSession && enableMonitoringContext && enableConfigurationPublishing && !empty(syntheticData) && !empty(monitoringRuntime) && !empty(monitoringFollowup) ? string(utilitySync) : fail('Utility-Sync requires existing shared sessions, reviewed publication, scoped readers and the existing model/ingestion bindings.') }
         ], empty(cyberReviewAssignments) ? [] : [
           { name: 'EVIDENCE_CYBER_REVIEW_ASSIGNMENTS', value: enableMonitoringContext ? string(cyberReviewAssignments) : fail('Cyber review requires the published and reviewed monitoring-context reader.') }
         ], empty(cyberImpactRuntime) ? [] : [
@@ -153,7 +157,7 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
         ]
       }]
       scale: {
-        minReplicas: ((empty(monitoringRuntime) ? false : monitoringRuntime.enabled) || (empty(cyberImpactRuntime) ? false : cyberImpactRuntime.enabled)) ? 1 : 0
+        minReplicas: ((empty(monitoringRuntime) ? false : monitoringRuntime.enabled) || (empty(cyberImpactRuntime) ? false : cyberImpactRuntime.enabled) || (empty(utilitySync) ? false : utilitySync.monitoring.enabled)) ? 1 : 0
         maxReplicas: 1
         rules: [{ name: 'bounded-http', http: { metadata: { concurrentRequests: '4' } } }]
       }

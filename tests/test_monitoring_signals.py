@@ -49,7 +49,8 @@ def test_synthetic_run_signals_require_exact_persisted_evidence_workspace_and_ta
     run = "11111111-2222-4333-8444-555555555555"
     event = "22222222-2222-4333-8444-555555555555"
     provider.synthetic_snapshot = lambda selected, minutes: {
-        "records": [{"eventId": event, "kind": "process"}], "sourceErrors": []}
+        "utilityId": UTILITY, "syntheticRunId": selected, "synthetic": True,
+        "records": [{"utilityId": UTILITY, "eventId": event, "kind": "process"}], "sourceErrors": []}
     reference = {"provenance": {"workspaceId": WORKSPACE, "table": "TargetEvidence_CL", "recordId": event}}
     concerns = [{"id": "actual-persisted-concern", "evidence": [reference]}]
     for field, foreign in (("workspaceId", run), ("table", "Event"), ("recordId", run)):

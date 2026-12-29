@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from azure.core.exceptions import AzureError
 
 from .case_handoff import unique_fields
-from .evidence import invalid_constant
+from .evidence import UTILITY, invalid_constant
 from .monitoring_contract import (
     _fresh_observations, assessment_permitted, concern_observations, evidence_gaps,
     validate_input, validate_result,
@@ -101,14 +101,16 @@ def choice(answer, options):
 
 class DecisionAssessor(FoundryAssessor):
     def __init__(self, endpoint, credential, *, workspace, policy_sha256, iq_reader=None,
-                 citation_encoding="original-id"):
+                 citation_encoding="original-id", utility=UTILITY):
         super().__init__(endpoint, credential, agent_version="1", workspace=workspace,
-                         iq_reader=iq_reader, citation_encoding=citation_encoding)
+                         iq_reader=iq_reader, citation_encoding=citation_encoding,
+                         utility=utility)
         self.manifest, digest = policy()
         if policy_sha256 != digest:
             raise ValueError("Decision activation requires the exact packaged policy hash")
         self.policy_sha256, self.model_deployment = digest, MODEL
         self.agent_version = None
+        self.last_receipt = None
 
     def _decide(self, packet, *, signal=False):
         outcomes = {
@@ -152,6 +154,12 @@ class DecisionAssessor(FoundryAssessor):
             severity = choice(response["answers"]["severity"], questions["severity"]["criteria"])
             if (outcome == "potential-concern") != (severity != "none"):
                 raise ValueError("Decision outcome and severity contradict each other")
+            self.last_receipt = {
+                "modelDeployment": MODEL, "policySha256": self.policy_sha256,
+                "inputSha256": hashlib.sha256(payload).hexdigest(),
+                "responseSha256": hashlib.sha256(encoded(response).encode()).hexdigest(),
+                "status": "returned-validated",
+            }
             return outcome, severity
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise AssessmentUnavailable("Invalid or ambiguous Decision result; no fallback interpretation") from error
@@ -172,9 +180,12 @@ class DecisionAssessor(FoundryAssessor):
         }
 
     def evaluate(self, joined):
+        self.last_receipt = None
         published = joined["configuration"]
         configuration = published["configuration"]
         utility = identifier(joined["utilityId"])
+        if utility != self.utility:
+            raise AssessmentUnavailable("Monitoring evaluation belongs to another utility")
         request = validate_input(joined["evaluation"], utility, configuration=configuration,
                                  configuration_version=published["version"], workspace=self.workspace)
         reference = None
@@ -222,6 +233,8 @@ class DecisionAssessor(FoundryAssessor):
                         "References identify admitted measurements, not model-authored citations or a causal explanation."
                         + (" The native security concern remains independently open to investigation." if reference else ""),
             )
+            if self.last_receipt is not None:
+                self.last_receipt["evaluationId"] = request["evaluationId"]
         try:
             return validate_result(result, request, utility, configuration=configuration,
                                    configuration_version=published["version"], workspace=self.workspace)

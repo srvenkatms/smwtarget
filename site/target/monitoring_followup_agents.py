@@ -32,7 +32,7 @@ class PlantIQTool(MonitoringIQTool):
 
     def __init__(self, reader, joined, packet, guard, call_id):
         evaluation = {
-            "utilityId": UTILITY, "configurationVersion": packet["binding"]["configurationVersion"],
+            "utilityId": packet["utilityId"], "configurationVersion": packet["binding"]["configurationVersion"],
             "configurationSha256": packet["binding"]["configurationSha256"],
             "context": joined["context"]["reference"], "evaluatedAt": packet["retrievedAt"],
             "windowStart": packet["windows"]["before"][0], "windowEnd": packet["windows"]["after"][1],
@@ -117,12 +117,12 @@ class FollowupInvocation:
 
 class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
     def prepare(self, packet):
-        if (packet.get("sourceKind") != "monitoring-concern" or packet["utilityId"] != UTILITY
+        if (packet.get("sourceKind") != "monitoring-concern" or packet["utilityId"] != self.utility
                 or packet["binding"]["workspaceId"] != self.workspace
                 or packet["reviewStatus"] != "pending-human-review" or self.iq_reader is None
                 or packet["concern"]["kind"] != "potential-concern"
                 or packet["concern"]["id"] != packet["caseId"]
-                or packet["concern"]["utilityId"] != UTILITY
+                or packet["concern"]["utilityId"] != self.utility
                 or packet.get("sourceConcern") != packet["concern"]
                 or packet["utilityIQ"]["approvalVerified"] is not True
                 or "nativeReport" in packet or "reportVersion" in packet):
@@ -175,8 +175,8 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
         self.iq_partial = None
         iq = packet["utilityIQ"]
         joined = {
-            "utilityId": UTILITY,
-            "configuration": {"utilityId": UTILITY, "version": iq["configurationVersion"],
+            "utilityId": self.utility,
+            "configuration": {"utilityId": self.utility, "version": iq["configurationVersion"],
                               "configuration": packet["publishedPolicy"],
                               "contentSha256": iq["configurationSha256"]},
             "context": {"approvalVerified": True, "reference": {
@@ -327,7 +327,7 @@ class OperationalCoachAssessor(FollowupInvocation, OperatorCoachAssessor):
     def prepare(self, packet):
         case, assessment = packet["concern"], packet["assessment"]
         if (packet.get("guidanceScope") != COACH_SCOPE or case["id"] != packet["caseId"]
-                or case["utilityId"] != UTILITY or case["kind"] != "potential-concern"
+                or case["utilityId"] != self.utility or case["kind"] != "potential-concern"
                 or case["incidentStatus"] != "not-confirmed"
                 or packet["assetIds"] != [case["assetId"]]
                 or packet["concernSha256"] != configuration_digest(case)

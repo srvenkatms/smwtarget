@@ -32,7 +32,10 @@ const WaterGuardSession = (() => {
   }
   function signIn() {
     const run = new URLSearchParams(window.location.search).get("runId");
-    const target = window.location.pathname + (run ? "?" + new URLSearchParams({runId: run}) : "") + window.location.hash;
+    const utility = window.location.pathname === "/administration/simulation"
+      ? new URLSearchParams(window.location.search).get("utilityId") : null;
+    const target = window.location.pathname + (run ? "?" + new URLSearchParams({runId: run})
+      : utility ? "?" + new URLSearchParams({utilityId: utility}) : "") + window.location.hash;
     window.location.assign("/auth/login?" + new URLSearchParams({returnTo: target}));
   }
   async function signOut() {

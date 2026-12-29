@@ -313,7 +313,7 @@ if (typeof document !== "undefined") (() => {
         : current.draftMatchesPublished ? "The saved draft matches the published version."
         : "Saved draft is awaiting approval."} ${
         current.draft.plantContext ? "Plant context is included; approval and publication cover both."
-        : "Plant context is not included; legacy context review/pins are still required."} Monitoring remains off.`;
+        : "Plant context is not included; legacy context review/pins are still required."} Publishing does not change deployed runtime activation.`;
     el("review-help").textContent = !current ? ""
       : current.approved ? "Review recorded. An authorized publisher can publish these saved settings."
       : current.draftMatchesPublished ? "The published copy is unchanged. Edit and save settings to prepare another version."
@@ -520,7 +520,7 @@ if (typeof document !== "undefined") (() => {
       render(value); note(action === "save" || action === "create"
         ? "Your changes have been saved. You can switch utilities or reload to check them."
         : action === "approve" ? "Saved settings approved. An authorized publisher can now publish this version."
-        : action === "publish" ? `Version ${value.publishedVersion} published. Monitoring remains off.`
+        : action === "publish" ? `Version ${value.publishedVersion} published. Deployed runtime activation is unchanged.`
         : "Earlier settings restored as a draft. A new review is required; the published version is unchanged.");
     } catch (error) {
       if (selection.accepts(ticket)) {
@@ -553,7 +553,7 @@ if (typeof document !== "undefined") (() => {
     assignments = body.utilities;
     el("utility").replaceChildren(...assignments.map(item => {
       const option = document.createElement("option"); option.value = item.utilityId;
-      option.textContent = item.utilityId.replace(/^utility-/, "Utility "); return option;
+      option.textContent = item.displayName || item.utilityId.replace(/^utility-/, "Utility "); return option;
     }));
     const followupTarget = followupPanel && MonitoringFollowup.target(pending.returnTo);
     el("utility").value = followupTarget && assignments.some(item => item.utilityId === followupTarget.utility)

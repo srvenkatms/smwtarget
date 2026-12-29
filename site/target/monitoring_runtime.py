@@ -12,6 +12,7 @@ from .monitoring_foundry import FoundryAssessor
 from .monitoring_decision import DecisionAssessor
 from .monitoring_state import CosmosWorkflowStore, PrivateWorkflowContainer
 from .monitoring_workflow import MonitoringWorkflow
+from .utility_scope import UTILITY_SYNC, admitted_utility
 
 LOG = logging.getLogger(__name__)
 
@@ -30,7 +31,12 @@ class RuntimeContext:
 
 
 class MonitoringRuntime:
-    def __init__(self, configuration, cosmos_endpoint, credential, context, *, iq_reader=None, clock=None):
+    def __init__(self, configuration, cosmos_endpoint, credential, context, *, iq_reader=None, clock=None,
+                 utility=UTILITY):
+        self.utility = admitted_utility(utility)
+        if utility == UTILITY_SYNC and (getattr(context, "utility", None) != utility
+                                       or "sentinelStorageAccount" in configuration):
+            raise ValueError("Utility-Sync requires its own context and has no admitted demo Sentinel source")
         expected = {"enabled", "configurationVersion", "agentEndpoint", "agentVersion",
                     "emailEndpoint", "senderAddress", "recipient"}
         optional = {"pollSeconds", "notificationsEnabled", "sentinelStorageAccount", "scheduledEnabled", "citationEncoding",
@@ -65,12 +71,14 @@ class MonitoringRuntime:
         self.notifications_enabled = configuration.get("notificationsEnabled", False)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.stopping, self.thread, self.error = threading.Event(), None, None
-        store = CosmosWorkflowStore(PrivateWorkflowContainer(cosmos_endpoint, credential), [UTILITY])
+        store = CosmosWorkflowStore(PrivateWorkflowContainer(cosmos_endpoint, credential), [self.utility])
         self.sender = AcsEmailSender(configuration["emailEndpoint"], credential,
-                                     sender_address=configuration["senderAddress"], recipient=RECIPIENT)
+                                     sender_address=configuration["senderAddress"], recipient=RECIPIENT,
+                                     utility=self.utility)
         self.workflow = None
         self.assessor = None
         self.sentinel_source = None
+        self.followup = None
         if "sentinelStorageAccount" in configuration:
             from .sentinel_monitoring import SentinelMonitoringSource
 
@@ -78,16 +86,18 @@ class MonitoringRuntime:
         if configuration["agentVersion"] or decision:
             assessor = (DecisionAssessor(configuration["agentEndpoint"], credential,
                                          workspace=context.workspace, iq_reader=iq_reader,
+                                         utility=self.utility,
                                          policy_sha256=configuration["decisionPolicySha256"],
                                          citation_encoding=configuration.get("citationEncoding", "original-id"))
                         if decision else FoundryAssessor(configuration["agentEndpoint"], credential,
                                         agent_version=configuration["agentVersion"], workspace=context.workspace,
+                                        utility=self.utility,
                                         iq_reader=iq_reader,
                                         citation_encoding=configuration.get("citationEncoding", "original-id")))
             self.assessor = assessor
             if self.configuration_version:
                 self.workflow = MonitoringWorkflow(
-                    store, RuntimeContext(context, RECIPIENT), assessor, utility=UTILITY,
+                    store, RuntimeContext(context, RECIPIENT), assessor, utility=self.utility,
                     configuration_version=self.configuration_version, recipient=RECIPIENT, clock=self.clock,
                     sentinel_source=self.sentinel_source, scheduled=configuration.get("scheduledEnabled", True))
 
@@ -118,6 +128,8 @@ class MonitoringRuntime:
                 and result["status"] != "disabled"):
             self.workflow.deliver(self.sender)
             self.workflow.poll(self.sender)
+        if self.followup is not None and not self.stopping.is_set() and result["status"] != "disabled":
+            self.followup.tick()
         return result
 
     def _run(self):
@@ -131,9 +143,9 @@ class MonitoringRuntime:
             self.stopping.wait(self.poll_seconds)
 
     def signals(self, utility, minutes):
-        if utility != UTILITY or type(minutes) is not int or minutes not in (15, 30, 60):
+        if utility != self.utility or type(minutes) is not int or minutes not in (15, 30, 60):
             raise ValueError("Only assigned utility and last 15/30/60 minutes are admitted")
-        body = {"schemaVersion": "1", "utilityId": UTILITY, "windowMinutes": minutes,
+        body = {"schemaVersion": "1", "utilityId": self.utility, "windowMinutes": minutes,
                 "generatedAt": self.clock().isoformat(), "concerns": [], "securityFindings": [],
                 "worker": {
                     "enabled": self.enabled, "configurationVersion": self.configuration_version,
@@ -150,6 +162,7 @@ class MonitoringRuntime:
                 body["visibility"]["summary"] += " Sentinel-triggered Monitoring is also paused; saved work remains queued."
         if self.workflow is None:
             return body
+
         raw = self.workflow.signals(utility, minutes)
         if raw["utilityId"] != utility or raw["minutes"] != minutes:
             raise ValueError("Persisted signals scope differs")
@@ -185,4 +198,36 @@ class MonitoringRuntime:
                 "evidence": signal["references"], "notificationStatus": signal["notificationStatus"],
                 "notificationSummary": delivery,
             })
+            if self.utility == UTILITY_SYNC:
+                body["concerns"][-1]["utilityId"] = utility
+                if self.followup is not None:
+                    body["concerns"][-1]["followup"] = self.followup.snapshot(signal["id"])["followup"]
         return body
+
+    def assessments(self, utility, event_ids):
+        if utility != self.utility or not isinstance(event_ids, set) or not 1 <= len(event_ids) <= 6:
+            raise ValueError("A bounded selected utility/run EventId set is required")
+        if self.workflow is None:
+            return []
+        from .case_handoff import canonical_guid
+        for value in event_ids:
+            canonical_guid(value)
+        document = self.workflow.store.read_existing(utility)
+        results = []
+        for task in document["tasks"].values():
+            assessment = task.get("assessment")
+            if (task["status"] != "completed" or not assessment
+                    or assessment["utilityId"] != utility or assessment["evaluationId"] != task["id"]):
+                continue
+            references = [row for row in task.get("sourceReferences", []) if
+                          row["provenance"]["workspaceId"] == self.workflow.context_provider.workspace
+                          and row["provenance"]["table"] == "TargetEvidence_CL"
+                          and row["provenance"]["recordId"] in event_ids]
+            if references:
+                results.append({
+                    "taskId": task["id"], "outcome": assessment["outcome"],
+                    "configurationVersion": task["configurationVersion"], "completedAt": task["completedAt"],
+                    "sourceReferences": references, "modelReceipt": task.get("modelReceipt"),
+                    "scope": "Persisted assessment cites selected run; it may include other actual inputs.",
+                })
+        return results

@@ -52,12 +52,12 @@ class OperatorCoachAssessor(FoundryAssessor):
                 packet["guidanceScope"] != "local-failed-login-review-only"
                 or packet["assessment"]["assessmentMethod"] != "monitoring-security-triage-only"):
             raise ValueError("Only explicit Monitoring-based local failed-login review is supported")
-        if (packet["utilityId"] != UTILITY or binding["workspaceId"] != self.workspace
-                or iq["utilityId"] != UTILITY or iq["workspaceId"] != self.workspace
+        if (packet["utilityId"] != self.utility or binding["workspaceId"] != self.workspace
+                or iq["utilityId"] != self.utility or iq["workspaceId"] != self.workspace
                 or iq["approvalVerified"] is not True
                 or iq["configurationVersion"] != binding["configurationVersion"]
                 or iq["configurationSha256"] != binding["configurationSha256"]
-                or iq["context"]["utilityId"] != UTILITY or iq["context"]["status"] != "approved"
+                or iq["context"]["utilityId"] != self.utility or iq["context"]["status"] != "approved"
                 or iq["context"]["version"] != binding["contextVersion"]
                 or iq["contentSha256"] != binding["contextSha256"]
                 or configuration_digest(iq["context"]) != binding["contextSha256"]
@@ -75,7 +75,7 @@ class OperatorCoachAssessor(FoundryAssessor):
             document = entry["document"]
             key = entry["documentId"], entry["version"]
             if (entry["status"] != "available" or not isinstance(document, dict)
-                    or document["utilityId"] != UTILITY or document["approvalVerified"] is not True
+                    or document["utilityId"] != self.utility or document["approvalVerified"] is not True
                     or any(document[name] != entry[name] for name in ("documentId", "version"))
                     or key in seen or not isinstance(document["content"], str)
                     or not 0 < len(document["content"]) <= 8000):

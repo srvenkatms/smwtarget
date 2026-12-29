@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {create} = require("../site/target/static/simulation_data.js");
+const vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 global.SyntheticData = require("../site/target/static/synthetic_data.js");
 const utilityId = "utility-demo-001";
 const first = "11111111-2222-4333-8444-555555555555", second = "22222222-2222-4333-8444-555555555555";
@@ -27,6 +28,48 @@ function ui(responses) {
     select(value) { node("scenario").value = value; node("scenario").events.change(); },
     confirm() { node("utility-confirm").checked = true; node("utility-confirm").events.change(); }};
 }
+async function selectedPage(search, utilities) {
+  const nodes = new Map(), calls = [];
+  function node(id) {
+    if (!nodes.has(id)) nodes.set(id, {value: id === "scenario" ? "normal" : "", disabled: false, checked: false,
+      textContent: "", children: [], events: {}, addEventListener(name, callback) { this.events[name] = callback; },
+      replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ""; }});
+    return nodes.get(id);
+  }
+  const responses = [
+    {authMode: "server-session", syntheticDataEnabled: true, syntheticUtilities: [utilityId, "utility-sync"]},
+    {utilities: utilities.map(utilityId => ({utilityId, permissions: ["view", "test-generate"]}))},
+    {utilityId: "utility-sync", run: null, runs: [], latestRunId: null},
+  ];
+  await vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../site/target/static/simulation_data.js"), "utf8"), {
+    module: {exports: {}}, SyntheticData, URLSearchParams, AbortSignal,
+    document: {getElementById: node, createElement: () => ({})},
+    window: {location: {pathname: "/administration/simulation", search}, addEventListener() {}},
+    WaterGuardSession: {options: value => value, connect: async () => ({csrfToken: "fixture"}), signIn() {}},
+    fetch: async (url, options) => {
+      calls.push({url, options}); return {ok: true, json: async () => responses.shift()};
+    },
+  });
+  return {calls, node};
+}
+test("explicit unavailable or ambiguous utility selection fails closed rather than defaulting to demo", async () => {
+  for (const search of ["?utilityId=utility-sync", "?utilityId=utility-other",
+    "?utilityId=utility-demo-001&utilityId=utility-sync", "?utilityId="]) {
+    const value = await selectedPage(search, [utilityId]);
+    assert.equal(value.calls.length, 2);
+    assert.ok(value.calls.every(call => call.options.method === "GET"));
+    assert.equal(value.node("utility-selection").disabled, true);
+    assert.equal(value.node("utility-generate").disabled, true);
+    assert.match(value.node("utility-status").textContent, /No other utility was selected/);
+  }
+});
+test("explicit Utility-Sync selection reads only that utility without inheriting a demo run", async () => {
+  const value = await selectedPage("?utilityId=utility-sync", [utilityId, "utility-sync"]);
+  assert.equal(value.node("utility-selection").value, "utility-sync");
+  assert.match(value.calls[2].url, /\/utilities\/utility-sync\/synthetic-data$/);
+  assert.ok(value.calls.every(call => call.options.method === "GET"));
+  assert.equal(value.node("utility-confirm").checked, false);
+});
 test("disabled feature, missing utility and view-only access never gain generation authority", async () => {
   const value = ui([saved()]);
   await value.panel.connect(false, ["view", "test-generate"]);

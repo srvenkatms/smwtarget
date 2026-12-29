@@ -19,6 +19,7 @@ from .authorization import assignment_principal
 from .monitoring_state import WorkflowCapacity, WorkflowConflict, WorkflowUnavailable
 from .monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
 from .monitoring_followup import FollowupUnavailable
+from .utility_scope import UTILITY_SYNC
 
 LOG = logging.getLogger(__name__)
 PERMISSIONS = {"view", "edit", "approve", "publish", "approve-own-poc", "approve-own",
@@ -63,6 +64,8 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     app = Flask(__name__)
     app.config["MONITORING_FOLLOWUP"] = monitoring_followup
     app.config["SYNTHETIC_DATA"] = synthetic_data
+    app.config["UTILITY_SYNC_SYNTHETIC_DATA"] = None
+    app.config["UTILITY_SYNC_FOLLOWUP"] = None
     app.config["MAX_CONTENT_LENGTH"] = 65536
     publication_scope = ("cloud-configuration" if cloud_publication else
                          "cloud-draft" if cloud_drafts else "local-development")
@@ -214,6 +217,8 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                        cyberReviewEnabled=cyber_review_enabled,
                        monitoringFollowupEnabled=app.config["MONITORING_FOLLOWUP"] is not None,
                        syntheticDataEnabled=app.config["SYNTHETIC_DATA"] is not None,
+                       syntheticUtilities=([ "utility-demo-001"] if app.config["SYNTHETIC_DATA"] is not None else [])
+                       + ([UTILITY_SYNC] if app.config["UTILITY_SYNC_SYNTHETIC_DATA"] is not None else []),
                        procedureLibraryEnabled=procedures is not None,
                        combinedContextPublication=cloud_publication,
                        basePath=base_path, redirectUri=settings.origin + base_path + "/",
@@ -222,7 +227,8 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     @app.get("/api/configuration/utilities")
     def utilities():
         return jsonify(utilities=[
-            {"utilityId": utility, "permissions": list(permissions)}
+            {"utilityId": utility, "displayName": "Utility-Sync" if utility == UTILITY_SYNC else utility,
+             "permissions": list(permissions)}
             for utility, permissions in sorted(g.grants.items())
         ], runtimeActivation="not-connected")
 
@@ -231,8 +237,9 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         from .evidence import UTILITY
         from .evidence_query import SourceUnavailable
         assigned(utility, "test-generate" if request.method == "POST" else "view")
-        source = app.config["SYNTHETIC_DATA"]
-        if source is None or utility != UTILITY:
+        source = (app.config["UTILITY_SYNC_SYNTHETIC_DATA"] if utility == UTILITY_SYNC
+                  else app.config["SYNTHETIC_DATA"] if utility == UTILITY else None)
+        if source is None:
             abort(403, "Synthetic generation is not enabled for this utility")
         if request.method == "POST" and request.args or (
                 request.method == "GET" and (set(request.args) - {"runId"}
@@ -254,6 +261,28 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         except (ValueError, TypeError, UnicodeError):
             LOG.warning("Rejected synthetic input; body not logged")
             abort(400, "One exact bounded synthetic scenario and canonical run IDs are required")
+
+    @app.route("/api/configuration/utilities/<utility>/advisory-followup/<case_id>", methods=["GET", "POST"])
+    def sync_advisory(utility, case_id):
+        assigned(utility, "approve" if request.method == "POST" else "view")
+        if utility != UTILITY_SYNC:
+            abort(403, "Fresh advisory review is scoped only to Utility-Sync")
+        if request.args:
+            abort(400, "Advisory review does not accept query parameters")
+        source = app.config["UTILITY_SYNC_FOLLOWUP"]
+        if source is None:
+            abort(503, "Utility-Sync advisory continuation is not configured")
+        try:
+            if request.method == "GET":
+                return jsonify(source.snapshot(case_id))
+            value = procedure_body("expectedRevision findingsSha256 contentReviewed")
+            if value["contentReviewed"] is not True:
+                abort(400, "Explicit human attestation of the exact saved advisory draft is required")
+            return jsonify(source.review(g.actor, case_id, value["expectedRevision"], value["findingsSha256"]))
+        except KeyError:
+            abort(404, "Case not found in the selected utility")
+        except (ValueError, TypeError, UnicodeError):
+            abort(400, "Canonical selected case, exact revision and reviewed findings hash required")
 
     @app.route("/api/configuration/utilities/<utility>/procedures", methods=["GET", "POST"])
     def procedure_library(utility):

@@ -47,6 +47,7 @@
       {% if config.UTILITY_ADMIN_ENABLED %}
       <p class="nav-group">Configure</p>
       <a href="/administration/">Utility configuration drafts</a>
+      {% if config.UTILITY_SYNC_SERVICES %}<a href="/utilities/utility-sync/">Utility-Sync (separate synthetic utility)</a>{% endif %}
       {% endif %}
     </nav>
     <div class="sidebar-note"><strong>No equipment controls</strong>

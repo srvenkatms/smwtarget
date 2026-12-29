@@ -12,13 +12,15 @@ from azure.core.exceptions import AzureError
 from .case_handoff import canonical_guid, selection_key, unique_fields
 from .evidence import UTILITY, invalid_constant
 from .utility_config import text
+from .utility_scope import UTILITY_SYNC, admitted_utility
 
 LOG = logging.getLogger(__name__)
 RECIPIENT = "srvenkat@microsoft.com"
 
 
 class AcsEmailSender:
-    def __init__(self, endpoint, credential, *, sender_address, recipient):
+    def __init__(self, endpoint, credential, *, sender_address, recipient, utility=UTILITY):
+        self.utility = admitted_utility(utility)
         parsed = urlsplit(endpoint)
         if (parsed.scheme != "https" or not parsed.hostname
                 or not re.fullmatch(r"acs-swutgt-[a-z0-9]+(?:\.unitedstates)?\.communication\.azure\.com", parsed.hostname)
@@ -33,18 +35,32 @@ class AcsEmailSender:
     def send(self, entry):
         if entry["status"] != "sending":
             raise ValueError("A durably leased notification is required")
+        findings = None
+        if entry.get("kind") == "utility-sync-assessment-ready":
+            from .monitoring_workflow import _identity
+            findings = entry.get("findingsSha256")
+            if (self.utility != UTILITY_SYNC or entry.get("utilityId") != self.utility
+                    or entry.get("reviewRequired") is not True
+                    or entry.get("messageId") != _identity("utility-sync-assessment-ready", self.utility, entry["concernId"])
+                    or not isinstance(findings, str) or not re.fullmatch(r"[a-f0-9]{64}", findings)):
+                raise ValueError("Exact saved Utility-Sync assessment-ready notice and findings hash required")
         result = self.submit(notification_id=entry["messageId"], utility=entry["utilityId"],
                              recipient=entry["recipient"], concern_id=entry["concernId"],
-                             summary=entry["summary"], severity=entry["severity"], references=entry["references"])
+                             summary=entry["summary"], severity=entry["severity"], references=entry["references"],
+                             findings_sha256=findings)
         return {key: result[key] for key in ("status", "operationId")}
 
-    def submit(self, *, notification_id, utility, recipient, concern_id, summary, severity, references=()):
+    def submit(self, *, notification_id, utility, recipient, concern_id, summary, severity, references=(),
+               findings_sha256=None):
         if any(not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,127}", value)
                for value in (notification_id, concern_id)):
             raise ValueError("Bounded server-owned notification and concern identifiers required")
         text(summary, 2000)
-        if utility != UTILITY or recipient != self.recipient or severity not in ("low", "medium", "high", "critical"):
+        if utility != self.utility or recipient != self.recipient or severity not in ("low", "medium", "high", "critical"):
             raise ValueError("Only an admitted preliminary concern and approved recipient may be notified")
+        if findings_sha256 is not None and (self.utility != UTILITY_SYNC
+                or not isinstance(findings_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", findings_sha256)):
+            raise ValueError("Only exact Utility-Sync findings can produce its assessment-ready notice")
         if not isinstance(references, (list, tuple)) or len(references) > 512:
             raise ValueError("Bounded admitted concern references required")
         citations = []
@@ -58,17 +74,24 @@ class AcsEmailSender:
         if len(references) > 16:
             citation_text += f"\n{len(references) - 16} additional citations are available in the private Signals view."
         operation = str(uuid.uuid5(uuid.NAMESPACE_URL, f"smwtarget/{utility}/{notification_id}"))
+        label = "SYNTHETIC Utility-Sync " if utility == UTILITY_SYNC else ""
+        assessment_status = ("eligible advisory findings saved; human review required."
+                             if findings_sha256 else "preliminary; further assessment pending.")
         body = {"senderAddress": self.sender_address, "recipients": {"to": [{"address": self.recipient}]},
                 "userEngagementTrackingDisabled": True,
-                "content": {"subject": f"Target POC: {severity} potential concern - human review required",
-                            "plainText": f"Simulated water utility: {utility}\nConcern: {concern_id}\n"
-                            f"Severity: {severity}\nInvestigation: preliminary; further assessment pending.\n\n{summary}\n\n"
+                "content": {"subject": ("Target POC: SYNTHETIC Utility-Sync assessment ready - human review required"
+                                        if findings_sha256 else
+                                        f"Target POC: {label}{severity} potential concern - human review required"),
+                            "plainText": f"{label}Simulated water utility: {utility}\nConcern: {concern_id}\n"
+                            f"Severity: {severity}\nInvestigation: {assessment_status}\n\n{summary}\n\n"
                             f"Supporting observations:\n{citation_text or 'Transport test only; no live concern evidence.'}\n\n"
                             "Preliminary monitoring concern, not a confirmed incident or water-safety conclusion. "
                             "No equipment action has been taken. Review cited evidence in the private Signals view."}}
         return self._request("POST", "/emails:send?api-version=2023-03-31", operation, body)
 
     def send_cyber(self, entry):
+        if self.utility != UTILITY:
+            raise ValueError("Utility-Sync has no admitted native cyber-notification source")
         required = {"kind", "messageId", "utilityId", "caseId", "recipient", "status", "severity", "summary"}
         if not isinstance(entry, dict) or not required <= entry.keys() or entry["status"] != "sending":
             raise ValueError("A durably leased security incident notification is required")
@@ -134,6 +157,8 @@ class AcsEmailSender:
         return {key: result[key] for key in ("status", "operationId", "serviceStatus") if key in result}
 
     def send_monitoring_followup(self, entry):
+        if self.utility != UTILITY:
+            raise ValueError("Legacy case-specific follow-up cannot use another utility's sender")
         from .monitoring_followup import CASE_ID, KIND
         from .monitoring_workflow import _identity
         if (not isinstance(entry, dict) or entry.get("kind") != KIND or entry.get("status") != "sending"

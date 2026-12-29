@@ -11,7 +11,7 @@ from xml.etree.ElementTree import ParseError
 
 from azure.core.exceptions import AzureError
 from azure.identity import ManagedIdentityCredential
-from flask import Flask, abort, jsonify, render_template, request
+from flask import Flask, abort, g, jsonify, render_template, request
 import jwt
 from jwt import PyJWKClient
 from defusedxml.common import DefusedXmlException
@@ -24,6 +24,7 @@ from .iq_transport import PrivateContextContainer
 from .utility_impact import build_impact_draft, checked_context, read_input
 from . import knowledge
 from .authorization import APPLICATION_ROLES, assigned_permissions
+from .utility_scope import UTILITY_SYNC
 
 LOG = logging.getLogger(__name__)
 ISSUER = f"https://login.microsoftonline.com/{TENANT}/v2.0"
@@ -72,13 +73,14 @@ class EntraReader:
 
 
 def create_app(settings, provider, reader=None, context_loader=None, iq_provider=None, monitoring_provider=None,
-               monitoring_runtime=None, iq_read_provider=None):
+               monitoring_runtime=None, iq_read_provider=None, utility_sync_services=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 32768
     reader = reader or EntraReader(settings)
     app.config["MONITORING_CONTEXT_PROVIDER"] = monitoring_provider
     app.config["MONITORING_RUNTIME"] = monitoring_runtime
     app.config["IQ_READ_PROVIDER"] = iq_read_provider
+    app.config["UTILITY_SYNC_SERVICES"] = utility_sync_services
 
     @app.before_request
     def boundary():
@@ -105,7 +107,8 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError, KeyError, TypeError):
                 LOG.warning("Evidence access denied; token and personal claims not logged")
                 abort(401, "Authorized Target reader access token required")
-            if UTILITY not in utilities:
+            g.reader_utilities = utilities
+            if request.view_args and request.view_args.get("utility", UTILITY) not in utilities:
                 abort(403)
 
     @app.after_request
@@ -136,6 +139,16 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
         return render_template("evidence.html",
                                role_self_approval=app.config.get("CYBER_REVIEW_SELF_APPROVAL", False))
 
+    @app.get("/utilities/utility-sync/")
+    def utility_sync_page():
+        return render_template("utility_sync.html")
+
+    @app.get("/api/utilities")
+    def assigned_utilities():
+        return jsonify(utilities=[
+            {"utilityId": utility, "displayName": "Utility-Sync" if utility == UTILITY_SYNC else utility}
+            for utility in g.reader_utilities if utility in (UTILITY, UTILITY_SYNC)])
+
     @app.get("/portal-config")
     def config():
         value = dict(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
@@ -145,11 +158,25 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             value["investigations"] = {"scope": f"api://{settings.audience}/Configuration.Manage"}
         return jsonify(value)
 
-    def query_snapshot(minutes, run_id=None):
+    def scoped_source(utility, key):
+        if utility == UTILITY:
+            return {"evidence": provider, "monitoring": app.config["MONITORING_RUNTIME"],
+                    "iq": app.config["IQ_READ_PROVIDER"], "context": app.config["MONITORING_CONTEXT_PROVIDER"]}[key]
+        if utility != UTILITY_SYNC:
+            abort(403, "Utility is outside admitted evidence scope")
+        sources = app.config["UTILITY_SYNC_SERVICES"]
+        if sources is None:
+            abort(503, "Utility-Sync is not initialized/activated; no demo-state fallback")
+        return sources[key]
+
+    def query_snapshot(minutes, run_id=None, *, utility=UTILITY):
+        source = scoped_source(utility, "evidence")
         try:
-            if run_id is not None:
-                return provider.synthetic_snapshot(run_id, minutes)
-            return provider.snapshot(minutes)
+            body = source.synthetic_snapshot(run_id, minutes) if run_id is not None else source.snapshot(minutes)
+            if (body["utilityId"] != utility or any(row["utilityId"] != utility for row in body["records"])
+                    or run_id is not None and (body["syntheticRunId"] != run_id or body["synthetic"] is not True)):
+                raise ValueError("Evidence differs from the authorized utility/run request")
+            return body
         except (AzureError, SourceUnavailable, ValueError, TypeError, KeyError):
             LOG.exception("Managed identity/cloud evidence unavailable")
             abort(503, "Cloud evidence authorization unavailable; no credential fallback")
@@ -166,8 +193,6 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
 
     @app.get("/api/utilities/<utility>/evidence")
     def evidence(utility):
-        if utility != UTILITY:
-            abort(403, "Utility is outside assigned scope")
         if set(request.args) - {"windowMinutes", "runId"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
             abort(400, "Only one bounded windowMinutes and optional synthetic runId are accepted")
         try:
@@ -175,13 +200,11 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
         except ValueError as error:
             LOG.warning("Rejected out-of-contract evidence query")
             abort(400, str(error))
-        body = query_snapshot(minutes, selected_run())
+        body = query_snapshot(minutes, selected_run(), utility=utility)
         return jsonify(body), 503 if body["sourceErrors"] else 200
 
     @app.get("/api/utilities/<utility>/signals")
     def signals(utility):
-        if utility != UTILITY:
-            abort(403, "Utility is outside assigned evidence scope")
         if set(request.args) - {"windowMinutes", "runId"} or any(len(request.args.getlist(key)) != 1 for key in request.args):
             abort(400, "Only one bounded windowMinutes and optional synthetic runId are accepted")
         try:
@@ -191,7 +214,7 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
         except ValueError as error:
             abort(400, str(error))
         run_id = selected_run()
-        source = app.config["MONITORING_RUNTIME"]
+        source = scoped_source(utility, "monitoring")
         if source is None:
             abort(503, "Monitoring is not configured. No automated assessment or notification is running.")
         try:
@@ -199,7 +222,7 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             if body["utilityId"] != utility or body["windowMinutes"] != minutes:
                 raise ValueError("Signals differ from the authorized request")
             if run_id is not None:
-                snapshot = query_snapshot(minutes, run_id)
+                snapshot = query_snapshot(minutes, run_id, utility=utility)
                 identifiers = {record["eventId"] for record in snapshot["records"] if record["kind"] == "process"}
                 body["concerns"] = [concern for concern in body["concerns"] if any(
                     reference["provenance"]["workspaceId"] == settings.workspace
@@ -215,6 +238,13 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
                 body["correlation"] = ("Persisted concerns citing exact process EventIds of this synthetic run. "
                                        "A concern can include other inputs. No match is not a no-concern evaluation; "
                                        "only the selected time window is searched.")
+                if utility == UTILITY_SYNC and identifiers:
+                    assessments = source.assessments(utility, identifiers)
+                    if assessments:
+                        body["runAssessment"] = {
+                            "status": "evaluated", "evaluations": assessments,
+                            "reason": "Persisted worker assessments cite selected run EventIds; other inputs may be included.",
+                        }
         except (RuntimeError, AzureError, ValueError, KeyError, TypeError):
             LOG.exception("Persisted monitoring signals are unavailable; no healthy empty-state fallback")
             abort(503, "Signals unavailable. No claim about utility health or complete monitoring coverage.")
@@ -222,8 +252,6 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
 
     @app.get("/api/utilities/<utility>/iq/read")
     def iq_read(utility):
-        if utility != UTILITY:
-            abort(403, "Utility is outside assigned evidence scope")
         if (set(request.args) != {"configurationVersion", "assetIds", "sourceFamilies", "windowStart", "windowEnd"}
                 or any(len(request.args.getlist(key)) != 1 for key in request.args)
                 or not re.fullmatch(r"[1-9][0-9]{0,9}", request.args["configurationVersion"])):
@@ -238,7 +266,7 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             selection = read_request(utility, selected_version, assets, families, start, end, datetime.now(timezone.utc))
         except IQReadRequestError as error:
             abort(400, str(error))
-        source = app.config["IQ_READ_PROVIDER"]
+        source = scoped_source(utility, "iq")
         if source is None:
             abort(503, "Unified IQ reader is not configured; no sample or draft fallback")
         try:
@@ -265,14 +293,12 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
 
     @app.get("/api/utilities/<utility>/iq/monitoring-context")
     def monitoring_context(utility):
-        if utility != UTILITY:
-            abort(403, "Utility is outside assigned evidence scope")
         if (set(request.args) != {"configurationVersion"}
                 or len(request.args.getlist("configurationVersion")) != 1
                 or not re.fullmatch(r"[1-9][0-9]{0,9}", request.args["configurationVersion"])
                 or int(request.args["configurationVersion"]) > 2_147_483_647):
             abort(400, "One explicit published configurationVersion is required")
-        source = app.config["MONITORING_CONTEXT_PROVIDER"]
+        source = scoped_source(utility, "context")
         if source is None:
             abort(503, "Monitoring context reader is not enabled; no draft or sample fallback")
         from .configuration_cosmos import ConfigurationUnavailable
@@ -628,6 +654,25 @@ def from_environment():
         app.config["CYBER_REVIEW_ENABLED"] = True
         app.config["CYBER_REVIEW_SELF_APPROVAL"] = any(
             "review-own" in permissions for utilities in grants.values() for permissions in utilities.values())
+    sync_settings = os.environ.get("EVIDENCE_UTILITY_SYNC", "")
+    if sync_settings:
+        from .utility_sync import create_services
+        configuration_grants = checked_assignments(assignments) if assignments else {}
+        if (not assignments or not publishing or monitoring != "true" or runtime_settings is None
+                or not synthetic_settings or UTILITY_SYNC not in utilities
+                or not any("test-generate" in bindings.get(UTILITY_SYNC, ()) for bindings in configuration_grants.values())
+                or not any(UTILITY_SYNC in bindings for bindings in settings.readers.values())):
+            raise ValueError("Utility-Sync requires explicit publication, reader, generator and existing resource bindings")
+        configured = json.loads(sync_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        sources = create_services(
+            configured, settings=settings, endpoint=endpoint, credential=credential, configurations=store,
+            contexts=iq_provider.context_source.container, monitoring_binding=runtime_settings,
+            ingestion_binding=json.loads(synthetic_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields),
+            followup_binding=json.loads(followup_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+            if followup_settings else None)
+        app.config["UTILITY_SYNC_SERVICES"] = sources
+        admin.config["UTILITY_SYNC_SYNTHETIC_DATA"] = sources["synthetic"]
+        admin.config["UTILITY_SYNC_FOLLOWUP"] = sources["followup"]
     from .workspace_session import install_from_environment
     install_from_environment(app, admin, settings, endpoint, credential, os.environ)
     return app

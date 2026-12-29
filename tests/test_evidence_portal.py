@@ -51,6 +51,88 @@ def test_evidence_alignment_cannot_be_combined_with_synthetic_activation():
         portal.rollout_current_generation(None, None, None, enable_publisher_evidence=True, synthetic_settings={})
 
 
+def test_utility_sync_scope_then_activation_preserves_demo_and_existing_principals():
+    role = "role:Target.ApproverPublisher"
+    grants = {role: {"utility-demo-001": ["view", "edit", "approve", "publish", "approve-own", "test-generate"]},
+              READER: {"utility-demo-001": ["view"]}}
+    runtime = {"enabled": True, "configurationVersion": 3, "scheduledEnabled": False,
+               "sentinelStorageAccount": "existing", "recipient": "srvenkat@microsoft.com"}
+    ingestion = {"configurationVersion": 3, "endpoint": "existing", "ruleId": "existing"}
+    values = {"EVIDENCE_WORKSPACE_SESSION": "true", "EVIDENCE_CONFIGURATION_PUBLISHING": "true",
+              "EVIDENCE_MONITORING_CONTEXT_ENABLED": "true",
+              "EVIDENCE_CONFIGURATION_EDITORS": json.dumps(grants),
+              "EVIDENCE_READERS": json.dumps({READER: ["utility-demo-001"], role: ["utility-demo-001"]}),
+              "EVIDENCE_MONITORING_RUNTIME": json.dumps(runtime), "EVIDENCE_SYNTHETIC_DATA": json.dumps(ingestion)}
+    before = {"properties": {
+        "environmentId": "owned", "workloadProfileName": "Consumption",
+        "configuration": {"secrets": [{"name": "workspace-client-secret", "keyVaultUrl":
+            "https://kv-fixture.vault.azure.net/secrets/waterguard-workspace-client/" + "a" * 32, "identity": "system"}]},
+        "template": {"scale": {"minReplicas": 1}, "containers": [{
+            "image": "immutable", "env": [{"name": key, "value": value} for key, value in values.items()]
+            + [{"name": "EVIDENCE_WORKSPACE_CLIENT_SECRET", "secretRef": "workspace-client-secret"}]}]}}}
+    original = deepcopy(before)
+    scopes, _ = portal.utility_sync_rollout_properties(before)
+    scoped = portal.portal_environment(scopes["template"]["containers"][0]["env"])
+    assert "EVIDENCE_UTILITY_SYNC" not in scoped
+    assert json.loads(scoped["EVIDENCE_CONFIGURATION_EDITORS"])[role]["utility-sync"] == grants[role]["utility-demo-001"]
+    assert json.loads(scoped["EVIDENCE_READERS"])[READER] == ["utility-demo-001"]
+    assert json.loads(scoped["EVIDENCE_READERS"])[role] == ["utility-demo-001", "utility-sync"]
+    configured = {
+        "configurationVersion": 1, "monitoring": {key: value for key, value in runtime.items()
+                                                if key != "sentinelStorageAccount"},
+        "synthetic": {**ingestion, "configurationVersion": 1},
+        "followup": {"enabled": True, "configurationVersion": 1, "dailyLimit": 2,
+                     "activatedAt": "2026-12-29T22:00:00Z"}}
+    configured["monitoring"].update(configurationVersion=1, scheduledEnabled=True, notificationsEnabled=True)
+    activated, _ = portal.utility_sync_rollout_properties({"properties": scopes}, configured)
+    after = portal.portal_environment(activated["template"]["containers"][0]["env"])
+    assert json.loads(after["EVIDENCE_UTILITY_SYNC"]) == configured
+    assert after["EVIDENCE_MONITORING_RUNTIME"] == values["EVIDENCE_MONITORING_RUNTIME"]
+    assert after["EVIDENCE_SYNTHETIC_DATA"] == values["EVIDENCE_SYNTHETIC_DATA"]
+    assert before == original
+    assert portal.generation_rollout_features(after)["utilitySync"] == configured
+    with pytest.raises(ValueError, match="reinitialized"):
+        portal.utility_sync_rollout_properties({"properties": activated}, configured)
+    for field in ("recipient", "sentinelStorageAccount"):
+        changed = deepcopy(configured)
+        changed["monitoring"][field] = "unapproved"
+        with pytest.raises(ValueError):
+            portal.utility_sync_rollout_properties(before, changed)
+    with pytest.raises(ValueError, match="separate reviewed"):
+        portal.rollout_current_generation(None, None, None, enable_utility_sync_scopes=True,
+                                         enable_publisher_evidence=True)
+
+
+@pytest.mark.parametrize("damage", [None, "principal", "workspace", "native-scope", "third-utility", "wrong-path", "role"])
+def test_utility_sync_query_preview_cannot_broaden_existing_assignment(damage):
+    predicate = ("@Resource[Microsoft.OperationalInsights/workspaces/tables/record:"
+                 "UtilityId<$key_case_sensitive$>] StringEquals 'utility-demo-001'")
+    condition = "((table == 'TargetEvidence_CL' AND " + predicate + ") OR existing_native_resource_filter)"
+    identifier = (
+        f"/subscriptions/{lifecycle.SUBSCRIPTION}/resourceGroups/{lifecycle.GROUPS[1]}"
+        "/providers/Microsoft.OperationalInsights/workspaces/law-target-fixture"
+        "/providers/Microsoft.Authorization/roleAssignments/11111111-2222-4333-8444-555555555555")
+    before = {"id": identifier, "properties": {
+        "principalId": READER, "roleDefinitionId": "existing-conditional-query-role",
+        "conditionVersion": "2.0", "condition": condition}}
+    after = deepcopy(before)
+    after["properties"]["condition"] = condition.replace(
+        predicate, "(" + predicate + " OR " + predicate.replace("utility-demo-001", "utility-sync") + ")")
+    change = {"resourceId": identifier, "changeType": "Modify", "after": after,
+              "delta": [{"path": "properties.condition", "propertyChangeType": "Modify"}]}
+    if damage in ("principal", "role"):
+        after["properties"]["principalId" if damage == "principal" else "roleDefinitionId"] = "foreign"
+    elif damage == "workspace":
+        change["resourceId"] = identifier.replace("law-target-fixture", "law-target-unrelated")
+    elif damage in ("native-scope", "third-utility"):
+        after["properties"]["condition"] = after["properties"]["condition"].replace(
+            "existing_native_resource_filter" if damage == "native-scope" else "utility-sync",
+            "true" if damage == "native-scope" else "utility-other")
+    elif damage == "wrong-path":
+        change["delta"].append({"path": "properties.roleDefinitionId", "propertyChangeType": "Modify"})
+    assert portal.utility_sync_query_change(change, before, READER, "law-target-fixture") is (damage is None)
+
+
 def test_synthetic_rollout_adds_only_opted_in_lab_permission_and_exact_endpoint():
     configured = {"endpoint": "https://dce-target-ya5d.westus3-1.ingest.monitor.azure.com",
                   "ruleId": "dcr-" + "a" * 32, "configurationVersion": 3}

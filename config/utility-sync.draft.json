@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "1",
+  "utilityId": "utility-sync",
+  "displayName": "Utility-Sync",
+  "simulation": true,
+  "contextVersion": "1.0.0",
+  "assets": [
+    {
+      "id": "tank-01",
+      "label": "Utility-Sync synthetic tank (no physical equipment)",
+      "type": "Tank",
+      "limits": [
+        {"tag": "TankLevelPct", "unit": "percent", "minimum": 10, "maximum": 95},
+        {"tag": "ClResidual", "unit": "mg/L", "minimum": 0.2, "maximum": 4}
+      ]
+    },
+    {
+      "id": "pump-01",
+      "label": "Utility-Sync synthetic pump (no control connection)",
+      "type": "Pump",
+      "limits": [
+        {"tag": "PumpState", "unit": "boolean", "minimum": 0, "maximum": 1}
+      ]
+    },
+    {
+      "id": "plc-01",
+      "label": "Utility-Sync synthetic process source (not demo OpenPLC)",
+      "type": "Controller",
+      "limits": []
+    },
+    {
+      "id": "hmi-01",
+      "label": "Utility-Sync synthetic health source (not a running HMI)",
+      "type": "HMI",
+      "limits": []
+    }
+  ],
+  "relationships": [
+    {"source": "plc-01", "type": "controls", "target": "pump-01"},
+    {"source": "pump-01", "type": "fills", "target": "tank-01"},
+    {"source": "hmi-01", "type": "operates", "target": "plc-01"}
+  ],
+  "playbooks": [],
+  "monitoring": {
+    "enabled": true,
+    "intervalSeconds": 60,
+    "trendMinutes": 15,
+    "freshnessSeconds": 300,
+    "maintenanceNote": "Synthetic lab only. Relationships model the fixture, not connected equipment. No equipment actions."
+  },
+  "notifications": {
+    "channel": "email",
+    "recipients": ["srvenkat@microsoft.com"],
+    "acknowledgementMinutes": 15
+  },
+  "plantContext": {
+    "validFrom": "2026-12-29T00:00:00Z",
+    "provenance": "FRESH REVIEW-REQUIRED synthetic Utility-Sync initialization. Logical fixture topology and measurement mappings follow site/target/synthetic_data.py and site/target/registers.py. Not actual plant, OpenPLC, HMI, demo utility evidence, approved procedure, or inherited approval. Published approval must be recorded independently for utility-sync."
+  }
+}

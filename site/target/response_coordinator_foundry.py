@@ -6,9 +6,11 @@ from .evidence import UTILITY, invalid_constant
 from .monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from .reasoning_responses import request_options, response_text
 from .utility_config import configuration_digest, encoded, fields, integer, text
+from .utility_scope import UTILITY_SYNC, admitted_utility
 
 
-def validate_packet(packet):
+def validate_packet(packet, *, utility=UTILITY):
+    admitted_utility(utility)
     if not isinstance(packet, dict):
         raise ValueError("An exact Coordinator packet object is required")
     automatic = packet.get("admission") == "automatic-triage"
@@ -17,12 +19,14 @@ def validate_packet(packet):
     canonical_guid(packet["caseId"])
     source, coordination = packet["source"], packet["coordination"]
     monitoring = source.get("sourceKind") == "monitoring-concern"
+    if utility == UTILITY_SYNC and not monitoring:
+        raise ValueError("Utility-Sync has no admitted native-report or failed-login intake")
     if monitoring:
         fields(source, "utilityId caseId sourceKind reviewStatus sourceSha256 case evidenceIds historical")
         concern = source["case"]
         if (not automatic or source["reviewStatus"] != "pending-human-review"
                 or source["sourceSha256"] != configuration_digest(concern)
-                or concern["id"] != packet["caseId"] or concern["utilityId"] != UTILITY
+                or concern["id"] != packet["caseId"] or concern["utilityId"] != utility
                 or concern["kind"] != "potential-concern" or concern["incidentStatus"] != "not-confirmed"
                 or source["evidenceIds"] != list(dict.fromkeys(
                     item["provenance"]["recordId"] for item in concern["references"]))):
@@ -34,8 +38,8 @@ def validate_packet(packet):
             raise ValueError("Automatic briefs cannot claim human ownership, acknowledgement or action")
     else:
         canonical_guid(coordination["owner"])
-    if (packet["schemaVersion"] != "1" or packet["utilityId"] != UTILITY
-            or source["utilityId"] != UTILITY or source["caseId"] != packet["caseId"]
+    if (packet["schemaVersion"] != "1" or packet["utilityId"] != utility
+            or source["utilityId"] != utility or source["caseId"] != packet["caseId"]
             or configuration_digest(source) != packet["sourceSha256"]
             or not monitoring and source["sourceKind"] not in ("native-report", "hmi-failed-signins")
             or not monitoring and source["reviewStatus"] not in ("approve", "audit-derived-not-native")
@@ -69,7 +73,7 @@ def validate_result(candidate, packet):
 
 class ResponseCoordinatorAssessor(FoundryAssessor):
     def prepare(self, packet):
-        validate_packet(packet)
+        validate_packet(packet, utility=self.utility)
         body = {"agent_reference": {"type": "agent_reference", "name": "target-response-coordinator",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}],

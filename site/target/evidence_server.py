@@ -34,6 +34,9 @@ def run():
                 runtime = worker.wsgi.config.get(key)
                 if runtime is not None:
                     runtime.start()
+            sync = worker.wsgi.config.get("UTILITY_SYNC_SERVICES")
+            if sync is not None:
+                sync["monitoring"].start()
 
         @staticmethod
         def stop_monitoring(server, worker):
@@ -42,6 +45,9 @@ def run():
                 runtime = app.config.get(key) if app is not None else None
                 if runtime is not None:
                     runtime.stop()
+            sync = app.config.get("UTILITY_SYNC_SERVICES") if app is not None else None
+            if sync is not None:
+                sync["monitoring"].stop()
 
         def load(self):
             return from_environment()

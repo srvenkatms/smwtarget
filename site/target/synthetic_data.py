@@ -15,6 +15,7 @@ from .evidence import UTILITY
 from .evidence_query import PrivateConnection, SourceUnavailable
 from .monitoring_state import METADATA, WorkflowCapacity, WorkflowConflict, WorkflowUnavailable
 from .utility_config import fields
+from .utility_scope import UTILITY_SYNC, admitted_utility, synthetic_event_id
 
 LOG = logging.getLogger(__name__)
 STREAM = "Custom-TargetEvidence"
@@ -30,8 +31,9 @@ def fixture(scenario, run_id, end, policy, *, labelled=False):
     namespace = uuid.UUID(run_id)
     if str(namespace) != run_id or end.utcoffset() != timedelta(0):
         raise ValueError("A canonical run UUID and explicit UTC time are required")
-    if policy["utilityId"] != UTILITY:
-        raise ValueError("Only the existing isolated lab utility is admitted")
+    utility = admitted_utility(policy["utilityId"])
+    if utility == UTILITY_SYNC and not labelled:
+        raise ValueError("Utility-Sync requires explicitly labelled synthetic input")
     chlorine = [limit for asset in policy["assets"] if asset["id"] == "tank-01"
                 for limit in asset["limits"] if limit["tag"] == "ClResidual"]
     if scenario == "concern" and (len(chlorine) != 1 or chlorine[0]["minimum"] <= 0):
@@ -60,15 +62,15 @@ def fixture(scenario, run_id, end, policy, *, labelled=False):
                 body = {**body, "SyntheticRunId": run_id, "SyntheticScenario": scenario}
             records.append({
                 "TimeGenerated": observed, "ObservedAt": observed,
-                "EventId": str(uuid.uuid5(namespace, f"{source}:{index}")),
-                "UtilityId": UTILITY, "Source": source, "Kind": kind,
+                "EventId": synthetic_event_id(utility, run_id, source, index),
+                "UtilityId": utility, "Source": source, "Kind": kind,
                 "Payload": json.dumps(body, allow_nan=False, sort_keys=True),
                 "Simulation": True, "SchemaVersion": "1",
             })
     return {
         "runId": run_id, "scenario": scenario, "synthetic": True,
         "createdAt": datetime.now(timezone.utc).isoformat(),
-        "utilityId": UTILITY, "stream": STREAM, "records": records,
+        "utilityId": utility, "stream": STREAM, "records": records,
         "processEventIds": [r["EventId"] for r in records if r["Kind"] == "process"],
         "healthEventIds": [r["EventId"] for r in records if r["Kind"] == "hmi-health"],
         "expectedOutcome": outcomes[scenario],
@@ -114,22 +116,29 @@ class PrivateSyntheticUploader:
 
 class SyntheticData:
     def __init__(self, container, configurations, uploader, evidence, configuration_version, *, clock=None,
-                 downstream=None):
+                 downstream=None, utility=UTILITY, assessment_reader=None):
+        self.utility = admitted_utility(utility)
+        if utility == UTILITY_SYNC and getattr(evidence, "utility", None) != utility:
+            raise ValueError("Synthetic ingestion/readback must use the same explicitly scoped utility")
         self.container, self.configurations = container, configurations
         self.uploader, self.evidence = uploader, evidence
         self.configuration_version = configuration_version
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.downstream = downstream
+        self.assessment_reader = assessment_reader
 
     def _read(self):
         try:
-            value = self.container.operation("GET", UTILITY)
+            value = self.container.operation("GET", self.utility)
         except KeyError:
-            return {"id": "synthetic-tests", "schemaVersion": "1", "utilityId": UTILITY, "runs": []}
-        if (value.get("id") != "synthetic-tests" or value.get("utilityId") != UTILITY
+            return {"id": "synthetic-tests", "schemaVersion": "1", "utilityId": self.utility, "runs": []}
+        if (value.get("id") != "synthetic-tests" or value.get("utilityId") != self.utility
                 or value.get("schemaVersion") != "1" or not isinstance(value.get("runs"), list)
                 or len(value["runs"]) > MAX_RUNS):
             raise WorkflowUnavailable("Synthetic test journal is invalid; no run submitted")
+        if any(run["plan"]["utilityId"] != self.utility
+               or any(row["UtilityId"] != self.utility for row in run["plan"]["records"]) for run in value["runs"]):
+            raise WorkflowUnavailable("Synthetic journal contains another utility's plan")
         return value
 
     def start(self, actor, body):
@@ -141,7 +150,9 @@ class SyntheticData:
         if body["confirmed"] is not True:
             raise ValueError("Confirm that synthetic records enter the real lab evidence pipeline")
         now = self.clock()
-        published = self.configurations.read_published(UTILITY, self.configuration_version)
+        published = self.configurations.read_published(self.utility, self.configuration_version)
+        if published["configuration"]["utilityId"] != self.utility:
+            raise WorkflowUnavailable("Published synthetic policy belongs to another utility")
         plan = fixture(body["scenario"], body["runId"], now - timedelta(seconds=1), published["configuration"],
                        labelled=True)
         document = self._read()
@@ -165,7 +176,7 @@ class SyntheticData:
         saved = {key: deepcopy(value) for key, value in document.items() if key not in METADATA}
         saved["runs"].append(entry)
         # A losing or uncertain CAS cannot proceed to ingestion.
-        saved = self.container.operation("PUT" if "_etag" in document else "POST", UTILITY,
+        saved = self.container.operation("PUT" if "_etag" in document else "POST", self.utility,
                                          saved, etag=document.get("_etag"))
         try:
             self.uploader.upload(plan)
@@ -175,7 +186,7 @@ class SyntheticData:
             raise WorkflowUnavailable("Upload outcome is unknown. Read the saved run; do not generate again.") from error
         completed = {key: deepcopy(value) for key, value in saved.items() if key not in METADATA}
         completed["runs"][-1]["status"] = "upload-accepted"
-        self.container.operation("PUT", UTILITY, completed, etag=saved["_etag"])
+        self.container.operation("PUT", self.utility, completed, etag=saved["_etag"])
         return self._projection(completed["runs"][-1])
 
     @staticmethod
@@ -187,7 +198,7 @@ class SyntheticData:
             canonical_guid(run_id)
         document = self._read()
         runs = [self._projection(entry) for entry in document["runs"]]
-        summary = {"utilityId": UTILITY, "runs": runs,
+        summary = {"utilityId": self.utility, "runs": runs,
                    "latestRunId": runs[-1]["runId"] if runs else None}
         if run_id is not None and not any(entry["runId"] == run_id for entry in runs):
             raise KeyError("Synthetic run not found")
@@ -200,7 +211,7 @@ class SyntheticData:
         values = ",".join(json.dumps(value) for value in identifiers)
         rows = self.evidence._query(f"""
 TargetEvidence_CL
-| where TimeGenerated > ago(1d) and UtilityId == "{UTILITY}" and Simulation == true and SchemaVersion == "1"
+| where TimeGenerated > ago(1d) and UtilityId == "{self.utility}" and Simulation == true and SchemaVersion == "1"
 | where EventId in ({values})
 | extend IngestedAt=ingestion_time()
 | summarize arg_max(IngestedAt, *) by EventId
@@ -217,7 +228,7 @@ TargetEvidence_CL
                 raise WorkflowUnavailable("Queryable synthetic evidence differs from the admitted run")
             seen.add(row[0])
         gates = self.downstream() if self.downstream else {}
-        return {**summary, "run": self._projection(entry),
+        result = {**summary, "run": self._projection(entry),
                 "ingestion": {"expected": len(identifiers), "queryable": len(seen),
                               "complete": seen == set(identifiers)},
                 "assessmentInvokedByGenerator": False,
@@ -235,3 +246,12 @@ TargetEvidence_CL
                                "No delivery receipt has been correlated to this exact synthetic run.")},
                 "dashboard": {"status": "not-evaluated", "scope": "generator-receipt-only",
                               "reason": "Ingestion is not proof of assessment or dashboard delivery."}}
+        if self.assessment_reader is not None:
+            assessments = self.assessment_reader(self.utility, set(identifiers))
+            if assessments:
+                result["assessment"] = {
+                    "status": "evaluated", "scope": "persisted-worker-assessments-citing-selected-run",
+                    "evaluations": assessments,
+                    "reason": "Actual saved worker results cite selected EventIds; other inputs may also be included.",
+                }
+        return result

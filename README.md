@@ -64,7 +64,8 @@ Play/Next/Reset remain browser-only and independent of real ingestion.
 ### Same-page utility test data (separate rollout required)
 
 **Generate utility test data** admits only the selected normal, missing-plant-reading,
-or utility-low-chlorine scenario for `utility-demo-001`. Security, explained-history,
+or utility-low-chlorine scenario for the selected, explicitly activated utility
+(`utility-demo-001` or the separately reviewed `utility-sync`). Security, explained-history,
 reader-fault and Sentinel design scenarios remain demonstration-only; this generator
 does not manufacture native findings or start a second assessor. The low-chlorine
 fixture uses half the selected published chlorine minimum, not a browser limit.
@@ -126,6 +127,91 @@ ingestion. Inspect an unknown outcome before further generation. Result/portal r
 are read-only and report denied or unavailable sources rather than sample data.
 The standalone HTML file and existing local harness remain separate offline/lab
 tools; neither is exposed as the Azure backend.
+
+### Utility-Sync: separate logical utility, shared lab infrastructure
+
+**Implementation is opt-in; its fresh context draft is not approval, publication,
+deployment or live acceptance.** `config/utility-sync.draft.json` defines an
+independently reviewed synthetic lab utility, display name **Utility-Sync**.
+It does not rename, migrate or copy `utility-demo-001` configuration, approvals,
+procedures, observations, cases or run history. The original deployed generator
+and its existing receipts remain independent.
+
+After authorized initialization, Setup lists **both utilities**, each with its own
+draft, published version and status. Select the utility in Setup or on the same
+simulation page before generating. `/utilities/utility-sync/` shows its actual
+Process/Signals and exact-run links using the existing shared WaterGuard session.
+Its labelled readings are synthetic input, **not demo OpenPLC or physical HMI
+observations**. Native audit, host, network, Sentinel and Defender feeds are
+not configured for this utility; absence is a coverage gap, not a healthy result.
+
+Server-side admission is deliberately limited to these two utilities.
+Authorization still requires the corresponding delegated scope, native role and
+exact per-utility grant. Utility filters apply to queries, normalized synthetic
+record identities, independently published context/IQ/model inputs, Cosmos
+configuration/workflow/run partitions, case IDs, saved results and notifications.
+The same run UUID produces different record IDs in each utility. A foreign
+utility, mismatched source response or relabelled demo record fails closed.
+Local fixture tests exercise these boundaries and preserve the original utility;
+they are **not live cloud/model/email acceptance or complete production SaaS
+certification**. Infrastructure and the service identity are shared, not
+per-customer infrastructure, processes, Entra tenants or independently isolated
+database accounts.
+
+Reviewed full processing uses the ordinary utility-scoped worker, never an
+extra assessor called by Generate. Monitoring's actual typed Decision result and
+input/output fingerprints are saved with source citations and correlated to the
+selected run. Normal input need not create a concern. A fresh concern can continue
+after its initial lab notification is submitted and the five-minute historical
+after-window is available: Historical Plant reads real scoped IQ; Coach runs only
+with independently approved procedures; Coordinator and Exposure retain their
+ordinary advisory/coverage limits. The supplied draft has **no procedures**, so
+Coach is explicitly not eligible and gives no operating guidance. Sparse history
+and unconfigured native sources remain explicit evidence gaps.
+
+Fresh continuation admits at most two cases per UTC day and shares the existing
+128-reserved-model-call daily utility budget. Identified returned model responses
+are distinguished from reserved, skipped and held-unknown attempts; interrupted or
+uncertain continuation is not automatically replayed. Saved findings can produce
+one separately identified assessment-ready notice to the existing approved lab
+recipient only. Submitted/service-success is not recipient delivery. The exact
+saved draft requires authenticated human review with `approve`, CSRF and
+revision/hash checks. That review does not adopt recommendations, operate equipment,
+resolve an incident or close a case. Legacy case-specific recovery remains unchanged.
+
+Approved rollout must be staged, with source-pinned image/rollback/what-if checks:
+
+1. `utility_sync_rollout_properties` / `rollout_current_generation(...,
+   enable_utility_sync_scopes=True)` adds only the existing publisher group's
+   corresponding Utility-Sync configuration/generation and evidence scopes.
+   It preserves original users, roles and demo settings. No runtime is enabled.
+   The human must then create, explicitly review and publish the fresh draft
+   through the normal Setup workflow; do not copy approval metadata.
+2. Separately preview `infra/evidence-utility-sync-access.bicep` with the verified
+   existing portal identity/workspace and the **independently read existing**
+   `includeNetworkDiagnostics` value. Approve only the exact existing query
+   assignment's added `UtilityId == utility-sync` row predicate. Retain the
+   original utility/table/native-resource conditions; reject any wider query
+   grant or principal/resource change. `utility_sync_query_change` validates that
+   exact what-if delta against the independently read assignment, principal and
+   workspace; it does not execute or approve deployment. Verify the live DCR accepts the new
+   utility without changing its transformation or inventing a public route.
+3. Only after publication and processing/notification approval, provide
+   `utility_sync_settings` to the guarded image rollout. `EVIDENCE_UTILITY_SYNC`
+   contains `configurationVersion: 1`, `monitoring`, `synthetic`, and `followup`.
+   Monitoring reuses the existing exact model/policy/email bindings, enables its
+   own scheduling/notification gates and removes the demo Sentinel source;
+   ingestion reuses the same private DCE/DCR with the new published version.
+   Followup binds `enabled`, `configurationVersion`, an explicit fresh
+   `activatedAt`, and `dailyLimit` (1-2); it reuses existing pinned advisory agent
+   versions. The factory refuses an unreviewed/unpublished Utility-Sync context.
+   No demo worker flag or historical recovery approval changes.
+4. With explicit live acceptance approval, check both durable/external ledgers
+   for active or unknown work. Have one owner submit each fresh normal/anomaly
+   run once. Verify exact EventIds, actual worker/model/IQ receipts, conditional
+   stages, saved Signals/cases, human review and real notification disposition
+   independently in each utility. Do not replay old demo runs or infer cloud
+   success from local tests.
 
 These are scoped implementation capabilities, not a claim that every connector,
 agent path, or production operating condition has passed live acceptance.

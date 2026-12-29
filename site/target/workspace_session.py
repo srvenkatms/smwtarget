@@ -16,6 +16,7 @@ from requests.exceptions import RequestException
 from werkzeug.wrappers import Request, Response
 
 from .evidence import TENANT
+from .utility_scope import ADMITTED_UTILITIES
 
 LOG = logging.getLogger(__name__)
 COOKIE = "__Host-waterguard-session"
@@ -34,17 +35,22 @@ class SessionConflict(SessionUnavailable):
 
 def return_path(value):
     parsed = urlsplit(value)
-    if parsed.scheme or parsed.netloc or parsed.path not in ("/", "/administration/", "/administration/simulation"):
+    if parsed.scheme or parsed.netloc or parsed.path not in (
+            "/", "/administration/", "/administration/simulation", "/utilities/utility-sync/"):
         raise ValueError("Only a WaterGuard workspace return path is permitted")
     query = parse_qs(parsed.query, keep_blank_values=True)
     if parsed.query:
         run = query.get("runId", [])
-        if (parsed.path != "/" or set(query) != {"runId"} or len(run) != 1
-                or str(uuid.UUID(run[0])) != run[0]):
+        if parsed.path == "/administration/simulation":
+            utilities = query.get("utilityId", [])
+            if set(query) != {"utilityId"} or len(utilities) != 1 or utilities[0] not in ADMITTED_UTILITIES:
+                raise ValueError("Only an explicitly admitted utility selection is permitted")
+        elif (parsed.path not in ("/", "/utilities/utility-sync/") or set(query) != {"runId"} or len(run) != 1
+              or str(uuid.UUID(run[0])) != run[0]):
             raise ValueError("Only a canonical synthetic run filter is permitted")
     fragment = parsed.fragment
-    if parsed.path == "/":
-        if fragment and fragment not in VIEWS:
+    if parsed.path in ("/", "/utilities/utility-sync/"):
+        if fragment and fragment not in (VIEWS if parsed.path == "/" else {"signals", "process"}):
             raise ValueError("Unsupported dashboard view")
     elif parsed.path == "/administration/simulation" and fragment:
         raise ValueError("Simulation return does not accept a fragment")

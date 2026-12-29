@@ -16,6 +16,7 @@ from .monitoring_contract import evidence_gaps, validate_input
 from .monitoring_knowledge import KnowledgeNotApproved, KnowledgeUnavailable
 from .utility_config import configuration_approval_mode, configuration_context, configuration_digest, encoded, fields, identifier, integer, text, validate_configuration, version
 from .utility_impact import checked_context
+from .utility_scope import UTILITY_SYNC
 
 LOG = logging.getLogger(__name__)
 
@@ -46,6 +47,9 @@ class MonitoringContext:
     def __init__(self, utility, workspace, configurations, contexts, evidence, *,
                  reviews=None, knowledge=None, clock=None):
         self.utility, self.workspace = identifier(utility), canonical_guid(workspace)
+        if utility == UTILITY_SYNC and (getattr(evidence, "utility", None) != utility
+                                       or getattr(contexts, "utility", None) != utility):
+            raise ValueError("Utility-Sync requires independently scoped evidence/context readers")
         self.configurations, self.contexts, self.evidence = configurations, contexts, evidence
         self.reviews = checked_reviews(reviews if reviews is not None else {}, utility)
         self.knowledge = knowledge

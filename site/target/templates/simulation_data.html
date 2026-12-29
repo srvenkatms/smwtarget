@@ -6,7 +6,9 @@
 <section class="panel" aria-labelledby="utility-test-heading">
   <h2 id="utility-test-heading">Actual Azure utility test - separate from animation</h2>
   <div class="inset">
-    <p>Only utility-demo-001 is admitted. Uses the selected scenario: normal operation, missing
+    <label>Assigned utility <select id="utility-selection" disabled><option>Sign in first</option></select></label>
+    <p>Each selected utility has its own policy, run journal and records. Utility-Sync is synthetic input,
+      not demo OpenPLC or a running HMI. Uses the selected scenario: normal operation, missing
       plant readings (health only), or utility low chlorine. Other scenarios are demonstration-only;
       no security records, native incident, agent call or equipment action is generated here.</p>
     <p>One batch is 3 or 6 utility-format records over 20 seconds, marked Simulation=true and

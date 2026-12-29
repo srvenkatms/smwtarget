@@ -8,6 +8,7 @@ from azure.core.exceptions import AzureError
 
 from .case_handoff import canonical_guid
 from .evidence import UTILITY, VM_IDS, normalize, utc
+from .utility_scope import UTILITY_SYNC, admitted_utility
 from . import security_evidence
 from .utility_config import encoded, fields, text
 
@@ -38,7 +39,9 @@ def in_phase(at, left, right, phase):
 
 def monitoring_historical_packet(case, binding, source_sha256, joined, evidence, now):
     """A process-concern intake, not a native report or a security review."""
-    if (case["utilityId"] != UTILITY or case["kind"] != "potential-concern"
+    utility = admitted_utility(case["utilityId"])
+    if (utility == UTILITY_SYNC and getattr(evidence, "utility", None) != utility
+            or joined["configuration"]["utilityId"] != utility or case["kind"] != "potential-concern"
             or case["configurationVersion"] != binding["configurationVersion"]
             or case["assetId"] not in {asset["id"] for asset in joined["configuration"]["configuration"]["assets"]}):
         raise ValueError("An owned Monitoring concern and reviewed binding are required")
@@ -47,21 +50,21 @@ def monitoring_historical_packet(case, binding, source_sha256, joined, evidence,
               "binding": deepcopy(binding), "assetIds": [case["assetId"]]}
     return _historical_packet(
         {"caseId": case["id"], "packet": packet, "sourceSha256": source_sha256},
-        joined, evidence, now, monitoring=True)
+        joined, evidence, now, monitoring=True, utility=utility)
 
 
 def historical_packet(handoff, joined, evidence, now):
     return _historical_packet(handoff, joined, evidence, now)
 
 
-def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
+def _historical_packet(handoff, joined, evidence, now, *, monitoring=False, utility=UTILITY):
     packet = handoff["packet"]
     first, last = utc(packet["activityStart"]), utc(packet["activityEnd"])
     start, end = first - timedelta(minutes=5), last + timedelta(minutes=5)
     window = {"before": [start.isoformat(), first.isoformat()],
               "during": [first.isoformat(), last.isoformat()],
               "after": [last.isoformat(), end.isoformat()]}
-    request = {"schemaVersion": "1", "utilityId": UTILITY, "caseId": handoff["caseId"],
+    request = {"schemaVersion": "1", "utilityId": utility, "caseId": handoff["caseId"],
                "binding": deepcopy(packet["binding"]), "retrievedAt": now.isoformat(),
                "activityStart": packet["activityStart"], "activityEnd": packet["activityEnd"],
                "windows": window, "coverage": [], "gaps": [], "observations": [], "audit": [],
@@ -74,6 +77,9 @@ def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
                        reviewStatus="pending-human-review")
         request["limitations"][1] = "A process concern is not a cybersecurity report or a causal finding."
         request["utilityIQ"] = deepcopy(joined["utilityIQ"])
+        if utility == UTILITY_SYNC:
+            request["admittedSourceFamilies"] = ["process", "health"]
+            request["limitations"].append("Utility-Sync has labelled synthetic process/health only; no demo HMI/native host/security sources.")
     else:
         request.update(reportVersion=handoff["reportVersion"],
                        packetSha256=handoff["handoff"]["packetSha256"],
@@ -103,9 +109,14 @@ def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
     records, seen = {}, set()
     for family, allowed in (("process", {"process"}), ("audit", {"hmi-audit"}),
                             ("health", {"hmi-health", "collection-error"})):
+        if utility == UTILITY_SYNC and family == "audit":
+            records[family] = []
+            request["coverage"].append({"family": family, "status": "not-configured"})
+            gaps.append(f"{family}-not-configured")
+            continue
         try:
-            source = evidence.historical_window(UTILITY, family, start.isoformat(), end.isoformat(), now.isoformat())
-            if (source["utilityId"] != UTILITY or source["workspaceId"] != packet["binding"]["workspaceId"]
+            source = evidence.historical_window(utility, family, start.isoformat(), end.isoformat(), now.isoformat())
+            if (source["utilityId"] != utility or source["workspaceId"] != packet["binding"]["workspaceId"]
                     or source["family"] != family or source["windowStart"] != start.isoformat()
                     or source["windowEnd"] != end.isoformat() or source["retrievedAt"] != now.isoformat()
                     or type(source["truncated"]) is not bool
@@ -116,7 +127,7 @@ def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
                 canonical_guid(record["eventId"])
                 kind = record["kind"]
                 provenance = record["provenance"]
-                if (record["schemaVersion"] != "1" or record["utilityId"] != UTILITY
+                if (record["schemaVersion"] != "1" or record["utilityId"] != utility
                         or kind not in allowed or record["eventId"] in seen
                         or provenance != {"service": "AzureMonitor", "workspaceId": packet["binding"]["workspaceId"],
                                           "table": "TargetEvidence_CL", "recordId": record["eventId"]}
@@ -127,7 +138,7 @@ def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
                                "collection-error": "edge"}[kind]
                 rebuilt = normalize([record["eventId"], record["observedAt"], record["ingestedAt"],
                                      source_name, kind, json.dumps(record["payload"]), ""],
-                                    packet["binding"]["workspaceId"], now)
+                                    packet["binding"]["workspaceId"], now, utility=utility)
                 if any(record[key] != rebuilt[key] for key in ("sourceAssetId", "sourceKind", "payload")):
                     raise ValueError("Historical normalized record differs")
                 seen.add(record["eventId"])
@@ -215,9 +226,13 @@ def _historical_packet(handoff, joined, evidence, now, *, monitoring=False):
                 "value": item["payload"][tag], "observedAt": item["observedAt"],
                 "ingestedAt": item["ingestedAt"], "provenance": item["provenance"]})
     for family in SECURITY_FAMILIES:
+        if utility == UTILITY_SYNC:
+            request["coverage"].append({"family": family, "status": "not-configured"})
+            gaps.append(f"{family}-not-configured")
+            continue
         try:
-            source = evidence.historical_window(UTILITY, family, start.isoformat(), end.isoformat(), now.isoformat())
-            if (source["utilityId"] != UTILITY or source["workspaceId"] != packet["binding"]["workspaceId"]
+            source = evidence.historical_window(utility, family, start.isoformat(), end.isoformat(), now.isoformat())
+            if (source["utilityId"] != utility or source["workspaceId"] != packet["binding"]["workspaceId"]
                     or source["family"] != family or source["windowStart"] != start.isoformat()
                     or source["windowEnd"] != end.isoformat() or source["retrievedAt"] != now.isoformat()
                     or type(source["truncated"]) is not bool

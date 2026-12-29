@@ -428,7 +428,7 @@ test("cloud review confirmation gates approval and publishing preserves the rele
     published: original, draftMatchesPublished: true, history: [{version: 1, recorded_at: "2026-12-07T23:00:00Z"}]};
   await b.element("publish").events.click();
   assert.match(b.element("publication-state").textContent, /Published version 1/);
-  assert.match(b.element("status").textContent, /Monitoring remains off/);
+  assert.match(b.element("status").textContent, /Deployed runtime activation is unchanged/);
   assert.match(b.element("published-preview").children[0].textContent, /version 1.*read-only/);
   b.element("maintenance").value = "New draft note";
   b.element("configuration").events.input();

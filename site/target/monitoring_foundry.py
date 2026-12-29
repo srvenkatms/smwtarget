@@ -11,6 +11,7 @@ from azure.core.exceptions import AzureError
 
 from .case_handoff import unique_fields
 from .evidence import UTILITY, invalid_constant, normalize, utc
+from .utility_scope import admitted_utility
 from .monitoring_contract import assessment_permitted, evidence_gaps, validate_input, validate_result
 from .monitoring_iq import (
     IQWindowRejected, MAX_TOOL_BYTES, MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQTool, TOOL, TOOL_NAME,
@@ -107,7 +108,8 @@ def _factored_evaluation(request):
 
 class FoundryAssessor:
     def __init__(self, endpoint, credential, *, agent_version, workspace, iq_reader=None,
-                 citation_encoding="original-id"):
+                 citation_encoding="original-id", utility=UTILITY):
+        self.utility = admitted_utility(utility)
         parsed = urlsplit(endpoint)
         if (parsed.scheme != "https" or not parsed.hostname
                 or not re.fullmatch(r"ai-swutgt-[a-z0-9-]+\.services\.ai\.azure\.com", parsed.hostname)
@@ -120,7 +122,7 @@ class FoundryAssessor:
         self.host, self.path, self.credential = parsed.hostname, parsed.path, credential
         self.agent_version, self.workspace = agent_version, workspace
         self.citation_encoding = citation_encoding
-        if iq_reader is not None and (iq_reader.utility != UTILITY or iq_reader.workspace != workspace):
+        if iq_reader is not None and (iq_reader.utility != self.utility or iq_reader.workspace != workspace):
             raise ValueError("Monitoring's Unified IQ reader must match its assigned utility/workspace")
         self.iq_reader = iq_reader
 
@@ -146,6 +148,8 @@ class FoundryAssessor:
     def prepare_signal(self, finding, joined):
         """Interpret admitted login evidence, never substitute for plant assessment."""
         from .failed_signins import RECORD_FIELDS, finding_records
+        if self.utility != UTILITY:
+            raise AssessmentUnavailable("This utility has no admitted native HMI security-signal source")
 
         published = joined["configuration"]
         policy = validate_configuration(published["configuration"], UTILITY)
@@ -227,6 +231,8 @@ class FoundryAssessor:
     def evaluate(self, joined):
         policy, published = joined["configuration"]["configuration"], joined["configuration"]
         utility = identifier(joined["utilityId"])
+        if utility != self.utility:
+            raise AssessmentUnavailable("Monitoring evaluation belongs to another utility")
         request = validate_input(joined["evaluation"], utility, configuration=policy,
                                  configuration_version=published["version"], workspace=self.workspace)
         gaps = evidence_gaps(request, policy)

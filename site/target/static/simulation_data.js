@@ -1,13 +1,13 @@
 "use strict";
 const SimulationData = (() => {
-  const utility = "utility-demo-001";
   const supported = {normal: "Normal operation: 3 plant + 3 health records",
     gap: "Missing plant readings: 3 health records only",
     concern: "Low chlorine: 3 plant + 3 health records; published chlorine minimum / 2"};
   function create(document, api, basePath) {
     const el = name => document.getElementById("utility-" + name);
     const scenario = document.getElementById("scenario");
-    const path = `${basePath}/api/configuration/utilities/${utility}/synthetic-data`;
+    let utility = "utility-demo-001";
+    const path = () => `${basePath}/api/configuration/utilities/${utility}/synthetic-data`;
     let epoch = 0, connected = false, allowed = false, loaded = false, busy = false, uncertain = false;
     let latest = null, runs = [];
     function buttons() {
@@ -21,7 +21,7 @@ const SimulationData = (() => {
         || "Selected scenario is demonstration-only. No Azure generation is supported for it.";
     }
     function show(value) {
-      SyntheticData.validate(value);
+      SyntheticData.validate(value, utility);
       if (value.runs) {
         runs = value.runs;
         latest = value.latestRunId;
@@ -47,7 +47,8 @@ const SimulationData = (() => {
               : "Ingestion is not yet verified. Show test result checks the selected run.");
       for (const [name, view] of [["evidence", "process"], ["signals", "signals"]]) {
         el(name).hidden = !value.run;
-        if (value.run) el(name).href = `/?runId=${encodeURIComponent(value.run.runId)}#${view}`;
+        if (value.run) el(name).href = `${utility === "utility-sync" ? "/utilities/utility-sync/" : "/"
+          }?runId=${encodeURIComponent(value.run.runId)}#${view}`;
       }
     }
     function clear(message = "Sign in to WaterGuard; utility access and generation authority are checked separately.") {
@@ -63,7 +64,7 @@ const SimulationData = (() => {
       el("result").textContent = "";
       el("status").textContent = "Reading saved run and exact ingestion evidence; no upload or assessment is started.";
       try {
-        const value = await api(path + (selected ? `?runId=${encodeURIComponent(selected)}` : ""));
+        const value = await api(path() + (selected ? `?runId=${encodeURIComponent(selected)}` : ""));
         if (ticket !== epoch) return;
         if (selected && value.run?.runId !== selected) throw new Error("Saved result differs from the selected run.");
         show(value);
@@ -107,7 +108,7 @@ const SimulationData = (() => {
       busy = uncertain = true; el("confirm").checked = false; el("result").textContent = ""; buttons();
       el("status").textContent = `Submitting ${body.scenario} / ${body.runId}. This cannot be cancelled or recalled.`;
       try {
-        const value = await api(path, body);
+        const value = await api(path(), body);
         if (ticket === epoch) {
           if (value.run?.runId !== body.runId || value.run?.scenario !== body.scenario)
             throw new Error("Response differs from the submitted run.");
@@ -122,8 +123,12 @@ const SimulationData = (() => {
       } finally { if (ticket === epoch) { busy = false; buttons(); } }
     });
     clear();
-    return {clear, async connect(enabled, permissions) {
+    return {clear, async connect(enabled, permissions, selected = "utility-demo-001") {
       clear();
+      if (!["utility-demo-001", "utility-sync"].includes(selected)) {
+        clear("Utility is outside the admitted synthetic scope."); return;
+      }
+      utility = selected;
       if (!enabled) { clear("Azure synthetic ingestion is disabled. No upload can be started; Play remains a browser demo."); return; }
       if (!permissions.includes("view")) { clear("No assigned lab utility view permission. Sign-in does not grant access."); return; }
       connected = true; allowed = permissions.includes("test-generate");
@@ -165,7 +170,26 @@ if (typeof document !== "undefined") (async () => {
     if (!config.syntheticDataEnabled) { await panel.connect(false, []); return; }
     const grants = await api(basePath + "/api/configuration/utilities");
     if (!active) return;
-    const permissions = grants.utilities.find(item => item.utilityId === "utility-demo-001")?.permissions || [];
-    await panel.connect(true, permissions);
+    const selection = document.getElementById("utility-selection");
+    const available = grants.utilities.filter(item =>
+      (config.syntheticUtilities || ["utility-demo-001"]).includes(item.utilityId));
+    selection.replaceChildren(...available.map(item => {
+      const option = document.createElement("option"); option.value = item.utilityId;
+      option.textContent = item.displayName || item.utilityId; return option;
+    }));
+    const query = new URLSearchParams(window.location.search), requested = query.get("utilityId");
+    if ([...query.keys()].some(key => key !== "utilityId") || query.getAll("utilityId").length > 1
+        || query.has("utilityId") && !available.some(item => item.utilityId === requested)) {
+      selection.value = ""; selection.disabled = true;
+      throw new Error("Requested utility is not uniquely assigned and activated. No other utility was selected.");
+    }
+    selection.value = requested || available[0]?.utilityId || "";
+    selection.disabled = !available.length;
+    async function select() {
+      const item = available.find(item => item.utilityId === selection.value);
+      await panel.connect(Boolean(item), item?.permissions || [], item?.utilityId || "utility-demo-001");
+    }
+    selection.addEventListener("change", select);
+    await select();
   } catch (error) { panel.clear(error.message + " No upload started or retried."); }
 })();

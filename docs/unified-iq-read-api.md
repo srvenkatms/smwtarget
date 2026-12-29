@@ -10,12 +10,18 @@ workers, write cases, send notifications or control equipment.
 
 Use the existing private HTTPS application origin and delegated Entra access
 token with `Evidence.Read`, the `Evidence.Reader` role and a server-side utility
-assignment. Currently only `utility-demo-001` is admitted. App-only tokens and
+assignment. The original `utility-demo-001` reader remains unchanged. The separate
+`utility-sync` reader is admitted only after its own approved initialization and
+runtime binding; it never falls back to demo context/evidence. App-only tokens and
 configuration-administrator access alone are insufficient.
 
 The deployed application must have the reviewed context reader configured through
 `EVIDENCE_MONITORING_CONTEXT_ENABLED` and its private backend prerequisites.
 Missing configuration returns 503; there is no seed, draft or public fallback.
+Utility-Sync has labelled synthetic process/health only. Requests for audit,
+native host/network, Sentinel or Defender coverage report `not-configured`, not
+borrowed demo observations or a healthy empty result. Context/model/knowledge
+inputs must match the requested utility and published version.
 
 ## Make a request
 

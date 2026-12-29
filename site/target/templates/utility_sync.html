@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WaterGuard - Utility-Sync</title>
+  <link rel="stylesheet" href="/static/utility_admin.css">
+  <script src="/static/workspace_session.js" defer></script>
+  <script src="/static/utility_sync.js" defer></script>
+</head>
+<body>
+<main>
+  <header class="page-header">
+    <div><p class="eyebrow">WATERGUARD / SEPARATE SYNTHETIC LAB UTILITY</p>
+      <h1>Utility-Sync</h1>
+      <p>Real accelerator processing of labelled synthetic input. Not the demo OpenPLC, a running HMI,
+        physical equipment, a water-safety assessment or permission to operate equipment.</p></div>
+    <div class="session-actions"><button id="sync-signin" disabled>Sign in to WaterGuard</button>
+      <button id="sync-signout" hidden>Sign out of WaterGuard</button>
+      <a href="/administration/">Setup / utility selection</a>
+      <a href="/administration/simulation?utilityId=utility-sync">Generate utility test data in the simulation</a></div>
+  </header>
+  <label>Authorized utility <select id="sync-utility" disabled><option>Sign in first</option></select></label>
+  <p id="sync-status" role="status" aria-live="polite">Checking the existing shared WaterGuard session.</p>
+  <section class="notice">
+    <p>Utility-Sync has its own reviewed configuration, records, run journal, Monitoring tasks, concerns and notifications.
+      No demo history or approval is imported. Native host/security feeds are not configured for this synthetic utility.</p>
+    <p>Monitoring calls the existing model only when its reviewed policy and evidence admission gates permit.
+      Normal input need not create a concern. Missing data, no concern and no evaluation are different outcomes.
+      Human review remains mandatory; no equipment actions are available.</p>
+  </section>
+  <label>Evidence window <select id="sync-window"><option value="15">15 minutes</option>
+    <option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
+  <button id="sync-refresh" disabled>Refresh actual evidence and Signals</button>
+  <p id="sync-run-filter" hidden></p>
+  <section id="process">
+    <h2>Process - actual ingested synthetic observations</h2>
+    <p id="sync-readings">No authorized query.</p>
+    <pre id="sync-process"></pre>
+  </section>
+  <section id="signals">
+    <h2>Signals - persisted preliminary concerns</h2>
+    <p id="sync-visibility">No authorized query. Empty Signals is not proof of health.</p>
+    <pre id="sync-signals"></pre>
+  </section>
+  <section>
+    <h2>Human advisory review</h2>
+    <p>This records review of the exact saved draft only. It does not adopt recommendations, operate equipment,
+      resolve an incident or close a case. Configuration approval permission for Utility-Sync is required.</p>
+    <label>Ready case <select id="sync-review-case" disabled><option value="">Refresh Signals first</option></select></label>
+    <pre id="sync-review-draft"></pre>
+    <label><input id="sync-reviewed" type="checkbox" disabled> I reviewed this exact advisory draft and its evidence gaps.</label>
+    <button id="sync-review" disabled>Record human review</button>
+    <p id="sync-review-status" role="status" aria-live="polite">No draft selected.</p>
+  </section>
+</main>
+</body>
+</html>

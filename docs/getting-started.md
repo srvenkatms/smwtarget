@@ -49,6 +49,18 @@ approved mapping as `evidencePortal.evidenceReaders` in the deployment manifest
 mapping retains only the original explicit reader. Neither the group association
 nor the utility policy activates generation, monitoring or notifications.
 
+The separately gated **Utility-Sync** implementation adds one logical synthetic
+utility on the same lab infrastructure. After its authorized creation/review/
+publication, Setup lists it alongside the original utility; selection loads only
+that utility's configuration/status. This is not a rename of the demo utility or
+new Entra-tenant provisioning. Its same-page simulation selection and
+`/utilities/utility-sync/` evidence/Signals view retain exact utility/run scope.
+An authorized shared publisher/reader group may access both; membership without
+the native role, delegated scope and exact utility grant is insufficient.
+The fresh draft has no real plant connections, inherited approval or procedures.
+Its context must be explicitly approved before live processing can be activated.
+See the [staged isolation and rollout requirements](../README.md#utility-sync-separate-logical-utility-shared-lab-infrastructure).
+
 Shared-session mode is **off until its prerequisites and deployment are
 independently approved and completed**. Existing credential-free browser-PKCE
 deployments retain page-specific memory-only sessions and page-specific logout.

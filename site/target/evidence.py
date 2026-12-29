@@ -8,7 +8,9 @@ from pathlib import Path
 import re
 import uuid
 
-UTILITY = "utility-demo-001"
+from .utility_scope import DEFAULT_UTILITY, UTILITY_SYNC, admitted_utility, synthetic_event_id
+
+UTILITY = DEFAULT_UTILITY
 SCOPE = json.loads(Path(__file__).with_name("target_scope.json").read_text())
 TENANT = SCOPE["tenantId"]
 SUBSCRIPTION = SCOPE["subscriptionId"]
@@ -93,11 +95,14 @@ class PortalSettings:
             raise ValueError("Explicit server-side reader assignments are required")
         for actor, utilities in self.readers.items():
             if (actor != "role:Target.ApproverPublisher" and str(uuid.UUID(actor)) != actor
-                    or utilities != [UTILITY]):
-                raise ValueError("Reader must be an exact Entra object ID or publisher role scoped to the initial utility")
+                    or not isinstance(utilities, list) or not utilities
+                    or any(not isinstance(utility, str) or utility not in (UTILITY, UTILITY_SYNC) for utility in utilities)
+                    or len(utilities) != len(set(utilities))):
+                raise ValueError("Reader must be an exact Entra object ID or publisher role scoped to admitted utilities")
 
 
-def normalize(row, workspace, now):
+def normalize(row, workspace, now, *, utility=UTILITY):
+    admitted_utility(utility)
     if (not isinstance(row, list) or len(row) != len(COLUMNS)
             or not all(isinstance(value, str) for value in row)):
         raise ValueError("Unexpected evidence row shape")
@@ -112,6 +117,11 @@ def normalize(row, workspace, now):
     payload = json.loads(raw, parse_constant=invalid_constant)
     if not isinstance(payload, dict):
         raise ValueError("Evidence payload must be an object")
+    if utility == UTILITY_SYNC and (kind not in ("process", "hmi-health") or not synthetic_labels(payload)):
+        raise ValueError("Utility-Sync admits only explicitly labelled synthetic process/health evidence")
+    if utility == UTILITY_SYNC and event_id not in {
+            synthetic_event_id(utility, payload["SyntheticRunId"], source, index) for index in range(3)}:
+        raise ValueError("Synthetic record identity does not belong to this utility/run/source")
     if kind in ("process", "hmi-audit", "hmi-health", "collection-error"):
         uuid.UUID(event_id)
         expected = {"process": "plant", "hmi-audit": "hmi", "hmi-health": "hmi", "collection-error": "edge"}
@@ -156,7 +166,7 @@ def normalize(row, workspace, now):
         raise ValueError("Unsupported evidence kind")
     age = max(0, (now - seen).total_seconds())
     return {
-        "schemaVersion": "1", "utilityId": UTILITY, "eventId": event_id,
+        "schemaVersion": "1", "utilityId": utility, "eventId": event_id,
         "sourceAssetId": source_asset, "sourceKind": source_kind, "kind": kind,
         "observedAt": observed, "ingestedAt": ingested, "ageSeconds": round(age, 1),
         "freshness": "fresh" if age <= (900 if kind == "heartbeat" else 300) else "stale",
@@ -169,12 +179,15 @@ def normalize(row, workspace, now):
     }
 
 
-def response(records, workspace, minutes, now, failures):
+def response(records, workspace, minutes, now, failures, *, utility=UTILITY):
+    admitted_utility(utility)
+    if any(record["utilityId"] != utility for record in records):
+        raise ValueError("Evidence response cannot combine utility scopes")
     process = [record for record in records if record["kind"] == "process"]
     latest = max(process, key=lambda record: utc(record["observedAt"])) if process else None
     health = []
-    for kind, asset in [("process", "plc-01"), ("hmi-health", "hmi-01")] + [
-            ("heartbeat", value) for value in VM_IDS.values()]:
+    for kind, asset in [("process", "plc-01"), ("hmi-health", "hmi-01")] + ([
+            ("heartbeat", value) for value in VM_IDS.values()] if utility == UTILITY else []):
         matches = [r for r in records if r["kind"] == kind and r["sourceAssetId"] == asset]
         last = max(matches, key=lambda record: utc(record["observedAt"])) if matches else None
         unavailable = "hosts" in failures if kind == "heartbeat" else "health" in failures if kind == "hmi-health" else "process" in failures
@@ -184,8 +197,8 @@ def response(records, workspace, minutes, now, failures):
         health.append({"kind": kind, "assetId": asset,
                        "status": "unavailable" if unavailable else "collection-error" if failed else last["freshness"] if last else "no-records-in-window",
                        "lastObservedAt": last["observedAt"] if last else None})
-    return {
-        "schemaVersion": "1", "utilityId": UTILITY,
+    body = {
+        "schemaVersion": "1", "utilityId": utility,
         "generatedAt": now.isoformat(), "windowMinutes": minutes,
         "status": "partial" if failures else "queried",
         "process": latest, "records": sorted(records, key=lambda r: utc(r["observedAt"]), reverse=True),
@@ -208,3 +221,11 @@ def response(records, workspace, minutes, now, failures):
                          "note": "Logical source IDs only; physical/host impact relationships are not approved by this API."},
         "measurementUnits": {key: value[0] for key, value in METRICS.items()},
     }
+    if utility == UTILITY_SYNC:
+        body["synthetic"] = True
+        body["coverage"] = [{
+            "source": "Utility-Sync synthetic process/health",
+            "status": "partial" if failures else "queried",
+            "note": "Labelled synthetic input, not demo OpenPLC, actual HMI, VM health, or native security evidence. No-records does not mean healthy.",
+        }]
+    return body

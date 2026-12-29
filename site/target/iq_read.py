@@ -13,6 +13,7 @@ from .evidence_query import HISTORICAL_KINDS, SourceUnavailable, checked_histori
 from .iq import AssetNotFound, ContextUnavailable
 from .native_security import COLLECTIONS, FAMILIES as NATIVE_FAMILIES
 from .utility_config import configuration_digest, encoded, identifier, integer
+from .utility_scope import UTILITY_SYNC, admitted_utility
 
 LOG = logging.getLogger(__name__)
 SOURCE_FAMILIES = (*HISTORICAL_KINDS, *NATIVE_FAMILIES)
@@ -33,8 +34,7 @@ class IQReadCapacityError(ContextUnavailable):
 
 def read_request(utility, configuration_version, asset_ids, families, start, end, now):
     try:
-        if utility != UTILITY:
-            raise ValueError("Unified reads are limited to the admitted utility")
+        admitted_utility(utility)
         integer(configuration_version, 1, 2_147_483_647)
         if (not isinstance(asset_ids, list) or not 1 <= len(asset_ids) <= 16
                 or any(not isinstance(asset, str) for asset in asset_ids)
@@ -70,8 +70,9 @@ def citation_key(record):
 
 class UnifiedIQReader:
     def __init__(self, context, evidence, *, native=None, clock=None):
-        if context.utility != UTILITY:
-            raise ValueError("Unified IQ requires the admitted utility's reviewed context reader")
+        admitted_utility(context.utility)
+        if context.utility == UTILITY_SYNC and getattr(evidence, "utility", None) != context.utility:
+            raise ValueError("Unified IQ evidence must match its explicitly scoped context reader")
         self.utility, self.workspace = context.utility, canonical_guid(context.workspace)
         self.context, self.evidence = context, evidence
         if native is not None and (native.utility != self.utility or native.workspace != self.workspace):
@@ -80,6 +81,8 @@ class UnifiedIQReader:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     def read(self, utility, configuration_version, asset_ids, families, start, end):
+        if utility != self.utility:
+            raise IQReadRequestError("Unified IQ request is outside this reader's utility scope")
         now = self.clock()
         if not isinstance(now, datetime) or now.utcoffset() != timedelta(0):
             raise ContextUnavailable("Unified IQ requires an explicit UTC retrieval clock")
@@ -217,7 +220,9 @@ class UnifiedIQReader:
                 "At most 250 records per source; returned samples do not establish complete history or auditing.",
                 "No records, stale observations and unavailable sources must not become a no-concern verdict.",
                 "Source freshness is measured at retrieval; historical staleness is also checked at window end.",
-                "Process values are simulated. HMI intents/results are not independent physical readback.",
+                ("Utility-Sync process/health values are synthetic input, not actual OpenPLC/HMI or physical readback."
+                 if utility == UTILITY_SYNC else
+                 "Process values are simulated. HMI intents/results are not independent physical readback."),
                 "Asset selection filters context and mapped readings; audit/health/security remain utility-wide context.",
                 "Procedures are version-pinned utility knowledge, not an incident-specific authorized action plan.",
                 "Native security adapters require explicit configuration and scoped read grants; no findings are fabricated.",
@@ -239,7 +244,8 @@ class UnifiedIQReader:
             "latestAgeAtRetrievalSeconds": None, "latestAgeAtWindowEndSeconds": None,
             "provenance": {"workspaceId": self.workspace, "table": TABLES.get(family)},
         }
-        if family in NATIVE_FAMILIES and self.native is None:
+        if (family in NATIVE_FAMILIES and self.native is None
+                or self.utility == UTILITY_SYNC and family not in ("process", "health")):
             return [], coverage, family + "-not-configured"
         try:
             if family in NATIVE_FAMILIES:

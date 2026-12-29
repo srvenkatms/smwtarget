@@ -1,0 +1,86 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+const {validate} = require("../site/target/static/utility_sync.js");
+const utility = "utility-sync", demo = "utility-demo-001";
+const caseId = "11111111-2222-4333-8444-555555555555";
+const evidence = () => ({utilityId: utility, schemaVersion: "1", windowMinutes: 15, records: [], sourceErrors: []});
+const signals = () => ({utilityId: utility, schemaVersion: "1", windowMinutes: 15,
+  visibility: {summary: "Persisted fixture state, not a health guarantee."},
+  concerns: [{id: caseId, utilityId: utility, followup: {status: "awaiting-human-review", review: null}}]});
+const saved = () => ({utilityId: utility, caseId, revision: 3, followup: {
+  status: "awaiting-human-review", findingsSha256: "a".repeat(64), review: null,
+  draft: {utilityId: utility, caseId, reviewRequired: true, limitations: ["Evidence gaps; no equipment authority."]}}});
+async function page(responses) {
+  const nodes = new Map(), events = {}, calls = [];
+  function node(id) {
+    if (!nodes.has(id)) nodes.set(id, {value: "", textContent: "", checked: false, disabled: true, hidden: false,
+      events: {}, children: [], addEventListener(name, callback) { this.events[name] = callback; },
+      replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ""; }});
+    return nodes.get(id);
+  }
+  node("sync-window").value = "15";
+  const source = fs.readFileSync(path.join(__dirname, "../site/target/static/utility_sync.js"), "utf8");
+  await vm.runInNewContext(source, {
+    module: {exports: {}}, URLSearchParams, AbortSignal,
+    document: {getElementById: node, createElement: () => ({})},
+    window: {location: {search: "", assign() {}}, addEventListener(name, callback) { events[name] = callback; }},
+    WaterGuardSession: {options: value => value, connect: async () => ({csrfToken: "fixture"}),
+      signIn() {}, signOut: async () => {}},
+    fetch: async (url, options) => {
+      calls.push({url, options});
+      const value = responses.shift();
+      if (value instanceof Error) throw value;
+      const body = typeof value === "function" ? await value() : value;
+      return {ok: true, json: async () => body};
+    },
+  });
+  return {node: name => node("sync-" + name), events, calls};
+}
+const grants = () => ({utilities: [{utilityId: utility, displayName: "Utility-Sync"}]});
+test("foreign utility, unlabelled source and wrong selected run never render as Sync evidence", () => {
+  assert.throws(() => validate({...evidence(), utilityId: demo}, "evidence", 15, ""));
+  assert.throws(() => validate({...evidence(), records: [{utilityId: utility, kind: "process", payload: {}}]},
+    "evidence", 15, ""));
+  assert.throws(() => validate({...evidence(), synthetic: true, syntheticRunId: "foreign"}, "evidence", 15, caseId));
+  assert.throws(() => validate({...signals(), concerns: [{utilityId: demo}]}, "signals", 15, ""));
+});
+test("page is read-only until exact saved draft and human attestation; duplicate click never replays review", async () => {
+  const value = await page([grants(), evidence(), signals(), saved(),
+    {...saved(), revision: 4, followup: {...saved().followup, review: {actorId: "fixture-human"}}}]);
+  assert.ok(value.calls.every(call => !call.options.method));
+  assert.equal(value.node("review").disabled, true);
+  value.node("review-case").value = caseId;
+  await value.node("review-case").events.change();
+  assert.match(value.node("review-draft").textContent, /Evidence gaps/);
+  value.node("reviewed").checked = true; value.node("reviewed").events.change();
+  assert.equal(value.node("review").disabled, false);
+  await Promise.all([value.node("review").events.click(), value.node("review").events.click()]);
+  const posts = value.calls.filter(call => call.options.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.deepEqual(JSON.parse(posts[0].options.body), {
+    expectedRevision: 3, findingsSha256: "a".repeat(64), contentReviewed: true});
+  assert.match(posts[0].url, /\/utilities\/utility-sync\/advisory-followup\//);
+  assert.match(value.node("review-status").textContent, /No adoption, equipment action/);
+});
+test("late review read after shared sign-out cannot restore another utility's draft or action", async () => {
+  let resolve;
+  const value = await page([grants(), evidence(), signals(), () => new Promise(done => { resolve = done; })]);
+  value.node("review-case").value = caseId;
+  const loading = value.node("review-case").events.change();
+  value.events["waterguard-signed-out"]();
+  resolve(saved()); await loading;
+  assert.equal(value.node("review-draft").textContent, "");
+  assert.equal(value.node("review").disabled, true);
+  assert.equal(value.node("reviewed").disabled, true);
+});
+test("unknown review submission is never retried or presented as a recorded decision", async () => {
+  const value = await page([grants(), evidence(), signals(), saved(), new Error("Fixture ambiguous transport")]);
+  value.node("review-case").value = caseId; await value.node("review-case").events.change();
+  value.node("reviewed").checked = true; value.node("reviewed").events.change();
+  await value.node("review").events.click(); await value.node("review").events.click();
+  assert.equal(value.calls.filter(call => call.options.method === "POST").length, 1);
+  assert.match(value.node("review-status").textContent, /no automatic retry/);
+});

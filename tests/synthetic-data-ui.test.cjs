@@ -63,3 +63,16 @@ test("synthetic ingestion result is never accepted as a fabricated assessment", 
   assert.throws(() => validate({utilityId: utility, run: {runId, status: "upload-accepted", scenario: "normal"},
     ingestion: {expected: 6, queryable: 0, complete: true}}));
 });
+test("utility switch clears prior run and fences its late response; Sync requests use only its namespace", async () => {
+  let resolve;
+  const value = ui([() => new Promise(done => { resolve = done; }), {utilityId: "utility-sync", run: null}]);
+  const previous = value.panel.connect(utility, ["view", "test-generate"]);
+  await value.panel.connect("utility-sync", ["view", "test-generate"]);
+  resolve({utilityId: utility, run: {runId, scenario: "normal", status: "upload-accepted"}});
+  await previous;
+  assert.match(value.calls[1].path, /\/utilities\/utility-sync\/synthetic-data$/);
+  assert.match(value.node("result").textContent, /"utilityId": "utility-sync"/);
+  assert.ok(!value.node("result").textContent.includes(runId));
+  assert.equal(value.node("confirm").checked, false);
+  assert.ok(value.calls.every(call => !call.body));
+});

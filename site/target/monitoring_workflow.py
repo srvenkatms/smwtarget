@@ -348,6 +348,13 @@ class MonitoringWorkflow:
                 document["scheduler"][str(task["configurationVersion"])]["evidenceProgress"] = progress
             document["tasks"][task_id].update(status="completed", assessmentStatus=status,
                                              lease=None, completedAt=finished.isoformat())
+            if self.utility == "utility-sync" and result is not None:
+                document["tasks"][task_id]["assessment"] = deepcopy(result)
+                document["tasks"][task_id]["sourceReferences"] = [
+                    self._reference(item) for item in request["observations"] if item["id"] in result["evidenceIds"]]
+                receipt = getattr(self.assessor, "last_receipt", None)
+                if receipt is not None and receipt.get("evaluationId") == request["evaluationId"]:
+                    document["tasks"][task_id]["modelReceipt"] = deepcopy(receipt)
             if "sentinelTrigger" in task:
                 document["tasks"][task_id]["assessment"] = deepcopy(result)
                 document["tasks"][task_id]["decision"] = monitoring_decision(
@@ -432,7 +439,8 @@ class MonitoringWorkflow:
                 follow_id = _identity("monitoring-follow-up", case_id)
                 document["followUps"][follow_id] = {
                     "id": follow_id, "concernId": case_id, "utilityId": self.utility,
-                    "status": "pending-mon07", "createdAt": now.isoformat(),
+                    "status": "pending-eligibility" if self.utility == "utility-sync" else "pending-mon07",
+                    "createdAt": now.isoformat(),
                 }
             case.update(firstObservedAt=min(first_observed, utc(case["firstObservedAt"])).isoformat(),
                         lastObservedAt=max(observed, case.get("lastObservedAt", observed)),
@@ -496,6 +504,14 @@ class MonitoringWorkflow:
         }
 
     def notification_allowed(self, document, entry):
+        if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready":
+            follow = document["followUps"].get(_identity("monitoring-follow-up", entry["concernId"]), {})
+            return (follow.get("status") == "awaiting-human-review"
+                    and follow.get("utilityId") == self.utility
+                    and entry.get("utilityId") == self.utility
+                    and follow.get("notificationId") == entry.get("messageId")
+                    and follow.get("findingsSha256") == entry.get("findingsSha256")
+                    and configuration_digest(follow.get("draft")) == entry.get("findingsSha256"))
         return entry.get("kind") == "potential-concern"
 
     def deliver(self, sender=None):
