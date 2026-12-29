@@ -215,7 +215,8 @@ def test_actual_paused_image_environment_constructs_without_network_or_worker(mo
     assert runtime.signals(UTILITY, 15)["visibility"]["status"] == "paused"
 
 
-def test_packaged_decision_image_configuration_is_paused_without_network_or_fake_agent_version(monkeypatch):
+@pytest.mark.parametrize("binding", ["decision", "unbound", "absent"])
+def test_published_monitoring_policy_reads_do_not_require_worker_activation_or_agent_binding(monkeypatch, binding):
     import socket
     import sys
     import verify_evidence_image
@@ -234,6 +235,16 @@ def test_packaged_decision_image_configuration_is_paused_without_network_or_fake
             monkeypatch.setenv(key, value)
     monkeypatch.setattr("target.monitoring_decision.POLICY_PATH",
                         Path(__file__).resolve().parents[1] / "config" / "monitoring-agent.json")
+    if binding != "decision":
+        monkeypatch.delenv("EVIDENCE_MONITORING_FOLLOWUP", raising=False)
+        if binding == "absent":
+            monkeypatch.delenv("EVIDENCE_MONITORING_RUNTIME")
+        else:
+            configured = json.loads(os.environ["EVIDENCE_MONITORING_RUNTIME"])
+            for key in ("assessmentInterface", "decisionPolicySha256"):
+                configured.pop(key, None)
+            configured["agentVersion"] = ""
+            monkeypatch.setenv("EVIDENCE_MONITORING_RUNTIME", json.dumps(configured))
     monkeypatch.setattr(socket.socket, "connect", lambda *_: pytest.fail("Paused Decision startup cannot connect"))
     container = Container()
     published = CosmosConfigurationStore(container, [UTILITY], publication_enabled=True, monitoring_supported=True)
@@ -247,10 +258,16 @@ def test_packaged_decision_image_configuration_is_paused_without_network_or_fake
     assert app.config["MONITORING_CONTEXT_PROVIDER"].configurations.read_published(
         UTILITY, 1)["configuration"] == policy
     instance = app.config["MONITORING_RUNTIME"]
+    if binding == "absent":
+        assert instance is None
+        return
     instance.start()
     assert not instance.enabled and instance.thread is None
-    assert instance.assessor.agent_version is None
-    assert instance.assessor.model_deployment == "target-monitoring-decision-1-1"
+    if binding == "unbound":
+        assert instance.assessor is None
+    else:
+        assert instance.assessor.agent_version is None
+        assert instance.assessor.model_deployment == "target-monitoring-decision-1-1"
 
 
 def test_event_enabled_app_can_start_but_manual_followup_keeps_its_pause_gate(monkeypatch):

@@ -27,6 +27,36 @@ import vpn_access
 from verify_evidence_image import archive_config_id
 
 
+def workspace_secret_uri(value):
+    if not isinstance(value, str) or not re.fullmatch(
+            r"https://[a-z0-9][a-z0-9-]{1,22}[a-z0-9]\.vault\.azure\.net/"
+            r"secrets/waterguard-workspace-client/[a-f0-9]{32}", value):
+        raise ValueError("Exact version-pinned workspace Key Vault reference required; never a secret value")
+    return value
+
+
+def portal_environment(entries):
+    variables = {}
+    for item in entries:
+        if item.get("name") in variables:
+            raise ValueError("Duplicate portal environment bindings")
+        if item.get("name") == "EVIDENCE_WORKSPACE_CLIENT_SECRET":
+            if item != {"name": "EVIDENCE_WORKSPACE_CLIENT_SECRET", "secretRef": "workspace-client-secret"}:
+                raise ValueError("Workspace credentials must remain a protected secret reference")
+            variables[item["name"]] = None
+        elif set(item) == {"name", "value"} and isinstance(item["value"], str):
+            variables[item["name"]] = item["value"]
+        else:
+            raise ValueError("Unknown portal environment or credential binding")
+    if "EVIDENCE_WORKSPACE_CLIENT_SECRET" in variables:
+        if variables.get("EVIDENCE_WORKSPACE_SESSION") != "true":
+            raise ValueError("Workspace credential reference requires explicit shared-session enablement")
+        del variables["EVIDENCE_WORKSPACE_CLIENT_SECRET"]
+    elif variables.get("EVIDENCE_WORKSPACE_SESSION") == "true":
+        raise ValueError("Shared sessions require the protected workspace credential reference")
+    return variables
+
+
 def generation_rollout_features(variables):
     fields = {
         "configurationEditors": "EVIDENCE_CONFIGURATION_EDITORS",
@@ -42,6 +72,7 @@ def generation_rollout_features(variables):
         "cyberImpactRuntime": "EVIDENCE_CYBER_IMPACT_RUNTIME",
     }
     flags = {"enableConfigurationPublishing": "EVIDENCE_CONFIGURATION_PUBLISHING",
+             "enableWorkspaceSession": "EVIDENCE_WORKSPACE_SESSION",
              "enableMonitoringContext": "EVIDENCE_MONITORING_CONTEXT_ENABLED"}
     supported = {
         "EVIDENCE_HOSTING_MODE", "EVIDENCE_API_AUDIENCE", "EVIDENCE_SPA_CLIENT_ID",
@@ -91,12 +122,42 @@ def image_only_rollout_change(change):
 def generation_rollout_properties(before):
     props = before["properties"]
     configuration = deepcopy(props["configuration"])
-    if configuration.get("secrets") or len(props["template"]["containers"]) != 1:
-        raise ValueError("Image-only rollout requires the existing secretless single-container portal")
+    if len(props["template"]["containers"]) != 1:
+        raise ValueError("Image-only rollout requires the existing single-container portal")
+    secrets = configuration.get("secrets", [])
+    variables = portal_environment(props["template"]["containers"][0]["env"])
+    if secrets:
+        if (len(secrets) != 1 or set(secrets[0]) - {"name", "identity", "keyVaultUrl"}
+                or secrets[0].get("name") != "workspace-client-secret" or secrets[0].get("identity") != "system"
+                or variables.get("EVIDENCE_WORKSPACE_SESSION") != "true"):
+            raise ValueError("Only the reviewed workspace Key Vault reference may be preserved; no credential values")
+        workspace_secret_uri(secrets[0].get("keyVaultUrl"))
+    elif variables.get("EVIDENCE_WORKSPACE_SESSION") == "true":
+        raise ValueError("Shared-session secret reference is missing")
     if configuration.get("ingress"):
         configuration["ingress"].pop("fqdn", None)
     return {"environmentId": props["environmentId"], "workloadProfileName": props["workloadProfileName"],
             "configuration": configuration, "template": deepcopy(props["template"])}
+
+
+def workspace_session_properties(before, secret_uri):
+    snapshot = generation_rollout_properties(before)
+    entries = snapshot["template"]["containers"][0]["env"]
+    if any(item["name"].startswith("EVIDENCE_WORKSPACE_") for item in entries):
+        raise ValueError("Workspace activation is not replayed; inspect and preserve the existing configuration")
+    if not any(item["name"] == "EVIDENCE_IQ_COSMOS_ENDPOINT" and item["value"] for item in entries):
+        raise ValueError("Existing private Cosmos binding and separately approved session foundation required")
+    snapshot["configuration"]["secrets"] = [{
+        "name": "workspace-client-secret", "identity": "system", "keyVaultUrl": workspace_secret_uri(secret_uri)}]
+    index = len(entries)
+    entries.extend([{"name": "EVIDENCE_WORKSPACE_SESSION", "value": "true"},
+                    {"name": "EVIDENCE_WORKSPACE_CLIENT_SECRET", "secretRef": "workspace-client-secret"}])
+    paths = {"properties.configuration.secrets", "properties.configuration.secrets.0",
+             *(f"properties.configuration.secrets.0.{field}" for field in ("name", "identity", "keyVaultUrl"))}
+    for position in (index, index + 1):
+        paths.update({f"properties.template.containers.0.env.{position}",
+                      *(f"properties.template.containers.0.env.{position}.{field}" for field in ("name", "value", "secretRef"))})
+    return snapshot, paths
 
 
 def sentinel_monitoring_properties(before, settings, *, enabled):
@@ -190,12 +251,13 @@ def synthetic_ingestion_change(change, principal):
 
 
 def rollout_current_generation(azure, directory, publication, *, sentinel_settings=None, enable_sentinel=False,
-                               monitoring_agent=None, synthetic_settings=None):
-    """Preserve the existing app; only explicit synthetic activation may add one DCR grant."""
+                               monitoring_agent=None, synthetic_settings=None, workspace_session_secret_uri=None):
+    """Preserve existing bindings; each activation requires its own independently approved rollout."""
     import replacement_lifecycle as recovery
     import replacement_pair as pair
-    if sum(value is not None for value in (sentinel_settings, monitoring_agent, synthetic_settings)) > 1:
-        raise ValueError("Agent protocol, Sentinel and synthetic activation require separate reviewed rollouts")
+    if sum(value is not None for value in (
+            sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri)) > 1:
+        raise ValueError("Agent protocol, Sentinel, synthetic and workspace activation require separate reviewed rollouts")
     active = session.read(lifecycle.replacement_binding_path())
     plan_path = session.safe_path(active["planPath"])
     if not plan_path.is_relative_to(lifecycle.ROOT / ".local"):
@@ -239,9 +301,7 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
             or len(containers) != 1
             or len(before["identity"].get("userAssignedIdentities", {})) != 1):
         raise ValueError("Existing owned, ready single-container portal required")
-    variables = {item["name"]: item["value"] for item in containers[0]["env"]}
-    if len(variables) != len(containers[0]["env"]):
-        raise ValueError("Duplicate portal environment bindings")
+    variables = portal_environment(containers[0]["env"])
     registries = props["configuration"]["registries"]
     if len(registries) != 1:
         raise ValueError("One unchanged private registry required")
@@ -269,6 +329,13 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
         "retainedAppProperties": generation_rollout_properties(before),
     }
     allowed_paths = {"properties.template.containers.0.image"}
+    if variables.get("EVIDENCE_WORKSPACE_SESSION") == "true":
+        values["workspaceSessionClientSecretUri"] = props["configuration"]["secrets"][0]["keyVaultUrl"]
+    if workspace_session_secret_uri is not None:
+        snapshot, paths = workspace_session_properties(before, workspace_session_secret_uri)
+        values.update(retainedAppProperties=snapshot, enableWorkspaceSession=True,
+                      workspaceSessionClientSecretUri=workspace_secret_uri(workspace_session_secret_uri))
+        allowed_paths.update(paths)
     if sentinel_settings is not None:
         snapshot, paths = sentinel_monitoring_properties(before, sentinel_settings, enabled=enable_sentinel)
         values["retainedAppProperties"] = snapshot
@@ -340,7 +407,9 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
         azure, directory, before, publication,
         expected_template=(values["retainedAppProperties"]["template"]
                            if any(value is not None for value in (
-                               sentinel_settings, monitoring_agent, synthetic_settings)) else None))
+                               sentinel_settings, monitoring_agent, synthetic_settings, workspace_session_secret_uri)) else None),
+        expected_configuration=(values["retainedAppProperties"]["configuration"]
+                                if workspace_session_secret_uri is not None else None))
     if synthetic_enabled:
         verification["newGrantsCreated"] = any(
             change["changeType"] == "Create" and change["resourceId"].casefold().startswith(role_prefix)
@@ -349,7 +418,8 @@ def rollout_current_generation(azure, directory, publication, *, sentinel_settin
     return verification
 
 
-def verify_generation_rollout(azure, directory, before, publication, *, timeout=300, expected_template=None):
+def verify_generation_rollout(azure, directory, before, publication, *, timeout=300, expected_template=None,
+                              expected_configuration=None):
     """Read back an admitted rollout without repeating the deployment."""
     import replacement_lifecycle as recovery
     identifier = recovery.subscription_resource(
@@ -358,12 +428,20 @@ def verify_generation_rollout(azure, directory, before, publication, *, timeout=
         raise ValueError("Expected owned portal rollout baseline")
     props = before["properties"]
     template = props["template"] if expected_template is None else expected_template
-    variables = {item["name"]: item["value"] for item in template["containers"][0]["env"]}
-    expected_variables = {**variables, "EVIDENCE_REPLACEMENT_GENERATION": "r1"}
+    configuration = deepcopy(props["configuration"] if expected_configuration is None else expected_configuration)
+    # Deployment inputs omit the computed hostname; read-back must still verify it is unchanged.
+    fqdn = props["configuration"].get("ingress", {}).get("fqdn")
+    if expected_configuration is not None and fqdn is not None:
+        configuration["ingress"].setdefault("fqdn", fqdn)
+    portal_environment(template["containers"][0]["env"])
     expected_template = deepcopy(template)
-    expected_template["containers"][0].update(
-        image=publication["image"],
-        env=[{"name": name, "value": value} for name, value in expected_variables.items()])
+    expected_template["containers"][0]["image"] = publication["image"]
+    entries = expected_template["containers"][0]["env"]
+    existing = next((item for item in entries if item["name"] == "EVIDENCE_REPLACEMENT_GENERATION"), None)
+    if existing is None:
+        entries.append({"name": "EVIDENCE_REPLACEMENT_GENERATION", "value": "r1"})
+    else:
+        existing["value"] = "r1"
     deadline = time.monotonic() + timeout
     while True:
         after = azure.get(identifier, "2025-07-01")
@@ -373,13 +451,10 @@ def verify_generation_rollout(azure, directory, before, publication, *, timeout=
         if (after["identity"] != before["identity"]
                 or after["tags"] != before["tags"]
                 or actual["environmentId"] != props["environmentId"]
-                or actual["configuration"] != props["configuration"]
+                or actual["configuration"] != configuration
                 or actual["template"] != expected_template
                 or len(containers) != 1
-                or containers[0]["image"] != publication["image"]
-                or len(containers[0]["env"]) != len(expected_variables)
-                or {item["name"]: item["value"] for item in containers[0]["env"]}
-                != expected_variables):
+                or containers[0]["image"] != publication["image"]):
             raise RuntimeError("Portal rollout changed a protected binding")
         status = actual.get("provisioningState")
         if status in ("Failed", "Canceled", "Cancelled"):

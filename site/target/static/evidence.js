@@ -200,14 +200,24 @@ if (typeof document !== "undefined") {
   let iqRevision = 0, iqInFlight = false;
   let knowledgeRevision = 0, knowledgeBusy = false, knowledgeCandidate = null;
   let securityRevision = 0, securityBusy = false, securitySnapshot = null;
-  let signalsRevision = 0, signalsBusy = false, activeView = "process";
+  let signalsRevision = 0, signalsBusy = false, activeView = "signals";
+  let sharedSession = false;
   let evidenceAuth = null, investigationsAuth = null, investigations = null, investigationSession = null;
-  const note = text => { el("notice").textContent = text; };
+  const note = text => {
+    el("notice").textContent = text;
+    el("notice").hidden = !text || activeView === "investigations" && !sharedSession;
+  };
+  const portalFetch = (path, options) => fetch(path, sharedSession ? WaterGuardSession.options(options) : options);
+  function evidenceDenied() {
+    if (!sharedSession) { clear(); return "Reader authorization rejected. Sign in with an assigned WaterGuard account."; }
+    return "Signed in to WaterGuard, but evidence access was denied. Evidence.Reader and assigned utility access are required; signing in again does not grant permission.";
+  }
   function clear() {
     generation++;
     evidenceAuth?.clear();
     accessToken = null; tokenExpires = 0; snapshot = null;
     el("sign-in").hidden = false; el("sign-out").hidden = true; el("refresh").disabled = true;
+    el("workspace-auth-status").textContent = "Sign in to WaterGuard to view your utility's monitoring information and cases.";
     el("activity-rows").replaceChildren(); el("health-rows").replaceChildren(); el("coverage").replaceChildren();
     el("record-count").textContent = "No authorized query.";
     selected.clear(); clearDraft(); el("case-source-rows").replaceChildren();
@@ -228,6 +238,7 @@ if (typeof document !== "undefined") {
     el("iq-notice").textContent = "No IQ lookup. Configured Cosmos context required; no seed fallback.";
   }
   function syncIQ() {
+    el("refresh").disabled = !accessToken || Date.now() >= tokenExpires || inFlight || signalsBusy;
     el("iq-load").disabled = !accessToken || Date.now() >= tokenExpires || iqInFlight;
     el("knowledge-extract").disabled = !accessToken || Date.now() >= tokenExpires || knowledgeBusy;
     el("security-load").disabled = !accessToken || Date.now() >= tokenExpires || securityBusy;
@@ -248,13 +259,19 @@ if (typeof document !== "undefined") {
     signalsBusy = true; syncIQ();
     el("signals-notice").textContent = "Reading persisted concerns and monitoring visibility...";
     try {
-      const response = await fetch(`/api/utilities/utility-demo-001/signals?windowMinutes=${encodeURIComponent(minutes)}`, {
+      const response = await portalFetch(`/api/utilities/utility-demo-001/signals?windowMinutes=${encodeURIComponent(minutes)}`, {
         headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
         signal:AbortSignal.timeout(30000)});
       const body = await response.json();
       if (revision !== signalsRevision || admittedGeneration !== generation || minutes !== el("window").value
           || !accessToken || Date.now() >= tokenExpires) return;
-      if (response.status === 401) { clear(); note("Session expired. Sign in again."); return; }
+      if (response.status === 401 || response.status === 403) {
+        clearSignals();
+        const message = evidenceDenied();
+        note(message); el("signals-notice").textContent = message;
+        el("signals-count").textContent = "Signals access denied; utility health is unknown.";
+        return;
+      }
       if (!response.ok) throw new Error(body.error || "Signals unavailable; monitoring coverage is unknown.");
       EvidenceView.validateSignals(body, Number(minutes), config.workspaceId);
       el("signals-visibility").textContent = body.visibility.summary;
@@ -322,13 +339,13 @@ if (typeof document !== "undefined") {
     securityBusy = true; syncIQ();
     el("security-notice").textContent = "Querying five owned security feeds...";
     try {
-      const response = await fetch(`/api/utilities/utility-demo-001/security?windowMinutes=${encodeURIComponent(minutes)}`, {
+      const response = await portalFetch(`/api/utilities/utility-demo-001/security?windowMinutes=${encodeURIComponent(minutes)}`, {
         headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
         signal:AbortSignal.timeout(125000)
       });
       if (generation !== admittedGeneration || revision !== securityRevision || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during security lookup."); return; }
-      if (response.status === 401 || response.status === 403) { clear(); note("Security reader authorization rejected."); return; }
+      if (response.status === 401 || response.status === 403) { clearSecurity(); note(evidenceDenied()); return; }
       const body = await response.json();
       if (generation !== admittedGeneration || revision !== securityRevision || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during security lookup."); return; }
@@ -363,13 +380,13 @@ if (typeof document !== "undefined") {
       form.append("document", file);
       form.append("documentId", el("knowledge-id").value);
       form.append("version", el("knowledge-version").value);
-      const response = await fetch("/api/utilities/utility-demo-001/knowledge-candidates", {
+      const response = await portalFetch("/api/utilities/utility-demo-001/knowledge-candidates", {
         method:"POST", headers:{Authorization:`Bearer ${accessToken}`}, body:form,
         cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(60000)
       });
       if (revision !== knowledgeRevision || admittedGeneration !== generation || !accessToken) return;
       if (Date.now() >= tokenExpires || response.status === 401 || response.status === 403) {
-        clear(); note("Document review session expired or authorization rejected."); return;
+        clearKnowledge(); note(evidenceDenied()); return;
       }
       const candidate = await response.json();
       if (revision !== knowledgeRevision || admittedGeneration !== generation || !accessToken) return;
@@ -433,13 +450,13 @@ if (typeof document !== "undefined") {
     iqInFlight = true; syncIQ();
     try {
       const query = new URLSearchParams({contextVersion:version, windowMinutes:minutes});
-      const response = await fetch(`/api/utilities/utility-demo-001/iq/assets/${encodeURIComponent(asset)}?${query}`, {
+      const response = await portalFetch(`/api/utilities/utility-demo-001/iq/assets/${encodeURIComponent(asset)}?${query}`, {
         headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
         signal:AbortSignal.timeout(95000)
       });
       if (generation !== admittedGeneration || revision !== iqRevision || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during IQ lookup."); return; }
-      if (response.status === 401 || response.status === 403) { clear(); note("IQ reader authorization rejected."); return; }
+      if (response.status === 401 || response.status === 403) { clearIQ(); note(evidenceDenied()); return; }
       const body = await response.json();
       if (generation !== admittedGeneration || revision !== iqRevision || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during IQ lookup."); return; }
@@ -517,7 +534,7 @@ if (typeof document !== "undefined") {
     const includeImpact = el("case-impact").checked;
     caseInFlight = true; syncCaseButtons();
     try {
-      const response = await fetch("/api/utilities/utility-demo-001/case-drafts", {
+      const response = await portalFetch("/api/utilities/utility-demo-001/case-drafts", {
         method: "POST", headers: {Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json"},
         body: JSON.stringify({windowMinutes: el("window").value, title: el("case-title").value,
           summary: el("case-summary").value, citations: references, ...(includeImpact ? {includeImpact:true} : {})}),
@@ -526,7 +543,7 @@ if (typeof document !== "undefined") {
       if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during draft preparation. Sign in again."); return; }
       if (response.status === 401 || response.status === 403) {
-        clear(); note("Case preparation authorization rejected. Sign in with an assigned WaterGuard account."); return;
+        clearDraft(); note(evidenceDenied()); return;
       }
       const packet = await response.json();
       if (generation !== admittedGeneration || !accessToken || revision !== caseRevision) return;
@@ -606,13 +623,14 @@ if (typeof document !== "undefined") {
     inFlight = true; el("refresh").disabled = true;
     clearDraft(); syncCaseButtons();
     try {
-      const response = await fetch(`/api/utilities/utility-demo-001/evidence?windowMinutes=${requestedWindow}`,
+      const response = await portalFetch(`/api/utilities/utility-demo-001/evidence?windowMinutes=${requestedWindow}`,
         {headers: {Authorization: `Bearer ${accessToken}`}, cache: "no-store", credentials: "omit", redirect: "error",
          signal: AbortSignal.timeout(95000)});
       if (generation !== admittedGeneration || !accessToken) return;
       if (Date.now() >= tokenExpires) { clear(); note("Session expired during query. Sign in again."); return; }
       if (response.status === 401 || response.status === 403) {
-        clear(); throw new Error("Reader authorization rejected. Sign in with an assigned WaterGuard account.");
+        snapshot = null; renderProcess(); clearDraft(); clearIQ();
+        note(evidenceDenied()); return;
       }
       const body = await response.json();
       if (generation !== admittedGeneration || !accessToken) return;
@@ -634,7 +652,11 @@ if (typeof document !== "undefined") {
     }
   }
   async function signIn() {
-    try { if (!evidenceAuth) throw new Error("Portal configuration unavailable."); await evidenceAuth.signIn(); }
+    try {
+      if (sharedSession) { WaterGuardSession.signIn(); return; }
+      if (!evidenceAuth) throw new Error("Portal configuration unavailable.");
+      await evidenceAuth.signIn();
+    }
     catch (error) { note(`Sign-in failed: ${error.message}`); }
   }
   function clearInvestigations() {
@@ -645,12 +667,12 @@ if (typeof document !== "undefined") {
     if (!admitted || Date.now() >= admitted.expiresAt) {
       clearInvestigations(); throw new Error("Investigation session expired. Sign in again.");
     }
-    const response = await fetch(path, {method: body ? "POST" : "GET",
+    const response = await portalFetch(path, {method: body ? "POST" : "GET",
       headers: {Authorization: `Bearer ${admitted.token}`, ...(body ? {"Content-Type": "application/json"} : {})},
       body: body ? JSON.stringify(body) : undefined, credentials: "omit", cache: "no-store",
       redirect: "error", signal: AbortSignal.timeout(20000)});
     if (investigationSession !== admitted) throw new Error("Investigation session changed.");
-    if (Date.now() >= admitted.expiresAt || response.status === 401) {
+    if (Date.now() >= admitted.expiresAt || response.status === 401 && !sharedSession) {
       clearInvestigations(); throw new Error("Investigation authentication expired or rejected. Sign in again.");
     }
     const value = await response.json();
@@ -672,16 +694,23 @@ if (typeof document !== "undefined") {
       config = await response.json();
       if (config.tenantId !== "bf1ec2d4-2d62-4f9f-9e96-5e82d57a79cf"
           || config.origin !== window.location.origin) throw new Error("Unexpected WaterGuard tenant/origin.");
-      evidenceAuth = TargetDelegatedAuth.create({...config,
+      sharedSession = config.authMode === "server-session";
+      if (sharedSession) {
+        el("evidence-auth").hidden = false;
+        el("sign-out").textContent = "Sign out of WaterGuard";
+      }
+      if (!sharedSession) evidenceAuth = TargetDelegatedAuth.create({...config,
         scope: config.investigations ? `${config.scope} ${config.investigations.scope}` : config.scope}, "evidence");
       if (config.investigations) {
         if (config.investigations.scope !== config.scope.replace(/\/Evidence\.Read$/, "/Configuration.Manage")
             || typeof CyberReviewPanel === "undefined")
           throw new Error("Investigation scope or workspace unavailable.");
-        investigationsAuth = TargetDelegatedAuth.create({...config, scope: config.investigations.scope}, "investigations");
+        if (!sharedSession)
+          investigationsAuth = TargetDelegatedAuth.create({...config, scope: config.investigations.scope}, "investigations");
         investigations = CyberReviewPanel.create(document, investigationApi, {
+          globalSession: sharedSession,
           signIn: async () => {
-            try { await investigationsAuth.signIn(); }
+            try { if (sharedSession) WaterGuardSession.signIn(); else await investigationsAuth.signIn(); }
             catch (error) { el("cyber-status").textContent = `Investigation sign-in failed: ${error.message}`; }
           },
           signOut: () => {
@@ -692,19 +721,34 @@ if (typeof document !== "undefined") {
         });
         views.investigations = ["Security investigations", "Review genuine investigation reports, source evidence and linked plant-impact status. No automatic investigation or equipment action."];
         el("investigations-tab").addEventListener("click", () => showView("investigations"));
-        window.addEventListener("hashchange", () => {
-          if (window.location.hash === "#investigations") showView("investigations");
-        });
         window.addEventListener("beforeunload", event => {
           if (investigations.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ""; }
         });
         if (["#investigations", "#security-review"].includes(window.location.hash)) showView("investigations");
+      }
+      if (sharedSession) {
+        const session = await WaterGuardSession.connect();
+        if (!session) {
+          note("");
+          return;
+        }
+        accessToken = "server-session"; tokenExpires = session.expiresAt;
+        investigationSession = {token: accessToken, expiresAt: tokenExpires};
+        el("sign-in").hidden = true; el("sign-out").hidden = false;
+        el("workspace-auth-status").textContent = "Signed in to WaterGuard. Each workspace checks its own permissions.";
+        note("");
+        if (investigations) void investigations.connect();
+        if (activeView === "signals") await loadSignals();
+        else if (activeView !== "investigations") await refresh();
+        syncIQ();
+        return;
       }
       if (callback.get("state")?.startsWith("investigations.")) {
         if (!investigationsAuth) throw new Error("Investigations are not enabled.");
         showView("investigations");
         try {
           investigationSession = await investigationsAuth.complete(callback);
+          el("workspace-auth-status").textContent = "Signed in for investigations only; evidence access is separate in legacy sign-in mode.";
           await investigations.connect();
         } catch (error) { clearInvestigations(); el("cyber-status").textContent = error.message; }
         return;
@@ -716,14 +760,23 @@ if (typeof document !== "undefined") {
         if (investigations) { investigationSession = session; await investigations.connect(); }
         if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
         el("sign-in").hidden = true; el("sign-out").hidden = false; await refresh();
+        if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
+        el("workspace-auth-status").textContent = "Signed in for evidence; investigation access is checked separately.";
+        if (activeView === "signals") await loadSignals();
         syncIQ();
       }
     } catch (error) { clear(); note(error.message); }
   }
   el("sign-in").addEventListener("click", signIn);
-  el("sign-out").addEventListener("click", () => {
+  el("sign-out").addEventListener("click", async () => {
     if (investigations?.hasUnsavedChanges() && !window.confirm("Discard unsaved investigation edits and sign out?")) return;
-    clear(); clearInvestigations(); note("Signed out of this dashboard. Other Microsoft sessions were not signed out.");
+    if (sharedSession) {
+      try { await WaterGuardSession.signOut(); }
+      catch (error) { note(error.message); return; }
+    }
+    clear(); clearInvestigations(); note(sharedSession
+      ? "Signed out of WaterGuard. Other Microsoft sessions were not signed out."
+      : "This dashboard session is cleared. Other WaterGuard pages and Microsoft sessions are unchanged.");
   });
   el("refresh").addEventListener("click", () => activeView === "signals" ? loadSignals() : refresh());
   el("signals-load").addEventListener("click", loadSignals);
@@ -750,7 +803,7 @@ if (typeof document !== "undefined") {
   });
   const views = {
     process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
-    signals: ["Signals", "Plain-English preliminary concerns, supporting evidence and notification state. Visibility gaps stay separate."],
+    signals: ["Signals", ""],
     security: ["Security & activity", "Five existing feeds: Windows Security, Linux authentication/services, firewall, VPN and HMI actions."],
     iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
     knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],
@@ -765,12 +818,31 @@ if (typeof document !== "undefined") {
     }
     el("view-title").textContent = views[panel][0];
     el("view-description").textContent = views[panel][1];
-    for (const id of ["evidence-auth", "evidence-toolbar", "notice"]) el(id).hidden = panel === "investigations";
-    if (panel === "investigations") window.location.hash = "#investigations";
-    else if (window.location.hash === "#investigations") history.replaceState(null, "", window.location.pathname);
+    el("view-description").hidden = !views[panel][1];
+    el("evidence-auth").hidden = panel === "investigations" && !sharedSession;
+    el("evidence-toolbar").hidden = panel === "investigations";
+    el("notice").hidden = !el("notice").textContent || panel === "investigations" && !sharedSession;
+    window.location.hash = "#" + panel;
     if (panel === "signals") loadSignals();
+    else if (["process", "case"].includes(panel) && accessToken && !snapshot) refresh();
   }
   for (const panel of Object.keys(views)) el(`${panel}-tab`).addEventListener("click", () => showView(panel));
+  const requestedView = window.location.hash.slice(1);
+  if (Object.hasOwn(views, requestedView)) showView(requestedView);
+  else if (!requestedView) showView("signals");
+  window.addEventListener("hashchange", () => {
+    const requested = window.location.hash.slice(1);
+    const panel = requested === "security-review" ? "investigations" : requested;
+    if (Object.hasOwn(views, panel) && activeView !== panel) showView(panel);
+  });
+  window.addEventListener("waterguard-signed-out", () => {
+    if (!sharedSession) return;
+    clear(); clearInvestigations();
+    note("Signed out of WaterGuard in another workspace. Microsoft-wide sign-out is separate.");
+  });
+  window.addEventListener("waterguard-session-unavailable", () => {
+    if (sharedSession) note("WaterGuard session verification is unavailable. Access and sign-out are not confirmed; try the requested action again when service is restored.");
+  });
   setInterval(() => {
     if (accessToken && Date.now() >= tokenExpires) { clear(); note("Session expired. Sign in again."); }
     if (investigationSession && Date.now() >= investigationSession.expiresAt) clearInvestigations();

@@ -4,6 +4,34 @@
 
 [Back to the WaterGuard overview](solution-accelerator-overview.md).
 
+## Workspace sign-in
+
+The dashboard opens **Signals** by default. Explicit view bookmarks, including
+`/#investigations`, `/#security-review` and `/#process`, take precedence.
+The sign-in explanation and button are grouped in the header; that same area
+shows the authenticated session and sign-out action.
+
+When the separately configured shared-session mode is enabled, sign in once to
+WaterGuard, then navigate between the dashboard, investigations and
+`/administration/` without another sign-in. The session expires after the earlier
+of the access-token lifetime or one hour; it is not an unlimited Microsoft login.
+**Sign out of WaterGuard** revokes the server session across these workspaces,
+including copied cookies. Other Microsoft applications and the private local
+HMI have separate sessions. A failed sign-out is reported as unconfirmed.
+
+Being signed in does not grant workspace access. Evidence requires
+`Evidence.Reader`, the delegated `Evidence.Read` scope and the existing
+server-side utility reader assignment. Administration and investigations retain
+their separate role, scope and utility-permission checks. Permission denial is
+shown separately from session status; another sign-in does not grant missing
+rights. An investigation-history outage likewise does not sign out an otherwise
+authenticated user or imply that no incidents exist.
+
+Shared-session mode is **off until its prerequisites and deployment are
+independently approved and completed**. Existing credential-free browser-PKCE
+deployments retain page-specific memory-only sessions and page-specific logout.
+Committing this implementation does not change a deployed application's mode.
+
 ## Onboard a utility: registration and configuration
 
 Onboarding establishes the utility's identity, access, equipment knowledge and
@@ -58,3 +86,72 @@ activation are separate operations.
 
 Deployment evidence and operational run records belong in the linked lifecycle
 and validation documents rather than being duplicated here.
+
+## Shared-session deployment prerequisites
+
+This is a staged, opt-in change, not an image-only authentication upgrade.
+No new role, consent, credential or deployment is authorized by this document.
+
+1. Independently verify the existing owned portal client, exact tenant and
+   subscription, private portal origin, Entra/MFA policy and delegated API
+   consent. After explicit approval,
+   `infra/workspace-session-registration.bicep` declares the confidential
+   Web callback at `<portal-origin>/auth/callback`; it does not add API roles,
+   delegated consent, owners or a password. Review its Graph what-if/diff against
+   the existing owned application. Preserve existing SPA redirects during
+   migration. The legacy registration script deliberately rejects credentialed
+   clients and must not be used to overwrite this configuration.
+2. Separately approve creation/rotation of a confidential-client credential.
+   Deliver it through the protected secret-provisioning process into
+   `waterguard-workspace-client` in an owned private RBAC-enabled Key Vault in
+   the managed data or retained-Target-secrets resource group. This credential issuance and secret write
+   are external prerequisites, **not automated by the callback template**.
+   Do not put credential values in source, parameter files, shell arguments,
+   browser storage or deployment receipts. Verify the app can reach that
+   private vault and Entra token endpoints without broadening network access.
+3. With the existing application identity already established, explicitly
+   approve and preview `infra/workspace-session-foundation.bicep`. Its typed
+   tenant/subscription guards restrict the deployment to Target. It declares
+   `target/workspace-sessions` on the existing owned private Cosmos account,
+   disables indexing, sets a one-hour default TTL and grants only point
+   read/create/replace on that container. A separate secret-scoped role grants
+   that identity read access to the named Key Vault secret. It does not activate
+   sessions, workers, models, notifications or equipment actions.
+4. Build and verify the image before a separately approved application rollout.
+   Set `enableWorkspaceSession=true` and a **version-pinned Key Vault URI**
+   in `workspaceSessionClientSecretUri`; application settings use
+   `EVIDENCE_WORKSPACE_SESSION=true` and the protected
+   `EVIDENCE_WORKSPACE_CLIENT_SECRET` secret reference. The Python rollout
+   helper's explicit `workspace_session_secret_uri` option produces the bounded
+   activation diff and cannot combine this with worker/Sentinel/synthetic
+   activation. Normal image-only rollouts preserve the existing reference
+   without retrieving its value. Fresh recreation first establishes the base
+   application identity, then its foundation grants, then enables sessions;
+   initial deployment cannot assume a not-yet-created identity has secret access.
+5. After approved deployment, verify real Entra login, permission-denied and
+   unavailable-source states, reload/navigation across workspaces, CSRF denial,
+   expiry and global sign-out. Local tests and Bicep compilation do not establish
+   tenant consent, credential validity, live network reachability or acceptance.
+
+The browser receives only an opaque Secure/HttpOnly/SameSite cookie and
+same-origin CSRF metadata, never a bearer token in shared-session mode.
+MSAL performs the server-side authorization-code flow. Login correlation expires
+after ten minutes; conditional Cosmos revisions prevent callback replay and
+prevent sign-out during exchange from being undone by a late callback.
+No refresh token is retained. Private storage/identity failures fail explicitly;
+there is no memory-only or public-store fallback.
+Authenticated requests use a primary conditional patch to confirm a live session so a
+stale Cosmos replica cannot restore revoked access. These bounded authentication
+metadata writes do not extend absolute session expiry or write utility evidence.
+Parallel readers do not compete over revision ETags. OAuth exchanges, sign-out
+acknowledgements and business actions are not automatically replayed.
+
+Session records contain sensitive transient authentication material, not
+retained utility evidence. They expire and should **not** be exported/restored
+with evidence backups. Destruction/recreation of the managed session container
+invalidates existing sessions; users must sign in again. Credential rotation and
+reprovisioning must re-establish approved protected references and scoped grants,
+not restore old session tokens.
+Account-level Cosmos backups may still include transient records under the
+account's backup policy. Any account restore must discard/recreate the session
+container before the application is enabled, rather than revive backed-up logins.

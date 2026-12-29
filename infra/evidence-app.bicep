@@ -19,6 +19,10 @@ param runtimeDigest string
 param registryName string
 param iqCosmosEndpoint string = ''
 param iqContextVersion string = ''
+@description('Separately approved confidential Web client, private session container and secret-read grant must already exist. Never grants Entra permissions.')
+param enableWorkspaceSession bool = false
+@description('Version-pinned Key Vault URI only; never a secret value. Staged activation requires an existing managed application identity.')
+param workspaceSessionClientSecretUri string = ''
 @description('Explicit per-actor utility grants; empty disables administration. Review/publish grants require publication opt-in.')
 param configurationEditors object = {}
 @description('Enable reviewed configuration versions only, never monitoring or notification activation.')
@@ -57,6 +61,7 @@ resource environment 'Microsoft.App/managedEnvironments@2025-07-01' existing = {
   name: environmentName
 }
 var portalOrigin = 'https://${appName}.${environment.properties.defaultDomain}'
+var workspaceSecret = enableWorkspaceSession ? (startsWith(workspaceSessionClientSecretUri, 'https://') && contains(workspaceSessionClientSecretUri, '${az.environment().suffixes.keyvaultDns}/secrets/waterguard-workspace-client/') && length(last(split(workspaceSessionClientSecretUri, '/'))) == 32 && !empty(iqCosmosEndpoint) ? workspaceSessionClientSecretUri : fail('Private session foundation and version-pinned workspace credential reference required.')) : ''
 resource app 'Microsoft.App/containerApps@2025-07-01' = {
   name: appName
   location: location
@@ -87,6 +92,11 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
         }]
       }
       registries: [{ server: '${registryName}.azurecr.io', identity: pullIdentityId }]
+      secrets: enableWorkspaceSession ? [{
+        name: 'workspace-client-secret'
+        keyVaultUrl: workspaceSecret
+        identity: 'system'
+      }] : []
     }
     template: {
       containers: [{
@@ -104,7 +114,10 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_IQ_COSMOS_ENDPOINT', value: iqCosmosEndpoint }
           { name: 'EVIDENCE_IQ_CONTEXT_VERSION', value: iqContextVersion }
           { name: 'EVIDENCE_REPLACEMENT_GENERATION', value: replacementGeneration }
-        ], empty(configurationEditors) ? [] : [
+        ], enableWorkspaceSession ? [
+          { name: 'EVIDENCE_WORKSPACE_SESSION', value: 'true' }
+          { name: 'EVIDENCE_WORKSPACE_CLIENT_SECRET', secretRef: 'workspace-client-secret' }
+        ] : [], empty(configurationEditors) ? [] : [
           { name: 'EVIDENCE_CONFIGURATION_EDITORS', value: string(configurationEditors) }
         ], enableConfigurationPublishing ? [
           { name: 'EVIDENCE_CONFIGURATION_PUBLISHING', value: empty(configurationEditors) ? fail('Publication requires explicit utility assignments.') : 'true' }

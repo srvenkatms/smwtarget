@@ -71,6 +71,7 @@ function dom() {
   return {element, document};
 }
 async function browser(cloud = false, draft = initial("utility-01"), options = {}) {
+  const fixtureOptions = options;
   const {element, document} = dom(), now = Date.now(), origin = "https://portal.platform.swutgt.internal";
   const basePath = cloud ? "/administration" : "";
   const publicationScope = options.publishing ? "cloud-configuration" : cloud ? "cloud-draft" : "local-development";
@@ -98,22 +99,28 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
     combinedContextPublication: options.publishing || false,
     basePath, redirectUri: origin + basePath + "/",
     actions: cloud && !options.publishing ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
+  if (options.sharedSession) config.authMode = "server-session";
   const context = vm.createContext({
     CyberReviewPanel: require("../site/target/static/cyber_review.js"),
     ProcedureManagement: options.procedures ? require("../site/target/static/procedure_library.js") : undefined,
     MonitoringFollowup: options.followup ? require("../site/target/static/monitoring_followup.js") : undefined,
     document: {...document, body: {dataset: {adminBase: basePath}}},
-    window: {location: {search: "?code=fixture&state=state", pathname: basePath + "/", origin},
+    window: {location: {search: options.sharedSession ? "" : "?code=fixture&state=state", pathname: basePath + "/", origin,
+      hash:options.sharedSession ? options.returnTo || "" : undefined, assign:value => { state.authorizeUrl = value; }},
       addEventListener() {}, confirm: () => state.discard},
     history: {replaceState() {}}, URLSearchParams, AbortSignal, AbortController,
     sessionStorage: {getItem: () => JSON.stringify({state: "state", verifier: "fixture", createdAt: now,
       returnTo: options.returnTo}), removeItem() {}},
     fetch: async (path, options) => {
       state.calls.push({path, options});
+      if (path === "/auth/session") return response({authenticated:true, expiresAt:now + 3600000, csrfToken:"x".repeat(43)});
+      if (path === "/auth/logout") return response({authenticated:false});
       if (basePath && path.startsWith(basePath)) path = path.slice(basePath.length);
       if (path === "/admin-config") return response(config);
       if (path.startsWith("https://login.microsoftonline.com/"))
         return response({access_token: "fixture-not-a-token", token_type: "Bearer", expires_in: 3600});
+      if (path === "/api/configuration/utilities" && fixtureOptions.accessDenied)
+        return {ok:false, status:403, json:async () => ({error:"Missing administrator assignment"})};
       if (path === "/api/configuration/utilities")
         return response({utilities: (followupEnabled ? ["utility-01", draft.utilityId] :
           [procedureEnabled ? draft.utilityId : "utility-01", "utility-02"]).map(utilityId => ({
@@ -155,10 +162,46 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
       return response(packet(path.split("/").at(-1)));
     },
   });
-  vm.runInContext(readFileSync(require.resolve("../site/target/static/utility_admin.js"), "utf8"), context);
+  for (const script of ["workspace_session", "utility_admin"])
+    vm.runInContext(readFileSync(require.resolve(`../site/target/static/${script}.js`), "utf8"), context);
   await settle(); await settle();
   return {element, state, location: context.window.location};
 }
+
+test("Administration reuses the cookie session without another sign-in and signs out globally with CSRF", async () => {
+  const b = await browser(true, initial("utility-01"), {sharedSession:true});
+  assert.equal(b.element("sign-in").hidden, true);
+  assert.equal(b.element("sign-out").hidden, false);
+  assert.equal(b.element("sign-out").textContent, "Sign out of WaterGuard");
+  assert.equal(b.element("display-name").value, "utility-01");
+  assert.equal(b.state.calls.some(call => call.path.includes("/oauth2/")), false);
+  for (const call of b.state.calls.filter(call => call.path.startsWith("/administration/api/"))) {
+    assert.equal(call.options.credentials, "same-origin");
+    assert.equal(call.options.headers.Authorization, undefined);
+  }
+  b.element("display-name").value = "Shared session fixture utility";
+  b.element("configuration").events.input();
+  b.element("configuration").events.submit({preventDefault() {}});
+  await settle();
+  const saved = b.state.calls.find(call => call.path.endsWith("/save"));
+  assert.equal(saved.options.headers["X-WaterGuard-CSRF"], "x".repeat(43));
+  assert.equal(saved.options.headers.Authorization, undefined);
+  assert.equal(saved.options.credentials, "same-origin");
+  await b.element("sign-out").events.click();
+  const call = b.state.calls.find(call => call.path === "/auth/logout");
+  assert.equal(call.options.headers["X-WaterGuard-CSRF"], "x".repeat(43));
+  assert.equal(call.options.credentials, "same-origin");
+  assert.equal(b.state.authorizeUrl, "/");
+  assert.equal(b.element("sign-out").hidden, true);
+});
+
+test("shared sign-in does not grant Administration roles or suggest another login when permission is missing", async () => {
+  const b = await browser(true, initial("utility-01"), {sharedSession:true, accessDenied:true});
+  assert.equal(b.element("sign-in").hidden, true);
+  assert.equal(b.element("sign-out").hidden, false);
+  assert.match(b.element("status").textContent, /Signed in.*Administration access is denied/);
+  assert.equal(b.state.calls.some(call => /\/api\/configuration\/utilities\//.test(call.path)), false);
+});
 
 test("follow-up sign-in target selects its authorized utility and reuses delegated admin authentication", async () => {
   const caseId = "e9b29284-9750-5e46-8af0-ae1f841fc9d9";

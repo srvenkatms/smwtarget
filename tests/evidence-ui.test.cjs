@@ -67,6 +67,7 @@ async function browser(options = {}) {
     clientId:"22222222-2222-4222-8222-222222222222", origin:"https://portal.platform.swutgt.internal",
     scope:"api://33333333-3333-4333-8333-333333333333/Evidence.Read",
     workspaceId:"11111111-1111-4111-8111-111111111111"};
+  if (options.sharedSession) config.authMode = "server-session";
   if (options.investigations) config.investigations = {
     scope:options.investigationScope || config.scope.replace("Evidence.Read", "Configuration.Manage")};
   const kind = options.callbackKind || "evidence";
@@ -92,6 +93,10 @@ async function browser(options = {}) {
     fetch:async (path, options) => {
       state.calls.push({path, options});
       if (path === "/portal-config") return response(config);
+      if (path === "/auth/session") return response(fixtureOptions.signedOut
+        ? {authenticated:false} : {authenticated:true, expiresAt:now + 3600000, csrfToken:"x".repeat(43)});
+      if (path === "/auth/logout") return fixtureOptions.logoutFailure
+        ? {ok:false, status:503} : response({authenticated:false});
       if (path === `https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`) {
         const result = response({access_token:"fixture-not-a-real-access-token", token_type:"Bearer", expires_in:3600});
         if (fixtureOptions.tokenPending) return new Promise(resolve => { state.tokenResolve = () => resolve(result); });
@@ -105,11 +110,12 @@ async function browser(options = {}) {
         return result;
       }
       if (path.startsWith("/cyber-review/api/")) {
-        const result = {ok:false, status:404, json:async () => ({error:"Case unavailable"})};
+        const result = {ok:false, status:503, json:async () => ({error:"Investigation history unavailable"})};
         if (state.cyberPending) return new Promise(resolve => { state.cyberResolve = () => resolve(result); });
         return result;
       }
       if (path.startsWith("/api/utilities/utility-demo-001/signals?")) {
+        if (fixtureOptions.evidenceDenied) return {ok:false, status:401, json:async () => ({error:"Authorized reader required"})};
         const result = state.signalsError ? {ok:false, status:503, json:async () => ({error:state.signalsError})}
           : response(state.signalsPacket);
         if (state.signalsPending) return new Promise(resolve => { state.signalsResolve = () => resolve(result); });
@@ -149,7 +155,8 @@ async function browser(options = {}) {
       return response(body);
     }
   });
-  for (const script of ["delegated_auth", "cyber_review", "evidence"])
+  for (const script of ["delegated_auth", "workspace_session", ...(options.realInvestigations ? ["investigations"] : []),
+    "cyber_review", "evidence"])
     vm.runInContext(readFileSync(require.resolve(`../site/target/static/${script}.js`), "utf8"), context);
   await settle(); await settle();
   return {element, state, intervals, body, events, storage, location, config};
@@ -182,6 +189,80 @@ test("Security investigations is a first-class dashboard view and normal sign-in
   assert.match(b.element("cyber-status").textContent, /view, review/);
   assert.equal(b.state.calls.filter(call => call.options?.method === "POST").length, 1);
   assert.equal([...b.storage.values()].some(value => value.includes("fixture-not-a-real-access-token")), false);
+});
+
+test("shared session opens Signals without browser tokens and keeps auth through a real investigation-list 503", async () => {
+  const b = await browser({sharedSession:true, callback:false, investigations:true, realInvestigations:true});
+  assert.equal(b.element("view-title").textContent, "Signals");
+  assert.equal(b.element("view-description").textContent, "");
+  assert.equal(b.element("view-description").hidden, true);
+  assert.equal(b.element("signals-panel").hidden, false);
+  assert.equal(b.element("process-panel").hidden, true);
+  assert.equal(b.element("signals-tab").attributes["aria-current"], "page");
+  assert.equal(b.element("sign-in").hidden, true);
+  assert.equal(b.element("sign-out").hidden, false);
+  assert.match(b.element("investigation-status").textContent, /unavailable/i);
+  assert.match(b.element("cyber-status").textContent, /Signed in/);
+  assert.equal(b.element("cyber-sign-in").hidden, true);
+  assert.equal(b.element("cyber-sign-out").hidden, true);
+  assert.equal(b.state.calls.some(call => call.path.includes("/oauth2/")), false);
+  const calls = b.state.calls.filter(call => call.path.startsWith("/api/") || call.path.startsWith("/cyber-review/api/"));
+  assert(calls.length >= 3);
+  for (const {options} of calls) {
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.headers.Authorization, undefined);
+  }
+  b.element("investigations-tab").events.click();
+  assert.equal(b.element("evidence-auth").hidden, false);
+  assert.equal(b.state.calls.filter(call => call.path === "/auth/session").length, 1);
+});
+
+test("authenticated reader denial preserves global sign-out and explains missing permission without another login", async () => {
+  const b = await browser({sharedSession:true, callback:false, evidenceDenied:true});
+  assert.equal(b.element("sign-in").hidden, true);
+  assert.equal(b.element("sign-out").hidden, false);
+  assert.match(b.element("workspace-auth-status").textContent, /Signed in/);
+  assert.match(b.element("signals-notice").textContent, /Evidence.Reader/);
+  assert.equal(b.element("signals-cards").children.length, 0);
+  await b.element("sign-out").events.click();
+  const logout = b.state.calls.find(call => call.path === "/auth/logout");
+  assert.equal(logout.options.method, "POST");
+  assert.equal(logout.options.headers["X-WaterGuard-CSRF"], "x".repeat(43));
+  assert.equal(logout.options.headers.Authorization, undefined);
+  assert.equal(b.state.authorizeUrl, "/");
+  assert.equal(b.element("sign-in").hidden, false);
+  assert.equal(b.element("workspace-auth-status").textContent,
+    "Sign in to WaterGuard to view your utility's monitoring information and cases.");
+});
+
+test("reader denial clears previously loaded concerns without clearing the shared sign-in", async () => {
+  const options = {sharedSession:true, callback:false};
+  const b = await browser(options);
+  assert.equal(b.element("signals-cards").children.length, 1);
+  options.evidenceDenied = true;
+  await b.element("signals-load").events.click();
+  assert.equal(b.element("signals-cards").children.length, 0);
+  assert.match(b.element("signals-count").textContent, /health is unknown/);
+  assert.equal(b.element("sign-out").hidden, false);
+  assert.equal(b.element("sign-in").hidden, true);
+});
+
+test("shared session preserves investigation deep links and reports unconfirmed sign-out", async () => {
+  const b = await browser({sharedSession:true, callback:false, investigations:true, hash:"#investigations",
+    logoutFailure:true});
+  assert.equal(b.element("view-title").textContent, "Security investigations");
+  assert.equal(b.element("evidence-auth").hidden, false);
+  await b.element("sign-out").events.click();
+  assert.equal(b.element("sign-out").hidden, false);
+  assert.match(b.element("notice").textContent, /revocation is not confirmed/);
+  const signedOut = await browser({sharedSession:true, callback:false, signedOut:true, hash:"#process"});
+  assert.equal(signedOut.element("view-title").textContent, "Process overview");
+  await signedOut.element("sign-in").events.click();
+  assert.equal(signedOut.state.authorizeUrl, "/auth/login?returnTo=%2F%23process");
+  signedOut.location.hash = "#signals"; signedOut.events.hashchange();
+  assert.equal(signedOut.element("view-title").textContent, "Signals");
+  assert.equal(signedOut.element("view-description").textContent, "");
+  assert.equal(signedOut.element("view-description").hidden, true);
 });
 
 test("investigation-only root callback needs no Evidence.Read session or evidence query", async () => {
@@ -266,7 +347,6 @@ test("logout cancels token exchange or access lookup without reviving either das
 
 test("Signals shows plain-English preliminary concerns with expandable evidence and honest delivery state", async () => {
   const b = await browser();
-  b.element("signals-tab").events.click(); await settle(); await settle();
   assert.equal(b.element("view-title").textContent, "Signals");
   const cards = b.element("signals-cards").children;
   assert.equal(cards.length, 1);
@@ -551,6 +631,7 @@ async function selectCase(b, count = 1) {
     payload:{actor:"fixture-private-actor", session:"fixture-private-session"},
     provenance:{workspaceId:"11111111-1111-4111-8111-111111111111", table:"TargetEvidence_CL", recordId:`fixture-event-${i}`}
   }));
+  b.element("process-tab").events.click();
   await b.element("refresh").events.click();
   b.element("case-title").value = "<script>Unreviewed title</script>";
   b.element("case-summary").value = "Unreviewed analyst claim";
@@ -562,6 +643,7 @@ async function selectCase(b, count = 1) {
 
 test("real dashboard initialization reads only cloud API and sign-out prevents stale request revival", async () => {
   const b = await browser();
+  b.element("process-tab").events.click();
   assert.equal(b.element("tank-value").textContent, "62.40 %");
   assert.equal(b.element("diagram").classList.contains("running"), true);
   b.state.pending = true;
@@ -580,6 +662,7 @@ test("real dashboard initialization reads only cloud API and sign-out prevents s
 
 test("in-flight query cannot populate data after reader session expires", async () => {
   const b = await browser();
+  b.element("process-tab").events.click();
   b.state.pending = true;
   const pending = b.element("refresh").events.click();
   await settle();
@@ -591,6 +674,7 @@ test("in-flight query cannot populate data after reader session expires", async 
 
 test("host activity is rendered as text, never interpreted as HTML or instructions", async () => {
   const b = await browser();
+  b.element("process-tab").events.click();
   b.body.records = [{kind:"syslog", observedAt:new Date(now).toISOString(), sourceKind:"AzureMonitorHost",
     sourceAssetId:"fixture-owned-host", payload:{message:"<script>do-not-execute</script>"},
     provenance:{table:"Syslog"}, eventId:"fixture", delivery:"timely", freshness:"fresh"}];

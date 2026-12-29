@@ -152,8 +152,61 @@ def test_image_rollout_snapshot_preserves_native_defaults_without_mutating_curre
     snapshot["template"]["containers"][0]["image"] = "new-pinned-image"
     assert before == original
     before["properties"]["configuration"]["secrets"] = [{"name": "cannot-read-back-secret-value"}]
-    with pytest.raises(ValueError, match="secretless"):
+    with pytest.raises(ValueError, match="Key Vault reference"):
         portal.generation_rollout_properties(before)
+
+
+def test_workspace_activation_and_later_image_rollout_preserve_only_protected_secret_references():
+    uri = "https://kv-target-fixture.vault.azure.net/secrets/waterguard-workspace-client/" + "a" * 32
+    before = {"properties": {
+        "environmentId": "owned", "workloadProfileName": "Consumption",
+        "configuration": {"ingress": {"external": True}},
+        "template": {"scale": {"minReplicas": 1}, "containers": [{
+            "image": "unchanged-tested-image", "env": [
+                {"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": "https://cosmos-target-fixture.documents.azure.com"},
+                {"name": "EVIDENCE_MONITORING_RUNTIME", "value": '{"enabled":false}'},
+            ]}]}}}
+    original = deepcopy(before)
+    snapshot, paths = portal.workspace_session_properties(before, uri)
+    assert before == original
+    assert snapshot["template"]["containers"][0]["image"] == "unchanged-tested-image"
+    assert snapshot["template"]["scale"] == before["properties"]["template"]["scale"]
+    assert snapshot["template"]["containers"][0]["env"][:2] == before["properties"]["template"]["containers"][0]["env"]
+    assert snapshot["configuration"]["secrets"] == [{
+        "name": "workspace-client-secret", "identity": "system", "keyVaultUrl": uri}]
+    assert "properties.configuration.secrets" in paths
+    assert "properties.template.containers.0.env.3.secretRef" in paths
+    assert portal.generation_rollout_properties({"properties": snapshot}) == snapshot
+    variables = portal.portal_environment(snapshot["template"]["containers"][0]["env"])
+    assert "EVIDENCE_WORKSPACE_CLIENT_SECRET" not in variables
+    assert portal.generation_rollout_features(variables)["enableWorkspaceSession"]
+    with pytest.raises(ValueError, match="not replayed"):
+        portal.workspace_session_properties({"properties": snapshot}, uri)
+    for damage in ("raw-value", "other-secret", "wrong-identity", "unversioned"):
+        changed = deepcopy(snapshot)
+        secret = changed["configuration"]["secrets"][0]
+        if damage == "raw-value":
+            secret["value"] = "fixture-never-a-production-credential"
+        elif damage == "other-secret":
+            secret["name"] = "unreviewed"
+        elif damage == "wrong-identity":
+            secret["identity"] = "unreviewed"
+        else:
+            secret["keyVaultUrl"] = uri.rsplit("/", 1)[0]
+        with pytest.raises(ValueError):
+            portal.generation_rollout_properties({"properties": changed})
+
+
+@pytest.mark.parametrize("entries", [
+    [{"name": "EVIDENCE_WORKSPACE_CLIENT_SECRET", "value": "credential-value"}],
+    [{"name": "EVIDENCE_WORKSPACE_CLIENT_SECRET", "secretRef": "unknown"}],
+    [{"name": "EVIDENCE_WORKSPACE_SESSION", "value": "true"}],
+    [{"name": "UNKNOWN", "secretRef": "workspace-client-secret"}],
+    [{"name": "DUPLICATE", "value": "one"}, {"name": "DUPLICATE", "value": "two"}],
+])
+def test_workspace_rollout_rejects_plaintext_missing_and_foreign_credentials(entries):
+    with pytest.raises(ValueError):
+        portal.portal_environment(entries)
 
 
 @pytest.mark.parametrize("damage", [None, "hash", "name", "version"])
@@ -189,23 +242,32 @@ def test_indexed_agent_rollout_changes_only_the_hash_bound_pin_and_protocol(dama
     assert before == original
 
 
-@pytest.mark.parametrize("outcome", ["ready", "delayed", "drift", "failed", "timeout"])
-def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, monkeypatch, outcome):
+@pytest.mark.parametrize("shared_session", [False, True])
+@pytest.mark.parametrize("outcome", ["ready", "delayed", "drift", "hostname-drift", "failed", "timeout"])
+def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, monkeypatch, outcome, shared_session):
     import replacement_lifecycle as recovery
     identifier = recovery.subscription_resource(
         "Microsoft.App/containerApps", "ca-swutgt-evidence", lifecycle.GROUPS[2])
     before = {"id": identifier, "identity": {"principalId": "unchanged"},
               "tags": {"managedBy": "smwtarget"},
-              "properties": {"environmentId": "existing-private-environment",
-                  "configuration": {"ingress": {"external": False}},
-                  "template": {"containers": [{"env": [{"name": "EVIDENCE_READERS", "value": "same"}]}]}}}
+              "properties": {"environmentId": "existing-private-environment", "workloadProfileName": "Consumption",
+                  "configuration": {"ingress": {"external": False, "fqdn": "unchanged-private-host"}},
+                  "template": {"containers": [{"env": [{"name": "EVIDENCE_READERS", "value": "same"},
+                      {"name": "EVIDENCE_IQ_COSMOS_ENDPOINT", "value": "https://cosmos-target-fixture.documents.azure.com"}]}]}}}
     publication = {"sourceSha": "a" * 40, "image": "registry/target-runtime@sha256:" + "b" * 64}
     after = deepcopy(before)
+    expected = {}
+    if shared_session:
+        snapshot, _ = portal.workspace_session_properties(before,
+            "https://kv-target-fixture.vault.azure.net/secrets/waterguard-workspace-client/" + "a" * 32)
+        expected = {"expected_template": snapshot["template"], "expected_configuration": snapshot["configuration"]}
+        after["properties"].update(template=deepcopy(snapshot["template"]), configuration=deepcopy(snapshot["configuration"]))
+        after["properties"]["configuration"]["ingress"]["fqdn"] = "unchanged-private-host"
     after["properties"].update(provisioningState="Succeeded", latestRevisionName="new",
                                latestReadyRevisionName="old")
-    after["properties"]["template"]["containers"][0].update(
-        image=publication["image"], env=[{"name": "EVIDENCE_READERS", "value": "same"},
-                                       {"name": "EVIDENCE_REPLACEMENT_GENERATION", "value": "r1"}])
+    after["properties"]["template"]["containers"][0]["image"] = publication["image"]
+    after["properties"]["template"]["containers"][0]["env"].append(
+        {"name": "EVIDENCE_REPLACEMENT_GENERATION", "value": "r1"})
     clock, calls = [0], []
     monkeypatch.setattr(portal.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(portal.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
@@ -218,18 +280,20 @@ def test_generation_rollout_waits_for_readiness_without_redeploying(tmp_path, mo
             result["properties"]["latestReadyRevisionName"] = "new"
         elif outcome == "drift":
             result["identity"]["principalId"] = "unexpected"
+        elif outcome == "hostname-drift":
+            result["properties"]["configuration"]["ingress"]["fqdn"] = "unexpected-host"
         elif outcome == "failed":
             result["properties"]["provisioningState"] = "Failed"
         return result
     azure = SimpleNamespace(get=get)
     if outcome in ("ready", "delayed"):
-        receipt = portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5)
+        receipt = portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5, **expected)
         assert receipt["revision"] == "new" and receipt["liveAcceptanceVerified"] is False
         assert len(calls) == (1 if outcome == "ready" else 2)
     else:
-        with pytest.raises(RuntimeError, match={"drift": "protected binding", "failed": "failed provider",
+        with pytest.raises(RuntimeError, match={"drift": "protected binding", "hostname-drift": "protected binding", "failed": "failed provider",
                                               "timeout": "readiness timed out"}[outcome]):
-            portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5)
+            portal.verify_generation_rollout(azure, tmp_path, before, publication, timeout=5, **expected)
         assert len(calls) == (2 if outcome == "timeout" else 1)
 
 

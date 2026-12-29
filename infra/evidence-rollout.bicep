@@ -17,6 +17,8 @@ param configurationEditors object = {}
 @description('Explicit configuration review/version publication opt-in; no runtime activation.')
 param enableConfigurationPublishing bool = false
 param enableMonitoringContext bool = false
+param enableWorkspaceSession bool = false
+param workspaceSessionClientSecretUri string = ''
 param monitoringContextReviews object = {}
 param monitoringKnowledge object = {}
 param nativeSecurity object = {}
@@ -58,6 +60,8 @@ module app 'evidence-app.bicep' = {
     configurationEditors: configurationEditors
     enableConfigurationPublishing: enableConfigurationPublishing
     enableMonitoringContext: enableMonitoringContext
+    enableWorkspaceSession: enableWorkspaceSession
+    workspaceSessionClientSecretUri: workspaceSessionClientSecretUri
     monitoringContextReviews: monitoringContextReviews
     monitoringKnowledge: monitoringKnowledge
     nativeSecurity: nativeSecurity

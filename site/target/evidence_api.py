@@ -84,7 +84,7 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
         if not secure or request.host != settings.origin.removeprefix("https://"):
             abort(403, "Reviewed private HTTPS origin required")
         if request.method not in ("GET", "HEAD") and not (
-                request.method == "POST" and request.endpoint in ("case_draft", "knowledge_extract")):
+                request.method == "POST" and request.endpoint in ("case_draft", "knowledge_extract", "workspace_logout")):
             abort(405)
         if request.endpoint == "knowledge_extract":
             request.max_content_length = 160 * 1024
@@ -135,6 +135,7 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
     @app.get("/portal-config")
     def config():
         value = dict(tenantId=TENANT, clientId=settings.client_id, origin=settings.origin, workspaceId=settings.workspace,
+                     authMode="server-session" if app.config.get("WORKSPACE_SESSION_ENABLED") else "browser-pkce",
                      scope=f"api://{settings.audience}/Evidence.Read")
         if app.config.get("CYBER_REVIEW_ENABLED"):
             value["investigations"] = {"scope": f"api://{settings.audience}/Configuration.Manage"}
@@ -431,6 +432,7 @@ def from_environment():
                                   object_pairs_hook=unique_fields) if runtime_settings else None
     if runtime_settings is not None and not isinstance(runtime_settings, dict):
         raise ValueError("Explicit monitoring runtime object required")
+    admin = None
     if assignments:
         if not endpoint:
             raise ValueError("Cloud configuration drafts require the admitted private Cosmos endpoint")
@@ -448,10 +450,7 @@ def from_environment():
         store = CosmosConfigurationStore(
             PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
             utilities, publication_enabled=publishing,
-            **({"monitoring_supported": True} if runtime_settings and (
-                runtime_settings.get("agentVersion")
-                or runtime_settings.get("assessmentInterface") == "microsoft-decision-v1"
-                and runtime_settings.get("decisionPolicySha256")) else {}))
+            monitoring_supported=monitoring == "true")
         knowledge_source, procedures = None, None
         if monitoring == "true":
             from .monitoring_context import MonitoringContext
@@ -589,4 +588,6 @@ def from_environment():
         app.config["CYBER_REVIEW_ENABLED"] = True
         app.config["CYBER_REVIEW_SELF_APPROVAL"] = any(
             "review-own" in permissions for utilities in grants.values() for permissions in utilities.values())
+    from .workspace_session import install_from_environment
+    install_from_environment(app, admin, settings, endpoint, credential, os.environ)
     return app
