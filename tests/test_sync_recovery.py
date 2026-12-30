@@ -65,7 +65,8 @@ def held(monkeypatch):
     return s
 
 
-def test_recovery_is_append_only_hash_bound_and_preserves_every_old_charge_notice_and_human_gate(monkeypatch):
+@pytest.mark.parametrize("provenance", [False, True])
+def test_recovery_is_append_only_hash_bound_and_preserves_every_old_charge_notice_and_human_gate(monkeypatch, provenance):
     s = held(monkeypatch)
     manifest = s.recovery.prepare()
     before = s.store.read_existing(UTILITY_SYNC)
@@ -81,7 +82,11 @@ def test_recovery_is_append_only_hash_bound_and_preserves_every_old_charge_notic
         assert marked["preparationSha256"] == configuration_digest(manifest)
         assert saved["followUps"][s.original_id] == before["followUps"][s.original_id]
         wires.append(json.loads(payload))
-        return model._fixture_invoke(payload)
+        response = model._fixture_invoke(payload)
+        if provenance and response["output"][0]["type"] == "function_call":
+            response["output"][0].update(agent_reference=deepcopy(wires[-1]["agent_reference"]),
+                                         response_id=response["id"])
+        return response
     monkeypatch.setattr(FoundryAssessor, "_invoke", invoke)
     result = s.recovery.execute(manifest)
     saved = s.store.read_existing(UTILITY_SYNC)
@@ -98,6 +103,17 @@ def test_recovery_is_append_only_hash_bound_and_preserves_every_old_charge_notic
         audit = recovered["stages"][key]["requestAudit"]
         assert len(audit) <= sync_recovery.LIMITS[key]
         assert all(row["receipt"]["responseId"] and row["receipt"]["responseSha256"] for row in audit)
+    assert wires[0] == json.loads(manifest["initialRequestJson"])
+    historical = recovered["stages"]["historical"]["requestAudit"]
+    first = historical[0]["receipt"]
+    projected = wires[1]["input"][1:-1]
+    assert first["continuationInputSha256"] == configuration_digest(projected)
+    assert historical[1]["receipt"]["inputSha256"] == configuration_digest(wires[1])
+    assert not {"agent_reference", "response_id"}.intersection(projected[-1])
+    if provenance:
+        assert first["continuationItems"][-1]["agent_reference"] == wires[0]["agent_reference"]
+        assert first["continuationItems"][-1]["response_id"] == first["responseId"]
+        assert first["continuationOutputSha256"] == configuration_digest(first["continuationItems"])
     assert s.engine.tick()["status"] == "idle-or-waiting-eligibility"
     with pytest.raises(FollowupConflict):
         s.recovery.execute(manifest)

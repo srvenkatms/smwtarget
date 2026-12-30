@@ -184,15 +184,34 @@ and [prompt-agent definition schema](https://ai.azure.com/api-reference/llm/agen
 Offline transport fixtures are not proof that every remaining option is accepted
 by the deployed service.
 
+The documented Foundry `function_call` **output** provenance fields are optional:
+`agent_reference` must contain the literal reference type and bounded agent name
+matching the invoked pinned agent; its optional version must match when present.
+An omitted output version is not independent proof of that version: the request
+still uses the pinned version. `response_id` must be a bounded string matching the
+actual outer response ID. Nulls, unknown nested keys, mismatched identities and
+unsupported routing fields (`namespace`, `caller`, `async`) remain rejected.
+These output-only provenance fields are removed from the separately hashed
+**input** projection for stateless tool continuation, not blindly replayed.
+`continuationItems` retains the original accepted output envelope;
+`continuationOutputSha256` and `continuationInputSha256` bind the original output
+and projected input separately. The actual response hash and literal next-request
+hash remain unchanged in meaning, and archived transcripts without the new hash
+fields remain verifiable without rewriting their evidence.
+
 Rejected follow-up Responses can retain a `protocolRejection` diagnostic in the
 existing model-call trace/audit, capped at 2048 bytes. Shape is captured before
 strict validation: fixed field names/types, counts, expected IQ-name match,
 argument character count, call-ID format validity and a distinct rejection code.
+Recognized provenance/routing field names expose only types and fixed enum/boolean
+facts, including matches to the invoked agent and outer response identity; no
+agent names, versions, namespace strings or caller identifiers are copied.
 No rejected argument values, arbitrary names/keys, response text or opaque state
 are copied into diagnostics; the original response ID/hash remains unchanged.
-Validation and `store: false` are unchanged. This cannot reconstruct earlier
-unretained replies or establish whether their unknown shape was a model or
-adapter defect; offline fixtures are not live-response evidence.
+All other validation gates and `store: false` are unchanged. The two unknown
+extra-field names in the earlier actual diagnostic remain unknown: documented
+provenance candidates and offline fixtures are not proof of those names or a
+successful live continuation. This cannot reconstruct unretained replies.
 
 Fresh continuation admits at most two cases per UTC day and shares the existing
 128-reserved-model-call daily utility budget. Identified returned model responses

@@ -5,8 +5,12 @@ import re
 
 PROTOCOL_DIAGNOSTIC_BYTES = 2048
 CALL_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
+RESPONSE_ID = re.compile(r"[a-zA-Z0-9_-]{1,256}")
+REFERENCE_VALUE = re.compile(r"[a-zA-Z0-9_.-]{1,128}")
+OUTPUT_PROVENANCE = {"agent_reference", "response_id"}
 DIAGNOSTIC_FIELDS = ("arguments", "call_id", "content", "encrypted_content", "id",
-                     "name", "role", "status", "summary", "type")
+                     "name", "role", "status", "summary", "type",
+                     "agent_reference", "response_id", "namespace", "caller", "async")
 
 
 class ResponseProtocolError(ValueError):
@@ -20,7 +24,7 @@ def _json_type(value):
             int: "number", float: "number", type(None): "null"}.get(type(value), "other")
 
 
-def protocol_shape(response, *, expected_function=None):
+def protocol_shape(response, *, expected_function=None, expected_agent=None):
     """Keep only fixed field names, types and counts, never model-provided text."""
     output = response.get("output") if isinstance(response, dict) else None
     items = output if isinstance(output, list) else []
@@ -42,11 +46,59 @@ def protocol_shape(response, *, expected_function=None):
                     functionNameMatchesExpected=expected_function is not None and item.get("name") == expected_function,
                     argumentsCharacters=len(arguments) if isinstance(arguments, str) else None,
                     callIdFormatValid=isinstance(call_id, str) and CALL_ID.fullmatch(call_id) is not None)
+                reference = item.get("agent_reference")
+                if isinstance(reference, dict):
+                    detail["agentReference"] = {
+                        "fieldTypes": {key: _json_type(reference[key]) for key in ("type", "name", "version")
+                                       if key in reference},
+                        "unrecognizedFieldCount": len(set(reference) - {"type", "name", "version"}),
+                        "typeMatchesExpected": reference.get("type") == "agent_reference",
+                        "nameMatchesExpected": isinstance(expected_agent, dict)
+                        and reference.get("name") == expected_agent.get("name"),
+                        "versionMatchesExpected": isinstance(expected_agent, dict) and "version" in reference
+                        and reference["version"] == expected_agent.get("version"),
+                    }
+                if "response_id" in item:
+                    detail["responseIdMatchesOuter"] = isinstance(item["response_id"], str) and (
+                        item["response_id"] == response.get("id"))
+                if "namespace" in item:
+                    detail["namespaceEmpty"] = item["namespace"] == ""
+                if "caller" in item:
+                    caller = item["caller"]
+                    kind = caller.get("type") if isinstance(caller, dict) else None
+                    detail["callerKind"] = (kind if kind in ("direct", "program")
+                                            else "null" if caller is None else "other")
+                if type(item.get("async")) is bool:
+                    detail["async"] = item["async"]
         shape["items"].append(detail)
     while shape["items"] and len(json.dumps(shape, sort_keys=True).encode()) > PROTOCOL_DIAGNOSTIC_BYTES - 128:
         shape["items"].pop()
         shape["itemsOmitted"] += 1
     return shape
+
+
+def _validate_provenance(item, response, expected_agent):
+    if "agent_reference" in item:
+        reference = item["agent_reference"]
+        if (not isinstance(reference, dict) or set(reference) - {"type", "name", "version"}
+                or reference.get("type") != "agent_reference"
+                or not isinstance(reference.get("name"), str)
+                or REFERENCE_VALUE.fullmatch(reference["name"]) is None
+                or "version" in reference and (not isinstance(reference["version"], str)
+                    or REFERENCE_VALUE.fullmatch(reference["version"]) is None)):
+            raise ResponseProtocolError("function-call-agent-reference-type", "Malformed function call provenance")
+        if (not isinstance(expected_agent, dict) or expected_agent.get("type") != "agent_reference"
+                or not isinstance(expected_agent.get("version"), str)
+                or REFERENCE_VALUE.fullmatch(expected_agent["version"]) is None
+                or reference["name"] != expected_agent.get("name")):
+            raise ResponseProtocolError("function-call-agent-mismatch", "Unmatched function call provenance")
+        if "version" in reference and reference["version"] != expected_agent["version"]:
+            raise ResponseProtocolError("function-call-agent-version-mismatch", "Unmatched function call provenance")
+    if "response_id" in item:
+        response_id = item["response_id"]
+        if (not isinstance(response_id, str) or RESPONSE_ID.fullmatch(response_id) is None
+                or response_id != response.get("id")):
+            raise ResponseProtocolError("function-call-response-id-mismatch", "Unmatched function call response identity")
 
 
 def request_options(*, agent_reference=False):
@@ -55,7 +107,7 @@ def request_options(*, agent_reference=False):
         {} if agent_reference else {"reasoning": {"effort": "medium"}})}
 
 
-def response_item(response, *, allow_call=False):
+def response_item(response, *, allow_call=False, expected_agent=None):
     if (not isinstance(response, dict) or response.get("status") != "completed"
             or response.get("incomplete_details") is not None
             or response.get("error") is not None
@@ -86,7 +138,7 @@ def response_item(response, *, allow_call=False):
         visible = item
         if item.get("type") == "function_call" and allow_call:
             reason = None
-            if set(item) - {"type", "id", "name", "call_id", "arguments", "status"}:
+            if set(item) - {"type", "id", "name", "call_id", "arguments", "status"} - OUTPUT_PROVENANCE:
                 reason = "function-call-extra-fields"
             elif item.get("status", "completed") != "completed":
                 reason = "function-call-not-completed"
@@ -100,6 +152,7 @@ def response_item(response, *, allow_call=False):
                 reason = "function-call-id-format"
             if reason:
                 raise ResponseProtocolError(reason, "Malformed function call")
+            _validate_provenance(item, response, expected_agent)
         elif (item.get("type") != "message" or item.get("role") != "assistant"
                 or item.get("status", "completed") != "completed"
                 or not isinstance(item.get("content"), list) or len(item["content"]) != 1
@@ -112,12 +165,16 @@ def response_item(response, *, allow_call=False):
     return reasoning, visible
 
 
-def continuation_items(response):
-    reasoning, item = response_item(response, allow_call=True)
+def continuation_items(response, *, expected_agent=None):
+    reasoning, item = response_item(response, allow_call=True, expected_agent=expected_agent)
     if any(not entry.get("encrypted_content") for entry in reasoning):
         raise ResponseProtocolError("missing-opaque-continuation",
                                     "Stateless continuation requires opaque encrypted reasoning state")
-    return [*reasoning, deepcopy(item)]
+    projected = deepcopy(item)
+    if projected["type"] == "function_call":
+        for key in OUTPUT_PROVENANCE:
+            projected.pop(key, None)
+    return [*reasoning, projected]
 
 
 def response_text(response):

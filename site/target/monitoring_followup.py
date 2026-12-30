@@ -274,10 +274,13 @@ class MonitoringFollowup:
                                          if key != "contentSha256"}) != tool["result"]["contentSha256"]):
             raise FollowupConflict("Original Plant request or checked IQ content hash differs")
         items = continuation_items({
-            "status": "completed",
+            "status": "completed", "id": first["responseId"],
             "output": first.get("continuationItems", [{"type": "function_call", **call}]),
-        })
-        if items[-1]["type"] != "function_call" or any(items[-1][key] != value for key, value in call.items()):
+        }, expected_agent=body["agent_reference"])
+        if (items[-1]["type"] != "function_call" or any(items[-1][key] != value for key, value in call.items())
+                or "continuationOutputSha256" in first and first["continuationOutputSha256"] != configuration_digest(
+                    first.get("continuationItems", [{"type": "function_call", **call}]))
+                or "continuationInputSha256" in first and first["continuationInputSha256"] != configuration_digest(items)):
             raise FollowupConflict("Original opaque reasoning/function transcript differs")
         body["input"].extend([*items,
             {"type": "function_call_output", "call_id": call["call_id"], "output": encoded(tool["result"])},

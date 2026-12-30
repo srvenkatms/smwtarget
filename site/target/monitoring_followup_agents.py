@@ -94,15 +94,20 @@ class FollowupInvocation:
             if not isinstance(response_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", response_id):
                 raise AssessmentUnavailable("A bounded actual Foundry response ID is required; outcome held without retry")
             record.update(status="returned", responseSha256=configuration_digest(result), responseId=response_id)
-            shape = protocol_shape(result, expected_function=TOOL_NAME if isinstance(self, PlantAssessmentAssessor) else None)
-            reasoning, output = response_item(result, allow_call=isinstance(self, PlantAssessmentAssessor))
+            expected_agent = json.loads(payload).get("agent_reference")
+            shape = protocol_shape(result, expected_function=TOOL_NAME if isinstance(self, PlantAssessmentAssessor) else None,
+                                   expected_agent=expected_agent)
+            reasoning, output = response_item(result, allow_call=isinstance(self, PlantAssessmentAssessor),
+                                              expected_agent=expected_agent)
             record["outputKind"] = output["type"]
             if output["type"] == "function_call":
-                items = continuation_items(result)
+                items = continuation_items(result, expected_agent=expected_agent)
                 self.current_call_id = output["call_id"]
                 record["functionCall"] = {key: output[key] for key in ("name", "call_id", "arguments")}
+                record["continuationOutputSha256"] = configuration_digest(result["output"])
+                record["continuationInputSha256"] = configuration_digest(items)
                 if reasoning or output != {"type": "function_call", **record["functionCall"]}:
-                    record["continuationItems"] = items
+                    record["continuationItems"] = deepcopy(result["output"])
             guard()
             if audit is not None:
                 audit(payload, deepcopy(record), len(self.model_trace))
@@ -160,7 +165,7 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                 raise AssessmentUnavailable("Plant IQ transcript exceeds its cumulative byte budget")
             response = self._invoke(payload)
             try:
-                _, call = response_item(response, allow_call=True)
+                _, call = response_item(response, allow_call=True, expected_agent=body["agent_reference"])
                 if call["type"] == "message":
                     if not tool.calls:
                         raise ValueError("Plant must read Unified IQ before returning an assessment")
@@ -168,7 +173,9 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                 if (turn == MAX_TOOL_CALLS or call["name"] != TOOL_NAME
                         or call["call_id"] in seen):
                     raise ValueError("Unexpected, duplicate or over-budget IQ function call")
-                items = continuation_items(response)
+                items = continuation_items(response, expected_agent=body["agent_reference"])
+                if configuration_digest(items) != self.model_trace[-1]["continuationInputSha256"]:
+                    raise ValueError("Checked continuation input projection differs from its invocation audit")
                 seen.add(call["call_id"])
                 result = tool.read(call["arguments"])
                 body["input"].extend([*items, {
@@ -262,9 +269,15 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                        for item in result["coverage"])):
             raise ValueError("Exact successful, partial scoped IQ transcript required; no new IQ read")
         items = trace[0].get("continuationItems", [{"type": "function_call", **call}])
-        checked = continuation_items({"status": "completed", "output": items})
+        checked = continuation_items({"status": "completed", "id": trace[0]["responseId"], "output": items},
+                                     expected_agent=body["agent_reference"])
         if checked[-1]["type"] != "function_call" or any(checked[-1][key] != value for key, value in call.items()):
             raise ValueError("Exact original opaque reasoning and IQ function call required")
+        if ("continuationOutputSha256" in trace[0]
+                and trace[0]["continuationOutputSha256"] != configuration_digest(items)
+                or "continuationInputSha256" in trace[0]
+                and trace[0]["continuationInputSha256"] != configuration_digest(checked)):
+            raise ValueError("Continuation output/input projection request hash differs")
         body["input"].extend([*checked,
             {"type": "function_call_output", "call_id": call["call_id"], "output": tool["resultJson"]}])
         body["tool_choice"] = "auto"
