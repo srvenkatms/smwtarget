@@ -84,9 +84,11 @@ class ResponseCoordinatorAssessor(FoundryAssessor):
         return payload
 
     def evaluate(self, packet):
-        response = self._invoke(self.prepare(packet))
+        payload = self.prepare(packet)
+        response = self._invoke(payload)
         try:
-            candidate = json.loads(response_text(response), parse_constant=invalid_constant,
+            candidate = json.loads(response_text(response, expected_agent=json.loads(payload).get("agent_reference")),
+                                   parse_constant=invalid_constant,
                                    object_pairs_hook=unique_fields)
             return validate_result(candidate, packet)
         except (ValueError, KeyError, TypeError) as error:

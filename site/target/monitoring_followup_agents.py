@@ -205,14 +205,15 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
         }
         tool = PlantIQTool(self.iq_reader, joined, packet, self.current_guard, lambda: self.current_call_id)
         self.last_tool_trace = tool.trace
-        response = self._with_iq(json.loads(self.prepare(packet)), tool)
+        body = json.loads(self.prepare(packet))
+        response = self._with_iq(body, tool)
         self.iq_partial = tool.partial
-        return self._validated_response(response, packet, tool.partial)
+        return self._validated_response(response, packet, tool.partial, expected_agent=body["agent_reference"])
 
-    def _validated_response(self, response, packet, partial):
+    def _validated_response(self, response, packet, partial, *, expected_agent):
         protocol_valid = False
         try:
-            raw = response_text(response)
+            raw = response_text(response, expected_agent=expected_agent)
             protocol_valid = True
             if not isinstance(raw, str) or len(raw.encode()) > 16_000:
                 raise ValueError("Plant result exceeds byte budget")
@@ -291,7 +292,7 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                 or _native_json(response) != _native_json(rejected["response"])
                 or response["id"] != trace[1]["responseId"]):
             raise ValueError("Exact rejected final response and its request hash are required")
-        replay = continuation_items(response)
+        replay = continuation_items(response, expected_agent=body["agent_reference"])
         reasoning, message = replay[:-1], replay[-1]
         if message["type"] != "message":
             raise ValueError("The rejected response must be one actual assistant message")
@@ -343,14 +344,16 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
         self.model_trace = deepcopy(stage["modelCallTrace"])
         self.last_tool_trace = deepcopy(stage["toolTrace"])
         self.rejected_response, self.iq_partial = None, True
-        return self._validated_response(self._invoke(payload), packet, True)
+        return self._validated_response(self._invoke(payload), packet, True,
+                                        expected_agent=json.loads(payload)["agent_reference"])
 
     def evaluate_protocol_repair(self, packet, failed_stage, original_stage):
         payload = self.prepare_correction(packet, original_stage)
         self.model_trace = deepcopy(failed_stage["modelCallTrace"])
         self.last_tool_trace = deepcopy(failed_stage["toolTrace"])
         self.rejected_response, self.iq_partial = None, True
-        return self._validated_response(self._invoke(payload), packet, True)
+        return self._validated_response(self._invoke(payload), packet, True,
+                                        expected_agent=json.loads(payload)["agent_reference"])
 
 
 class OperationalCoachAssessor(FollowupInvocation, OperatorCoachAssessor):

@@ -181,7 +181,7 @@ class ExposureAssessor(FoundryAssessor):
         del snapshot["expectedGaps"], snapshot["expectedOutcome"]
         response = self._invoke(payload)
         try:
-            raw = response_text(response)
+            raw = response_text(response, expected_agent=json.loads(payload).get("agent_reference"))
             if not isinstance(raw, str) or len(raw.encode("utf-8")) > 16_000:
                 raise ValueError("Exposure result exceeds byte budget")
             result = json.loads(raw, parse_constant=invalid_constant, object_pairs_hook=unique_fields)

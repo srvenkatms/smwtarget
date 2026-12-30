@@ -91,9 +91,11 @@ class OperatorCoachAssessor(FoundryAssessor):
         return payload
 
     def evaluate(self, packet):
-        response = self._invoke(self.prepare(packet))
+        payload = self.prepare(packet)
+        response = self._invoke(payload)
         try:
-            selected = json.loads(response_text(response), parse_constant=invalid_constant,
+            selected = json.loads(response_text(response, expected_agent=json.loads(payload).get("agent_reference")),
+                                  parse_constant=invalid_constant,
                                   object_pairs_hook=unique_fields)
             if (not isinstance(selected, dict) or set(selected) != {"outcome", "references"}
                     or selected["outcome"] not in ("guidance", "not-applicable")

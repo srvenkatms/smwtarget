@@ -124,6 +124,170 @@ def test_real_http_foundry_output_provenance_is_bound_and_projected_without_rewr
     assert len(h.sent) == 5 and not h.s.sender.calls
 
 
+@pytest.mark.parametrize("metadata", ["agent", "agent-without-version", "response", "both"])
+@pytest.mark.parametrize("tool_rounds", [1, 2])
+def test_real_http_mixed_reasoning_and_visible_items_preserve_opaque_state_and_exact_projected_wire(
+        http_followup, metadata, tool_rounds):
+    from target.utility_config import configuration_digest, encoded
+    h = http_followup
+    def decorate(value):
+        if tool_rounds == 2 and len(h.sent) == 2:
+            call = deepcopy(h.replies[0]["output"][-1])
+            call["call_id"] = "call_fixture_second"
+            value.clear()
+            value.update(id="resp_fixture_second", status="completed", output=[call])
+        value["output"].insert(0, reasoning(id="rs_" + value["id"], content=[]))
+        for item in value["output"]:
+            if metadata != "response":
+                item["agent_reference"] = deepcopy(h.sent[-1]["agent_reference"])
+                if metadata == "agent-without-version":
+                    item["agent_reference"].pop("version")
+            if metadata in ("response", "both"):
+                item["response_id"] = value["id"]
+    h.control["change"] = decorate
+    result = run(h.s)
+    assert result["status"] == "awaiting-human-review" and len(h.sent) == tool_rounds + 4
+    historical = result["followUp"]["stages"]["historical"]
+    record = historical["modelCallTrace"][0]
+    original = deepcopy(h.replies[0])
+    projection = continuation_items(original, expected_agent=h.sent[0]["agent_reference"])
+    assert h.sent[1]["input"][1:-1] == projection
+    assert record["responseSha256"] == configuration_digest(original)
+    assert record["continuationItems"] == original["output"]
+    assert record["continuationOutputSha256"] == configuration_digest(original["output"])
+    assert record["continuationInputSha256"] == configuration_digest(projection)
+    assert h.audit[1]["continuationItems"] == original["output"] and h.replies[0] == original
+    assert [row["inputSha256"] for row in historical["modelCallTrace"]] == [
+        configuration_digest(body) for body in h.sent[:tool_rounds + 1]]
+    for index in range(tool_rounds):
+        actual = h.replies[index]
+        projected = continuation_items(actual, expected_agent=h.sent[index]["agent_reference"])
+        trace = historical["modelCallTrace"][index]
+        assert trace["responseSha256"] == configuration_digest(actual)
+        assert trace["continuationItems"] == actual["output"]
+        assert trace["continuationOutputSha256"] == configuration_digest(actual["output"])
+        assert trace["continuationInputSha256"] == configuration_digest(projected)
+        assert h.sent[index + 1]["input"] == [*h.sent[index]["input"], *projected, {
+            "type": "function_call_output", "call_id": actual["output"][-1]["call_id"],
+            "output": historical["toolTrace"][index]["resultJson"]}]
+    for source, projected in zip(original["output"], projection):
+        assert projected == {key: value for key, value in source.items()
+                             if key not in ("agent_reference", "response_id")}
+    assert projection[0]["encrypted_content"] == original["output"][0]["encrypted_content"]
+    assert projection[0]["summary"] == projection[0]["content"] == []
+    assert len(historical["toolTrace"]) == tool_rounds
+    assert all(row["status"] == "completed" for row in historical["toolTrace"])
+    assert all("opaque-fixture-state" not in encoded(stage.get("result"))
+               for stage in result["followUp"]["stages"].values())
+    assert not h.s.sender.calls
+
+
+@pytest.mark.parametrize("kind", ["reasoning", "message"])
+@pytest.mark.parametrize("change,reason", [
+    ({"agent_reference": None}, "agent-reference-type"),
+    ({"agent_reference": {"type": "PRIVATE_VALUE", "name": "target-plant-assessment"}}, "agent-reference-type"),
+    ({"agent_reference": {"type": "agent_reference", "name": "target-plant-assessment",
+                          "PRIVATE_FIELD": "PRIVATE_VALUE"}}, "agent-reference-type"),
+    ({"agent_reference": {"type": "agent_reference", "name": "x" * 129}}, "agent-reference-type"),
+    ({"agent_reference": {"type": "agent_reference", "name": "PRIVATE_OTHER_AGENT"}}, "agent-mismatch"),
+    ({"agent_reference": {"type": "agent_reference", "name": "target-plant-assessment", "version": None}},
+     "agent-reference-type"),
+    ({"agent_reference": {"type": "agent_reference", "name": "target-plant-assessment", "version": "x" * 129}},
+     "agent-reference-type"),
+    ({"agent_reference": {"type": "agent_reference", "name": "target-plant-assessment", "version": "999"}},
+     "agent-version-mismatch"),
+    ({"response_id": None}, "response-id-mismatch"),
+    ({"response_id": 1}, "response-id-mismatch"),
+    ({"response_id": "x" * 257}, "response-id-mismatch"),
+    ({"response_id": "PRIVATE_OTHER_RESPONSE"}, "response-id-mismatch"),
+])
+def test_real_http_reasoning_and_message_provenance_is_independently_validated(
+        http_followup, kind, change, reason):
+    from target.utility_config import configuration_digest, encoded
+    h = http_followup
+    def decorate(value):
+        if kind == "reasoning":
+            value["output"].insert(0, reasoning(encrypted_content="PRIVATE_OPAQUE_VALUE", **change))
+            value["output"][-1].update(agent_reference=deepcopy(h.sent[-1]["agent_reference"]),
+                                       response_id=value["id"])
+        elif value["output"][0]["type"] == "message":
+            value["output"][0].update(change)
+    h.control["change"] = decorate
+    with pytest.raises(RuntimeError):
+        run(h.s)
+    document = next(iter(h.s.container.documents.values()))
+    stage = document["followUps"][h.s.follow_id]["stages"]["historical"]
+    record = stage["modelCallTrace"][-1]
+    assert record["protocolRejection"]["reason"] == kind + "-" + reason
+    assert record["responseSha256"] == configuration_digest(h.replies[-1])
+    assert "continuationItems" not in record and h.audit[-1] == record
+    assert len(h.sent) == (1 if kind == "reasoning" else 2)
+    assert "PRIVATE_" not in encoded(document) and not h.s.sender.calls
+    assert set(document["followUps"][h.s.follow_id]["stages"]) == {"historical"}
+
+
+@pytest.mark.parametrize("change", [
+    {"summary": [{"type": "summary_text", "text": "PRIVATE_PLAINTEXT"}]}, {"summary": None},
+    {"content": [{"type": "reasoning_text", "text": "PRIVATE_PLAINTEXT"}]},
+    {"PRIVATE_FIELD": "PRIVATE_VALUE"}, {"namespace": ""}, {"caller": {"type": "direct"}}, {"async": False},
+])
+def test_matching_metadata_never_permits_plaintext_or_unknown_reasoning_fields(http_followup, change):
+    from target.utility_config import encoded
+    h = http_followup
+    def decorate(value):
+        value["output"].insert(0, reasoning(
+            encrypted_content="PRIVATE_OPAQUE_VALUE", agent_reference=deepcopy(h.sent[-1]["agent_reference"]),
+            response_id=value["id"], **change))
+    h.control["change"] = decorate
+    with pytest.raises(RuntimeError):
+        run(h.s)
+    document = next(iter(h.s.container.documents.values()))
+    record = document["followUps"][h.s.follow_id]["stages"]["historical"]["modelCallTrace"][0]
+    assert record["protocolRejection"]["reason"] == "unsupported-reasoning-item"
+    assert "PRIVATE_" not in encoded(document) and len(h.sent) == 1 and not h.s.sender.calls
+
+
+@pytest.mark.parametrize("summary,content", [([], []), (["PRIVATE_SUMMARY"], ["PRIVATE_TEXT"]), (None, None)])
+@pytest.mark.parametrize("visible_kind", ["message", "function_call"])
+def test_reasoning_diagnostics_report_only_enum_types_and_empty_flags(summary, content, visible_kind):
+    value = response()
+    value["id"] = "resp_fixture"
+    reference = {"type": "agent_reference", "name": "target-plant-assessment", "version": "2"}
+    value["output"][0].update(
+        summary=summary, content=content, encrypted_content="PRIVATE_OPAQUE",
+        agent_reference={**reference, "PRIVATE_FIELD": "PRIVATE_VALUE"}, response_id=value["id"])
+    if visible_kind == "function_call":
+        value["output"][-1] = {
+            "type": "function_call", "status": "completed", "id": "fc_fixture",
+            "name": "PRIVATE_FUNCTION", "call_id": "call_fixture", "arguments": '{"PRIVATE_FIELD": "PRIVATE_VALUE"}'}
+    value["output"][-1].update(agent_reference=deepcopy(reference), response_id=value["id"])
+    diagnostic = protocol_shape(value, expected_agent=reference)
+    assert len(diagnostic["items"]) == 2 and diagnostic["itemsOmitted"] == 0
+    item = diagnostic["items"][0]
+    assert item["summaryEmpty"] == (summary == [])
+    assert item["contentEmpty"] == (content in (None, []))
+    assert item["encryptedContentNonempty"] is True
+    assert item["agentReference"]["nameMatchesExpected"] is True
+    assert item["agentReference"]["versionMatchesExpected"] is True
+    assert item["agentReference"]["unrecognizedFieldCount"] == 1 and item["responseIdMatchesOuter"] is True
+    assert "PRIVATE_" not in json.dumps(diagnostic)
+    assert len(json.dumps(diagnostic).encode()) <= PROTOCOL_DIAGNOSTIC_BYTES
+
+
+def test_unbound_reasoning_cannot_replay_and_new_opaque_item_support_is_not_inferred():
+    value = response()
+    value["id"] = "resp_fixture"
+    value["output"][0]["agent_reference"] = {
+        "type": "agent_reference", "name": "target-plant-assessment", "version": "2"}
+    with pytest.raises(ResponseProtocolError) as failure:
+        continuation_items(value)
+    assert failure.value.reason == "reasoning-agent-mismatch"
+    value["output"][0] = {"type": "compaction", "id": "cmp_fixture", "encrypted_content": "PRIVATE_OPAQUE"}
+    with pytest.raises(ResponseProtocolError) as failure:
+        continuation_items(value)
+    assert failure.value.reason == "unsupported-assistant-output" and "PRIVATE_" not in str(failure.value)
+
+
 @pytest.mark.parametrize("change,reason", [
     ({"agent_reference": None}, "function-call-agent-reference-type"),
     ({"agent_reference": "PRIVATE_VALUE"}, "function-call-agent-reference-type"),
@@ -318,6 +482,7 @@ def test_incomplete_ambiguous_or_unsupported_outputs_fail_explicitly(change):
         response_item(value, allow_call=True)
 
 
+@pytest.mark.parametrize("provenance", [False, True])
 @pytest.mark.parametrize("cls,module,result,packet", [
     (CyberImpactAssessor, cyber_impact_foundry, {"outcome": "fixture"}, {}),
     (OperatorCoachAssessor, None, {"outcome": "not-applicable", "references": []},
@@ -326,15 +491,21 @@ def test_incomplete_ambiguous_or_unsupported_outputs_fail_explicitly(change):
     (ExposureAssessor, exposure_assessor, {"outcome": "fixture"}, {}),
 ])
 def test_each_direct_adapter_accepts_reasoning_but_rejects_tools_and_incomplete_output(
-        monkeypatch, cls, module, result, packet):
+        monkeypatch, cls, module, result, packet, provenance):
     # Scope this test to protocol handling; existing role tests exercise evidence validators.
     if module:
         monkeypatch.setattr(module, "validate_result", lambda candidate, packet: candidate)
     assessor = cls.__new__(cls)
     snapshot = {**packet, "expectedGaps": [], "expectedOutcome": "fixture"}
+    reference = {"type": "agent_reference", "name": "fixture-pinned-agent", "version": "2"}
     assessor.prepare = lambda *args, **kwargs: json.dumps({
+        **({"agent_reference": reference} if provenance else {}),
         "input": [{"content": json.dumps(snapshot)}]}).encode()
     output = response(result)
+    if provenance:
+        output["id"] = "resp_fixture"
+        for item in output["output"]:
+            item.update(agent_reference=deepcopy(reference), response_id=output["id"])
     assessor._invoke = lambda payload: output
     assert assessor.evaluate(packet)["outcome"] == result["outcome"]
     output["status"] = "incomplete"
@@ -449,9 +620,10 @@ def test_bad_tool_reasoning_is_held_without_iq_or_plaintext_retention(setup, bad
     assert not s.sender.calls
 
 
-@pytest.mark.parametrize("request_format", ["pinned-agent", "pinned-agent-provenance", "archived-reasoning", "legacy"])
-def test_correction_replays_both_opaque_states_and_validates_original_request_hashes(setup, request_format):
-    s = setup
+@pytest.mark.parametrize("request_format", ["pinned-agent", "pinned-agent-provenance",
+                                          "pinned-agent-reasoning-provenance", "archived-reasoning", "legacy"])
+def test_correction_replays_both_opaque_states_and_validates_original_request_hashes(http_followup, request_format):
+    s = http_followup.s
     model = s.models["historical"]
     prepare = model.prepare
     def archived_prepare(packet):
@@ -478,6 +650,9 @@ def test_correction_replays_both_opaque_states_and_validates_original_request_ha
             result["outcome"] = "observed-operational-anomaly"
             item["content"][0]["text"] = json.dumps(result)
         value["output"].insert(0, reasoning(id="rs_" + value["id"]))
+        if request_format == "pinned-agent-reasoning-provenance":
+            for entry in value["output"]:
+                entry.update(agent_reference=json.loads(payload)["agent_reference"], response_id=value["id"])
         return value
     model._fixture_invoke = rejected
     with pytest.raises(RuntimeError, match="coverage/citation"):
@@ -489,14 +664,17 @@ def test_correction_replays_both_opaque_states_and_validates_original_request_ha
     if request_format == "legacy":
         for key in ("continuationInputSha256", "continuationOutputSha256"):
             stage["modelCallTrace"][0].pop(key)
+    original_stage = deepcopy(stage)
     body = json.loads(model.prepare_correction(packet, stage))
+    assert stage == original_stage
     states = [item for item in body["input"] if item.get("type") == "reasoning"]
     assert len(states) == 2 and states[0]["id"] != states[1]["id"]
     original_call = stage["modelCallTrace"][0]
     assert body["input"][1:3] == continuation_items({
         "id": original_call["responseId"], "status": "completed", "output": original_call["continuationItems"]},
         expected_agent=body["agent_reference"])
-    assert body["input"][-2] == stage["untrustedRejectedResponse"]["response"]["output"][-1]
+    assert body["input"][-2] == continuation_items(
+        stage["untrustedRejectedResponse"]["response"], expected_agent=body["agent_reference"])[-1]
     assert "reasoning" not in body and body["max_output_tokens"] == 8192
     assert body["tool_choice"] == "none" and not s.sender.calls
     tampered = deepcopy(stage)
@@ -508,7 +686,7 @@ def test_correction_replays_both_opaque_states_and_validates_original_request_ha
         tampered["modelCallTrace"][0][key] = "0" * 64
         with pytest.raises(ValueError, match="projection request hash"):
             model.prepare_correction(packet, tampered)
-    if request_format == "pinned-agent-provenance":
+    if request_format in ("pinned-agent-provenance", "pinned-agent-reasoning-provenance"):
         tampered = deepcopy(stage)
         tampered["modelCallTrace"][0]["continuationItems"][-1]["agent_reference"].pop("version")
         with pytest.raises(ValueError, match="projection request hash"):

@@ -46,6 +46,12 @@ def protocol_shape(response, *, expected_function=None, expected_agent=None):
                     functionNameMatchesExpected=expected_function is not None and item.get("name") == expected_function,
                     argumentsCharacters=len(arguments) if isinstance(arguments, str) else None,
                     callIdFormatValid=isinstance(call_id, str) and CALL_ID.fullmatch(call_id) is not None)
+            if kind == "reasoning":
+                detail.update(summaryEmpty=item.get("summary") == [],
+                              contentEmpty=item.get("content") in (None, []),
+                              encryptedContentNonempty=isinstance(item.get("encrypted_content"), str)
+                              and bool(item["encrypted_content"]))
+            if kind in ("reasoning", "function_call", "message"):
                 reference = item.get("agent_reference")
                 if isinstance(reference, dict):
                     detail["agentReference"] = {
@@ -78,6 +84,7 @@ def protocol_shape(response, *, expected_function=None, expected_agent=None):
 
 
 def _validate_provenance(item, response, expected_agent):
+    kind = item["type"].replace("_", "-")
     if "agent_reference" in item:
         reference = item["agent_reference"]
         if (not isinstance(reference, dict) or set(reference) - {"type", "name", "version"}
@@ -86,19 +93,19 @@ def _validate_provenance(item, response, expected_agent):
                 or REFERENCE_VALUE.fullmatch(reference["name"]) is None
                 or "version" in reference and (not isinstance(reference["version"], str)
                     or REFERENCE_VALUE.fullmatch(reference["version"]) is None)):
-            raise ResponseProtocolError("function-call-agent-reference-type", "Malformed function call provenance")
+            raise ResponseProtocolError(kind + "-agent-reference-type", "Malformed output provenance")
         if (not isinstance(expected_agent, dict) or expected_agent.get("type") != "agent_reference"
                 or not isinstance(expected_agent.get("version"), str)
                 or REFERENCE_VALUE.fullmatch(expected_agent["version"]) is None
                 or reference["name"] != expected_agent.get("name")):
-            raise ResponseProtocolError("function-call-agent-mismatch", "Unmatched function call provenance")
+            raise ResponseProtocolError(kind + "-agent-mismatch", "Unmatched output provenance")
         if "version" in reference and reference["version"] != expected_agent["version"]:
-            raise ResponseProtocolError("function-call-agent-version-mismatch", "Unmatched function call provenance")
+            raise ResponseProtocolError(kind + "-agent-version-mismatch", "Unmatched output provenance")
     if "response_id" in item:
         response_id = item["response_id"]
         if (not isinstance(response_id, str) or RESPONSE_ID.fullmatch(response_id) is None
                 or response_id != response.get("id")):
-            raise ResponseProtocolError("function-call-response-id-mismatch", "Unmatched function call response identity")
+            raise ResponseProtocolError(kind + "-response-id-mismatch", "Unmatched output response identity")
 
 
 def request_options(*, agent_reference=False):
@@ -119,7 +126,7 @@ def response_item(response, *, allow_call=False, expected_agent=None):
             raise ResponseProtocolError("output-item-not-object", "Malformed Responses item")
         if item.get("type") == "reasoning":
             if (visible is not None or not {"id", "type", "summary"} <= set(item)
-                    or set(item) - {"id", "type", "summary", "status", "encrypted_content", "content"}
+                    or set(item) - {"id", "type", "summary", "status", "encrypted_content", "content"} - OUTPUT_PROVENANCE
                     or not isinstance(item["id"], str)
                     or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", item["id"])
                     or item["id"] in ids or item["summary"] != []
@@ -130,6 +137,7 @@ def response_item(response, *, allow_call=False, expected_agent=None):
                         or not 0 < len(item["encrypted_content"].encode()) <= 64000)):
                 raise ResponseProtocolError("unsupported-reasoning-item",
                                             "Unsupported reasoning item; plaintext reasoning is not accepted")
+            _validate_provenance(item, response, expected_agent)
             ids.add(item["id"])
             reasoning.append(deepcopy(item))
             continue
@@ -160,6 +168,8 @@ def response_item(response, *, allow_call=False, expected_agent=None):
                 or item["content"][0].get("type") != "output_text"
                 or not isinstance(item["content"][0].get("text"), str)):
             raise ResponseProtocolError("unsupported-assistant-output", "Exactly one literal assistant result is required")
+        else:
+            _validate_provenance(item, response, expected_agent)
     if visible is None:
         raise ResponseProtocolError("missing-visible-item", "Reasoning without a final message or function call is incomplete")
     return reasoning, visible
@@ -170,12 +180,12 @@ def continuation_items(response, *, expected_agent=None):
     if any(not entry.get("encrypted_content") for entry in reasoning):
         raise ResponseProtocolError("missing-opaque-continuation",
                                     "Stateless continuation requires opaque encrypted reasoning state")
-    projected = deepcopy(item)
-    if projected["type"] == "function_call":
+    projected = [*reasoning, deepcopy(item)]
+    for entry in projected:
         for key in OUTPUT_PROVENANCE:
-            projected.pop(key, None)
-    return [*reasoning, projected]
+            entry.pop(key, None)
+    return projected
 
 
-def response_text(response):
-    return response_item(response)[1]["content"][0]["text"]
+def response_text(response, *, expected_agent=None):
+    return response_item(response, expected_agent=expected_agent)[1]["content"][0]["text"]

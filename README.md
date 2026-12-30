@@ -184,20 +184,36 @@ and [prompt-agent definition schema](https://ai.azure.com/api-reference/llm/agen
 Offline transport fixtures are not proof that every remaining option is accepted
 by the deployed service.
 
-The documented Foundry `function_call` **output** provenance fields are optional:
+The documented Foundry `function_call`, `reasoning` and assistant-message
+**output** provenance fields are optional:
 `agent_reference` must contain the literal reference type and bounded agent name
 matching the invoked pinned agent; its optional version must match when present.
 An omitted output version is not independent proof of that version: the request
 still uses the pinned version. `response_id` must be a bounded string matching the
-actual outer response ID. Nulls, unknown nested keys, mismatched identities and
-unsupported routing fields (`namespace`, `caller`, `async`) remain rejected.
-These output-only provenance fields are removed from the separately hashed
-**input** projection for stateless tool continuation, not blindly replayed.
+actual outer response ID. Nulls, unknown nested provenance keys and mismatched
+identities remain rejected. Reasoning/function-call unknown keys and unsupported
+routing fields (`namespace`, `caller`, `async`) remain rejected.
+Each item's provenance is independently checked; adjacent matching function-call
+metadata does not establish reasoning-item identity. The existing reasoning
+policy still requires an empty summary and absent/null/empty content, rejects
+plaintext and unknown fields, and retains opaque `encrypted_content` exactly.
+Stateless continuation still requires nonempty opaque state on every reasoning
+item. Compaction and other unsupported item/tool types remain rejected.
+These output-only provenance fields are removed from every supported item in the
+separately hashed **input** projection for stateless tool continuation, not blindly replayed.
 `continuationItems` retains the original accepted output envelope;
 `continuationOutputSha256` and `continuationInputSha256` bind the original output
 and projected input separately. The actual response hash and literal next-request
 hash remain unchanged in meaning, and archived transcripts without the new hash
 fields remain verifiable without rewriting their evidence.
+This follows `OpenAI.OutputItemReasoningItem` / `OpenAI.InputItemReasoningItem`,
+`OutputItemFunctionToolCall` / `InputItemFunctionToolCall`, and
+`OutputItemOutputMessage` / `InputItemOutputMessage` in the
+[Foundry v1 Responses reference](https://ai.azure.com/api-reference/llm/responses/create-response.md)
+(`POST /openai/v1/responses`, public reference checked 2026-12-30; document
+Last-Modified 2026-12-22). The input schemas omit `agent_reference` and
+`response_id`; the output schemas document them. This is a moving v1 reference,
+not proof that an unretained response satisfied every schema or local policy.
 
 Rejected follow-up Responses can retain a `protocolRejection` diagnostic in the
 existing model-call trace/audit, capped at 2048 bytes. Shape is captured before
@@ -206,6 +222,11 @@ argument character count, call-ID format validity and a distinct rejection code.
 Recognized provenance/routing field names expose only types and fixed enum/boolean
 facts, including matches to the invoked agent and outer response identity; no
 agent names, versions, namespace strings or caller identifiers are copied.
+Reasoning diagnostics add only empty-summary/content and nonempty-opaque-state
+booleans, never the plaintext or encrypted values. Rejected actual reasoning
+provenance values and summary/content emptiness from the earlier recovery remain
+unknown; this source correction and offline fixtures do not establish live
+pipeline acceptance or authorize another attempt.
 No rejected argument values, arbitrary names/keys, response text or opaque state
 are copied into diagnostics; the original response ID/hash remains unchanged.
 All other validation gates and `store: false` are unchanged. The two unknown

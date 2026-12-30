@@ -71,10 +71,11 @@ class CyberImpactAssessor(FoundryAssessor):
         return payload
 
     def evaluate(self, request, *, review_incomplete=False):
-        response = self._invoke(self.prepare(request, review_incomplete=review_incomplete))
+        payload = self.prepare(request, review_incomplete=review_incomplete)
+        response = self._invoke(payload)
         try:
-            return validate_result(json.loads(response_text(response),
-                                              parse_constant=invalid_constant,
+            raw = response_text(response, expected_agent=json.loads(payload).get("agent_reference"))
+            return validate_result(json.loads(raw, parse_constant=invalid_constant,
                                               object_pairs_hook=unique_fields), request)
         except (ValueError, KeyError, TypeError) as error:
             LOG.warning("Historical impact response rejected: responseSha256=%s; validation=%s",
