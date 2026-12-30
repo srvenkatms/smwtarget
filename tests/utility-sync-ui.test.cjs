@@ -76,6 +76,20 @@ test("late review read after shared sign-out cannot restore another utility's dr
   assert.equal(value.node("review").disabled, true);
   assert.equal(value.node("reviewed").disabled, true);
 });
+test("second recovery review displays original hold and rejected predecessor without authorizing new work", async () => {
+  const history = [
+    {id: "original-held", status: "held-unknown", recordSha256: "b".repeat(64)},
+    {id: "predecessor", status: "rejected", recordSha256: "c".repeat(64)},
+    {id: "second-recovery", status: "awaiting-human-review", recordSha256: "d".repeat(64)}];
+  const value = await page([grants(), evidence(), signals(), {...saved(), attemptHistory: history}]);
+  value.node("review-case").value = caseId;
+  await value.node("review-case").events.change();
+  const displayed = JSON.parse(value.node("review-draft").textContent);
+  assert.deepEqual(displayed.attemptHistory, history);
+  assert.deepEqual(displayed.draft, saved().followup.draft);
+  assert.equal(value.node("review").disabled, true);
+  assert.ok(value.calls.every(call => !call.options.method));
+});
 test("unknown review submission is never retried or presented as a recorded decision", async () => {
   const value = await page([grants(), evidence(), signals(), saved(), new Error("Fixture ambiguous transport")]);
   value.node("review-case").value = caseId; await value.node("review-case").events.change();

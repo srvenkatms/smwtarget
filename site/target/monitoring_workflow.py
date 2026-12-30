@@ -505,39 +505,59 @@ class MonitoringWorkflow:
 
     def notification_allowed(self, document, entry):
         if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready":
-            from .sync_followup import selected_followup
+            from .sync_followup import SUCCESSOR_ENGINE, selected_followup
             follow = selected_followup(document, entry["concernId"])
             return (follow.get("status") == "awaiting-human-review"
                     and follow.get("utilityId") == self.utility
                     and entry.get("utilityId") == self.utility
                     and follow.get("notificationId") == entry.get("messageId")
                     and follow.get("findingsSha256") == entry.get("findingsSha256")
-                    and configuration_digest(follow.get("draft")) == entry.get("findingsSha256"))
+                    and configuration_digest(follow.get("draft")) == entry.get("findingsSha256")
+                    and (("recoveryId" in entry or "maximumSendAttempts" in entry)
+                         == (follow.get("engine") == SUCCESSOR_ENGINE))
+                    and (follow.get("engine") != SUCCESSOR_ENGINE
+                         or (entry.get("recoveryId") == follow["id"]
+                             and type(entry.get("maximumSendAttempts")) is int and entry["maximumSendAttempts"] == 1)))
         return entry.get("kind") == "potential-concern"
 
-    def deliver(self, sender=None):
+    def deliver(self, sender=None, *, message_id=None):
         """Send returns a dict with status and optional canonical UUID operationId.
 
         Persist service operation identity for later reconciliation; this consumer does
         not poll or equate provider submission with recipient delivery.
         """
         now, token = _now(self.clock()), str(uuid.uuid4())
+        def target(entry):
+            return message_id is None or entry["messageId"] == message_id
+        def check_target(document):
+            if message_id is not None:
+                entry = document["notifications"].get(message_id)
+                if (not entry or self.utility != "utility-sync"
+                        or entry.get("kind") != "utility-sync-assessment-ready"
+                        or type(entry.get("maximumSendAttempts")) is not int or entry["maximumSendAttempts"] != 1
+                        or not entry.get("recoveryId") or not self.notification_allowed(document, entry)):
+                    raise WorkflowConflict("Only the exact selected one-submission recovery notice may be claimed")
         if sender is None:
             def unconfigured(document):
+                check_target(document)
                 for entry in document["notifications"].values():
-                    if self.notification_allowed(document, entry) and entry["status"] in ("pending", "not-configured"):
+                    if (target(entry) and self.notification_allowed(document, entry)
+                            and entry["status"] in ("pending", "not-configured")):
                         entry["status"] = "not-configured"
             self.store.mutate(self.utility, unconfigured)
             return {"status": "not-configured", "messageId": None}
         def claim(document):
+            check_target(document)
             for entry in document["notifications"].values():
-                if (self.notification_allowed(document, entry) and entry["status"] == "sending"
+                if (target(entry) and self.notification_allowed(document, entry) and entry["status"] == "sending"
                         and utc(entry["lease"]["until"]) <= now):
                     entry.update(status="unknown", lease=None)
             for entry in document["notifications"].values():
-                if (not self.notification_allowed(document, entry)
+                limit = (1 if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready"
+                         and entry.get("recoveryId") and entry.get("maximumSendAttempts") == 1 else MAX_ATTEMPTS)
+                if (not target(entry) or not self.notification_allowed(document, entry)
                         or entry["status"] not in ("pending", "not-configured", "failed")
-                        or entry["attempts"] >= MAX_ATTEMPTS or entry.get("held", False)):
+                        or entry["attempts"] >= limit or entry.get("held", False)):
                     continue
                 entry.update(status="sending", attempts=entry["attempts"] + 1,
                              lease={"token": token, "until": (now + timedelta(seconds=LEASE_SECONDS)).isoformat()})

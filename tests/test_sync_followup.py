@@ -224,15 +224,21 @@ def test_exact_assessment_ready_notice_uses_own_sender_once_without_a_delivery_c
         base.send({**notice, "status": "sending"})
 
 
-def test_review_api_is_utility_permission_and_shared_session_csrf_guarded(monkeypatch):
+@pytest.mark.parametrize("attempt", ["fresh", "second-recovery"])
+def test_review_api_is_utility_permission_and_shared_session_csrf_guarded(monkeypatch, attempt):
     from werkzeug.middleware.dispatcher import DispatcherMiddleware
     from target.evidence_api import create_app
     from target.utility_admin import create_admin_app
     from target.workspace_session import WorkspaceSession
     from test_workspace_session import Store, Identity, sign_in
-    s = setup_sync(monkeypatch)
-    ready(s)
-    case = s.engine.tick()["caseId"]
+    if attempt == "second-recovery":
+        from test_sync_recovery_successor import second_attempt
+        s = second_attempt(monkeypatch)
+        case = s.successor.execute(s.successor.prepare())["caseId"]
+    else:
+        s = setup_sync(monkeypatch)
+        ready(s)
+        case = s.engine.tick()["caseId"]
     snap = s.engine.snapshot(case)
     config = settings()
     grants = {ACTOR: {UTILITY_SYNC: ["view", "approve"], UTILITY: ["view", "approve"]},

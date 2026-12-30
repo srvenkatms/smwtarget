@@ -15,20 +15,16 @@ from .utility_config import configuration_digest, fields, integer
 from .utility_scope import UTILITY_SYNC
 
 KIND = "utility-sync-assessment-ready"
+RECOVERY_ENGINE = "utility-sync-recovery-v1"
+SUCCESSOR_ENGINE = "utility-sync-recovery-v2"
 
 
-def selected_followup(document, case_id):
+def checked_recovery(document, case_id, recovery):
     original_id = _identity("monitoring-follow-up", case_id)
     original = document["followUps"][original_id]
-    recoveries = [row for row in document["followUps"].values()
-                  if row.get("engine") == "utility-sync-recovery-v1" and row.get("concernId") == case_id]
-    if not recoveries:
-        return original
-    if len(recoveries) != 1:
-        raise FollowupConflict("Multiple recovery attempts are not authorized")
-    recovery = recoveries[0]
     manifest = recovery["preparation"]
-    if (recovery["utilityId"] != UTILITY_SYNC or manifest["caseId"] != case_id
+    if (document["followUps"].get(recovery["id"]) != recovery
+            or recovery["utilityId"] != UTILITY_SYNC or manifest["caseId"] != case_id
             or recovery["preparationSha256"] != configuration_digest(manifest)
             or configuration_digest(original) != manifest["originalFollowupSha256"]
             or configuration_digest(document["cases"][case_id]) != manifest["caseSha256"]
@@ -36,6 +32,27 @@ def selected_followup(document, case_id):
             != manifest["initialNoticeSha256"]):
         raise FollowupConflict("Recovery source/audit binding differs")
     return recovery
+
+
+def selected_followup(document, case_id):
+    recoveries = [row for row in document["followUps"].values()
+                  if str(row.get("engine", "")).startswith("utility-sync-recovery-")
+                  and row.get("concernId") == case_id]
+    if not recoveries:
+        return document["followUps"][_identity("monitoring-follow-up", case_id)]
+    legacy = [row for row in recoveries if row.get("engine") == RECOVERY_ENGINE]
+    successors = [row for row in recoveries if row.get("engine") == SUCCESSOR_ENGINE]
+    if len(legacy) != 1 or len(successors) > 1 or len(recoveries) != 1 + len(successors):
+        raise FollowupConflict("Only the explicitly authorized two-attempt recovery chain is admitted")
+    checked_recovery(document, case_id, legacy[0])
+    if not successors:
+        return legacy[0]
+    from .sync_recovery import successor_predecessor
+    successor = checked_recovery(document, case_id, successors[0])
+    predecessor = successor_predecessor(document, successor["preparation"]["approval"])
+    if predecessor["id"] != legacy[0]["id"]:
+        raise FollowupConflict("Recovery predecessor differs from the selected audit chain")
+    return successor
 
 
 class SyncFollowup:
@@ -162,8 +179,10 @@ class SyncFollowup:
         document = self.store.read_existing(UTILITY_SYNC)
         now = self.clock()
         for recovered in document["followUps"].values():
-            if (recovered.get("engine") == "utility-sync-recovery-v1" and recovered["status"] == "running"
+            if (recovered.get("engine") in (RECOVERY_ENGINE, SUCCESSOR_ENGINE) and recovered["status"] == "running"
                     and utc(recovered["leaseUntil"]) <= now):
+                if selected_followup(document, recovered["concernId"])["id"] != recovered["id"]:
+                    raise FollowupConflict("Expired recovery is not the selected authorized attempt")
                 def hold(current, recovery_id=recovered["id"]):
                     saved = current["followUps"][recovery_id]
                     if saved["status"] == "running" and utc(saved["leaseUntil"]) <= now:
@@ -265,6 +284,8 @@ class SyncFollowup:
                     "summary": f"Utility-Sync SYNTHETIC assessment ready; human review required. Plant: {historical['outcome']}. "
                                "Eligible stages and explicit omissions are saved in the advisory draft. "
                                f"Findings: {digest}. No equipment action, adoption or closure authorized.",
+                    **({"recoveryId": follow_id, "maximumSendAttempts": 1}
+                       if follow.get("engine") == SUCCESSOR_ENGINE else {}),
                 }
             self._change(follow_id, token, finish)
         except EXPECTED_FAILURES as error:
@@ -281,8 +302,15 @@ class SyncFollowup:
         visible = deepcopy(follow)
         if follow.get("notificationId"):
             visible["notification"] = deepcopy(document["notifications"][follow["notificationId"]])
-        return {"utilityId": UTILITY_SYNC, "caseId": case_id, "revision": document["revision"],
-                "followup": visible}
+        result = {"utilityId": UTILITY_SYNC, "caseId": case_id, "revision": document["revision"],
+                  "followup": visible}
+        if follow.get("engine") == SUCCESSOR_ENGINE:
+            ids = [_identity("monitoring-follow-up", case_id),
+                   follow["preparation"]["approval"]["predecessorRecoveryId"], follow["id"]]
+            result["attemptHistory"] = [
+                {"id": key, "status": document["followUps"][key]["status"],
+                 "recordSha256": configuration_digest(document["followUps"][key])} for key in ids]
+        return result
 
     def review(self, actor, case_id, revision, findings_hash):
         canonical_guid(actor)

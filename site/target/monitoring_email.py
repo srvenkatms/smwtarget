@@ -44,6 +44,14 @@ class AcsEmailSender:
                     or entry.get("messageId") != _identity("utility-sync-assessment-ready", self.utility, entry["concernId"])
                     or not isinstance(findings, str) or not re.fullmatch(r"[a-f0-9]{64}", findings)):
                 raise ValueError("Exact saved Utility-Sync assessment-ready notice and findings hash required")
+            if "recoveryId" in entry or "maximumSendAttempts" in entry:
+                from .sync_recovery import CASE_ID
+                if (entry["concernId"] != CASE_ID or type(entry.get("attempts")) is not int or entry["attempts"] != 1
+                        or type(entry.get("maximumSendAttempts")) is not int or entry["maximumSendAttempts"] != 1
+                        or not isinstance(entry.get("lease"), dict)):
+                    raise ValueError("Only one durably claimed exact-case recovery notice submission is authorized")
+                canonical_guid(entry.get("recoveryId"))
+                canonical_guid(entry["lease"].get("token"))
         result = self.submit(notification_id=entry["messageId"], utility=entry["utilityId"],
                              recipient=entry["recipient"], concern_id=entry["concernId"],
                              summary=entry["summary"], severity=entry["severity"], references=entry["references"],

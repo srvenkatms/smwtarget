@@ -105,7 +105,9 @@ if (typeof document !== "undefined") (async () => {
           || !/^[a-f0-9]{64}$/.test(value.followup.findingsSha256)
           || value.followup.draft?.utilityId !== utility || value.followup.draft?.caseId !== caseId)
         throw new Error("Saved draft differs from the selected review scope.");
-      review = value; el("review-draft").textContent = JSON.stringify(value.followup.draft, null, 2);
+      review = value;
+      el("review-draft").textContent = JSON.stringify(value.attemptHistory
+        ? {attemptHistory: value.attemptHistory, draft: value.followup.draft} : value.followup.draft, null, 2);
       el("reviewed").disabled = false;
       el("review-status").textContent = "Read the saved draft and its gaps before acknowledging review.";
     } catch (error) {

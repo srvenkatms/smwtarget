@@ -255,6 +255,43 @@ assessment-ready notice to the existing lab recipient. The existing portal shows
 the selected recovery and still requires genuine human review; no review,
 equipment action, adoption or closure is automatic.
 
+`target.sync_recovery.SyncRecoverySuccessor` supports only a separately authorized
+**second** attempt of that same case/run, after terminal-rejected predecessor
+`148ff754-cabd-5408-8a2b-0bd264cf5b7c`. No new approval is embedded or generated.
+Its exact authorization requires the actual new approval identity/UTC timestamp,
+fixed coordinator/scope/case/run/attempt/limits, predecessor's saved full-record
+SHA256 and approved immutable deployment binding SHA256. Prior recovery or
+standalone-diagnostic approvals cannot be reused. Missing authority, changed
+original hold/initial notice/predecessor/publication/procedure/agent pins,
+active or uncertain work, a duplicate/third attempt or insufficient daily budget
+stops before admission. Atomic admission rechecks the chain and budget; outgoing
+requests retain the existing durable wire markers. Original records, charges and
+notices are never reset, refunded, unheld or overwritten. The selected portal
+draft exposes all three attempt IDs, statuses and record hashes; review,
+notification and expiry validate the exact chain, never an arbitrary latest row.
+
+The second attempt retains Historical <=3 requests / <=2 read-only IQ rounds,
+Coordinator <=1, Exposure <=1 and Coach 0: at most five new model requests.
+The cap is **8192 output tokens per request** (at most 40960 new output tokens),
+and **128000 serialized request bytes per request**, including the accumulated
+Historical conversation (at most 640000 aggregate submitted request bytes).
+The initial preparation retains its stricter 90000-byte bound. These are not a
+dollar-cost guarantee. HTTP/SDK/correction retries remain zero; an identified
+validation rejection is terminal and an uncertain/unidentified response is held
+without continuation or replay. Failed Historical work retains its bounded IQ
+trace as well as request receipts.
+
+Only validated saved findings may create this attempt's deterministic ready
+notice. Its exact recovery ID and one-submission marker are required by the
+atomic outbox claim; the sender requires `attempts == 1` and a durable lease.
+`deliver(..., message_id=...)` can claim only that exact notice without mutating
+other outbox entries. Failed, unknown or interrupted submission is never resent,
+including by the ordinary consumer. Other cases, demo behavior and initial-notice
+retry policy are unchanged. Service success is not recipient-delivery proof.
+This source path is not a new live recovery grant: deployment/execution still
+require explicit new approval and fresh private-route, runtime, evidence,
+immutable image/rollback and ledger checks.
+
 Approved rollout must be staged, with source-pinned image/rollback/what-if checks:
 
 1. `utility_sync_rollout_properties` / `rollout_current_generation(...,
