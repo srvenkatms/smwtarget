@@ -60,7 +60,7 @@ class CyberImpactAssessor(FoundryAssessor):
         body = {"agent_reference": {"type": "agent_reference", "name": "target-cyber-impact",
                                      "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(request)}],
-                "store": False, **request_options()}
+                "store": False, **request_options(agent_reference=True)}
         if review_incomplete and request["gaps"]:
             if not self.incomplete_history_agent_version:
                 raise ValueError("Incomplete history requires a separately pinned gap-only agent version")

@@ -169,6 +169,21 @@ ordinary advisory/coverage limits. The supplied draft has **no procedures**, so
 Coach is explicitly not eligible and gives no operating guidance. Sparse history
 and unconfigured native sources remain explicit evidence gaps.
 
+Persisted Foundry prompt-agent calls use `agent_reference`; their reasoning
+settings belong to the immutable agent definition, not the Responses request.
+The shared request builder omits the unsupported request-level `reasoning`
+override for these calls, including Historical, Coach, Coordinator and Exposure.
+Direct-model requests retain explicit medium effort and the existing output-token
+bound. If the pinned agent definition has no reasoning configuration, its
+effective effort is the service/model default, **not verified medium**; changing
+that configuration requires a separately approved agent version.
+The documented `include: ["reasoning.encrypted_content"]` selection remains in
+stateless Historical exchanges so opaque continuation state is not discarded.
+See the [project Responses contract](https://ai.azure.com/api-reference/llm/responses/create-response.md)
+and [prompt-agent definition schema](https://ai.azure.com/api-reference/llm/agents/create-agent-agents-create-agent-from-code.md).
+Offline transport fixtures are not proof that every remaining option is accepted
+by the deployed service.
+
 Fresh continuation admits at most two cases per UTC day and shares the existing
 128-reserved-model-call daily utility budget. Identified returned model responses
 are distinguished from reserved, skipped and held-unknown attempts; interrupted or
@@ -177,7 +192,14 @@ one separately identified assessment-ready notice to the existing approved lab
 recipient only. Submitted/service-success is not recipient delivery. The exact
 saved draft requires authenticated human review with `approve`, CSRF and
 revision/hash checks. That review does not adopt recommendations, operate equipment,
-resolve an incident or close a case. Legacy case-specific recovery remains unchanged.
+resolve an incident or close a case. Existing case-specific recovery approvals
+do not authorize Utility-Sync recovery.
+Archived request hashes and opaque transcripts remain readable in their original
+format; old authorizations binding an unsupported reasoning/text override cannot
+submit that request again. A source fix or image deployment does not recover the
+held Utility-Sync stage. Any future recovery needs separate case-specific approval
+and an auditable new attempt preserving the original hold, input/response records
+and charged reservations, without resending the already-submitted initial notice.
 
 Approved rollout must be staged, with source-pinned image/rollback/what-if checks:
 

@@ -1732,6 +1732,35 @@ def test_legacy_corrective_wire_audit_remains_readable_but_is_never_submitted(se
     assert s.store.read_existing(UTILITY) == before and not s.sender.calls
 
 
+@pytest.mark.parametrize("protocol_repair", [False, True])
+def test_archived_reasoning_override_is_readable_without_reauthorization_or_replay(setup, monkeypatch, protocol_repair):
+    s = setup
+    if protocol_repair:
+        protocol_failure_fixture(s, monkeypatch)
+    else:
+        correctable_recovery_fixture(s, monkeypatch)
+    if protocol_repair:
+        authorize_protocol_repair(s)
+    else:
+        authorize_correction(s)
+    audit_key = "historicalProtocolRepair" if protocol_repair else "historicalCorrection"
+    def archived_wire(document):
+        audit = document["followUps"][s.follow_id][audit_key]
+        body = json.loads(audit["requestJson"])
+        body["reasoning"] = {"effort": "medium"}
+        audit["requestJson"] = followup.encoded(body)
+        audit["authorization"]["inputSha256"] = configuration_digest(body)
+        audit["authorizationSha256"] = configuration_digest(audit["authorization"])
+    s.store.mutate(UTILITY, archived_wire)
+    before = s.store.read_existing(UTILITY)
+    legacy = s.runtime.read()
+    assert json.loads(legacy["followUp"][audit_key]["requestJson"])["reasoning"] == {"effort": "medium"}
+    assert s.runtime.read()["followUp"] == legacy["followUp"]
+    with pytest.raises(followup.FollowupConflict, match="rejected wire format"):
+        run(s)
+    assert s.store.read_existing(UTILITY) == before and not s.sender.calls
+
+
 def protocol_failure_fixture(s, monkeypatch):
     from target.monitoring_foundry import AssessmentUnavailable
     held = correctable_recovery_fixture(s, monkeypatch)

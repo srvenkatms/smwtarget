@@ -168,7 +168,7 @@ class ExposureAssessor(FoundryAssessor):
         body = {"agent_reference": {"type": "agent_reference", "name": "target-exposure-assessor",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(model_packet)}],
-                "store": False, **request_options()}
+                "store": False, **request_options(agent_reference=True)}
         payload = encoded(body).encode("utf-8")
         if len(payload) > 64_000:
             raise AssessmentUnavailable("Exposure input exceeds byte budget; no truncation fallback")

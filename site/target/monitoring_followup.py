@@ -262,7 +262,10 @@ class MonitoringFollowup:
             "tool_choice": {"type": "function", "name": "utility_iq_read"},
         }
         if configuration_digest(body) != first["inputSha256"]:
+            # Reconstruct an archived request for integrity checks, never submission.
             body.update(request_options(), include=["reasoning.encrypted_content"])
+        if configuration_digest(body) != first["inputSha256"]:
+            body.pop("reasoning", None)
         if (configuration_digest(body) != first["inputSha256"]
                 or call["name"] != tool["toolName"] or call["call_id"] != tool["callId"]
                 or json.loads(call["arguments"]) != tool["arguments"]
@@ -351,8 +354,10 @@ class MonitoringFollowup:
             restriction = "Interrupted reservation; no automatic continuation or retry"
         if notice and notice["status"] == "sending" and utc(notice["lease"]["until"]) <= now:
             projected["notification"]["visibility"] = "held-unknown-no-retry"
-        if (restriction is None and status == "correction-authorized"
-                and "text" in json.loads(follow["historicalCorrection"]["requestJson"])):
+        if (restriction is None and status in ("correction-authorized", "protocol-repair-authorized")
+                and {"text", "reasoning"}.intersection(json.loads(follow[
+                    "historicalCorrection" if status == "correction-authorized"
+                    else "historicalProtocolRepair"]["requestJson"]))):
             restriction = "The old authorization binds a rejected wire format; no request submitted"
         eligible = restriction is None
         ready = bool(follow.get("draft")) and status in (
@@ -425,7 +430,7 @@ class MonitoringFollowup:
                 if lease and utc(lease["until"]) > now:
                     raise FollowupConflict("An active workflow or notification lease prevents recovery")
 
-    def _correction_material(self, follow, source_hash, *, audit_legacy_format=False):
+    def _correction_material(self, follow, source_hash, *, audit_legacy_format=False, audit_reasoning=False):
         if (configuration_digest(follow) != KNOWN_CORRECTION_ATTEMPT_SHA256
                 or follow["status"] != "held-unknown" or "historicalCorrection" in follow
                 or follow["sourceSha256"] != source_hash or "recoveryExecution" not in follow
@@ -440,7 +445,7 @@ class MonitoringFollowup:
                 or packet["sourceSha256"] != source_hash):
             raise FollowupConflict("Exact held stage and immutable evidence packet required for correction")
         return packet, self.models["historical"].prepare_correction(
-            packet, stage, _audit_legacy_format=audit_legacy_format)
+            packet, stage, _audit_legacy_format=audit_legacy_format, _audit_reasoning=audit_reasoning)
 
     def _correction_integrity(self, follow, source_hash):
         if "historicalProtocolRepair" in follow:
@@ -451,8 +456,9 @@ class MonitoringFollowup:
             return
         fields(correction, "heldAttempt heldAttemptSha256 authorization authorizationSha256 requestJson execution")
         held = correction["heldAttempt"]
+        wire = json.loads(correction["requestJson"])
         _, payload = self._correction_material(
-            held, source_hash, audit_legacy_format="text" in json.loads(correction["requestJson"]))
+            held, source_hash, audit_legacy_format="text" in wire, audit_reasoning="reasoning" in wire)
         authorization = correction["authorization"]
         if (configuration_digest(held) != correction["heldAttemptSha256"]
                 or correction["requestJson"] != payload.decode()
@@ -525,7 +531,7 @@ class MonitoringFollowup:
         self.store.mutate(UTILITY, reserve)
         return self.snapshot()
 
-    def _protocol_repair_material(self, follow, source_hash):
+    def _protocol_repair_material(self, follow, source_hash, *, audit_reasoning=False):
         if (configuration_digest(follow) != KNOWN_PROTOCOL_FAILURE_SHA256
                 or "historicalProtocolRepair" in follow or follow["status"] != "held-unknown"
                 or follow["sourceSha256"] != source_hash or set(follow["stages"]) != {"historical"}
@@ -541,7 +547,7 @@ class MonitoringFollowup:
             raise FollowupConflict("The failed third request and legacy protocol audit are required")
         packet = _saved_packet(follow)
         return packet, self.models["historical"].prepare_correction(
-            packet, correction["heldAttempt"]["stages"]["historical"])
+            packet, correction["heldAttempt"]["stages"]["historical"], _audit_reasoning=audit_reasoning)
 
     @staticmethod
     def _protocol_repair_attempt(follow):
@@ -553,7 +559,8 @@ class MonitoringFollowup:
         repair = follow["historicalProtocolRepair"]
         fields(repair, "heldState heldAttemptSha256 authorization authorizationSha256 requestJson execution")
         held, authorization = self._protocol_repair_attempt(follow), repair["authorization"]
-        _, payload = self._protocol_repair_material(held, source_hash)
+        _, payload = self._protocol_repair_material(
+            held, source_hash, audit_reasoning="reasoning" in json.loads(repair["requestJson"]))
         if (configuration_digest(held) != repair["heldAttemptSha256"]
                 or repair["requestJson"] != payload.decode()
                 or configuration_digest(authorization) != repair["authorizationSha256"]
@@ -826,8 +833,10 @@ class MonitoringFollowup:
         if follow["status"] not in (
                 "pending-mon07", "recovery-authorized", "correction-authorized", "protocol-repair-authorized"):
             raise FollowupConflict("This follow-up was already reserved; no model replay")
-        if (follow["status"] == "correction-authorized"
-                and "text" in json.loads(follow["historicalCorrection"]["requestJson"])):
+        if (follow["status"] in ("correction-authorized", "protocol-repair-authorized")
+                and {"text", "reasoning"}.intersection(json.loads(follow[
+                    "historicalCorrection" if follow["status"] == "correction-authorized"
+                    else "historicalProtocolRepair"]["requestJson"]))):
             raise FollowupConflict("The old authorization binds a rejected wire format; no request submitted")
         admitted_status = follow["status"]
         repairing = admitted_status == "protocol-repair-authorized"

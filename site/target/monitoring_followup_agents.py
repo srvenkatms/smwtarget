@@ -130,7 +130,8 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
         canonical_guid(packet["caseId"])
         body = {"agent_reference": {"type": "agent_reference", "name": PLANT_AGENT, "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}],
-                "store": False, "include": ["reasoning.encrypted_content"], **request_options()}
+                "store": False, "include": ["reasoning.encrypted_content"],
+                **request_options(agent_reference=True)}
         payload = encoded(body).encode()
         if len(payload) > 90_000:
             raise AssessmentUnavailable("Plant input exceeds its byte budget; no truncation")
@@ -214,7 +215,7 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
             }
             raise AssessmentUnavailable("Plant output violates historical coverage/citation gates") from error
 
-    def prepare_correction(self, packet, stage, *, _audit_legacy_format=False):
+    def prepare_correction(self, packet, stage, *, _audit_legacy_format=False, _audit_reasoning=False):
         body = json.loads(self.prepare(packet))
         trace, tools, rejected = stage["modelCallTrace"], stage["toolTrace"], stage["untrustedRejectedResponse"]
         if (stage["agentVersion"] != self.agent_version or stage["reservedModelCalls"] != 3
@@ -226,9 +227,11 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
             raise ValueError("Only a fully returned, partial-IQ outcome rejection with one unused Plant slot is correctable")
         body.update(parallel_tool_calls=False, tool_choice={"type": "function", "name": TOOL_NAME})
         if configuration_digest(body) != trace[0]["inputSha256"]:
-            # Verify archived pre-migration transcripts without reusing their generation settings.
-            body.pop("reasoning")
-            body.pop("include")
+            body.update(request_options(), include=["reasoning.encrypted_content"])
+        if configuration_digest(body) != trace[0]["inputSha256"]:
+            # Verify archived transcripts without reusing their generation settings.
+            body.pop("reasoning", None)
+            body.pop("include", None)
             body["max_output_tokens"] = 2000
         if configuration_digest(body) != trace[0]["inputSha256"]:
             raise ValueError("Original first Plant input differs")
@@ -286,7 +289,8 @@ class PlantAssessmentAssessor(FollowupInvocation, FoundryAssessor):
                     "cyber-causation or equipment-action conclusion. Cite only original packet event UUIDs. "
                     "No additional tool call is authorized; genuine human review remains required."})}])
         body["tool_choice"] = "none"
-        body.update(request_options(), include=["reasoning.encrypted_content"])
+        body.pop("reasoning", None)
+        body.update(request_options(agent_reference=not _audit_reasoning), include=["reasoning.encrypted_content"])
         if _audit_legacy_format:
             properties = {
                 "outcome": {"type": "string", "enum": ["insufficient-evidence"]},

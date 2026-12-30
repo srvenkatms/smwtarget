@@ -77,7 +77,7 @@ class ResponseCoordinatorAssessor(FoundryAssessor):
         body = {"agent_reference": {"type": "agent_reference", "name": "target-response-coordinator",
                                     "version": self.agent_version},
                 "input": [{"role": "user", "content": encoded(packet)}],
-                "store": False, **request_options()}
+                "store": False, **request_options(agent_reference=True)}
         payload = encoded(body).encode()
         if len(payload) > 36_000:
             raise AssessmentUnavailable("Coordinator request exceeds its byte budget")

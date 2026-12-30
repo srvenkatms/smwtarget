@@ -1,18 +1,19 @@
 """Pure Responses compatibility fixtures; no model, notification or deployment calls."""
 from copy import deepcopy
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from target import cyber_impact_foundry, exposure_assessor, response_coordinator_foundry
 from target.cyber_impact_foundry import CyberImpactAssessor
 from target.exposure_assessor import ExposureAssessor
-from target.monitoring_foundry import AssessmentUnavailable
+from target.monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from target.monitoring_followup import _saved_packet
 from target.operator_coach import OperatorCoachAssessor
-from target.reasoning_responses import continuation_items, response_item, response_text
+from target.reasoning_responses import continuation_items, request_options, response_item, response_text
 from target.response_coordinator_foundry import ResponseCoordinatorAssessor
-from test_monitoring_followup import run, setup
+from test_monitoring_followup import FOUNDRY_HTTP_INVOKE, run, setup
 
 
 def reasoning(**changes):
@@ -107,7 +108,7 @@ def test_followup_all_roles_keep_reasoning_opaque_and_replay_exact_tool_state(se
         def identified(payload, invoke=invoke, kind=kind):
             body = json.loads(payload)
             payloads.append(body)
-            assert body["reasoning"] == {"effort": "medium"}
+            assert "reasoning" not in body
             assert body["max_output_tokens"] == 8192 and body["store"] is False
             assert "temperature" not in body
             value = invoke(payload)
@@ -125,6 +126,59 @@ def test_followup_all_roles_keep_reasoning_opaque_and_replay_exact_tool_state(se
     assert stages["historical"]["modelCallTrace"][0]["outputKind"] == "function_call"
     assert stages["historical"]["modelCallTrace"][0]["continuationItems"] == first["output"]
     assert all("opaque-fixture-state" not in json.dumps(stage["result"]) for stage in stages.values())
+
+
+def test_pinned_roles_cross_http_boundary_without_reasoning_override_but_direct_model_keeps_it(setup, monkeypatch):
+    s, sent = setup, []
+    agents = dict(zip(
+        ("target-plant-assessment", "target-operator-coach", "target-response-coordinator", "target-exposure-assessor"),
+        (s.models[key] for key in ("historical", "operatorCoach", "responseCoordinator", "exposureAssessment"))))
+
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def connect(self):
+            pass
+
+        def request(self, method, path, *, body, headers):
+            assert method == "POST" and path == "/api/projects/target-monitoring/openai/v1/responses"
+            value = json.loads(body)
+            sent.append(value)
+            self.status = 200
+            if "agent_reference" in value and "reasoning" in value:
+                self.status, result = 400, {"error": {
+                    "code": "invalid_payload", "param": "reasoning",
+                    "message": "Not allowed when agent is specified."}}
+            elif "agent_reference" in value:
+                result = agents[value["agent_reference"]["name"]]._fixture_invoke(body)
+            else:
+                result = {"status": "completed"}
+            self.raw = json.dumps(result).encode()
+
+        def getresponse(self):
+            return SimpleNamespace(status=self.status, read=lambda bound: self.raw[:bound],
+                                   getheader=lambda name: None)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(FoundryAssessor, "_invoke", FOUNDRY_HTTP_INVOKE)
+    monkeypatch.setattr("target.monitoring_foundry.http.client.HTTPSConnection", Connection)
+    credential = SimpleNamespace(get_token=lambda scope: SimpleNamespace(token="fixture"))
+    for model in s.models.values():
+        model.credential = credential
+    ready = run(s)
+    assert ready["status"] == "awaiting-human-review" and len(sent) == 5
+    assert all("reasoning" not in body and body["max_output_tokens"] == 8192 for body in sent)
+    assert all(body["include"] == ["reasoning.encrypted_content"] for body in sent[:2])
+    trace = ready["followUp"]["stages"]["historical"]["modelCallTrace"]
+    from target.utility_config import configuration_digest, encoded
+    assert [row["inputSha256"] for row in trace] == [configuration_digest(body) for body in sent[:2]]
+    direct = {"model": "target-reasoning-6-1", "input": "fixture", "store": False, **request_options()}
+    FOUNDRY_HTTP_INVOKE(s.models["historical"], encoded(direct).encode())
+    assert sent[-1] == direct and sent[-1]["reasoning"] == {"effort": "medium"}
+    assert not s.sender.calls
 
 
 @pytest.mark.parametrize("bad", [
@@ -149,9 +203,20 @@ def test_bad_tool_reasoning_is_held_without_iq_or_plaintext_retention(setup, bad
     assert not s.sender.calls
 
 
-def test_correction_replays_both_opaque_states_and_validates_original_request_hashes(setup):
+@pytest.mark.parametrize("request_format", ["pinned-agent", "archived-reasoning", "legacy"])
+def test_correction_replays_both_opaque_states_and_validates_original_request_hashes(setup, request_format):
     s = setup
     model = s.models["historical"]
+    prepare = model.prepare
+    def archived_prepare(packet):
+        body = json.loads(prepare(packet))
+        if request_format == "archived-reasoning":
+            body["reasoning"] = {"effort": "medium"}
+        elif request_format == "legacy":
+            body.pop("include")
+            body["max_output_tokens"] = 2000
+        return json.dumps(body).encode()
+    model.prepare = archived_prepare
     invoke = model._fixture_invoke
     def rejected(payload):
         value = invoke(payload)
@@ -169,6 +234,7 @@ def test_correction_replays_both_opaque_states_and_validates_original_request_ha
     model._fixture_invoke = rejected
     with pytest.raises(RuntimeError, match="coverage/citation"):
         run(s)
+    model.prepare = prepare
     document = next(iter(s.container.documents.values()))
     follow = document["followUps"][s.follow_id]
     packet, stage = _saved_packet(follow), follow["stages"]["historical"]
@@ -177,7 +243,7 @@ def test_correction_replays_both_opaque_states_and_validates_original_request_ha
     assert len(states) == 2 and states[0]["id"] != states[1]["id"]
     assert body["input"][1:3] == stage["modelCallTrace"][0]["continuationItems"]
     assert body["input"][-2] == stage["untrustedRejectedResponse"]["response"]["output"][-1]
-    assert body["reasoning"] == {"effort": "medium"} and body["max_output_tokens"] == 8192
+    assert "reasoning" not in body and body["max_output_tokens"] == 8192
     assert body["tool_choice"] == "none" and not s.sender.calls
     tampered = deepcopy(stage)
     tampered["modelCallTrace"][0]["continuationItems"][0]["encrypted_content"] = "changed"

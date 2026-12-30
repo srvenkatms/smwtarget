@@ -3,8 +3,10 @@ from copy import deepcopy
 import re
 
 
-def request_options():
-    return {"reasoning": {"effort": "medium"}, "max_output_tokens": 8192}
+def request_options(*, agent_reference=False):
+    # Persisted agents own reasoning settings; Responses rejects this override.
+    return {"max_output_tokens": 8192, **(
+        {} if agent_reference else {"reasoning": {"effort": "medium"}})}
 
 
 def response_item(response, *, allow_call=False):
