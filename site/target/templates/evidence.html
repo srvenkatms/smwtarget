@@ -18,7 +18,7 @@
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="workspace-bar">
     <a class="workspace-brand" href="/#signals"><span class="workspace-mark" aria-hidden="true">W</span><span>WaterGuard</span></a>
-    {% with setup_base="/administration", active_page="dashboard", show_dashboard=true, show_investigations=config.CYBER_REVIEW_ENABLED, show_setup=config.UTILITY_ADMIN_ENABLED, show_evidence=config.UTILITY_ADMIN_ENABLED and config.UTILITY_SYNC_SERVICES %}
+    {% with setup_base="/administration", active_page="dashboard", show_dashboard=true, show_investigations=config.get("CYBER_REVIEW_ENABLED", false), show_setup=config.get("UTILITY_ADMIN_ENABLED", false), show_evidence=config.get("UTILITY_ADMIN_ENABLED", false) and config.get("UTILITY_SYNC_SERVICES", false) %}
       {% include "primary_navigation.html" %}
     {% endwith %}
   </div>

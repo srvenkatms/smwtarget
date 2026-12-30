@@ -100,3 +100,11 @@ def test_dashboard_has_same_main_navigation_with_independent_feature_gates(porta
     assert 'src="/static/primary_navigation.js"' in content
     assert client.get("/static/primary_navigation.css", base_url=settings().origin).status_code == 200
     assert client.get("/static/primary_navigation.js", base_url=settings().origin).status_code == 200
+
+
+def test_unconfigured_dashboard_does_not_advertise_disabled_primary_destinations(portal):
+    client, _, _ = portal
+    for key in ("UTILITY_ADMIN_ENABLED", "UTILITY_SYNC_SERVICES", "CYBER_REVIEW_ENABLED"):
+        client.application.config.pop(key, None)
+    content = client.get("/", base_url=settings().origin).get_data(as_text=True)
+    assert [link["href"] for link in Navigation(content).links] == ["/#signals"]
