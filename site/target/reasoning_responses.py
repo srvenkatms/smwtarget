@@ -1,6 +1,52 @@
 """Bounded Responses protocol; opaque reasoning is never user-visible text."""
 from copy import deepcopy
+import json
 import re
+
+PROTOCOL_DIAGNOSTIC_BYTES = 2048
+CALL_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
+DIAGNOSTIC_FIELDS = ("arguments", "call_id", "content", "encrypted_content", "id",
+                     "name", "role", "status", "summary", "type")
+
+
+class ResponseProtocolError(ValueError):
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _json_type(value):
+    return {dict: "object", list: "array", str: "string", bool: "boolean",
+            int: "number", float: "number", type(None): "null"}.get(type(value), "other")
+
+
+def protocol_shape(response, *, expected_function=None):
+    """Keep only fixed field names, types and counts, never model-provided text."""
+    output = response.get("output") if isinstance(response, dict) else None
+    items = output if isinstance(output, list) else []
+    shape = {"schemaVersion": "1", "responseType": _json_type(response),
+             "outputType": _json_type(output), "outputCount": len(items), "items": [],
+             "itemsOmitted": max(0, len(items) - 2)}
+    for item in items[:2]:
+        detail = {"valueType": _json_type(item)}
+        if isinstance(item, dict):
+            kind, status = item.get("type"), item.get("status")
+            detail.update(
+                itemType=kind if kind in ("reasoning", "function_call", "message") else "other",
+                status=status if status in ("completed", "in_progress", "incomplete", None) else "other",
+                fieldTypes={key: _json_type(item[key]) for key in DIAGNOSTIC_FIELDS if key in item},
+                unrecognizedFieldCount=len(set(item) - set(DIAGNOSTIC_FIELDS)))
+            if kind == "function_call":
+                arguments, call_id = item.get("arguments"), item.get("call_id")
+                detail.update(
+                    functionNameMatchesExpected=expected_function is not None and item.get("name") == expected_function,
+                    argumentsCharacters=len(arguments) if isinstance(arguments, str) else None,
+                    callIdFormatValid=isinstance(call_id, str) and CALL_ID.fullmatch(call_id) is not None)
+        shape["items"].append(detail)
+    while shape["items"] and len(json.dumps(shape, sort_keys=True).encode()) > PROTOCOL_DIAGNOSTIC_BYTES - 128:
+        shape["items"].pop()
+        shape["itemsOmitted"] += 1
+    return shape
 
 
 def request_options(*, agent_reference=False):
@@ -14,11 +60,11 @@ def response_item(response, *, allow_call=False):
             or response.get("incomplete_details") is not None
             or response.get("error") is not None
             or not isinstance(response.get("output"), list) or not response["output"]):
-        raise ValueError("A completed Responses output is required")
+        raise ResponseProtocolError("response-incomplete-or-malformed", "A completed Responses output is required")
     reasoning, visible, ids = [], None, set()
     for item in response["output"]:
         if not isinstance(item, dict):
-            raise ValueError("Malformed Responses item")
+            raise ResponseProtocolError("output-item-not-object", "Malformed Responses item")
         if item.get("type") == "reasoning":
             if (visible is not None or not {"id", "type", "summary"} <= set(item)
                     or set(item) - {"id", "type", "summary", "status", "encrypted_content", "content"}
@@ -30,37 +76,47 @@ def response_item(response, *, allow_call=False):
                     or item.get("encrypted_content") is not None and (
                         not isinstance(item["encrypted_content"], str)
                         or not 0 < len(item["encrypted_content"].encode()) <= 64000)):
-                raise ValueError("Unsupported reasoning item; plaintext reasoning is not accepted")
+                raise ResponseProtocolError("unsupported-reasoning-item",
+                                            "Unsupported reasoning item; plaintext reasoning is not accepted")
             ids.add(item["id"])
             reasoning.append(deepcopy(item))
             continue
         if visible is not None:
-            raise ValueError("Exactly one message or allowed function call is required")
+            raise ResponseProtocolError("multiple-visible-items", "Exactly one message or allowed function call is required")
         visible = item
         if item.get("type") == "function_call" and allow_call:
-            if (set(item) - {"type", "id", "name", "call_id", "arguments", "status"}
-                    or item.get("status", "completed") != "completed"
-                    or not isinstance(item.get("name"), str)
-                    or not isinstance(item.get("arguments"), str)
-                    or not isinstance(item.get("call_id"), str)
-                    or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", item["call_id"])):
-                raise ValueError("Malformed function call")
+            reason = None
+            if set(item) - {"type", "id", "name", "call_id", "arguments", "status"}:
+                reason = "function-call-extra-fields"
+            elif item.get("status", "completed") != "completed":
+                reason = "function-call-not-completed"
+            elif not isinstance(item.get("name"), str):
+                reason = "function-call-name-not-string"
+            elif not isinstance(item.get("arguments"), str):
+                reason = "function-call-arguments-not-string"
+            elif not isinstance(item.get("call_id"), str):
+                reason = "function-call-id-not-string"
+            elif CALL_ID.fullmatch(item["call_id"]) is None:
+                reason = "function-call-id-format"
+            if reason:
+                raise ResponseProtocolError(reason, "Malformed function call")
         elif (item.get("type") != "message" or item.get("role") != "assistant"
                 or item.get("status", "completed") != "completed"
                 or not isinstance(item.get("content"), list) or len(item["content"]) != 1
                 or not isinstance(item["content"][0], dict)
                 or item["content"][0].get("type") != "output_text"
                 or not isinstance(item["content"][0].get("text"), str)):
-            raise ValueError("Exactly one literal assistant result is required")
+            raise ResponseProtocolError("unsupported-assistant-output", "Exactly one literal assistant result is required")
     if visible is None:
-        raise ValueError("Reasoning without a final message or function call is incomplete")
+        raise ResponseProtocolError("missing-visible-item", "Reasoning without a final message or function call is incomplete")
     return reasoning, visible
 
 
 def continuation_items(response):
     reasoning, item = response_item(response, allow_call=True)
     if any(not entry.get("encrypted_content") for entry in reasoning):
-        raise ValueError("Stateless continuation requires opaque encrypted reasoning state")
+        raise ResponseProtocolError("missing-opaque-continuation",
+                                    "Stateless continuation requires opaque encrypted reasoning state")
     return [*reasoning, deepcopy(item)]
 
 

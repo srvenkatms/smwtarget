@@ -184,6 +184,16 @@ and [prompt-agent definition schema](https://ai.azure.com/api-reference/llm/agen
 Offline transport fixtures are not proof that every remaining option is accepted
 by the deployed service.
 
+Rejected follow-up Responses can retain a `protocolRejection` diagnostic in the
+existing model-call trace/audit, capped at 2048 bytes. Shape is captured before
+strict validation: fixed field names/types, counts, expected IQ-name match,
+argument character count, call-ID format validity and a distinct rejection code.
+No rejected argument values, arbitrary names/keys, response text or opaque state
+are copied into diagnostics; the original response ID/hash remains unchanged.
+Validation and `store: false` are unchanged. This cannot reconstruct earlier
+unretained replies or establish whether their unknown shape was a model or
+adapter defect; offline fixtures are not live-response evidence.
+
 Fresh continuation admits at most two cases per UTC day and shares the existing
 128-reserved-model-call daily utility budget. Identified returned model responses
 are distinguished from reserved, skipped and held-unknown attempts; interrupted or

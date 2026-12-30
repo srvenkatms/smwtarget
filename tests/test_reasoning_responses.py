@@ -11,9 +11,51 @@ from target.exposure_assessor import ExposureAssessor
 from target.monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from target.monitoring_followup import _saved_packet
 from target.operator_coach import OperatorCoachAssessor
-from target.reasoning_responses import continuation_items, request_options, response_item, response_text
+from target.reasoning_responses import (
+    PROTOCOL_DIAGNOSTIC_BYTES, ResponseProtocolError, continuation_items, protocol_shape,
+    request_options, response_item, response_text,
+)
 from target.response_coordinator_foundry import ResponseCoordinatorAssessor
 from test_monitoring_followup import FOUNDRY_HTTP_INVOKE, run, setup
+
+
+@pytest.fixture
+def http_followup(setup, monkeypatch):
+    s, sent, replies, audit, control = setup, [], [], [], {}
+    agents = {name: s.models[key] for name, key in (
+        ("target-plant-assessment", "historical"), ("target-operator-coach", "operatorCoach"),
+        ("target-response-coordinator", "responseCoordinator"), ("target-exposure-assessor", "exposureAssessment"))}
+
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def connect(self):
+            pass
+
+        def request(self, method, path, *, body, headers):
+            assert method == "POST" and path == "/api/projects/target-monitoring/openai/v1/responses"
+            request = json.loads(body)
+            assert request["store"] is False
+            sent.append(request)
+            result = agents[request["agent_reference"]["name"]]._fixture_invoke(body)
+            if control.get("change"):
+                control["change"](result)
+            replies.append(deepcopy(result))
+            self.raw = json.dumps(result).encode()
+
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda bound: self.raw[:bound])
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(FoundryAssessor, "_invoke", FOUNDRY_HTTP_INVOKE)
+    monkeypatch.setattr("target.monitoring_foundry.http.client.HTTPSConnection", Connection)
+    for model in s.models.values():
+        model.credential = SimpleNamespace(get_token=lambda scope: SimpleNamespace(token="fixture"))
+    s.models["historical"].invocation_audit = lambda payload, record, ordinal: audit.append(deepcopy(record))
+    return SimpleNamespace(s=s, sent=sent, replies=replies, audit=audit, control=control)
 
 
 def reasoning(**changes):
@@ -25,6 +67,81 @@ def response(result=None):
     return {"status": "completed", "output": [
         reasoning(), {"type": "message", "role": "assistant", "status": "completed",
                       "content": [{"type": "output_text", "text": json.dumps(result or {})}]}]}
+
+
+@pytest.mark.parametrize("envelope", ["minimal", "identified-completed", "opaque-reasoning"])
+def test_real_followup_http_adapter_accepts_supported_call_envelopes_without_rejection_diagnostics(
+        http_followup, envelope):
+    h = http_followup
+    def change(value):
+        if value["output"][0]["type"] == "function_call":
+            if envelope != "minimal":
+                value["output"][0].update(id="fc_fixture", status="completed")
+            if envelope == "opaque-reasoning":
+                value["output"].insert(0, reasoning())
+    h.control["change"] = change
+    result = run(h.s)
+    stage = result["followUp"]["stages"]["historical"]
+    assert result["status"] == "awaiting-human-review" and len(h.sent) == 5
+    assert all("protocolRejection" not in record for record in stage["modelCallTrace"])
+    assert len(stage["toolTrace"]) == 1 and stage["toolTrace"][0]["status"] == "completed"
+    if envelope != "minimal":
+        assert stage["modelCallTrace"][0]["continuationItems"] == h.replies[0]["output"]
+    assert not h.s.sender.calls
+
+
+@pytest.mark.parametrize("change,reason", [
+    ({"PRIVATE_FIELD_FIXTURE": "PRIVATE_VALUE_FIXTURE"}, "function-call-extra-fields"),
+    ({"status": "in_progress"}, "function-call-not-completed"),
+    ({"name": None}, "function-call-name-not-string"),
+    ({"arguments": {"private": "PRIVATE_VALUE_FIXTURE"}}, "function-call-arguments-not-string"),
+    ({"call_id": ["PRIVATE_VALUE_FIXTURE"]}, "function-call-id-not-string"),
+    ({"call_id": "PRIVATE_VALUE_FIXTURE invalid"}, "function-call-id-format"),
+])
+def test_real_followup_http_rejection_persists_bounded_sanitized_reason_and_original_hash(
+        http_followup, change, reason):
+    from target.utility_config import configuration_digest, encoded
+    h = http_followup
+    def malformed(value):
+        value["output"][0].update(change)
+    h.control["change"] = malformed
+    with pytest.raises(RuntimeError, match="Malformed function call"):
+        run(h.s)
+    document = next(iter(h.s.container.documents.values()))
+    follow = document["followUps"][h.s.follow_id]
+    stage = follow["stages"]["historical"]
+    record = stage["modelCallTrace"][0]
+    diagnostic = record["protocolRejection"]
+    assert diagnostic["reason"] == reason
+    assert record["responseSha256"] == configuration_digest(h.replies[0])
+    assert record["responseId"] == h.replies[0]["id"]
+    assert h.audit[-1] == record and h.audit[0]["status"] == "reserved"
+    assert len(encoded(diagnostic).encode()) <= PROTOCOL_DIAGNOSTIC_BYTES
+    assert diagnostic["items"][0]["fieldTypes"]["arguments"] in ("string", "object")
+    assert "PRIVATE_" not in encoded(document)
+    assert "functionCall" not in record and "continuationItems" not in record
+    assert len(h.sent) == 1 and set(follow["stages"]) == {"historical"}
+    assert stage["toolTrace"] == [] and stage["result"] is None
+    assert not h.s.sender.calls
+    with pytest.raises(ResponseProtocolError) as error:
+        response_item(h.replies[0], allow_call=True)
+    assert error.value.reason == reason
+
+
+def test_protocol_shape_never_copies_model_text_or_unknown_keys_and_caps_large_output():
+    private = "PRIVATE_VALUE_FIXTURE" * 1000
+    call = {"type": "function_call", "name": private, "call_id": private,
+            "arguments": private, private: private, "status": private}
+    value = {"status": "completed", "output": [call for _ in range(100)]}
+    diagnostic = protocol_shape(value, expected_function="utility_iq_read")
+    diagnostic["reason"] = "function-call-extra-fields"
+    serialized = json.dumps(diagnostic)
+    assert len(serialized.encode()) <= PROTOCOL_DIAGNOSTIC_BYTES and "PRIVATE_" not in serialized
+    assert len(diagnostic["items"]) <= 2 and diagnostic["itemsOmitted"] == 98
+    assert diagnostic["items"][0]["functionNameMatchesExpected"] is False
+    assert diagnostic["items"][0]["unrecognizedFieldCount"] == 1
+    call["arguments"] = "\ud800"
+    assert protocol_shape({"output": [call]})["items"][0]["argumentsCharacters"] == 1
 
 
 def test_opaque_reasoning_is_separate_from_visible_result_and_replayed_without_mutation():

@@ -13,7 +13,9 @@ from .monitoring_iq import MAX_TOOL_CALLS, MAX_TRANSCRIPT_BYTES, MonitoringIQToo
 from .operator_coach import OperatorCoachAssessor
 from .response_coordinator_foundry import ResponseCoordinatorAssessor
 from .exposure_assessor import ExposureAssessor
-from .reasoning_responses import continuation_items, request_options, response_item, response_text
+from .reasoning_responses import (
+    ResponseProtocolError, continuation_items, protocol_shape, request_options, response_item, response_text,
+)
 from .utility_config import configuration_digest, encoded
 
 PLANT_AGENT = "target-plant-assessment"
@@ -82,6 +84,7 @@ class FollowupInvocation:
         record = {"inputSha256": configuration_digest(json.loads(payload)), "status": "reserved",
                   "responseId": None, "attempted": True}
         self.model_trace.append(record)
+        shape = None
         try:
             audit = getattr(self, "invocation_audit", None)
             if audit is not None:
@@ -91,6 +94,7 @@ class FollowupInvocation:
             if not isinstance(response_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", response_id):
                 raise AssessmentUnavailable("A bounded actual Foundry response ID is required; outcome held without retry")
             record.update(status="returned", responseSha256=configuration_digest(result), responseId=response_id)
+            shape = protocol_shape(result, expected_function=TOOL_NAME if isinstance(self, PlantAssessmentAssessor) else None)
             reasoning, output = response_item(result, allow_call=isinstance(self, PlantAssessmentAssessor))
             record["outputKind"] = output["type"]
             if output["type"] == "function_call":
@@ -105,6 +109,8 @@ class FollowupInvocation:
             return result
         except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
             record.update(status="held-unknown", error=str(error))
+            if isinstance(error, ResponseProtocolError) and shape is not None:
+                record["protocolRejection"] = {**shape, "reason": error.reason}
             if (isinstance(error, AssessmentUnavailable) and type(error.http_status) is int
                     and 100 <= error.http_status <= 599):
                 record["httpFailure"] = {
