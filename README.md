@@ -213,6 +213,24 @@ Approved rollout must be staged, with source-pinned image/rollback/what-if check
    independently in each utility. Do not replay old demo runs or infer cloud
    success from local tests.
 
+The Decision provider route `/providers/microsoft/v1/systemone` also requires the
+account-scoped `Microsoft.CognitiveServices/accounts/AIServices/providers/action`
+data action. The existing `OpenAI/decisions/write` grant alone does not satisfy
+that route. `infra/monitoring-provider-invocation-access.bicep` is a standalone,
+default-denied access proposal: it creates a custom role with only that data
+action and assigns it only to the existing evidence app identity on the existing
+Monitoring account. It is not included in the portal or model deployment.
+This permission permits provider-model invocation across that shared account,
+not just one model or utility; utility isolation remains the application's
+responsibility. Obtain explicit approval of that boundary before deployment.
+Preview must contain only the new role definition and its exact account-scoped
+assignment, with no existing role, model, capacity, network or app changes.
+For rollback, remove only the independently verified newly created assignment,
+then its new role definition once no assignments reference it; never remove the
+pre-existing Decision or agent permissions. Reconcile invocation/workflow state
+before fresh input; neither an authorization failure nor a role grant authorizes
+replay of prior tasks.
+
 These are scoped implementation capabilities, not a claim that every connector,
 agent path, or production operating condition has passed live acceptance.
 

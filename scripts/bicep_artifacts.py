@@ -18,7 +18,8 @@ TEMPLATES = ("main", "runner", "runner-command", "authentication", "deployment-a
              "paired-runtime-maintenance", "security-configuration", "utility-configuration",
              "monitoring-knowledge-read", "monitoring-foundation", "cyber-impact-agent", "target-role-groups",
              "evidence-email-egress", "monitoring-agent-update", "evidence-foundry-egress",
-             "monitoring-invocation-access", "procedure-library-access", "monitoring-model-update",
+             "monitoring-invocation-access", "monitoring-provider-invocation-access",
+             "procedure-library-access", "monitoring-model-update",
              "native-security-read-access", "evidence-native-security-egress",
              "sentinel-identities", "sentinel-foundation", "sentinel-health", "sentinel-runtime", "sentinel-automation")
 MANIFEST = "bicep-build.json"
