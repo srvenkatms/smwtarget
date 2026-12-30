@@ -308,3 +308,52 @@ def test_mismatched_advisory_model_scope_is_rejected_before_any_invocation(monke
     with pytest.raises(ValueError, match="bindings"):
         SyncFollowup(s.engine.configuration, s.workflow, s.context, s.evidence, models, clock=lambda: NOW)
     assert s.calls == []
+
+
+def test_full_environment_with_cyber_review_retains_sync_configuration_store(monkeypatch):
+    import os
+    import socket
+    import sys
+    import verify_evidence_image
+    from target.evidence_api import from_environment
+    from target.monitoring_followup import CASE_ID
+
+    s = setup_sync(monkeypatch, "normal")
+    commands = []
+    monkeypatch.setattr(sys, "argv", ["verify", "--image", "fixture", "--decision"])
+    monkeypatch.setattr(verify_evidence_image.subprocess, "run", lambda command, **kwargs: commands.append(command))
+    verify_evidence_image.main()
+    for index, value in enumerate(commands[0]):
+        if value == "--env":
+            key, value = commands[0][index + 1].split("=", 1)
+            monkeypatch.setenv(key, value)
+    readers = json.loads(os.environ["EVIDENCE_READERS"])
+    actor = next(iter(readers))
+    readers[actor].append(UTILITY_SYNC)
+    monkeypatch.setenv("EVIDENCE_READERS", json.dumps(readers))
+    monkeypatch.setenv("EVIDENCE_CONFIGURATION_EDITORS", json.dumps({
+        actor: {utility: ["view", "edit", "test-generate"] for utility in (UTILITY, UTILITY_SYNC)}}))
+    monkeypatch.setenv("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", json.dumps({actor: {UTILITY: ["view"]}}))
+    runtime = json.loads(os.environ["EVIDENCE_MONITORING_RUNTIME"])
+    ingestion = {"configurationVersion": 1, "endpoint": "https://dce-target-fixture.westus3-1.ingest.monitor.azure.com",
+                 "ruleId": "dcr-" + "a" * 32}
+    monkeypatch.setenv("EVIDENCE_SYNTHETIC_DATA", json.dumps(ingestion))
+    followup = {key: runtime[key] for key in ("agentEndpoint", "emailEndpoint", "senderAddress", "recipient")}
+    followup.update(enabled=True, configurationVersion=3, caseId=CASE_ID,
+                    historicalAgentVersion="2", coachAgentVersion="4",
+                    coordinatorAgentVersion="3", exposureAgentVersion="3")
+    monkeypatch.setenv("EVIDENCE_MONITORING_FOLLOWUP", json.dumps(followup))
+    sync_runtime = {**runtime, "enabled": True, "configurationVersion": 1,
+                    "scheduledEnabled": True, "notificationsEnabled": True}
+    monkeypatch.setenv("EVIDENCE_UTILITY_SYNC", json.dumps({
+        "configurationVersion": 1, "monitoring": sync_runtime, "synthetic": ingestion,
+        "followup": s.engine.configuration}))
+    monkeypatch.setattr("target.configuration_cosmos.PrivateConfigurationContainer", lambda *a, **k: s.container)
+    monkeypatch.setattr(socket.socket, "connect", lambda *_: pytest.fail("Bootstrap cannot invoke external services"))
+    app = from_environment()
+    services = app.config["UTILITY_SYNC_SERVICES"]
+    assert app.config["CYBER_REVIEW_ENABLED"] is True
+    assert isinstance(services["context"].configurations, CosmosConfigurationStore)
+    assert services["context"].read_binding(UTILITY_SYNC, 1)["context"]["approvalVerified"] is True
+    assert services["monitoring"].utility == services["synthetic"].utility == UTILITY_SYNC
+    assert services["monitoring"].thread is None

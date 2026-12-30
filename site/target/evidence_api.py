@@ -507,7 +507,7 @@ def from_environment():
         utilities = {utility for bindings in grants.values() for utility in bindings}
         if monitoring == "true" and UTILITY not in utilities:
             raise ValueError("Monitoring context requires the initial evidence utility's configuration scope")
-        store = CosmosConfigurationStore(
+        configuration_store = CosmosConfigurationStore(
             PrivateConfigurationContainer(endpoint, credential, publication_enabled=publishing),
             utilities, publication_enabled=publishing,
             monitoring_supported=monitoring == "true")
@@ -538,7 +538,7 @@ def from_environment():
                 knowledge_source = procedures
                 app.config["PROCEDURE_LIBRARY"] = procedures
             app.config["MONITORING_CONTEXT_PROVIDER"] = MonitoringContext(
-                UTILITY, settings.workspace, store, iq_provider.context_source, provider,
+                UTILITY, settings.workspace, configuration_store, iq_provider.context_source, provider,
                 reviews=reviews, knowledge=knowledge_source)
             from .iq_read import UnifiedIQReader
             from .native_security import NativeSecurityEvidence
@@ -547,7 +547,7 @@ def from_environment():
                       if native_security else None)
             app.config["IQ_READ_PROVIDER"] = UnifiedIQReader(
                 app.config["MONITORING_CONTEXT_PROVIDER"], provider, native=native)
-        admin = create_admin_app(settings, store, assignments, cloud_drafts=True,
+        admin = create_admin_app(settings, configuration_store, assignments, cloud_drafts=True,
                                  cloud_publication=publishing, base_path="/administration", procedures=procedures,
                                  cyber_review_enabled=bool(os.environ.get("EVIDENCE_CYBER_REVIEW_ASSIGNMENTS", "")))
         if synthetic_settings:
@@ -559,7 +559,7 @@ def from_environment():
                 raise ValueError("Synthetic generation requires an explicit initial-utility test-generate assignment")
             admin.config["SYNTHETIC_DATA"] = SyntheticData(
                 PrivateWorkflowContainer(endpoint, credential, document_id="synthetic-tests"),
-                store, uploader, provider, configured["configurationVersion"],
+                configuration_store, uploader, provider, configured["configurationVersion"],
                 downstream=lambda: {
                     "monitoringEnabled": bool(app.config.get("MONITORING_RUNTIME")
                                               and app.config["MONITORING_RUNTIME"].enabled
@@ -665,7 +665,7 @@ def from_environment():
             raise ValueError("Utility-Sync requires explicit publication, reader, generator and existing resource bindings")
         configured = json.loads(sync_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
         sources = create_services(
-            configured, settings=settings, endpoint=endpoint, credential=credential, configurations=store,
+            configured, settings=settings, endpoint=endpoint, credential=credential, configurations=configuration_store,
             contexts=iq_provider.context_source.container, monitoring_binding=runtime_settings,
             ingestion_binding=json.loads(synthetic_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields),
             followup_binding=json.loads(followup_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
