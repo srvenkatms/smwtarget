@@ -10,19 +10,26 @@
 </head>
 <body>
 <main>
+  <div class="workspace-bar">
+    <a class="workspace-brand" href="/administration/"><span class="workspace-mark" aria-hidden="true">W</span><span>WaterGuard</span></a>
+    {% with setup_base="/administration", active_page="evidence", show_dashboard=true, show_investigations=config.CYBER_REVIEW_ENABLED %}
+      {% include "primary_navigation.html" %}
+    {% endwith %}
+    <div class="session-actions" aria-label="WaterGuard session">
+      <button id="sync-signin" disabled>Sign in to WaterGuard</button>
+      <button id="sync-signout" hidden>Sign out of WaterGuard</button>
+    </div>
+  </div>
   <header class="page-header">
     <div><p class="eyebrow">WATERGUARD / SEPARATE SYNTHETIC LAB UTILITY</p>
       <h1>Utility-Sync</h1>
       <p>Real accelerator processing of labelled synthetic input. Not the demo OpenPLC, a running HMI,
         physical equipment, a water-safety assessment or permission to operate equipment.</p></div>
-    <div class="session-actions"><button id="sync-signin" disabled>Sign in to WaterGuard</button>
-      <button id="sync-signout" hidden>Sign out of WaterGuard</button>
-      <a href="/administration/">Setup / utility selection</a>
-      <a href="/administration/simulation?utilityId=utility-sync">Generate utility test data in the simulation</a></div>
   </header>
   <label>Authorized utility <select id="sync-utility" disabled><option>Sign in first</option></select></label>
   <p id="sync-status" role="status" aria-live="polite">Checking the existing shared WaterGuard session.</p>
   <section class="notice">
+    <p><a href="/administration/simulation?utilityId=utility-sync">Generate utility test data in the simulation</a></p>
     <p>Utility-Sync has its own reviewed configuration, records, run journal, Monitoring tasks, concerns and notifications.
       No demo history or approval is imported. Native host/security feeds are not configured for this synthetic utility.</p>
     <p>Monitoring calls the existing model only when its reviewed policy and evidence admission gates permit.

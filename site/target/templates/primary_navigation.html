@@ -1,0 +1,7 @@
+<nav class="primary-nav" aria-label="Main navigation">
+  {% if show_dashboard %}<a href="/" {% if active_page == "dashboard" %}aria-current="page"{% endif %}>Dashboard</a>{% endif %}
+  <a href="{{ setup_base }}/" {% if active_page == "setup" %}aria-current="page"{% endif %}>Utility Setup</a>
+  {% if show_investigations %}<a href="/#investigations">Security Investigations</a>{% endif %}
+  <a href="/utilities/utility-sync/" {% if active_page == "evidence" %}aria-current="page"{% endif %}>Evidence &amp; Signals</a>
+  <a href="{{ setup_base }}/simulation" target="_blank" rel="noopener noreferrer">Simulation<span class="sr-only"> (opens in a new tab)</span><span class="external-link" aria-hidden="true">&#8599;</span></a>
+</nav>

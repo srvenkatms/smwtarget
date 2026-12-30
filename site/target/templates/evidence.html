@@ -46,8 +46,9 @@
         <span>Case drafts</span></button>
       {% if config.UTILITY_ADMIN_ENABLED %}
       <p class="nav-group">Configure</p>
-      <a href="/administration/">Utility configuration drafts</a>
-      {% if config.UTILITY_SYNC_SERVICES %}<a href="/utilities/utility-sync/">Utility-Sync (separate synthetic utility)</a>{% endif %}
+      <a href="/administration/">Utility Setup</a>
+      {% if config.UTILITY_SYNC_SERVICES %}<a href="/utilities/utility-sync/">Evidence &amp; Signals (Utility-Sync)</a>{% endif %}
+      <a href="/administration/simulation" target="_blank" rel="noopener noreferrer" aria-label="Simulation (opens in a new tab)">Simulation</a>
       {% endif %}
     </nav>
     <div class="sidebar-note"><strong>No equipment controls</strong>

@@ -13,20 +13,22 @@
 </head>
 <body data-admin-base="{{ admin_base }}">
   <main>
+    <div class="workspace-bar">
+      <a class="workspace-brand" href="{{ admin_base }}/"><span class="workspace-mark" aria-hidden="true">W</span><span>WaterGuard</span></a>
+      {% with setup_base=admin_base, active_page="setup", show_dashboard=cloud_drafts, show_investigations=cyber_review_enabled %}
+        {% include "primary_navigation.html" %}
+      {% endwith %}
+      <div class="session-actions" aria-label="WaterGuard session">
+        <button id="sign-in" type="button" disabled>Sign in</button>
+        <button id="sign-out" type="button" hidden>Sign out of this page</button>
+      </div>
+    </div>
     <header class="page-header">
       <div>
         <p class="eyebrow">WATERGUARD / UTILITY SETTINGS</p>
         <h1>Set up your utility</h1>
         <p class="help">Cybersecurity investigation and response coordination for small water utilities.</p>
         <p class="intro">Choose a utility, describe its equipment and save the settings you want to use.</p>
-      </div>
-      <div class="session-actions">
-        <button id="sign-in" type="button" disabled>Sign in</button>
-        <button id="sign-out" type="button" hidden>Sign out of this page</button>
-        <a href="{{ admin_base }}/simulation" target="_blank" rel="noopener noreferrer">Interactive simulation</a>
-        {% if cloud_drafts %}<a href="/">Back to monitoring dashboard</a>{% endif %}
-        <a href="/utilities/utility-sync/">Utility-Sync evidence &amp; Signals</a>
-        {% if cyber_review_enabled %}<a href="/#investigations">Security investigations</a>{% endif %}
       </div>
     </header>
     <div class="notice">
