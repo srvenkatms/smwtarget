@@ -17,6 +17,7 @@ from .utility_scope import UTILITY_SYNC
 KIND = "utility-sync-assessment-ready"
 RECOVERY_ENGINE = "utility-sync-recovery-v1"
 SUCCESSOR_ENGINE = "utility-sync-recovery-v2"
+THIRD_ENGINE = "utility-sync-recovery-v3"
 
 
 def checked_recovery(document, case_id, recovery):
@@ -42,13 +43,21 @@ def selected_followup(document, case_id):
         return document["followUps"][_identity("monitoring-follow-up", case_id)]
     legacy = [row for row in recoveries if row.get("engine") == RECOVERY_ENGINE]
     successors = [row for row in recoveries if row.get("engine") == SUCCESSOR_ENGINE]
-    if len(legacy) != 1 or len(successors) > 1 or len(recoveries) != 1 + len(successors):
-        raise FollowupConflict("Only the explicitly authorized two-attempt recovery chain is admitted")
+    third = [row for row in recoveries if row.get("engine") == THIRD_ENGINE]
+    if (len(legacy) != 1 or len(successors) > 1 or len(third) > 1
+            or len(recoveries) != 1 + len(successors) + len(third) or third and not successors):
+        raise FollowupConflict("Only the explicitly authorized three-attempt recovery chain is admitted")
     checked_recovery(document, case_id, legacy[0])
     if not successors:
         return legacy[0]
     from .sync_recovery import successor_predecessor
     successor = checked_recovery(document, case_id, successors[0])
+    if third:
+        from .sync_recovery import third_predecessors
+        current = checked_recovery(document, case_id, third[0])
+        if third_predecessors(document, current["preparation"]["approval"]) != successor:
+            raise FollowupConflict("Third recovery predecessor differs from the selected audit chain")
+        return current
     predecessor = successor_predecessor(document, successor["preparation"]["approval"])
     if predecessor["id"] != legacy[0]["id"]:
         raise FollowupConflict("Recovery predecessor differs from the selected audit chain")
@@ -179,7 +188,7 @@ class SyncFollowup:
         document = self.store.read_existing(UTILITY_SYNC)
         now = self.clock()
         for recovered in document["followUps"].values():
-            if (recovered.get("engine") in (RECOVERY_ENGINE, SUCCESSOR_ENGINE) and recovered["status"] == "running"
+            if (recovered.get("engine") in (RECOVERY_ENGINE, SUCCESSOR_ENGINE, THIRD_ENGINE) and recovered["status"] == "running"
                     and utc(recovered["leaseUntil"]) <= now):
                 if selected_followup(document, recovered["concernId"])["id"] != recovered["id"]:
                     raise FollowupConflict("Expired recovery is not the selected authorized attempt")
@@ -285,7 +294,7 @@ class SyncFollowup:
                                "Eligible stages and explicit omissions are saved in the advisory draft. "
                                f"Findings: {digest}. No equipment action, adoption or closure authorized.",
                     **({"recoveryId": follow_id, "maximumSendAttempts": 1}
-                       if follow.get("engine") == SUCCESSOR_ENGINE else {}),
+                       if follow.get("engine") in (SUCCESSOR_ENGINE, THIRD_ENGINE) else {}),
                 }
             self._change(follow_id, token, finish)
         except EXPECTED_FAILURES as error:
@@ -304,9 +313,11 @@ class SyncFollowup:
             visible["notification"] = deepcopy(document["notifications"][follow["notificationId"]])
         result = {"utilityId": UTILITY_SYNC, "caseId": case_id, "revision": document["revision"],
                   "followup": visible}
-        if follow.get("engine") == SUCCESSOR_ENGINE:
-            ids = [_identity("monitoring-follow-up", case_id),
-                   follow["preparation"]["approval"]["predecessorRecoveryId"], follow["id"]]
+        if follow.get("engine") in (SUCCESSOR_ENGINE, THIRD_ENGINE):
+            ids = [_identity("monitoring-follow-up", case_id)]
+            if follow["engine"] == THIRD_ENGINE:
+                ids.append(follow["preparation"]["approval"]["firstRecoveryId"])
+            ids.extend([follow["preparation"]["approval"]["predecessorRecoveryId"], follow["id"]])
             result["attemptHistory"] = [
                 {"id": key, "status": document["followUps"][key]["status"],
                  "recordSha256": configuration_digest(document["followUps"][key])} for key in ids]

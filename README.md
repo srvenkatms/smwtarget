@@ -284,7 +284,7 @@ fixed coordinator/scope/case/run/attempt/limits, predecessor's saved full-record
 SHA256 and approved immutable deployment binding SHA256. Prior recovery or
 standalone-diagnostic approvals cannot be reused. Missing authority, changed
 original hold/initial notice/predecessor/publication/procedure/agent pins,
-active or uncertain work, a duplicate/third attempt or insufficient daily budget
+active or uncertain work, a duplicate or insufficient daily budget
 stops before admission. Atomic admission rechecks the chain and budget; outgoing
 requests retain the existing durable wire markers. Original records, charges and
 notices are never reset, refunded, unheld or overwritten. The selected portal
@@ -312,6 +312,25 @@ retry policy are unchanged. Service success is not recipient-delivery proof.
 This source path is not a new live recovery grant: deployment/execution still
 require explicit new approval and fresh private-route, runtime, evidence,
 immutable image/rollback and ledger checks.
+
+`target.sync_recovery.SyncRecoveryThird` admits only the actual new coordinator-
+relayed user authorization at **2026-12-30T19:13:11.051Z** (`authorized`), referenced
+by that user-turn timestamp, not an invented message UUID. It is a trusted
+maintenance entrypoint for the same exact case/run, not a worker or HTTP route.
+Both terminal-rejected predecessors (`148ff754-cabd-5408-8a2b-0bd264cf5b7c`
+and `e8e5e591-f463-58e7-8afe-b6d71893b32a`) must match their exact saved full-record
+hashes, original hold/initial notice and unchanged configuration/context/agent
+pins. The new authorization must also bind the actual immutable deployment.
+The same atomic admission, five-minute manifest, budget and durable wire guards
+apply; unknown/active work, changed evidence or pins, another approval, duplicate
+or fourth attempt fails closed. All prior records and charges remain unchanged.
+Portal selection, review, expiry and notification validate the complete exact
+chain and expose all four records, never an arbitrary latest attempt.
+The third attempt retains the same five-request/token/per-request-byte/IQ bounds,
+Coach omission, zero retries and exact one-submission notice policy above.
+Authorization is conditional on successful source validation, immutable image
+rollout and fresh private-route/evidence/ledger checks; it does not authorize
+another attempt, a diagnostic, human review, adoption, equipment action or closure.
 
 Approved rollout must be staged, with source-pinned image/rollback/what-if checks:
 

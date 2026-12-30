@@ -505,7 +505,7 @@ class MonitoringWorkflow:
 
     def notification_allowed(self, document, entry):
         if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready":
-            from .sync_followup import SUCCESSOR_ENGINE, selected_followup
+            from .sync_followup import SUCCESSOR_ENGINE, THIRD_ENGINE, selected_followup
             follow = selected_followup(document, entry["concernId"])
             return (follow.get("status") == "awaiting-human-review"
                     and follow.get("utilityId") == self.utility
@@ -514,8 +514,8 @@ class MonitoringWorkflow:
                     and follow.get("findingsSha256") == entry.get("findingsSha256")
                     and configuration_digest(follow.get("draft")) == entry.get("findingsSha256")
                     and (("recoveryId" in entry or "maximumSendAttempts" in entry)
-                         == (follow.get("engine") == SUCCESSOR_ENGINE))
-                    and (follow.get("engine") != SUCCESSOR_ENGINE
+                         == (follow.get("engine") in (SUCCESSOR_ENGINE, THIRD_ENGINE)))
+                    and (follow.get("engine") not in (SUCCESSOR_ENGINE, THIRD_ENGINE)
                          or (entry.get("recoveryId") == follow["id"]
                              and type(entry.get("maximumSendAttempts")) is int and entry["maximumSendAttempts"] == 1)))
         return entry.get("kind") == "potential-concern"

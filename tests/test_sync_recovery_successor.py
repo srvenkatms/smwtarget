@@ -229,7 +229,7 @@ def test_new_attempt_failure_stops_downstream_and_never_reuses_approval(successo
         assert "toolTrace" in follow["stages"]["historical"]
     elif stage == "responseCoordinator":
         assert "exposureAssessment" not in follow["stages"]
-    fresh = sync_recovery.SyncRecoverySuccessor(
+    fresh = type(s.successor)(
         s.engine, s.pins, s.recovery.read_run, authorization=s.authorization)
     with pytest.raises(FollowupConflict):
         fresh.execute(manifest)
@@ -291,7 +291,7 @@ def test_expiry_validates_chain_before_holding_only_second_attempt(successor, mo
     assert s.engine.snapshot(s.case_id)["followup"]["status"] == "held-unknown"
     assert_old_state(s)
     with pytest.raises(FollowupConflict):
-        sync_recovery.SyncRecoverySuccessor(
+        type(s.successor)(
             s.engine, s.pins, s.recovery.read_run, authorization=s.authorization).execute(manifest)
 
 

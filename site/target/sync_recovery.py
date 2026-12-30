@@ -10,7 +10,7 @@ from .evidence import utc
 from .monitoring_followup import AGENTS, FollowupConflict, FollowupUnavailable, _history_source_hash
 from .monitoring_state import DAILY_ASSESSMENT_LIMIT
 from .monitoring_workflow import EXPECTED_FAILURES, _identity
-from .sync_followup import RECOVERY_ENGINE, SUCCESSOR_ENGINE, SyncFollowup, checked_recovery
+from .sync_followup import RECOVERY_ENGINE, SUCCESSOR_ENGINE, THIRD_ENGINE, SyncFollowup, checked_recovery
 from .utility_config import configuration_digest, encoded, fields
 from .utility_scope import UTILITY_SYNC
 
@@ -33,6 +33,12 @@ APPROVAL = {
 LIMITS = {"historical": 3, "responseCoordinator": 1, "exposureAssessment": 1}
 PREDECESSOR_ID = "148ff754-cabd-5408-8a2b-0bd264cf5b7c"
 SUCCESSOR_SCOPE = "utility-sync-advisory-recovery-attempt-2"
+THIRD_SCOPE = "utility-sync-advisory-recovery-attempt-3"
+THIRD_APPROVAL_AT = "2026-12-30T19:13:11.051Z"
+THIRD_AUTHORIZATION_ID = "coordinator-user-turn:" + THIRD_APPROVAL_AT
+THIRD_PREDECESSOR_ID = "e8e5e591-f463-58e7-8afe-b6d71893b32a"
+FIRST_PREDECESSOR_SHA256 = "7f29f0b0cb6ddcac169fa5c9e17750777ad3aba3225a518e719748c7edc73567"
+THIRD_PREDECESSOR_SHA256 = "e3b98b8b9ca5427ff7cb3b276002ea38d17fb43d1d75d623aee61cc7a0650c36"
 
 
 def successor_authorization(value):
@@ -94,6 +100,60 @@ def successor_predecessor(document, authorization):
                 or own["preparation"]["agentBindings"] != predecessor["preparation"]["agentBindings"]):
             raise FollowupConflict("Second attempt authorization/deployment/agent audit binding differs")
     return predecessor
+
+
+def third_authorization(value):
+    expected = {key: APPROVAL[key] for key in (
+        "kind", "coordinatorSessionId", "maximumModelRequests", "maximumIQToolRounds",
+        "initialNoticeReplay", "humanFindingsApproval")}
+    expected.update(
+        scope=THIRD_SCOPE, attempt=3, caseId=CASE_ID, runId=RUN_ID, userResponse="authorized",
+        receivedAt=THIRD_APPROVAL_AT, authorizationId=THIRD_AUTHORIZATION_ID,
+        firstRecoveryId=PREDECESSOR_ID, firstRecoverySha256=FIRST_PREDECESSOR_SHA256,
+        predecessorRecoveryId=THIRD_PREDECESSOR_ID, predecessorSha256=THIRD_PREDECESSOR_SHA256,
+        maximumNotificationSubmissions=1, outputTokenLimit=8192, transcriptByteLimit=128000, automaticRetries=0)
+    fields(value, " ".join((*expected, "deploymentSha256")))
+    if (encoded({key: value[key] for key in expected}) != encoded(expected)
+            or not isinstance(value["deploymentSha256"], str)
+            or re.fullmatch(r"[a-f0-9]{64}", value["deploymentSha256"]) is None):
+        raise FollowupConflict("Only the exact newly approved third-attempt scope and immutable bindings are admitted")
+    return deepcopy(value)
+
+
+def third_predecessors(document, authorization):
+    approval = third_authorization(authorization)
+    own_id = _identity(THIRD_SCOPE, CASE_ID, approval["authorizationId"])
+    if THIRD_PREDECESSOR_ID not in document["followUps"]:
+        raise FollowupConflict("Exact second rejected recovery is absent")
+    second = checked_recovery(document, CASE_ID, document["followUps"][THIRD_PREDECESSOR_ID])
+    prior = deepcopy(document)
+    prior["followUps"].pop(own_id, None)
+    first = successor_predecessor(prior, second["preparation"]["approval"])
+    if (second.get("engine") != SUCCESSOR_ENGINE or second["status"] != "rejected"
+            or second["preparation"]["recoveryId"] != THIRD_PREDECESSOR_ID
+            or configuration_digest(first) != approval["firstRecoverySha256"]
+            or configuration_digest(second) != approval["predecessorSha256"]
+            or any(second.get(key) is not None for key in ("draft", "findingsSha256", "notificationId", "review"))
+            or not second["stages"]
+            or any(stage.get("status") != "rejected" or not stage.get("requestAudit")
+                   or any(not row["receipt"].get("responseId") or not row["receipt"].get("responseSha256")
+                          for row in stage["requestAudit"]) for stage in second["stages"].values())
+            or second["preparation"]["agentBindings"] != first["preparation"]["agentBindings"]
+            or utc(approval["receivedAt"]) <= utc(second["admittedAt"])):
+        raise FollowupConflict("Both exact immutable terminal-rejected predecessors and unchanged agent pins are required")
+    consumed = [first["preparation"]["approval"], second["preparation"]["approval"], *(
+        row["approval"] for row in document["scheduler"].get("standaloneProtocolDiagnostics", {}).values())]
+    if any(utc(row["receivedAt"]) == utc(approval["receivedAt"])
+           or row.get("authorizationId") == approval["authorizationId"] for row in consumed):
+        raise FollowupConflict("Consumed approval cannot authorize the third attempt")
+    if own_id in document["followUps"]:
+        own = checked_recovery(document, CASE_ID, document["followUps"][own_id])
+        if (own.get("engine") != THIRD_ENGINE or own["preparation"]["approval"] != approval
+                or own["preparation"]["recoveryId"] != own_id
+                or configuration_digest(own["preparation"]["deployment"]) != approval["deploymentSha256"]
+                or own["preparation"]["agentBindings"] != second["preparation"]["agentBindings"]):
+            raise FollowupConflict("Third-attempt authorization/deployment/agent audit binding differs")
+    return second
 
 
 class SyncRecovery(SyncFollowup):
@@ -256,7 +316,7 @@ class SyncRecovery(SyncFollowup):
             def disposition(_, follow):
                 stage = follow["stages"].get(key)
                 if stage is not None:
-                    if key == "historical" and self.ENGINE == SUCCESSOR_ENGINE:
+                    if key == "historical" and self.ENGINE in (SUCCESSOR_ENGINE, THIRD_ENGINE):
                         stage["toolTrace"] = deepcopy(model.last_tool_trace)
                     receipts = [row["receipt"] for row in stage.get("requestAudit", [])]
                     stage["status"] = ("rejected" if receipts and all(
@@ -338,7 +398,7 @@ class SyncRecoverySuccessor(SyncRecovery):
         return successor_id(self.approval)
 
     def _successor_source(self, document):
-        predecessor = successor_predecessor(document, self.approval)
+        predecessor = self._predecessor(document)
         own_id = self._follow_id(CASE_ID)
         if (utc(self.approval["receivedAt"]) > self.clock()
                 or self._agents() != predecessor["preparation"]["agentBindings"]
@@ -351,6 +411,9 @@ class SyncRecoverySuccessor(SyncRecovery):
                 or _identity("utility-sync-assessment-ready", UTILITY_SYNC, CASE_ID) in document["notifications"]):
             raise FollowupConflict("Changed agent/procedure context, active/unknown work or existing ready notice forbids admission")
 
+    def _predecessor(self, document):
+        return successor_predecessor(document, self.approval)
+
     def _source(self, case_id):
         source = super()._source(case_id)
         self._successor_source(source[0])
@@ -361,3 +424,24 @@ class SyncRecoverySuccessor(SyncRecovery):
         self._successor_source(current)
         if current["assessmentDays"].get(self.clock().date().isoformat(), 0) + sum(LIMITS.values()) > DAILY_ASSESSMENT_LIMIT:
             raise FollowupConflict("Shared daily budget cannot reserve the bounded new recovery")
+
+
+class SyncRecoveryThird(SyncRecoverySuccessor):
+    """Only this recorded third grant; no fourth attempt or general recovery factory."""
+
+    ENGINE = THIRD_ENGINE
+
+    def __init__(self, engine, pins, read_run, *, authorization=None):
+        approval = third_authorization(authorization)
+        SyncRecovery.__init__(self, engine, pins, read_run)
+        if configuration_digest(pins) != approval["deploymentSha256"]:
+            raise FollowupConflict("Actual approved immutable deployment binding required")
+        self.approval = approval
+
+    def _follow_id(self, case_id):
+        if case_id != CASE_ID:
+            raise FollowupConflict("Only the explicitly approved Utility-Sync case is recoverable")
+        return _identity(THIRD_SCOPE, CASE_ID, self.approval["authorizationId"])
+
+    def _predecessor(self, document):
+        return third_predecessors(document, self.approval)

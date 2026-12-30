@@ -76,11 +76,12 @@ test("late review read after shared sign-out cannot restore another utility's dr
   assert.equal(value.node("review").disabled, true);
   assert.equal(value.node("reviewed").disabled, true);
 });
-test("second recovery review displays original hold and rejected predecessor without authorizing new work", async () => {
+for (const attempt of [2, 3]) test(`recovery ${attempt} displays original hold and every rejected predecessor without authorizing new work`, async () => {
   const history = [
     {id: "original-held", status: "held-unknown", recordSha256: "b".repeat(64)},
     {id: "predecessor", status: "rejected", recordSha256: "c".repeat(64)},
-    {id: "second-recovery", status: "awaiting-human-review", recordSha256: "d".repeat(64)}];
+    ...(attempt === 3 ? [{id: "second-recovery", status: "rejected", recordSha256: "e".repeat(64)}] : []),
+    {id: "selected-recovery", status: "awaiting-human-review", recordSha256: "d".repeat(64)}];
   const value = await page([grants(), evidence(), signals(), {...saved(), attemptHistory: history}]);
   value.node("review-case").value = caseId;
   await value.node("review-case").events.change();
