@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import timedelta
 import hashlib
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,9 +11,11 @@ from target import sync_recovery
 from target.monitoring_followup import FollowupConflict, FollowupUnavailable
 from target.monitoring_foundry import FoundryAssessor
 from target.monitoring_workflow import _identity
+from target.synthetic_data import SyntheticData
 from target.utility_config import configuration_digest, encoded
 from target.utility_scope import UTILITY_SYNC
 from test_sync_followup import setup_sync, ready
+from test_utility_sync import rows
 
 
 def held(monkeypatch):
@@ -34,15 +37,21 @@ def held(monkeypatch):
     monkeypatch.setattr(sync_recovery, "ORIGINAL_SHA256", configuration_digest(original))
     monkeypatch.setattr(sync_recovery, "CONFIGURATION_SHA256", source[3]["configurationSha256"])
     monkeypatch.setattr(sync_recovery, "CONTEXT_SHA256", source[3]["contextSha256"])
-    def receipt(identifier):
-        assert identifier == run_id
-        return {
-            "utilityId": UTILITY_SYNC,
-            "run": {"runId": run_id, "scenario": "concern", "configurationVersion": 1,
-                    "configurationSha256": source[3]["configurationSha256"],
-                    "expectedEventIds": [row["EventId"] for row in s.plan["records"]]},
-            "ingestion": {"expected": 6, "queryable": 6, "complete": True},
-        }
+    journal = {"id": "synthetic-tests", "schemaVersion": "1", "utilityId": UTILITY_SYNC,
+               "runs": [{"runId": run_id, "scenario": "concern", "configurationVersion": 1,
+                         "configurationSha256": source[3]["configurationSha256"], "plan": s.plan}]}
+    def read_journal(method, utility):
+        assert method == "GET" and utility == UTILITY_SYNC
+        return deepcopy(journal)
+    original_query = s.evidence._query
+    def query(statement, **kwargs):
+        if "| where EventId in (" in statement:
+            assert all(row["EventId"] in statement for row in s.plan["records"])
+            return rows(s.plan)
+        return original_query(statement, **kwargs)
+    s.evidence._query = query
+    synthetic = SyntheticData(SimpleNamespace(operation=read_journal), s.configurations, None, s.evidence,
+                              1, utility=UTILITY_SYNC, clock=lambda: s.clock["now"])
     pins = {"sourceCommit": "a" * 40,
             "image": "acrtgtyrdoxikwabeak.azurecr.io/target-runtime@sha256:" + "b" * 64,
             "revision": "ca-swutgt-evidence--0000071"}
@@ -50,7 +59,7 @@ def held(monkeypatch):
     s.store.mutate(UTILITY_SYNC, lambda current: current["notifications"][case["notificationId"]].update(attempts=1))
     monkeypatch.setattr(sync_recovery, "INITIAL_NOTICE_SHA256", configuration_digest(
         s.store.read_existing(UTILITY_SYNC)["notifications"][case["notificationId"]]))
-    s.recovery = sync_recovery.SyncRecovery(s.engine, pins, receipt)
+    s.recovery = sync_recovery.SyncRecovery(s.engine, pins, synthetic.read)
     s.before = s.store.read_existing(UTILITY_SYNC)
     s.case_id, s.original_id = case["id"], original_id
     return s

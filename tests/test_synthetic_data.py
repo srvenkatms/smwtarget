@@ -72,7 +72,9 @@ def test_durable_intent_and_exact_ingestion_readback_without_model_or_task(scena
     assert value["status"] == "upload-accepted" and "plan" not in value
     assert len(uploads) == 1 and len(uploads[0]["records"]) == count
     assert container.document["id"] == "synthetic-tests"
-    assert service.read()["ingestion"] == {"expected": count, "queryable": 0, "complete": False}
+    absent = service.read()
+    assert absent["ingestion"] == {"expected": count, "queryable": 0, "complete": False}
+    assert absent["eventIds"] == []
     def rows(query):
         assert all(record["EventId"] in query for record in uploads[0]["records"])
         return [[r["EventId"], r["ObservedAt"], NOW.isoformat(), r["Source"], r["Kind"], r["Payload"], ""]
@@ -80,6 +82,11 @@ def test_durable_intent_and_exact_ingestion_readback_without_model_or_task(scena
     service.evidence._query = rows
     result = service.read()
     assert result["ingestion"] == {"expected": count, "queryable": count, "complete": True}
+    assert result["eventIds"] == sorted(r["EventId"] for r in uploads[0]["records"])
+    service.evidence._query = lambda query: rows(query)[:1]
+    partial = service.read()
+    assert partial["eventIds"] == [uploads[0]["records"][0]["EventId"]]
+    assert partial["ingestion"] == {"expected": count, "queryable": 1, "complete": False}
     assert result["assessmentInvokedByGenerator"] is False
     assert len(uploads) == 1 and container.version == 2  # Reads cannot mutate or replay.
     corrupt = rows(" ".join(record["EventId"] for record in uploads[0]["records"]))

@@ -208,6 +208,8 @@ and is never invoked by a worker tick. A read-only preparation binds the actual
 immutable deployment pins, original held-record digest, published configuration,
 reviewed IQ, all six queryable original EventIds, newly captured historical
 packet and initial request bytes. The capture is explicitly **not an exact replay**.
+The synthetic read receipt exposes only query-verified `eventIds`; stored plan
+identifiers alone are not ingestion proof.
 The unchanged historical lookback/window and source-validation rules apply;
 historical coverage gaps are not current plant-health claims or invented readings.
 Admission expires after five minutes and creates a separate recovery follow-up;

@@ -228,7 +228,7 @@ TargetEvidence_CL
                 raise WorkflowUnavailable("Queryable synthetic evidence differs from the admitted run")
             seen.add(row[0])
         gates = self.downstream() if self.downstream else {}
-        result = {**summary, "run": self._projection(entry),
+        result = {**summary, "run": self._projection(entry), "eventIds": sorted(seen),
                 "ingestion": {"expected": len(identifiers), "queryable": len(seen),
                               "complete": seen == set(identifiers)},
                 "assessmentInvokedByGenerator": False,

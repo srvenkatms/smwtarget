@@ -89,14 +89,15 @@ class SyncRecovery(SyncFollowup):
     def _run_binding(self, case):
         result = self.read_run(RUN_ID)
         run = result["run"]
+        event_ids = result["eventIds"]
         if (result["utilityId"] != UTILITY_SYNC or run["runId"] != RUN_ID or run["scenario"] != "concern"
                 or run["configurationVersion"] != 1 or run["configurationSha256"] != CONFIGURATION_SHA256
                 or result["ingestion"] != {"expected": 6, "queryable": 6, "complete": True}
-                or len(set(run["expectedEventIds"])) != 6
+                or len(event_ids) != 6 or len(set(event_ids)) != 6
                 or not {row["provenance"]["recordId"] for row in case["references"]}
-                <= set(run["expectedEventIds"])):
+                <= set(event_ids)):
             raise FollowupConflict("Exact original anomaly and all six authoritative EventIds required")
-        return {"run": deepcopy(run), "ingestion": deepcopy(result["ingestion"])}
+        return {"run": deepcopy(run), "ingestion": deepcopy(result["ingestion"]), "eventIds": sorted(event_ids)}
 
     def prepare(self):
         source = self._source(CASE_ID)
@@ -116,7 +117,7 @@ class SyncRecovery(SyncFollowup):
             raise FollowupUnavailable("Original history is outside the unchanged historical lookback")
         run = self._run_binding(case)
         historical_ids = {row["eventId"] for row in packet["observations"] + packet["health"]}
-        if not set(run["run"]["expectedEventIds"]) <= historical_ids:
+        if not set(run["eventIds"]) <= historical_ids:
             raise FollowupUnavailable("Required original process/health records are absent from checked history")
         initial = self.models["historical"].prepare(packet)
         body = json.loads(initial)
