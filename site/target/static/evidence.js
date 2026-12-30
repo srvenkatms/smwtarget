@@ -839,7 +839,7 @@ if (typeof document !== "undefined") {
     for (const other of Object.keys(views)) {
       el(`${other}-panel`).hidden = other !== panel;
       el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
-      el(`${other}-tab`).setAttribute("aria-current", other === panel ? "page" : "false");
+      el(`${other}-tab`).setAttribute("aria-current", other === panel ? "location" : "false");
     }
     el("view-title").textContent = views[panel][0];
     el("view-description").textContent = views[panel][1];
@@ -857,7 +857,7 @@ if (typeof document !== "undefined") {
   else if (!requestedView) showView("signals");
   window.addEventListener("hashchange", () => {
     const requested = window.location.hash.slice(1);
-    const panel = requested === "security-review" ? "investigations" : requested;
+    const panel = requested === "security-review" ? "investigations" : requested || "signals";
     if (Object.hasOwn(views, panel) && activeView !== panel) showView(panel);
   });
   window.addEventListener("waterguard-signed-out", () => {

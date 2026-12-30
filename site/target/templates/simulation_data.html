@@ -1,4 +1,11 @@
-{% if part == "controls" %}
+{% if part == "navigation" %}
+<div class="workspace-bar simulation-primary">
+  <a class="workspace-brand" href="{{ admin_base }}/"><span class="workspace-mark" aria-hidden="true">W</span><span>WaterGuard</span></a>
+  {% with setup_base=admin_base, active_page="simulation", show_dashboard=cloud_drafts, show_investigations=cyber_review_enabled %}
+    {% include "primary_navigation.html" %}
+  {% endwith %}
+</div>
+{% elif part == "controls" %}
 <button id="utility-generate" disabled>Generate utility test data</button>
 <button id="utility-read" disabled>Show test result</button>
 <button id="utility-signin" disabled>Sign in for real utility data</button>

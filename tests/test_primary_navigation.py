@@ -43,23 +43,26 @@ class Navigation(HTMLParser):
 @pytest.mark.parametrize("cloud,security,base", [
     (False, False, ""), (True, False, "/administration"), (True, True, "/administration"),
 ])
-def test_setup_navigation_preserves_destinations_visibility_session_and_local_base(store, cloud, security, base):
+@pytest.mark.parametrize("route,current", [("/", "setup"), ("/simulation", "simulation")])
+def test_setup_and_hosted_simulation_preserve_navigation_on_every_destination(store, cloud, security, base, route, current):
     app = create_admin_app(settings(), store, {ACTOR: {"utility-01": ["view"]}},
                            cloud_drafts=cloud, base_path=base,
                            cyber_review_enabled=security)
-    response = app.test_client().get("/", base_url=settings().origin)
+    response = app.test_client().get(route, base_url=settings().origin)
     assert response.status_code == 200
     nav = Navigation(response.get_data(as_text=True))
-    expected = ([("/", "Dashboard")] if cloud else []) + [(base + "/", "Utility Setup")]
+    expected = ([("/#signals", "Dashboard")] if cloud else []) + [(base + "/", "Utility Setup")]
     if security:
         expected.append(("/#investigations", "Security Investigations"))
     expected += [("/utilities/utility-sync/", "Evidence & Signals"),
                  (base + "/simulation", "Simulation (opens in a new tab)\u2197")]
     assert [(link["href"], link["text"]) for link in nav.links] == expected
-    assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == [base + "/"]
+    active = base + ("/" if current == "setup" else "/simulation")
+    assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == [active]
     assert nav.links[-1]["target"] == "_blank"
     assert nav.links[-1]["rel"] == "noopener noreferrer"
-    assert not nav.buttons and nav.session_buttons == ["sign-in", "sign-out"]
+    assert not nav.buttons
+    assert nav.session_buttons == (["sign-in", "sign-out"] if current == "setup" else [])
 
 
 @pytest.mark.parametrize("security", [False, True])
@@ -78,11 +81,22 @@ def test_sync_navigation_marks_only_scoped_evidence_and_retains_scoped_generatio
     assert not nav.buttons and nav.session_buttons == ["sync-signin", "sync-signout"]
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_dashboard_navigation_retains_feature_gates_and_destinations(portal, enabled):
+@pytest.mark.parametrize("enabled,sync_enabled", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("security", [False, True])
+def test_dashboard_has_same_main_navigation_with_independent_feature_gates(portal, enabled, sync_enabled, security):
     client, _, _ = portal
-    client.application.config.update(UTILITY_ADMIN_ENABLED=enabled, UTILITY_SYNC_SERVICES=enabled)
+    client.application.config.update(UTILITY_ADMIN_ENABLED=enabled, UTILITY_SYNC_SERVICES=sync_enabled,
+                                     CYBER_REVIEW_ENABLED=security)
     content = client.get("/", base_url=settings().origin).get_data(as_text=True)
-    assert ('href="/administration/">Utility Setup</a>' in content) == enabled
-    assert ('href="/utilities/utility-sync/">Evidence &amp; Signals (Utility-Sync)</a>' in content) == enabled
-    assert ('href="/administration/simulation"' in content) == enabled
+    nav = Navigation(content)
+    destinations = [link["href"] for link in nav.links]
+    assert destinations[0] == "/#signals"
+    assert ("/administration/" in destinations) == enabled
+    assert ("/utilities/utility-sync/" in destinations) == (enabled and sync_enabled)
+    assert ("/administration/simulation" in destinations) == enabled
+    assert ("/#investigations" in destinations) == security
+    assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == ["/#signals"]
+    assert not nav.buttons and nav.session_buttons == ["sign-in", "sign-out"]
+    assert 'src="/static/primary_navigation.js"' in content
+    assert client.get("/static/primary_navigation.css", base_url=settings().origin).status_code == 200
+    assert client.get("/static/primary_navigation.js", base_url=settings().origin).status_code == 200

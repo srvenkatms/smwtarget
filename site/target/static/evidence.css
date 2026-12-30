@@ -18,6 +18,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Segoe UI",sys
 .sidebar-note strong{font-weight:600}
 .sidebar-note p{font-size:11px;margin:6px 0 0}
 .workspace{margin-left:248px;min-width:0}
+.evidence-page{display:grid;grid-template-columns:248px minmax(0,1fr)}
+.evidence-page>.workspace-bar{grid-column:1/-1;margin:24px}
+.evidence-page>.sidebar{position:sticky;inset:auto;top:0;align-self:start;height:100vh}
+.evidence-page>.workspace{margin-left:0}
+@media(max-width:800px){.evidence-page{display:block}.evidence-page>.sidebar{position:static;height:auto}.evidence-page>.workspace-bar{margin:16px}}
 header,main{max-width:1600px;margin:auto;padding:28px 36px}
 header{display:flex;justify-content:space-between;align-items:center;gap:24px;background:var(--panel);border-bottom:1px solid var(--line)}
 h1{font-size:28px;line-height:1.3;margin:7px 0 8px;font-weight:650;letter-spacing:-.5px}

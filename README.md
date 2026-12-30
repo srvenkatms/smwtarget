@@ -56,10 +56,11 @@ Microsoft Foundry IQ**.
 | Human-centered investigations | Review a case timeline, citations, complete approved procedure text, and explicit processing gaps |
 | Reproducible operation | Bicep/Python lifecycle, pinned software, scoped identities, guarded startup/parking, and explicit destruction/data-loss boundaries |
 
-Setup and Utility-Sync share responsive primary navigation: **Dashboard**, **Utility
-Setup**, **Security Investigations**, **Evidence & Signals** (Utility-Sync), and
-**Simulation**. The current page is marked, sign-out stays separate, and the dashboard
-sidebar uses matching destination names. Existing feature visibility, utility
+Dashboard, Setup, Utility-Sync and the hosted Simulation share responsive primary
+navigation: **Dashboard**, **Utility Setup**, **Security Investigations**, **Evidence &
+Signals** (Utility-Sync), and **Simulation**. The current page follows dashboard
+hash navigation, sign-out stays separate, and sidebar controls select dashboard
+subviews. The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
 Optional Azure test-data controls reuse authenticated, bounded synthetic ingestion

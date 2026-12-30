@@ -181,6 +181,12 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         content = path.read_text(encoding="utf-8")
         # The standalone artifact stays offline; only this private portal response can use the API.
         content = re.sub(r'\s*<meta http-equiv="Content-Security-Policy"[^>]+>', "", content)
+        navigation_css = (Path(__file__).resolve().parent / "static" / "primary_navigation.css").read_text(encoding="utf-8")
+        content = content.replace("</head>", "<style>" + navigation_css + "</style>\n</head>", 1)
+        navigation = render_template(
+            "simulation_data.html", part="navigation", admin_base=base_path, cloud_drafts=cloud_drafts,
+            cyber_review_enabled=cyber_review_enabled)
+        content = re.sub(r"(<body\b[^>]*>)", lambda match: match[0] + "\n" + navigation, content, count=1)
         content = content.replace('<button id="step">', render_template(
             "simulation_data.html", part="controls") + '\n      <button id="step">', 1)
         content = content.replace('<p class="hint">', render_template(
