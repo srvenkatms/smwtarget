@@ -505,7 +505,8 @@ class MonitoringWorkflow:
 
     def notification_allowed(self, document, entry):
         if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready":
-            follow = document["followUps"].get(_identity("monitoring-follow-up", entry["concernId"]), {})
+            from .sync_followup import selected_followup
+            follow = selected_followup(document, entry["concernId"])
             return (follow.get("status") == "awaiting-human-review"
                     and follow.get("utilityId") == self.utility
                     and entry.get("utilityId") == self.utility

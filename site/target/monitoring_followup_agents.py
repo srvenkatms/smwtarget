@@ -83,6 +83,9 @@ class FollowupInvocation:
                   "responseId": None, "attempted": True}
         self.model_trace.append(record)
         try:
+            audit = getattr(self, "invocation_audit", None)
+            if audit is not None:
+                audit(payload, deepcopy(record), len(self.model_trace))
             result = super()._invoke(payload)
             response_id = result.get("id")
             if not isinstance(response_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", response_id):
@@ -97,6 +100,8 @@ class FollowupInvocation:
                 if reasoning or output != {"type": "function_call", **record["functionCall"]}:
                     record["continuationItems"] = items
             guard()
+            if audit is not None:
+                audit(payload, deepcopy(record), len(self.model_trace))
             return result
         except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
             record.update(status="held-unknown", error=str(error))
@@ -112,6 +117,8 @@ class FollowupInvocation:
                         "captured", "no-recognized-service-code", "error-body-over-budget",
                         "error-body-unreadable", "error-body-invalid") else None,
                 }
+            if callable(getattr(self, "invocation_audit", None)):
+                self.invocation_audit(payload, deepcopy(record), len(self.model_trace))
             raise
 
 

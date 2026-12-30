@@ -17,6 +17,27 @@ from .utility_scope import UTILITY_SYNC
 KIND = "utility-sync-assessment-ready"
 
 
+def selected_followup(document, case_id):
+    original_id = _identity("monitoring-follow-up", case_id)
+    original = document["followUps"][original_id]
+    recoveries = [row for row in document["followUps"].values()
+                  if row.get("engine") == "utility-sync-recovery-v1" and row.get("concernId") == case_id]
+    if not recoveries:
+        return original
+    if len(recoveries) != 1:
+        raise FollowupConflict("Multiple recovery attempts are not authorized")
+    recovery = recoveries[0]
+    manifest = recovery["preparation"]
+    if (recovery["utilityId"] != UTILITY_SYNC or manifest["caseId"] != case_id
+            or recovery["preparationSha256"] != configuration_digest(manifest)
+            or configuration_digest(original) != manifest["originalFollowupSha256"]
+            or configuration_digest(document["cases"][case_id]) != manifest["caseSha256"]
+            or configuration_digest(document["notifications"][document["cases"][case_id]["notificationId"]])
+            != manifest["initialNoticeSha256"]):
+        raise FollowupConflict("Recovery source/audit binding differs")
+    return recovery
+
+
 class SyncFollowup:
     def __init__(self, configuration, workflow, context, evidence, models, *, clock):
         fields(configuration, "enabled configurationVersion activatedAt dailyLimit")
@@ -32,6 +53,9 @@ class SyncFollowup:
         self.configuration = deepcopy(configuration)
         self.workflow, self.context, self.evidence, self.models = workflow, context, evidence, models
         self.store, self.clock = workflow.store, clock
+
+    def _follow_id(self, case_id):
+        return _identity("monitoring-follow-up", case_id)
 
     def _source(self, case_id):
         document = self.store.read_existing(UTILITY_SYNC)
@@ -77,7 +101,7 @@ class SyncFollowup:
 
     def _guard(self, case_id, token, source_hash, history_hash=None):
         source = self._source(case_id)
-        follow = source[0]["followUps"][_identity("monitoring-follow-up", case_id)]
+        follow = source[0]["followUps"][self._follow_id(case_id)]
         if (follow.get("reservation") != token or follow["status"] != "running"
                 or utc(follow["leaseUntil"]) <= self.clock() or source[-1] != source_hash):
             raise FollowupConflict("Advisory source/reservation changed; no automatic replay")
@@ -94,7 +118,7 @@ class SyncFollowup:
         return self.store.mutate(UTILITY_SYNC, mutate)
 
     def _stage(self, case_id, token, key, packet, source_hash, history_hash):
-        follow_id = _identity("monitoring-follow-up", case_id)
+        follow_id = self._follow_id(case_id)
         self._guard(case_id, token, source_hash, history_hash)
         model = self.models[key]
         model.prepare(packet)
@@ -137,6 +161,14 @@ class SyncFollowup:
             return {"status": "disabled"}
         document = self.store.read_existing(UTILITY_SYNC)
         now = self.clock()
+        for recovered in document["followUps"].values():
+            if (recovered.get("engine") == "utility-sync-recovery-v1" and recovered["status"] == "running"
+                    and utc(recovered["leaseUntil"]) <= now):
+                def hold(current, recovery_id=recovered["id"]):
+                    saved = current["followUps"][recovery_id]
+                    if saved["status"] == "running" and utc(saved["leaseUntil"]) <= now:
+                        saved.update(status="held-unknown", error="Recovery lease expired; no automatic replay.")
+                self.store.mutate(UTILITY_SYNC, hold)
         for case in document["cases"].values():
             follow_id = _identity("monitoring-follow-up", case["id"])
             follow = document["followUps"][follow_id]
@@ -163,7 +195,7 @@ class SyncFollowup:
         packet = self._history(source)
         history_hash = _history_source_hash(packet)
         token, now = str(uuid.uuid4()), self.clock()
-        follow_id, day = _identity("monitoring-follow-up", case_id), now.date().isoformat()
+        follow_id, day = self._follow_id(case_id), now.date().isoformat()
         def reserve(document):
             follow = document["followUps"][follow_id]
             if (follow["status"] != "pending-eligibility" or document["cases"][case_id] != case
@@ -175,6 +207,13 @@ class SyncFollowup:
                 leaseUntil=(now + timedelta(minutes=15)).isoformat(), sourceSha256=source_hash,
                 evidencePacket=deepcopy(packet), evidenceSourceSha256=history_hash, stages={})
         self.store.mutate(UTILITY_SYNC, reserve)
+        return self._continue(case, joined, binding, packet, source_hash, history_hash, token, follow_id)
+
+    def _hold(self, follow_id, token, error):
+        self._change(follow_id, token, lambda _, follow: follow.update(status="held-unknown", error=str(error)))
+
+    def _continue(self, case, joined, binding, packet, source_hash, history_hash, token, follow_id):
+        case_id = case["id"]
         try:
             historical = self._stage(case_id, token, "historical", packet, source_hash, history_hash)
             historical = historical_result(historical, packet)
@@ -229,14 +268,14 @@ class SyncFollowup:
                 }
             self._change(follow_id, token, finish)
         except EXPECTED_FAILURES as error:
-            self._change(follow_id, token, lambda _, follow: follow.update(status="held-unknown", error=str(error)))
+            self._hold(follow_id, token, error)
             raise FollowupUnavailable("Fresh Utility-Sync advisory work held without replay: " + str(error)) from error
         return {"status": "awaiting-human-review", "caseId": case_id}
 
     def snapshot(self, case_id):
         canonical_guid(case_id)
         document = self.store.read_existing(UTILITY_SYNC)
-        follow = document["followUps"][_identity("monitoring-follow-up", case_id)]
+        follow = selected_followup(document, case_id)
         if follow["utilityId"] != UTILITY_SYNC or follow["concernId"] != case_id:
             raise FollowupUnavailable("Advisory record differs from selected utility/case")
         visible = deepcopy(follow)
@@ -250,7 +289,7 @@ class SyncFollowup:
         canonical_guid(case_id)
         integer(revision, 0, 2_147_483_647)
         def record(document):
-            follow = document["followUps"][_identity("monitoring-follow-up", case_id)]
+            follow = selected_followup(document, case_id)
             if (follow["utilityId"] != UTILITY_SYNC or follow["concernId"] != case_id
                     or document["revision"] != revision or follow["status"] != "awaiting-human-review"
                     or follow["findingsSha256"] != findings_hash

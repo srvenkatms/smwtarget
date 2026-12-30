@@ -201,6 +201,29 @@ held Utility-Sync stage. Any future recovery needs separate case-specific approv
 and an auditable new attempt preserving the original hold, input/response records
 and charged reservations, without resending the already-submitted initial notice.
 
+The separately approved `target.sync_recovery.SyncRecovery` maintenance path is
+restricted to Utility-Sync case `a6760cb1-fa43-547d-95aa-5814858c525f` and original
+run `cb4a21fb-c381-403f-a5da-8af6dc40ac9a`. It has no browser mutation endpoint
+and is never invoked by a worker tick. A read-only preparation binds the actual
+immutable deployment pins, original held-record digest, published configuration,
+reviewed IQ, all six queryable original EventIds, newly captured historical
+packet and initial request bytes. The capture is explicitly **not an exact replay**.
+The unchanged historical lookback/window and source-validation rules apply;
+historical coverage gaps are not current plant-health claims or invented readings.
+Admission expires after five minutes and creates a separate recovery follow-up;
+the original hold, traces, charges and submitted initial notice remain unchanged.
+
+The approved recovery permits one attempt with at most three Historical requests
+and two read-only IQ rounds, one Coordinator request and one Exposure request.
+Coach remains not eligible. Every exact outgoing wire/hash is durably marked
+before its external request; new stages reserve additional ordinary daily budget.
+There are no HTTP/correction retries or budget resets. A returned validation
+rejection is terminal; interrupted, unidentified or uncertain requests are held
+without replay. Only validated saved findings can create one duplicate-protected
+assessment-ready notice to the existing lab recipient. The existing portal shows
+the selected recovery and still requires genuine human review; no review,
+equipment action, adoption or closure is automatic.
+
 Approved rollout must be staged, with source-pinned image/rollback/what-if checks:
 
 1. `utility_sync_rollout_properties` / `rollout_current_generation(...,
