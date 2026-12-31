@@ -91,7 +91,10 @@ function document() {
       replaceChildren(...children) { this.children = children; }});
     return nodes.get(id);
   };
-  return {getElementById:element, createElement:() => element(Symbol()), element};
+  return {getElementById:id => {
+    assert.notEqual(id, "history-coverage", "Removed technical disclosure has no DOM target");
+    return element(id);
+  }, createElement:() => element(Symbol()), element};
 }
 test("retained history renders actual aged case and pending review without claiming incident closure", async () => {
   const d = document(), calls = [];
@@ -100,11 +103,12 @@ test("retained history renders actual aged case and pending review without claim
   assert.deepEqual(calls, [`/api/utilities/${demo}/monitoring-history`]);
   assert.equal(d.element("history-latest").textContent, "Low chlorine residual");
   assert.match(d.element("history-latest-reference").textContent, /ClResidual \/ below-minimum/);
-  assert.match(d.element("history-latest-detail").textContent, /2026-11-25/);
+  assert.match(d.element("history-latest-detail").textContent, /Nov 25, 2026, 12:01:00 AM UTC/);
   assert.match(d.element("history-pending").textContent, /1 awaiting human review/);
   assert.match(d.element("history-pending-detail").textContent, /resolution/);
-  assert.match(d.element("history-coverage").textContent, /Partial scope/);
-  assert.match(d.element("history-status").textContent, /Independent of the recent evidence window/);
+  assert.equal(d.element("history-range").textContent, "Records from Nov 25, 2026, 12:00:00 AM UTC to Nov 25, 2026, 12:01:00 AM UTC.");
+  assert.equal(d.element("history-range").hidden, false);
+  assert.equal(d.element("history-status").textContent, "History checked Nov 27, 2026, 1:00:00 AM UTC.");
 });
 test("history loading, outage and genuinely empty retained document remain distinct", async () => {
   const d = document();
@@ -118,6 +122,8 @@ test("history loading, outage and genuinely empty retained document remain disti
   await failing.load();
   assert.equal(d.element("history-types").textContent, "Not available");
   assert.match(d.element("history-status").textContent, /storage offline/);
+  assert.equal(d.element("history-range").hidden, true);
+  assert.equal(d.element("history-range").textContent, "");
   const empty = {...structuredClone(fixture), caseCount:0, latestCase:null, pending:{humanReview:0, investigation:0},
     resolutionUnknownCount:0, issueTypes:[],
     coverage:{...fixture.coverage, firstObservedAt:null, lastObservedAt:null}};
@@ -126,6 +132,7 @@ test("history loading, outage and genuinely empty retained document remain disti
   assert.equal(d.element("history-latest").textContent, "No retained Monitoring cases");
   assert.equal(d.element("history-types").textContent, "0 retained concern cases");
   assert.equal(d.element("history-latest-source").hidden, true);
+  assert.equal(d.element("history-range").hidden, true);
 });
 test("recorded human review does not remain labelled awaiting review or imply incident closure", async () => {
   const d = document(), reviewed = structuredClone(fixture);
@@ -146,6 +153,20 @@ test("foreign, truncated, invented totals or closed-incident claims cannot popul
     assert.throws(() => history.validate(body, demo));
   }
 });
+test("operator history times use explicit UTC, seconds and readable dates without fractional seconds", () => {
+  for (const [value, expected] of [
+    ["2026-12-30T04:59:25.123456+00:00", "Dec 30, 2026, 4:59:25 AM UTC"],
+    ["2026-12-30T00:01:02+02:00", "Dec 29, 2026, 10:01:02 PM UTC"],
+    ["2026-12-30T23:01:02-02:00", "Dec 31, 2026, 1:01:02 AM UTC"],
+    ["2024-02-29T12:00:00Z", "Feb 29, 2024, 12:00:00 PM UTC"],
+  ]) assert.equal(history.formatTime(value), expected);
+  for (const value of [null, undefined, "", "invalid", "2026-12-30", "2026-12-30T04:59:25",
+    "2026-02-30T04:59:25Z", "2026-12-30T24:00:00Z", "2026-12-30T04:59:60Z"]) {
+    assert.equal(history.formatTime(value), null);
+    const body = structuredClone(fixture); body.generatedAt = value;
+    assert.throws(() => history.validate(body, demo));
+  }
+});
 test("late history cannot restore after a scope clear, sign-out or session expiry", async () => {
   const d = document();
   let release, current = true;
@@ -155,6 +176,8 @@ test("late history cannot restore after a scope clear, sign-out or session expir
   release({...structuredClone(fixture), utilityId:sync}); await loading;
   assert.equal(d.element("history-latest").textContent, "Not available");
   assert.match(d.element("history-status").textContent, /Utility changed/);
+  assert.equal(d.element("history-range").hidden, true);
+  assert.equal(d.element("history-range").textContent, "");
 });
 test("a late history response cannot re-enable controls after reader access is denied", async () => {
   const d = document();

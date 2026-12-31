@@ -3,8 +3,7 @@
   <div class="monitoring-category-cards">
     <article class="history-summary-card monitoring-category-card" data-monitoring-category="plant">
       <h3>Plant Monitoring</h3>
-      <p>All retained plant monitoring concerns for <code>{{ history_utility }}</code>.
-        Partial source coverage. A plant anomaly does not establish a cyber cause.</p>
+      <p>Retained plant monitoring concerns for <code>{{ history_utility }}</code>.</p>
       <p id="history-types" class="history-summary-value">Not available</p>
       <p id="history-status" role="status">Sign in to read retained plant monitoring concerns.</p>
       <button id="history-refresh" disabled>Refresh plant cases</button>
@@ -27,29 +26,21 @@
             <p id="history-types-detail"></p>
           </article>
         </div>
-        <details><summary>Plant history sources and limits</summary><p id="history-coverage"></p></details>
+        <details>
+          <summary>About this history</summary>
+          <p>Plant conditions flagged for review, such as low chlorine or unusual tank levels. Security investigations are shown separately.</p>
+          <p id="history-range" hidden></p>
+        </details>
       </details>
     </article>
     <article class="history-summary-card monitoring-category-card" data-monitoring-category="security">
       <h3>Security Incidents</h3>
       {% if history_utility == "utility-sync" %}
       <p class="history-summary-value">Unavailable</p>
-      <details><summary>Security coverage</summary>
-        <p>Native security feeds and security investigations are not configured for this utility.
-          No supported retained security-history count source is available. No security incident count is available.</p>
-      </details>
       {% elif show_security_history %}
       <p class="history-summary-value"><a href="/#investigations" data-security-history>View investigations</a></p>
-      <details><summary>Security source and access</summary>
-        <p>Native/HMI reports retain their recorded investigation status.
-          No confirmed incident count is inferred here.</p>
-        <p>Independent security workspace permissions apply. These reports are not included in plant case totals.</p>
-      </details>
       {% else %}
       <p class="history-summary-value">Unavailable</p>
-      <details><summary>Security coverage</summary>
-        <p>The security investigations workspace is not enabled. No security incident count is available.</p>
-      </details>
       {% endif %}
     </article>
   </div>

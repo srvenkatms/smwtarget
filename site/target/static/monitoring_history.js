@@ -17,7 +17,15 @@ const MonitoringHistory = (() => {
   };
   const label = (labels, value) => Object.hasOwn(labels, value) ? labels[value] : value;
   const integer = value => Number.isInteger(value) && value >= 0 && value <= 128;
-  const date = value => typeof value === "string" && Number.isFinite(Date.parse(value));
+  const date = value => typeof value === "string"
+    && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Number.isFinite(Date.parse(value))
+    && new Date(value.slice(0, 10) + "T00:00:00Z").toISOString().slice(0, 10) === value.slice(0, 10);
+  const timeFormatter = new Intl.DateTimeFormat("en-US", {
+    month: "short", day: "numeric", year: "numeric", hour: "numeric",
+    minute: "2-digit", second: "2-digit", hour12: true, timeZone: "UTC", timeZoneName: "short",
+  });
+  const formatTime = value => date(value) ? timeFormatter.format(new Date(value)) : null;
   function validate(value, utility) {
     if (value?.schemaVersion !== "1" || value.utilityId !== utility || !date(value.generatedAt)
         || !Number.isInteger(value.revision) || value.revision < 0 || !integer(value.caseCount)
@@ -56,7 +64,8 @@ const MonitoringHistory = (() => {
     function clear(message = "Sign in to read retained Monitoring concerns.") {
       epoch++; busy = false;
       for (const field of ["latest", "pending", "types"]) el(field).textContent = "Not available";
-      for (const field of ["latest-detail", "latest-reference", "pending-detail", "types-detail", "coverage"]) el(field).textContent = "";
+      for (const field of ["latest-detail", "latest-reference", "pending-detail", "types-detail", "range"]) el(field).textContent = "";
+      el("range").hidden = true;
       el("latest-source").hidden = true;
       el("status").textContent = message; el("refresh").disabled = true;
     }
@@ -70,7 +79,7 @@ const MonitoringHistory = (() => {
         if (ticket !== epoch || !current()) return;
         el("latest").textContent = value.latestCase ? label(typeLabels, value.latestCase.issueType) : "No retained Monitoring cases";
         el("latest-detail").textContent = value.latestCase
-          ? `Last observed ${value.latestCase.lastObservedAt}. ${
+          ? `Last observed ${formatTime(value.latestCase.lastObservedAt)}. ${
             value.latestCase.humanReview === "recorded" && value.latestCase.followupStatus === "awaiting-human-review"
               ? "Human review recorded; operator decision remains separate"
               : label(statusLabels, value.latestCase.followupStatus)}. Incident resolution unknown.`
@@ -83,10 +92,11 @@ const MonitoringHistory = (() => {
         el("types").textContent = `${value.caseCount} retained concern case${value.caseCount === 1 ? "" : "s"}`;
         el("types-detail").textContent = value.issueTypes.map(item => `${label(typeLabels, item.label)}: ${item.count}`).join("; ")
           || "No retained issue categories.";
-        el("coverage").textContent = `Partial scope: this utility's retained Monitoring document only, up to ${value.coverage.caseLimit} original cases. `
-          + `Observed range: ${value.coverage.firstObservedAt || "none recorded"} to ${value.coverage.lastObservedAt || "none recorded"}. `
-          + value.coverage.limitations.join(" ");
-        el("status").textContent = `Read retained history at ${value.generatedAt}. Independent of the recent evidence window and selected synthetic run.`;
+        if (value.coverage.firstObservedAt !== null) {
+          el("range").textContent = `Records from ${formatTime(value.coverage.firstObservedAt)} to ${formatTime(value.coverage.lastObservedAt)}.`;
+          el("range").hidden = false;
+        }
+        el("status").textContent = `History checked ${formatTime(value.generatedAt)}.`;
       } catch (error) {
         if (ticket === epoch && current()) {
           clear("History unavailable: " + error.message + " No case totals or latest case established.");
@@ -102,6 +112,6 @@ const MonitoringHistory = (() => {
     el("refresh").addEventListener("click", load);
     return {load, clear};
   }
-  return {validate, create};
+  return {validate, create, formatTime};
 })();
 if (typeof module !== "undefined") module.exports = MonitoringHistory;

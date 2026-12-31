@@ -199,16 +199,14 @@ def test_monitoring_dashboard_separates_coverage_and_concerns_before_any_authori
     assert "Reported status and limitations" in content
     assert "Concerns, not a log dump" not in content
     assert "No concerns recorded in this window." not in content
-    assert "All retained plant monitoring concerns" in content and "history-latest" in content
-    assert "A plant anomaly does not establish a cyber cause." in content
-    assert "Plant history sources and limits" in content
+    assert "Retained plant monitoring concerns" in content and "history-latest" in content
     assert '<select id="utility-select" disabled>' in content
     assert "Utility ID: <code>utility-demo-001</code>" in content
 
 
 @pytest.mark.parametrize("route", ["/", "/utilities/utility-sync/"])
 @pytest.mark.parametrize("security", [False, True])
-def test_monitoring_categories_keep_security_separate_and_limits_inside_plant_history(portal, route, security):
+def test_monitoring_categories_preserve_useful_history_without_technical_disclosures(portal, route, security):
     client, _, _ = portal
     client.application.config["CYBER_REVIEW_ENABLED"] = security
     response = client.get(route, base_url=settings().origin)
@@ -218,14 +216,22 @@ def test_monitoring_categories_keep_security_separate_and_limits_inside_plant_hi
     assert section.count("data-monitoring-category=") == 2
     assert "<h3>Plant Monitoring</h3>" in section and "<h3>Security Incidents</h3>" in section
     assert "View plant cases and history" in section
-    assert section.index("Plant history sources and limits") < section.index('data-monitoring-category="security"')
-    assert "History coverage and limits" not in section
+    for removed in ("Security coverage", "Security source and access", "Plant history sources and limits",
+                    "History coverage and limits", "history-coverage", "Partial source coverage",
+                    "Partial scope", "Observed range", "not configured", "No security incident count",
+                    "No supported retained security-history count source", "All retained", "not a complete"):
+        assert removed not in section
+    for useful in ("history-types", "history-status", "history-refresh", "history-latest",
+                   "history-latest-detail", "history-pending", "history-pending-detail", "history-types-detail"):
+        assert f'id="{useful}"' in section
+    assert "Retained plant monitoring concerns" in section
+    assert "<summary>About this history</summary>" in section
+    assert "Plant conditions flagged for review, such as low chlorine or unusual tank levels. Security investigations are shown separately." in section
+    assert '<p id="history-range" hidden></p>' in section
     assert "Open this utility's security investigation history" not in section
     assert ("data-security-history" in section) == (route == "/" and security)
-    if route != "/":
-        assert "Unavailable" in section and "not configured" in section and 'href="/#investigations"' not in section
-        assert "No security incident count is available" in section
+    if route != "/" or not security:
+        assert "Unavailable" in section and 'href="/#investigations"' not in section
         assert "0 incidents" not in section and "0 recorded incidents" not in section
-    elif security:
-        assert "No confirmed incident count is inferred" in section
-        assert "Independent security workspace permissions apply" in section
+    else:
+        assert "View investigations" in section
