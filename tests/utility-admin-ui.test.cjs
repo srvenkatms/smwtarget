@@ -235,7 +235,13 @@ test("enabled procedure management reuses mounted admin authentication and clear
   assert.equal(calls[0].options.headers.Authorization, "Bearer fixture-not-a-token");
   assert.equal(b.element("procedure-library").hidden, false);
   assert.equal(b.element("procedure-upload").disabled, false);
-  b.element("utility").value = "utility-02"; await b.element("utility").events.change();
+  b.state.pending = true;
+  b.element("utility").value = "utility-02";
+  const switching = b.element("utility").events.change();
+  assert.match(b.element("procedure-status").textContent, /Loading the selected utility/);
+  assert.equal(b.element("procedure-menu").children.length, 0);
+  assert.equal(b.element("procedure-content").textContent, "");
+  b.state.resolve(); await switching;
   assert.equal(b.element("procedure-library").hidden, false);
   assert.equal(b.element("procedure-controls").hidden, true);
   assert.match(b.element("procedure-status").textContent, /not available for utility-02/);

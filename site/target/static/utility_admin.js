@@ -326,8 +326,8 @@ if (typeof document !== "undefined") (() => {
       : !allowed.includes("approve") ? "Your account is not assigned to approve this utility."
       : "Review the saved settings above, then confirm the review before approving.";
   }
-  function clearFields() {
-    procedurePanel?.clear();
+  function clearFields(procedureMessage) {
+    procedurePanel?.clear(procedureMessage);
     followupPanel?.clear();
     syntheticPanel?.clear();
     current = null; dirty = false; loaded = false;
@@ -472,7 +472,8 @@ if (typeof document !== "undefined") (() => {
   async function load() {
     const ticket = selection.select(el("utility").value);
     selectedController?.abort(); selectedController = new AbortController();
-    clearFields();
+    clearFields(ticket.utility ? "Loading the selected utility's procedure access..."
+      : "Choose a utility to check operating procedure access.");
     if (!ticket.utility) return;
     note(`Loading ${ticket.utility}...`);
     try {
