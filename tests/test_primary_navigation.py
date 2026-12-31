@@ -1,4 +1,5 @@
 from html.parser import HTMLParser
+from types import SimpleNamespace
 
 import pytest
 
@@ -135,6 +136,27 @@ def test_setup_and_hosted_simulation_preserve_navigation_on_every_destination(st
     assert nav.links[-1]["rel"] == "noopener noreferrer"
     assert not nav.buttons
     assert nav.session_buttons == (["sign-in", "sign-out"] if current == "setup" else [])
+
+
+@pytest.mark.parametrize("procedures", [False, True])
+def test_setup_exposes_independent_review_destinations_without_hiding_unavailable_capabilities(procedures):
+    app = create_admin_app(settings(), SimpleNamespace(publication_enabled=True),
+                           {ACTOR: {"utility-01": ["view"]}}, cloud_drafts=True, cloud_publication=True,
+                           procedures=object() if procedures else None, base_path="/administration")
+    content = app.test_client().get("/", base_url=settings().origin).get_data(as_text=True)
+    assert 'href="#publication">6. Review &amp; publish plant settings</a>' in content
+    assert content.count('href="#procedure-library"') == 2
+    for identifier in ("publication", "procedure-library"):
+        tag = content.split(f'<section id="{identifier}"', 1)[1].split(">", 1)[0]
+        assert "hidden" not in tag and 'tabindex="-1"' in tag
+    assert 'id="publication-heading">Review &amp; publish plant settings</h2>' in content
+    assert 'id="procedure-heading">Review &amp; publish operating procedures</h2>' in content
+    assert "separate library below" not in content
+    assert ('id="procedure-controls" hidden' in content) == procedures
+    assert ('src="/administration/static/procedure_library.js"' in content) == procedures
+    assert ("Operating procedure management is not enabled in this environment." in content) == (not procedures)
+    assert 'id="procedure-menu"' in content
+    assert 'id="publication-state"' in content and 'id="procedure-status"' in content
 
 
 @pytest.mark.parametrize("security", [False, True])

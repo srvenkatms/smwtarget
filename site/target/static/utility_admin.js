@@ -305,7 +305,9 @@ if (typeof document !== "undefined") (() => {
     el("history-version").disabled = !current || busy || !current.history.length;
     el("view-version").disabled = !current || busy || !current.history.length;
     el("publication-state").textContent = !current ? "Choose a utility to review its saved settings."
-      : `${current.publishedVersion ? `Published version ${current.publishedVersion}. ` : "No published version yet. "}${
+      : config.publicationScope === "cloud-draft"
+      ? `${current.utilityId}. Saved settings revision ${current.revision}. Review and publication are not available here.`
+      : `${current.utilityId}. Saved settings revision ${current.revision}. ${current.publishedVersion ? `Published version ${current.publishedVersion}. ` : "No published version yet. "}${
         dirty ? "Unsaved edits must be saved before review."
         : current.approved ? current.approvalMode
           ? `Saved draft ${current.approvalMode === "poc-self-approval" ? "POC " : ""}self-approved (not independently reviewed) and ready to publish.`
@@ -315,6 +317,7 @@ if (typeof document !== "undefined") (() => {
         current.draft.plantContext ? "Plant context is included; approval and publication cover both."
         : "Plant context is not included; legacy context review/pins are still required."} Publishing does not change deployed runtime activation.`;
     el("review-help").textContent = !current ? ""
+      : config.publicationScope === "cloud-draft" ? "Saved drafts do not activate monitoring."
       : current.approved ? "Review recorded. An authorized publisher can publish these saved settings."
       : current.draftMatchesPublished ? "The published copy is unchanged. Edit and save settings to prepare another version."
       : current.viewerIsDraftAuthor && !ownReviewBlocked
@@ -491,7 +494,7 @@ if (typeof document !== "undefined") (() => {
         el("editor").disabled = true;
       }
     }
-    if (loaded && selection.accepts(ticket) && config?.procedureLibraryEnabled)
+    if (selection.accepts(ticket) && config?.procedureLibraryEnabled)
       await procedurePanel?.connect(ticket.utility, permissions());
     if (loaded && selection.accepts(ticket) && config?.syntheticDataEnabled)
       await syntheticPanel?.connect(ticket.utility, permissions());
@@ -539,7 +542,8 @@ if (typeof document !== "undefined") (() => {
       const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       const fragment = typeof returnTo === "string" && returnTo ? returnTo : window.location.hash;
       sessionStorage.setItem("target-admin-pkce", JSON.stringify({verifier, state, createdAt: Date.now(),
-        returnTo: fragment === "#security-review" || followupPanel && MonitoringFollowup.target(fragment) ? fragment : ""}));
+        returnTo: ["#publication", "#procedure-library", "#security-review"].includes(fragment)
+          || followupPanel && MonitoringFollowup.target(fragment) ? fragment : ""}));
       const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
         redirect_uri: config.redirectUri, response_mode: "query", scope: config.scope,
         code_challenge: challenge, code_challenge_method: "S256", state});
@@ -561,8 +565,9 @@ if (typeof document !== "undefined") (() => {
     el("utility").disabled = false; el("sign-in").hidden = true; el("sign-out").hidden = false;
     if (followupTarget) window.location.hash = pending.returnTo;
     await load();
-    if (config.cyberReviewEnabled && pending.returnTo === "#security-review")
-      window.location.hash = "#security-review";
+    if (["#publication", "#procedure-library"].includes(pending.returnTo)
+        || config.cyberReviewEnabled && pending.returnTo === "#security-review")
+      window.location.hash = pending.returnTo;
   }
   async function initialize() {
     const callback = new URLSearchParams(window.location.search);
@@ -588,7 +593,7 @@ if (typeof document !== "undefined") (() => {
         token = "server-session"; expiry = session.expiresAt;
         el("sign-in").hidden = true; el("sign-out").hidden = false;
         try { await loadAssignments({returnTo: window.location.hash}); }
-        catch (error) { note(error.message); }
+        catch (error) { note(error.message); procedurePanel?.clear("Operating procedures unavailable: " + error.message); }
         return;
       }
       if (callback.has("error")) throw new Error("Entra sign-in did not complete.");

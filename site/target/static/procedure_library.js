@@ -41,11 +41,17 @@ const ProcedureManagement = (() => {
     const el = name => document.getElementById("procedure-" + name);
     const path = `${basePath}/api/configuration/utilities/${utility}/procedures`;
     let generation = 0, access = null, selected = null, busy = false, uncertain = false, connected = false;
-    const note = message => { el("status").textContent = message; };
+    let menuLinks = [];
+    const note = message => { el("status").textContent = el("menu-status").textContent = message; };
+    const state = entry => entry.publication?.status === "published" ? "Published"
+      : entry.publication ? "Publication unconfirmed"
+      : entry.review?.decision === "approve" ? "Approved - not yet published"
+      : entry.review?.decision === "reject" ? "Rejected" : "Waiting for approval";
     const allowed = action => access?.permissions.includes("procedure-" + action);
     const selfReviewBlocked = () => selected?.author === access?.actorId && !access?.permissions.includes("approve-own");
     function buttons() {
       const blocked = busy || uncertain || !access, review = selected?.review, publication = selected?.publication;
+      for (const [, link] of menuLinks) link.setAttribute("aria-disabled", String(blocked));
       el("reload").disabled = busy || !connected;
       el("upload").disabled = blocked || !allowed("upload");
       for (const name of ["document-id", "version", "file"]) el(name).disabled = blocked || !allowed("upload");
@@ -63,6 +69,10 @@ const ProcedureManagement = (() => {
       const key = el("select").value;
       const pair = key ? JSON.parse(key) : [];
       selected = access?.library.documents[pair[0]]?.[pair[1]] || null;
+      el("selection-state").textContent = selected
+        ? `${selected.document.documentId} / ${selected.document.version}: ${state(selected)}.` : "No saved procedure selected.";
+      for (const [key, link] of menuLinks)
+        link.setAttribute("aria-current", key === el("select").value ? "true" : "false");
       el("content").textContent = selected?.document.content || "";
       el("provenance").textContent = selected ? JSON.stringify({...selected, document: {
         documentId: selected.document.documentId, version: selected.document.version}}, null, 2) : "";
@@ -85,20 +95,52 @@ const ProcedureManagement = (() => {
       for (const [name, versions] of Object.entries(access.library.documents))
         for (const [version, entry] of Object.entries(versions)) {
           const option = document.createElement("option"); option.value = JSON.stringify([name, version]);
-          option.textContent = `${name} / ${version} - ${entry.publication?.status || entry.review?.decision || "review required"}`;
+          option.textContent = `${name} / ${version} - ${state(entry)}`;
           options.push(option);
         }
+      const groups = [
+        ["Waiting for approval", entry => !entry.review && !entry.publication],
+        ["Approved - not yet published", entry => entry.review?.decision === "approve" && !entry.publication],
+        ["Published", entry => entry.publication?.status === "published"],
+        ["Rejected or unconfirmed versions", entry => entry.review?.decision === "reject"
+          || !!entry.publication && entry.publication.status !== "published"],
+      ];
+      const ticket = generation;
+      menuLinks = []; el("menu").replaceChildren();
+      for (const [title, includes] of groups) {
+        const group = document.createElement("section"), heading = document.createElement("h3");
+        const entries = Object.entries(access.library.documents).flatMap(([name, versions]) =>
+          Object.entries(versions).filter(([, entry]) => includes(entry)).map(([version]) => [name, version]));
+        heading.textContent = `${title} (${entries.length})`; group.append(heading);
+        for (const pair of entries) {
+          const link = document.createElement("a"), key = JSON.stringify(pair);
+          link.href = "#procedure-library"; link.textContent = `${pair[0]} / ${pair[1]}`;
+          link.addEventListener("click", event => {
+            if (ticket !== generation || !access || uncertain || busy) { event.preventDefault(); return; }
+            el("select").value = key; select(); el("library").focus();
+          });
+          menuLinks.push([key, link]); group.append(link);
+        }
+        if (!entries.length) {
+          const empty = document.createElement("p"); empty.textContent = "None."; group.append(empty);
+        }
+        el("menu").append(group);
+      }
       el("select").replaceChildren(...options);
       el("select").value = options.some(item => item.value === previous) ? previous : options[0]?.value || "";
       uncertain = false; select();
-      note("Saved procedure history loaded. Only confirmed published versions are available through approved configuration references.");
+      note(options.length ? "Choose a saved procedure by name and version to review its text and status."
+        : "No saved operating procedures for this utility.");
     }
-    function clear() {
+    function clear(message = "Sign in and choose a utility to review operating procedures.") {
       generation += 1; access = selected = null; busy = uncertain = connected = false;
-      el("library").hidden = true; el("select").replaceChildren(); el("select").value = "";
+      menuLinks = []; el("menu").replaceChildren(); el("controls").hidden = true;
+      el("library").hidden = false; el("select").replaceChildren(); el("select").value = "";
       for (const name of ["document-id", "version", "file", "note"]) el(name).value = "";
       el("content").textContent = el("provenance").textContent = el("reference").textContent = "";
       el("review-mode").textContent = "";
+      el("selection-state").textContent = "";
+      note(message);
       el("confirmed").checked = false; buttons();
     }
     async function run(operation, mutation = false) {
@@ -109,6 +151,10 @@ const ProcedureManagement = (() => {
       try { await operation(() => ticket === generation, () => { attempted = true; }); }
       catch (error) {
         if (ticket === generation) {
+          if ([401, 403].includes(error.status)) {
+            clear("Operating procedures unavailable: " + error.message);
+            return;
+          }
           if (mutation && attempted) uncertain = true;
           note(error.message + (mutation && attempted ? " Outcome is not assumed. Reload procedure history before another action; do not retry publication." : ""));
         }
@@ -116,9 +162,16 @@ const ProcedureManagement = (() => {
     }
     async function connect(selectedUtility, permissions) {
       clear();
-      if (selectedUtility !== utility || !permissions.includes("procedure-view")) return;
+      if (!selectedUtility) { note("Choose a utility to check operating procedure access."); return; }
+      if (selectedUtility !== utility) {
+        note(`Operating procedure management is not available for ${selectedUtility}.`); return;
+      }
+      if (!permissions.includes("procedure-view")) {
+        note("Your account is not permitted to view this utility's operating procedures."); return;
+      }
       connected = true;
-      el("library").hidden = false;
+      el("controls").hidden = false;
+      note("Reading saved operating procedures...");
       await run(async active => {
         const value = await api(path);
         if (active()) render(value);

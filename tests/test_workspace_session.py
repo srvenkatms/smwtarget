@@ -283,7 +283,8 @@ def test_shared_login_preserves_exact_simulation_and_selected_portal_run(shared,
     for view in views
     for query in ("", "?runId=11111111-2222-4333-8444-555555555555")
 ] + ["/administration/simulation?utilityId=" + utility for utility in ("utility-demo-001", "utility-sync")]
-  + ["/administration/", "/administration/#monitoring-followup/utility-demo-001/11111111-2222-4333-8444-555555555555"])
+  + ["/administration/", "/administration/#publication", "/administration/#procedure-library",
+     "/administration/#monitoring-followup/utility-demo-001/11111111-2222-4333-8444-555555555555"])
 def test_shared_login_returns_to_current_navigation_without_changing_utility_or_run(shared, target):
     sign_in(shared, target)
     assert shared.identity.exchanges == 1
@@ -303,6 +304,8 @@ def test_shared_login_returns_to_current_navigation_without_changing_utility_or_
     "/administration/simulation?utilityId=utility-sync&%75tilityId=utility-sync",
     "/administration/simulation?utilityId=utility-other", "/administration/simulation?utilityId=",
     "/administration/simulation?utilityId=utility-sync&runId=11111111-2222-4333-8444-555555555555",
+    "/administration/#procedure-library/utility-sync", "/administration/#%70rocedure-library",
+    "/administration/?utilityId=utility-sync#procedure-library",
 ])
 def test_login_return_rejects_noncanonical_unknown_or_mixed_scope_destinations(shared, target):
     with pytest.raises(ValueError):

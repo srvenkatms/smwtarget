@@ -35,6 +35,11 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .section-nav { position: sticky; top: 1rem; display: grid; gap: .4rem; }
 .section-nav a { padding: .65rem .75rem; text-decoration: none; border-radius: .35rem; font-size: .9rem; }
 .section-nav a:hover, .section-nav a:focus-visible { background: #e0ecfb; }
+.section-nav > div { min-width: 0; max-width: 100%; }
+.procedure-menu { max-height: 24rem; overflow: auto; }
+.procedure-menu h3 { font-size: .85rem; margin: .5rem 0 0; }
+.procedure-menu a { display: block; overflow-wrap: anywhere; }
+.procedure-menu p { font-size: .8rem; }
 .settings-sections > section, .card, .utility-bar { background: #fff; border: 1px solid #d6e0e9; padding: 1.25rem; border-radius: .6rem; }
 .settings-sections > section, .settings-sections > details { margin-bottom: 1rem; scroll-margin-top: 1rem; }
 .step { font-size: .7rem; letter-spacing: .09em; font-weight: 700; color: #52718d; margin: 0 0 .3rem; }

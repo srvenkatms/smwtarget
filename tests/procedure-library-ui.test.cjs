@@ -19,10 +19,13 @@ function dom() {
   const elements = new Map();
   function node() {
     return {textContent: "", value: "", checked: false, disabled: false, hidden: false, files: [],
-      children: [], events: {},
+      children: [], events: {}, attributes: {}, focused: false,
       set innerHTML(_) { throw new Error("Untrusted procedures must never render as HTML."); },
       addEventListener(name, callback) { this.events[name] = callback; },
       replaceChildren(...children) { this.children = children; },
+      append(...children) { this.children.push(...children); },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      focus() { this.focused = true; },
       async click() { assert.equal(this.disabled, false); await this.events.click(); }};
   }
   const document = {getElementById(name) {
@@ -54,7 +57,10 @@ test("only explicit procedure viewers can load the correct utility library", asy
   await controller.connect(utility, ["view", "edit", "approve", "publish"]);
   await controller.connect("utility-02", roles);
   assert.equal(calls.length, 0);
-  assert.equal(el("library").hidden, true);
+  assert.equal(el("library").hidden, false);
+  assert.equal(el("controls").hidden, true);
+  assert.match(el("status").textContent, /not available for utility-02/);
+  assert.equal(el("menu").children.length, 0);
   await controller.connect(utility, roles);
   assert.equal(calls.length, 1);
   assert.equal(el("library").hidden, false);
@@ -188,14 +194,31 @@ test("a failed explicit refresh cannot reactivate previously loaded publication 
   assert.equal(el("reload").disabled, false);
 });
 
+test("revoked procedure access clears cached names and text without affecting another workflow", async () => {
+  let denied = false;
+  const {controller, el} = setup(async () => {
+    if (denied) { const error = new Error("Procedure permission denied"); error.status = 403; throw error; }
+    return review(snapshot());
+  });
+  await controller.connect(utility, roles);
+  assert.ok(el("menu").children.length);
+  denied = true; await el("reload").click();
+  assert.equal(el("menu").children.length, 0);
+  assert.equal(el("content").textContent, "");
+  assert.equal(el("controls").hidden, true);
+  assert.equal(el("publish").disabled, true);
+  assert.match(el("status").textContent, /permission denied/);
+});
+
 test("logout invalidates pending reads and pending file decoding before any mutation", async () => {
   let release, mutations = 0;
   let read = new Promise(resolve => { release = resolve; });
   const {controller, el} = setup(async (_, body) => { if (body) mutations += 1; return read; });
   const loading = controller.connect(utility, roles);
   controller.clear(); release(snapshot()); await loading;
-  assert.equal(el("library").hidden, true);
+  assert.equal(el("controls").hidden, true);
   assert.equal(el("content").textContent, "");
+  assert.equal(el("menu").children.length, 0);
   read = snapshot({entry: false, revision: 0});
   await controller.connect(utility, roles);
   el("document-id").value = "tank-procedure"; el("version").value = "1.0.0";
@@ -204,7 +227,7 @@ test("logout invalidates pending reads and pending file decoding before any muta
   const upload = el("upload").click();
   controller.clear(); release(Buffer.from("Full content")); await upload;
   assert.equal(mutations, 0);
-  assert.equal(el("library").hidden, true);
+  assert.equal(el("controls").hidden, true);
 });
 
 test("in-flight review response after logout cannot restore content or controls", async () => {
@@ -216,7 +239,7 @@ test("in-flight review response after logout cannot restore content or controls"
   el("confirmed").checked = true; el("confirmed").events.change(); el("note").value = "Checked";
   const pending = el("review").click(); controller.clear();
   release(review(snapshot({revision: 2}))); await pending;
-  assert.equal(el("library").hidden, true);
+  assert.equal(el("controls").hidden, true);
   assert.equal(el("publish").disabled, true);
 });
 
@@ -232,4 +255,67 @@ test("malformed, cross-utility, self-approved and misbound publication state can
   ]) {
     const value = snapshot(); damage(value); assert.throws(() => validate(value));
   }
+});
+
+test("saved names and exact versions are grouped by real review and confirmed publication state", async () => {
+  const value = snapshot(), versions = {};
+  for (const [version, source] of [
+    ["1.0.0", snapshot()], ["1.0.1", review(snapshot())], ["1.0.2", publish(snapshot())],
+    ["1.0.3", snapshot()], ["1.0.4", publish(snapshot(), "unknown")],
+  ]) {
+    const entry = item(source); entry.document.version = version; entry.document.content = "Saved text " + version;
+    if (version === "1.0.3") entry.review = {decision:"reject", reviewer, at:now};
+    if (entry.publication?.pin) entry.publication.pin.version = version;
+    versions[version] = entry;
+  }
+  value.library.documents["tank-procedure"] = versions;
+  const calls = [], {controller, el} = setup(async (...args) => { calls.push(args); return value; });
+  await controller.connect(utility, roles);
+  const groups = el("menu").children;
+  assert.deepEqual(groups.map(group => group.children[0].textContent),
+    ["Waiting for approval (1)", "Approved - not yet published (1)", "Published (1)", "Rejected or unconfirmed versions (2)"]);
+  const approved = groups[1].children[1];
+  assert.equal(approved.textContent, "tank-procedure / 1.0.1");
+  assert.equal(approved.href, "#procedure-library");
+  approved.events.click({preventDefault() {}});
+  assert.equal(el("select").value, '["tank-procedure","1.0.1"]');
+  assert.equal(el("content").textContent, "Saved text 1.0.1");
+  assert.match(el("selection-state").textContent, /1\.0\.1: Approved - not yet published/);
+  assert.equal(el("publish").disabled, false);
+  assert.equal(approved.attributes["aria-current"], "true");
+  assert.equal(el("library").focused, true);
+  groups[3].children[2].events.click({preventDefault() {}});
+  assert.match(el("selection-state").textContent, /1\.0\.4: Publication unconfirmed/);
+  assert.equal(el("publish").disabled, true);
+  assert.equal(el("reconcile").disabled, false);
+  assert.equal(calls.length, 1, "Selecting a saved version must not review or publish");
+  await controller.connect("utility-01", roles);
+  approved.events.click({preventDefault() {}});
+  assert.equal(el("menu").children.length, 0);
+  assert.equal(el("content").textContent, "");
+  assert.equal(el("publish").disabled, true);
+  assert.equal(calls.length, 1);
+});
+
+test("signed-out, unselected, denied, empty and failed inventories never appear as an authorized zero", async () => {
+  const {controller, el} = setup(async () => snapshot({entry:false, permissions:["view", "procedure-view"]}));
+  assert.match(el("status").textContent, /Sign in/);
+  assert.equal(el("menu").children.length, 0);
+  await controller.connect("", roles);
+  assert.match(el("status").textContent, /Choose a utility/);
+  await controller.connect(utility, ["view"]);
+  assert.match(el("status").textContent, /not permitted/);
+  assert.equal(el("controls").hidden, true);
+  assert.equal(el("menu").children.length, 0);
+  await controller.connect(utility, ["view", "procedure-view"]);
+  assert.match(el("status").textContent, /No saved operating procedures/);
+  assert.equal(el("menu").children.length, 4);
+  assert.equal(el("upload").disabled, true);
+  assert.equal(el("review").disabled, true);
+  assert.equal(el("publish").disabled, true);
+  const failed = setup(async () => { throw new Error("Inventory unavailable"); });
+  await failed.controller.connect(utility, roles);
+  assert.match(failed.el("status").textContent, /Inventory unavailable/);
+  assert.equal(failed.el("menu").children.length, 0);
+  assert.equal(failed.el("publish").disabled, true);
 });

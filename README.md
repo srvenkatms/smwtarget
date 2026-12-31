@@ -635,6 +635,18 @@ separate. Real identities and an explicit self-review audit marker are retained.
 The current playbook edition is 1.0.2; earlier saved editions are immutable.
 Self-approval does not confirm Blob publication or link an edition to Coach.
 
+Utility Setup separates **Review & publish plant settings** (`#publication`,
+preserved for existing bookmarks) from **Review & publish operating procedures**
+(`#procedure-library`). The procedure menu lists only the selected utility's
+authorized saved names and exact editions, grouped by waiting for approval,
+approved but not published, confirmed published, and rejected/unconfirmed
+versions. Selecting a link reads the existing saved text; it does not approve,
+publish, link it into settings, or activate runtime. The current procedure
+backend supports only `utility-demo-001` with explicit `procedure-view` and
+independently assigned action permissions. Other utilities, denied access,
+disabled capability and failed reads remain visible as unavailable states,
+not empty authorized libraries or new grants.
+
 **Automatic failed-sign-in integration:** an opt-in bounded
 runtime now connects Monitoring triage to immediate security-only Coach guidance,
 historical plant assessment, automatic Coordinator briefs and read-only Exposure

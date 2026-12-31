@@ -58,6 +58,7 @@ function dom() {
       replaceChildren(...children) { this.children = []; this.append(...children); this.value = children[0]?.value || ""; },
       remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
       setAttribute(key, value) { this.attributes[key] = value; },
+      focus() { this.focused = true; },
       addEventListener(name, callback) { this.events[name] = callback; },
       reset() {
         for (const id of ["display-name", "context-version", "interval", "trend", "freshness", "maintenance", "recipients", "acknowledgement"])
@@ -235,10 +236,33 @@ test("enabled procedure management reuses mounted admin authentication and clear
   assert.equal(b.element("procedure-library").hidden, false);
   assert.equal(b.element("procedure-upload").disabled, false);
   b.element("utility").value = "utility-02"; await b.element("utility").events.change();
-  assert.equal(b.element("procedure-library").hidden, true);
+  assert.equal(b.element("procedure-library").hidden, false);
+  assert.equal(b.element("procedure-controls").hidden, true);
+  assert.match(b.element("procedure-status").textContent, /not available for utility-02/);
   assert.equal(b.state.calls.filter(call => call.path.endsWith("/procedures")).length, 1);
   b.element("sign-out").events.click();
   assert.equal(b.element("procedure-upload").disabled, true);
+});
+
+test("settings and procedures keep separate review destinations, state and permissions", async () => {
+  for (const returnTo of ["#publication", "#procedure-library"]) {
+    const b = await browser(true, initial("utility-demo-001"), {publishing:true, procedures:true, returnTo,
+      permissions:["view", "procedure-view"]});
+    assert.equal(b.location.hash, returnTo);
+    assert.match(b.element("publication-state").textContent, /utility-demo-001.*Saved settings revision 1/);
+    assert.match(b.element("procedure-status").textContent, /No saved operating procedures/);
+    assert.equal(b.element("approve").disabled, true);
+    assert.equal(b.element("publish").disabled, true);
+    assert.equal(b.element("procedure-review").disabled, true);
+    assert.equal(b.element("procedure-publish").disabled, true);
+    assert.equal(b.state.calls.filter(call => call.options.method === "POST"
+      && !call.path.startsWith("https://login.microsoftonline.com/")).length, 0);
+    b.state.failure = {status:503, error:"Settings unavailable"};
+    await b.element("reload").events.click();
+    assert.match(b.element("status").textContent, /Settings unavailable/);
+    assert.match(b.element("procedure-status").textContent, /No saved operating procedures/);
+    assert.equal(b.element("procedure-controls").hidden, false);
+  }
 });
 
 test("combined plant context survives save and needs explicit independent review without leaking on utility switch", async () => {
@@ -360,6 +384,7 @@ test("mounted cloud script saves disabled drafts on the mounted API without publ
   assert.equal(b.element("approve").disabled, true);
   assert.equal(b.element("publish").disabled, true);
   assert.equal(b.element("restore").disabled, true);
+  assert.match(b.element("publication-state").textContent, /Review and publication are not available here/);
   const exchange = b.state.calls.find(call => call.path.includes("/oauth2/v2.0/token"));
   assert.equal(exchange.options.body.get("redirect_uri"),
     "https://portal.platform.swutgt.internal/administration/");
