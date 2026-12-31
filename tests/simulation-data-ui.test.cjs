@@ -35,10 +35,11 @@ function ui(responses) {
     select(value) { node("scenario").value = value; node("scenario").events.change(); },
     confirm() { node("utility-confirm").checked = true; node("utility-confirm").events.change(); }};
 }
-async function selectedPage(search, utilities) {
-  const nodes = new Map(), calls = [];
+async function selectedPage(search, utilities, options = {}) {
+  const nodes = new Map(), calls = [], events = {};
+  let signins = 0;
   function node(id) {
-    if (!nodes.has(id)) nodes.set(id, {value: id === "scenario" ? "normal" : "", disabled: false, checked: false,
+    if (!nodes.has(id)) nodes.set(id, {value: id === "scenario" ? "normal" : "", disabled: id.startsWith("utility-"), checked: false,
       textContent: "", children: [], events: {}, addEventListener(name, callback) { this.events[name] = callback; },
       replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ""; }});
     return nodes.get(id);
@@ -51,14 +52,47 @@ async function selectedPage(search, utilities) {
   await vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../site/target/static/simulation_data.js"), "utf8"), {
     module: {exports: {}}, SyntheticData, URLSearchParams, AbortSignal,
     document: {getElementById: node, createElement: () => ({})},
-    window: {location: {pathname: "/administration/simulation", search}, addEventListener() {}},
-    WaterGuardSession: {options: value => value, connect: async () => ({csrfToken: "fixture"}), signIn() {}},
-    fetch: async (url, options) => {
-      calls.push({url, options}); return {ok: true, json: async () => responses.shift()};
+    window: {location: {pathname: "/administration/simulation", search},
+      addEventListener(name, callback) { events[name] = callback; }},
+    WaterGuardSession: {options: value => value, connect: async () => {
+      if (options.failAt === "session") throw new Error("Session discovery unavailable.");
+      return options.authenticated === false ? null : {csrfToken: "fixture"};
+    }, signIn() { signins++; }},
+    fetch: async (url, request) => {
+      calls.push({url, options: request});
+      if (options.failAt === "configuration") throw new Error("Configuration discovery unavailable.");
+      return {ok: true, json: async () => responses.shift()};
     },
   });
-  return {calls, node};
+  return {calls, node, events, get signins() { return signins; }};
 }
+test("configuration or session discovery failure leaves sign-in usable without enabling real-data controls", async () => {
+  for (const failAt of ["configuration", "session"]) {
+    const value = await selectedPage("", [utilityId], {failAt});
+    assert.equal(value.node("utility-signin").disabled, false);
+    assert.match(value.node("utility-status").textContent, /discovery unavailable.*No upload started or retried/);
+    for (const name of ["generate", "read", "confirm", "run", "selection"])
+      assert.equal(value.node("utility-" + name).disabled, true);
+    for (const name of ["play", "step", "reset", "scenario", "speed"])
+      assert.equal(value.node(name).disabled, false);
+    value.node("utility-signin").events.click();
+    assert.equal(value.signins, 1);
+    assert.ok(value.calls.every(call => call.options.method === "GET"));
+  }
+});
+test("session failure after connection restores sign-in but clears all real-data authority", async () => {
+  const value = await selectedPage("?utilityId=utility-sync", [utilityId, "utility-sync"]);
+  assert.equal(value.node("utility-signin").disabled, true);
+  assert.equal(value.node("utility-read").disabled, false);
+  value.events["waterguard-session-unavailable"]();
+  assert.equal(value.node("utility-signin").disabled, false);
+  assert.match(value.node("utility-status").textContent, /Session service unavailable/);
+  for (const name of ["generate", "read", "confirm", "run"])
+    assert.equal(value.node("utility-" + name).disabled, true);
+  assert.equal(value.node("utility-confirm").checked, false);
+  assert.equal(value.node("utility-result").textContent, "");
+  assert.ok(value.calls.every(call => call.options.method === "GET"));
+});
 test("explicit unavailable or ambiguous utility selection fails closed rather than defaulting to demo", async () => {
   for (const search of ["?utilityId=utility-sync", "?utilityId=utility-other",
     "?utilityId=utility-demo-001&utilityId=utility-sync", "?utilityId="]) {

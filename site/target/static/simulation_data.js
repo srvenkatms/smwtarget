@@ -155,7 +155,7 @@ if (typeof document !== "undefined") (async () => {
   signin.addEventListener("click", WaterGuardSession.signIn);
   window.addEventListener("waterguard-signed-out", () => { active = false; panel.clear(); signin.disabled = false; });
   window.addEventListener("waterguard-session-unavailable", () => {
-    active = false; panel.clear("Session service unavailable. No write can be started.");
+    active = false; panel.clear("Session service unavailable. No write can be started."); signin.disabled = false;
   });
   try {
     const config = await api(basePath + "/admin-config");
@@ -191,5 +191,5 @@ if (typeof document !== "undefined") (async () => {
     }
     selection.addEventListener("change", select);
     await select();
-  } catch (error) { panel.clear(error.message + " No upload started or retried."); }
+  } catch (error) { panel.clear(error.message + " No upload started or retried."); signin.disabled = false; }
 })();

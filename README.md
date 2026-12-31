@@ -160,6 +160,8 @@ Optional Azure test-data controls reuse authenticated, bounded synthetic ingesti
 in Setup and **on the same `/administration/simulation` page**, beside Play.
 They require separate activation; source availability does not establish live deployment.
 Play/Next/Reset remain browser-only and independent of real ingestion.
+If configuration or session discovery fails, the page reports the error and keeps
+real-data operations disabled; Sign in remains available for a fresh normal login.
 
 ### Same-page utility test data (separate rollout required)
 
