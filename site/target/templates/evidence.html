@@ -19,8 +19,8 @@
 <body class="stale evidence-page">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="workspace-bar">
-    <a class="workspace-brand" href="/#signals"><span class="workspace-mark" aria-hidden="true">W</span><span>WaterGuard</span></a>
-    {% with setup_base="/administration", active_page="dashboard", navigation_utility="utility-demo-001", show_dashboard=true, show_investigations=config.get("CYBER_REVIEW_ENABLED", false), show_setup=config.get("UTILITY_ADMIN_ENABLED", false), show_evidence=config.get("UTILITY_ADMIN_ENABLED", false) and config.get("UTILITY_SYNC_SERVICES", false) %}
+    <a class="workspace-brand" href="/#dashboard"><span class="workspace-mark" aria-hidden="true">W</span><span>WaterGuard</span></a>
+    {% with setup_base="/administration", active_page="dashboard", navigation_utility="utility-demo-001", show_dashboard=true, show_investigations=config.get("CYBER_REVIEW_ENABLED", false), show_setup=config.get("UTILITY_ADMIN_ENABLED", false), show_evidence=true %}
       {% include "primary_navigation.html" %}
     {% endwith %}
     <div class="utility-picker">
@@ -34,9 +34,12 @@
       <span>WaterGuard<span class="brand-caption">Small water utilities</span></span></a>
     <nav aria-label="Evidence views">
       <p class="nav-group">Observe</p>
-      <button id="signals-tab" aria-pressed="true" aria-current="location">
+      <button id="dashboard-tab" aria-pressed="true" aria-current="location">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z"/></svg>
+        <span>Dashboard</span></button>
+      <button id="signals-tab" aria-pressed="false" aria-current="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20ZM12 9v5m0 3v1"/></svg>
-        <span>Monitoring overview</span></button>
+        <span>Evidence &amp; Signals</span></button>
       <button id="process-tab" aria-pressed="false" aria-current="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l3-8 4 14 3-6h4"/></svg>
         <span>Process overview</span></button>
@@ -65,14 +68,14 @@
   </aside>
   <div class="workspace">
   <header><div><span class="eyebrow">PRIVATE CLOUD / UTILITY-DEMO-001</span>
-    <h1 id="view-title">Monitoring overview</h1>
+    <h1 id="view-title">Dashboard</h1>
     <div class="utility-context" aria-label="Utility scope">
       <span>Viewing utility</span><strong>utility-demo-001</strong>
       <span>Utility ID: <code>utility-demo-001</code></span>
     </div>
     <p class="utility-scope-help">Utility Setup has a separate configuration utility selection.</p>
     <p class="product-tagline">Cybersecurity investigation and response coordination for small water utilities.</p>
-    <p id="view-description">Plant monitoring and separately authorized security investigations for utility-demo-001. Refreshing reads saved plant results; it does not run an assessment.</p></div>
+    <p id="view-description">Retained plant monitoring cases and separately authorized security investigations for utility-demo-001.</p></div>
     <div id="evidence-auth" class="auth-actions" aria-label="WaterGuard session">
       <p id="workspace-auth-status" role="status">Sign in to WaterGuard to view your utility's monitoring information and cases.</p>
       <div class="auth-buttons"><button id="sign-in" class="primary" aria-describedby="workspace-auth-status">Sign in with Entra</button>
@@ -81,18 +84,18 @@
   </header>
   <main id="main-content" tabindex="-1">
     <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
-    <div id="signals-history">
+    <div id="dashboard-panel"><div id="signals-history">
       {% with history_utility="utility-demo-001", show_security_history=config.get("CYBER_REVIEW_ENABLED", false) %}
         {% include "retained_history_cards.html" %}
       {% endwith %}
-    </div>
-    <div id="evidence-toolbar" class="toolbar evidence-toolbar"><span class="toolbar-label">Evidence window</span>
+    </div></div>
+    <div id="evidence-toolbar" class="toolbar evidence-toolbar" hidden><span class="toolbar-label">Evidence window</span>
       <label class="window-filter">Look back <select id="window"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
       <button id="refresh" disabled>Refresh monitoring &amp; concerns</button></div>
     <p id="synthetic-filter" hidden>Showing labelled synthetic run <strong id="synthetic-filter-id"></strong>.
       This filter applies to the evidence snapshot and persisted Signals citations only, not IQ or the independent security feeds.
       <button id="synthetic-filter-clear">Clear synthetic run filter</button></p>
-    <section id="signals-panel" aria-label="Recent plant monitoring">
+    <section id="signals-panel" aria-label="Recent plant monitoring" hidden>
       <p id="signals-scope">Utility: utility-demo-001. Concern window: past 15 minutes.</p>
       <p id="signals-notice" class="notice" role="status" aria-live="polite">Sign in to read saved monitoring status and concerns.</p>
       <div class="signals-overview">

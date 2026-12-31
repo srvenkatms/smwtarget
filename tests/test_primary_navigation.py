@@ -51,10 +51,10 @@ def test_setup_and_hosted_simulation_preserve_navigation_on_every_destination(st
     response = app.test_client().get(route, base_url=settings().origin)
     assert response.status_code == 200
     nav = Navigation(response.get_data(as_text=True))
-    expected = ([("/#signals", "Dashboard")] if cloud else []) + [(base + "/", "Utility Setup")]
+    expected = ([("/#dashboard", "Dashboard")] if cloud else []) + [(base + "/", "Utility Setup")]
     if security:
         expected.append(("/#investigations", "Security Investigations"))
-    expected += [("/utilities/utility-sync/", "Evidence & Signals"),
+    expected += [("/utilities/utility-sync/#signals", "Evidence & Signals"),
                  (base + "/simulation", "Simulation (opens in a new tab)\u2197")]
     assert [(link["href"], link["text"]) for link in nav.links] == expected
     active = base + ("/" if current == "setup" else "/simulation")
@@ -74,9 +74,9 @@ def test_sync_navigation_marks_only_scoped_evidence_and_retains_scoped_generatio
     content = response.get_data(as_text=True)
     nav = Navigation(content)
     assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == [
-        "/utilities/utility-sync/"]
+        "/utilities/utility-sync/#signals"]
     assert not any(link["href"] == "/#investigations" for link in nav.links)
-    assert any(link["href"] == "/utilities/utility-sync/#signals" for link in nav.links)
+    assert any(link["href"] == "/utilities/utility-sync/#dashboard" for link in nav.links)
     assert ("Unavailable for utility-sync" in content) == security
     assert [link["href"] for link in nav.links if link["text"] == "Utility Setup"] == ["/administration/"]
     assert 'href="/administration/simulation?utilityId=utility-sync"' in content
@@ -92,12 +92,13 @@ def test_dashboard_has_same_main_navigation_with_independent_feature_gates(porta
     content = client.get("/", base_url=settings().origin).get_data(as_text=True)
     nav = Navigation(content)
     destinations = [link["href"] for link in nav.links]
-    assert destinations[0] == "/#signals"
+    assert destinations[0] == "/#dashboard"
     assert ("/administration/" in destinations) == enabled
-    assert ("/utilities/utility-sync/" in destinations) == (enabled and sync_enabled)
+    assert "/#signals" in destinations
+    assert "/utilities/utility-sync/#signals" not in destinations
     assert ("/administration/simulation?utilityId=utility-demo-001" in destinations) == enabled
     assert ("/#investigations" in destinations) == security
-    assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == ["/#signals"]
+    assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == ["/#dashboard"]
     assert not nav.buttons and nav.session_buttons == ["sign-in", "sign-out"]
     assert 'src="/static/primary_navigation.js"' in content
     assert client.get("/static/primary_navigation.css", base_url=settings().origin).status_code == 200
@@ -109,13 +110,14 @@ def test_unconfigured_dashboard_does_not_advertise_disabled_primary_destinations
     for key in ("UTILITY_ADMIN_ENABLED", "UTILITY_SYNC_SERVICES", "CYBER_REVIEW_ENABLED"):
         client.application.config.pop(key, None)
     content = client.get("/", base_url=settings().origin).get_data(as_text=True)
-    assert [link["href"] for link in Navigation(content).links] == ["/#signals"]
+    assert [link["href"] for link in Navigation(content).links] == ["/#dashboard", "/#signals"]
 
 
 def test_monitoring_dashboard_separates_coverage_and_concerns_before_any_authorized_query(portal):
     client, _, _ = portal
     content = client.get("/", base_url=settings().origin).get_data(as_text=True)
-    assert '<h1 id="view-title">Monitoring overview</h1>' in content
+    assert '<h1 id="view-title">Dashboard</h1>' in content
+    assert 'id="dashboard-panel"' in content and 'id="signals-panel" aria-label="Recent plant monitoring" hidden' in content
     assert "Utility: utility-demo-001. Concern window: past 15 minutes." in content
     assert "<h2>Plant monitoring coverage</h2>" in content
     assert "<h2>Plant concerns requiring review</h2>" in content

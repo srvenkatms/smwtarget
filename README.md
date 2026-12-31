@@ -63,17 +63,28 @@ hash navigation, sign-out stays separate, and sidebar controls select dashboard
 subviews. The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
-Dashboard opens **Monitoring overview** (the existing `/#signals` route) for
-`utility-demo-001`. Monitoring coverage is separate from concerns recorded in the
+Dashboard opens its own summary (`/#dashboard` for `utility-demo-001`;
+`/utilities/utility-sync/#dashboard` for Sync), separate from **Evidence & Signals**
+on each utility's `#signals` view. Root without a hash defaults to Dashboard.
+Legacy `#signals` and selected-run links still open details; Sync without a hash
+retains its legacy details view. Navigation, reload and browser back/forward keep
+the selected view and exact utility, and each primary link has its own current state.
+The detailed view keeps actual readings, recent concerns and coverage; Dashboard
+shows retained case categories without the recent-window controls or review form.
+Security Investigations retains its distinct, independently authorized workspace
+at `/#investigations`, not the plant-evidence view. Production and offline preview
+share the same view resolver and panel renderer. Unsupported Sync hashes show
+an unavailable workspace without substituting demo investigations or plant details.
+Monitoring coverage is separate from concerns recorded in the
 selected 15/30/60-minute window. Unqueried, loading, denied and failed queries are
 not empty results; no recorded concerns is not a healthy-state verdict. Reported
 monitoring details retain the source's full status and limitations, including
 worker warnings. Refresh controls still only read saved results; they do not
-start an assessment. **Evidence & Signals** remains the separate Utility-Sync page.
+start an assessment. Evidence & Signals never silently switches demo to Sync.
 Both monitoring pages prominently identify the utility name and canonical ID.
 Their top **Utility** dropdown lists only the actual `/api/utilities`
 evidence-reader grants. Selection navigates to the supported utility's real
-workspace (`utility-demo-001` on Dashboard; `utility-sync` on Evidence & Signals),
+workspace, retaining Dashboard versus Evidence & Signals,
 clearing prior readings, case/review selection and synthetic-run context. Reload
 retains scope through the route, not a local-storage label. Switching never starts
 monitoring or changes configuration. Configuration-only IDs such as `utility-01`

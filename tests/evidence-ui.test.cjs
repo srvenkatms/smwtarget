@@ -45,8 +45,8 @@ test("main navigation survives dashboard hash transitions with exactly one curre
   vm.runInNewContext(readFileSync("site/target/static/primary_navigation.js", "utf8"), context);
   const current = () => links.filter(link => link.attributes["aria-current"] === "page").map(link => link.dataset.primaryPage);
   assert.deepEqual(current(), ["investigations"]);
-  for (const [hash, expected] of [["#signals", "dashboard"], ["#process", "dashboard"],
-    ["#security-review", "investigations"], ["#case", "dashboard"], ["#investigations", "investigations"],
+  for (const [hash, expected] of [["#dashboard", "dashboard"], ["#signals", "evidence"], ["#process", "evidence"],
+    ["#security-review", "investigations"], ["#case", "evidence"], ["#investigations", "investigations"],
     ["#main-content", "investigations"], ["", "dashboard"]]) {
     location.hash = hash; events.hashchange();
     assert.deepEqual(current(), [expected]);
@@ -61,13 +61,24 @@ test("disabled investigations cannot become a phantom current primary page", () 
     document:{querySelector:() => ({querySelectorAll:() => [link]})},
     window:{location:{hash:"#investigations"}, addEventListener:(name, handler) => { events[name] = handler; }}
   });
-  assert.equal(attributes["aria-current"], "page");
+  assert.equal(attributes["aria-current"], undefined);
 });
 test("primary hash handling leaves non-dashboard pages and their server-rendered current state untouched", () => {
   vm.runInNewContext(readFileSync("site/target/static/primary_navigation.js", "utf8"), {
     document:{querySelector:() => null},
     window:{addEventListener:() => { throw new Error("Non-dashboard hash listener must not be added"); }}
   });
+});
+test("unsupported security deep links do not label Dashboard or Evidence as current", () => {
+  for (const defaultPrimary of ["dashboard", "evidence"]) {
+    const links = ["dashboard", "evidence"].map(primaryPage => ({dataset:{primaryPage}, attributes:{},
+      setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; }}));
+    vm.runInNewContext(readFileSync("site/target/static/primary_navigation.js", "utf8"), {
+      document:{querySelector:() => ({dataset:{defaultPrimary}, querySelectorAll:() => links})},
+      window:{location:{hash:"#investigations"}, addEventListener() {}}
+    });
+    assert.deepEqual(links.filter(x => x.attributes["aria-current"] === "page").map(x => x.dataset.primaryPage), []);
+  }
 });
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -77,7 +88,7 @@ async function browser(options = {}) {
   function element(id) {
     if (!nodes.has(id)) {
       const classes = new Set();
-      nodes.set(id, {textContent:"", hidden:false, disabled:["cyber-open", "cyber-submit", "cyber-review"].includes(id),
+      nodes.set(id, {textContent:"", hidden:id === "investigations-panel", disabled:["cyber-open", "cyber-submit", "cyber-review"].includes(id),
         value:id === "security-family" ? "all" : ["case-title", "case-summary"].includes(id) ? "" : "15",
         children:[], events:{}, attributes:{},
         classList:{toggle:(name, active) => active ? classes.add(name) : classes.delete(name),
@@ -120,7 +131,7 @@ async function browser(options = {}) {
   storage.set(`target-${kind}-pkce`, JSON.stringify({
     verifier:"fixture-verifier", state:options.storedState || callbackState, createdAt:now - (options.transactionAge || 0)}));
   const location = {search:options.runId ? `?runId=${options.runId}` : options.callback === false ? "" : `?code=fixture&state=${callbackState}`,
-    pathname:"/", origin:config.origin, hash:options.hash || "",
+    pathname:"/", origin:config.origin, hash:options.hash ?? "#signals",
     assign:url => { state.authorizeUrl = url; }};
   const response = data => ({ok:true, status:200, json:async () => data});
   const context = vm.createContext({
@@ -259,20 +270,36 @@ test("Security investigations is a first-class dashboard view and normal sign-in
   assert.equal(b.element("view-title").textContent, "Security investigations");
   assert.equal(b.element("investigations-panel").hidden, false);
   assert.equal(b.element("process-panel").hidden, true);
+  assert.equal(b.element("signals-panel").hidden, true);
+  assert.equal(b.element("dashboard-panel").hidden, true);
   assert.equal(b.element("investigations-tab").attributes["aria-current"], "location");
   assert.equal(b.element("evidence-auth").hidden, true);
   assert.match(b.element("cyber-status").textContent, /view, review/);
   assert.equal(b.state.calls.filter(call => call.options?.method === "POST").length, 1);
   assert.equal([...b.storage.values()].some(value => value.includes("fixture-not-a-real-access-token")), false);
 });
+test("Dashboard, evidence and investigation reload/back transitions keep actual content mutually distinct", async () => {
+  for (const hash of ["#dashboard", "#signals", "#investigations"]) {
+    const b = await browser({sharedSession:true, callback:false, investigations:true, hash});
+    for (const target of [hash, "#signals", "#investigations", "#dashboard", hash]) {
+      b.location.hash = target; b.events.hashchange(); await settle();
+      const name = target.slice(1);
+      assert.equal(b.element("view-title").textContent, {
+        dashboard:"Dashboard", signals:"Evidence & Signals", investigations:"Security investigations"}[name]);
+      for (const panel of ["dashboard", "signals", "investigations"])
+        assert.equal(b.element(panel + "-panel").hidden, panel !== name);
+      assert.equal(b.element("process-panel").hidden, name !== "signals");
+    }
+  }
+});
 
 test("shared session opens Signals without browser tokens and keeps auth through a real investigation-list 503", async () => {
   const b = await browser({sharedSession:true, callback:false, investigations:true, realInvestigations:true});
-  assert.equal(b.element("view-title").textContent, "Monitoring overview");
+  assert.equal(b.element("view-title").textContent, "Evidence & Signals");
   assert.match(b.element("view-description").textContent, /does not run an assessment/);
   assert.equal(b.element("view-description").hidden, false);
   assert.equal(b.element("signals-panel").hidden, false);
-  assert.equal(b.element("process-panel").hidden, true);
+  assert.equal(b.element("process-panel").hidden, false);
   assert.equal(b.element("signals-tab").attributes["aria-current"], "location");
   assert.equal(b.element("sign-in").hidden, true);
   assert.equal(b.element("sign-out").hidden, false);
@@ -336,7 +363,7 @@ test("shared session preserves investigation deep links and reports unconfirmed 
   await signedOut.element("sign-in").events.click();
   assert.equal(signedOut.state.authorizeUrl, "/auth/login?returnTo=%2F%23process");
   signedOut.location.hash = "#signals"; signedOut.events.hashchange();
-  assert.equal(signedOut.element("view-title").textContent, "Monitoring overview");
+  assert.equal(signedOut.element("view-title").textContent, "Evidence & Signals");
   assert.match(signedOut.element("view-description").textContent, /does not run an assessment/);
   assert.equal(signedOut.element("view-description").hidden, false);
 });
@@ -423,7 +450,7 @@ test("logout cancels token exchange or access lookup without reviving either das
 
 test("Signals shows plain-English preliminary concerns with expandable evidence and honest delivery state", async () => {
   const b = await browser();
-  assert.equal(b.element("view-title").textContent, "Monitoring overview");
+  assert.equal(b.element("view-title").textContent, "Evidence & Signals");
   const cards = b.element("signals-cards").children;
   assert.equal(cards.length, 1);
   assert.equal(cards[0].children[1].textContent, b.state.signalsPacket.concerns[0].summary);
@@ -517,31 +544,69 @@ test("Signals late results cannot revive after logout, window selection or token
   }
 });
 
-test("actual top picker switches the fixed monitoring route and clears pending old utility cards and run context", async () => {
-  const b = await browser({sharedSession:true, callback:false, runId:"11111111-2222-4333-8444-555555555555"});
+for (const selectedView of ["dashboard", "signals"]) test(`top picker preserves ${selectedView} and clears late old-utility data and run context`, async () => {
+  const b = await browser({sharedSession:true, callback:false, hash:"#"+selectedView,
+    runId:"11111111-2222-4333-8444-555555555555"});
   assert.equal(b.element("utility-select").value, "utility-demo-001");
   assert.equal(b.element("utility-select").disabled, false);
   b.state.historyPending = b.state.signalsPending = true;
-  const reading = b.element("signals-load").events.click();
-  assert.ok(b.state.historyResolve && b.state.signalsResolve);
+  const reading = b.element(selectedView === "dashboard" ? "history-refresh" : "signals-load").events.click();
+  const release = selectedView === "dashboard" ? b.state.historyResolve : b.state.signalsResolve;
+  assert.ok(release);
   b.element("utility-select").value = "utility-sync"; b.element("utility-select").events.change();
-  assert.equal(b.state.authorizeUrl, "/utilities/utility-sync/#signals");
+  assert.equal(b.state.authorizeUrl, "/utilities/utility-sync/#"+selectedView);
   assert.equal(b.element("signals-cards").children.length, 0);
   assert.equal(b.element("history-latest").textContent, "Not available");
-  b.state.historyResolve(); b.state.signalsResolve(); await reading; await settle();
+  release(); await reading; await settle();
   assert.equal(b.element("signals-cards").children.length, 0);
   assert.equal(b.element("history-latest").textContent, "Not available");
   assert.equal(b.element("utility-select").disabled, true);
 });
 
-test("reader denial cancels a late retained-history read without clearing shared sign-out", async () => {
-  const options = {sharedSession:true, callback:false};
+test("details reader denial cancels a late dashboard-history read without clearing shared sign-out", async () => {
+  const options = {sharedSession:true, callback:false, hash:"#dashboard"};
   const b = await browser(options); b.state.historyPending = true; options.evidenceDenied = true;
-  await b.element("signals-load").events.click();
-  b.state.historyResolve(); await settle();
+  const loading = b.element("history-refresh").events.click();
+  b.element("signals-tab").events.click(); await settle(); await settle();
+  b.state.historyResolve(); await loading; await settle();
   assert.equal(b.element("history-latest").textContent, "Not available");
   assert.match(b.element("history-status").textContent, /Access denied/);
   assert.equal(b.element("sign-out").hidden, false);
+});
+test("Dashboard is a distinct summary on default/reload, while Signals links and back navigation show scoped details", async () => {
+  for (const hash of ["", "#dashboard"]) {
+    const b = await browser({sharedSession:true, callback:false, hash});
+    assert.equal(b.element("view-title").textContent, "Dashboard");
+    assert.equal(b.element("dashboard-panel").hidden, false);
+    assert.equal(b.element("signals-panel").hidden, true);
+    assert.equal(b.element("process-panel").hidden, true);
+    assert.equal(b.element("evidence-toolbar").hidden, true);
+    assert.ok(b.state.calls.some(c => c.path.endsWith("/monitoring-history")));
+    assert.equal(b.state.calls.some(c => /\/(?:signals|evidence)\?/.test(c.path)), false);
+    b.location.hash = "#signals"; b.events.hashchange(); await settle(); await settle();
+    assert.equal(b.element("view-title").textContent, "Evidence & Signals");
+    assert.equal(b.element("dashboard-panel").hidden, true);
+    assert.equal(b.element("signals-panel").hidden, false);
+    assert.equal(b.element("process-panel").hidden, false);
+    b.location.hash = "#dashboard"; b.events.hashchange(); await settle();
+    assert.equal(b.element("dashboard-panel").hidden, false);
+    assert.equal(b.element("signals-panel").hidden, true);
+    assert.equal(b.element("dashboard-tab").attributes["aria-current"], "location");
+  }
+});
+test("legacy selected-run links still open details and do not imply Dashboard history is run-filtered", async () => {
+  const b = await browser({sharedSession:true, callback:false, hash:"",
+    runId:"11111111-2222-4333-8444-555555555555"});
+  assert.equal(b.element("view-title").textContent, "Evidence & Signals");
+  assert.equal(b.element("synthetic-filter").hidden, false);
+  b.element("dashboard-tab").events.click(); await settle();
+  assert.equal(b.element("view-title").textContent, "Dashboard");
+  assert.equal(b.element("synthetic-filter").hidden, true);
+  assert.ok(b.state.calls.filter(call => call.path.includes("/monitoring-history"))
+    .every(call => !call.path.includes("runId")));
+  b.location.hash = ""; b.events.hashchange(); await settle();
+  assert.equal(b.element("view-title").textContent, "Evidence & Signals");
+  assert.equal(b.element("synthetic-filter").hidden, false);
 });
 test("Signals validator rejects foreign utility/window/workspace and nonconcern cards", () => {
   const workspace = "11111111-1111-4111-8111-111111111111";
@@ -571,8 +636,8 @@ test("sidebar navigation selects exactly one view and keeps its heading and acce
   }
   assert.equal(b.state.calls.length, calls, "navigation must not query or write data");
   b.location.hash = ""; b.events.hashchange();
-  assert.equal(b.element("view-title").textContent, "Monitoring overview");
-  assert.equal(b.element("signals-tab").attributes["aria-current"], "location");
+  assert.equal(b.element("view-title").textContent, "Dashboard");
+  assert.equal(b.element("dashboard-tab").attributes["aria-current"], "location");
 });
 
 function iqPacket() {

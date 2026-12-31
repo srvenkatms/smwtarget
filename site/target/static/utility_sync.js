@@ -20,6 +20,7 @@ if (typeof document !== "undefined") (async () => {
   const utility = "utility-sync", query = new URLSearchParams(window.location.search);
   const runId = query.get("runId") || "";
   let session = null, epoch = 0, busy = false, review = null, reviewEpoch = 0;
+  let activeView = null, viewEpoch = 0;
   async function api(path, body) {
     const response = await fetch(path, WaterGuardSession.options({
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000),
@@ -30,9 +31,20 @@ if (typeof document !== "undefined") (async () => {
   }
   const utilityNavigation = UtilityNavigation.create(document, el("utility"), el("utility-selection-status"),
     utility, () => clear("Switching utility; prior readings and review selection cleared."),
-    path => window.location.assign(path));
+    path => window.location.assign(path), () => activeView);
   const historyPanel = MonitoringHistory.create(document, utility, path => api(path),
-    () => !!session && Date.now() < session.expiresAt);
+    () => !!session && Date.now() < session.expiresAt && activeView === "dashboard");
+  function showView() {
+    const next = UtilityNavigation.monitoringView(window.location.hash, utility);
+    if (next === activeView) return;
+    viewEpoch++; busy = false; activeView = next;
+    clearReview("View changed; prior draft selection cleared.");
+    el("review-case").replaceChildren(); el("review-case").disabled = true;
+    historyPanel.clear("Open Dashboard to read retained plant history.");
+    UtilityNavigation.renderMonitoring(document, utility, next);
+    if (next === "dashboard") void historyPanel.load();
+    else if (next === "signals") void refresh();
+  }
   function clearReview(message) {
     reviewEpoch++; review = null;
     el("review").disabled = el("reviewed").disabled = true;
@@ -54,10 +66,9 @@ if (typeof document !== "undefined") (async () => {
     el("review-case").replaceChildren(); el("review-case").disabled = true;
   }
   async function refresh() {
-    if (!session || busy) return;
-    const ticket = epoch, minutes = Number(el("window").value);
+    if (!session || busy || activeView !== "signals") return;
+    const ticket = epoch, selectedView = viewEpoch, minutes = Number(el("window").value);
     busy = true; el("refresh").disabled = true;
-    void historyPanel.load();
     clearReview("Refresh clears the prior review selection.");
     el("review-case").replaceChildren(); el("review-case").disabled = true;
     el("process").textContent = el("signals").textContent = "";
@@ -66,7 +77,7 @@ if (typeof document !== "undefined") (async () => {
     const suffix = `?windowMinutes=${minutes}` + (runId ? `&runId=${encodeURIComponent(runId)}` : "");
     const results = await Promise.allSettled(["evidence", "signals"].map(async kind =>
       UtilitySync.validate(await api(`/api/utilities/${utility}/${kind}${suffix}`), kind, minutes, runId)));
-    if (ticket !== epoch || !session) return;
+    if (ticket !== epoch || selectedView !== viewEpoch || !session) return;
     results.forEach((result, index) => {
       const field = index ? "signals" : "process", status = index ? "visibility" : "readings";
       if (result.status === "rejected") {
@@ -137,6 +148,8 @@ if (typeof document !== "undefined") (async () => {
   });
   window.addEventListener("waterguard-signed-out", () => clear("Shared WaterGuard session ended."));
   window.addEventListener("waterguard-session-unavailable", () => clear("Session service unavailable; no authorized query."));
+  window.addEventListener("hashchange", showView);
+  showView();
   try {
     if (query.getAll("runId").length > 1 || [...query.keys()].some(key => key !== "runId")
         || runId && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(runId))
@@ -156,6 +169,7 @@ if (typeof document !== "undefined") (async () => {
       return;
     }
     el("signin").hidden = true; el("signout").hidden = false; el("refresh").disabled = false;
-    await refresh();
+    if (activeView === "dashboard") await historyPanel.load();
+    else await refresh();
   } catch (error) { clear(error.message); }
 })();

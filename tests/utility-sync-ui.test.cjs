@@ -26,10 +26,11 @@ async function page(responses, fixtureOptions = {}) {
   const source = ["utility_navigation", "monitoring_history", "utility_sync"].map(name =>
     fs.readFileSync(path.join(__dirname, `../site/target/static/${name}.js`), "utf8")).join("\n");
   const navigations = [];
+  const location = {search:fixtureOptions.search || "", hash:fixtureOptions.hash || "", assign: path => navigations.push(path)};
   await vm.runInNewContext(source, {
     module: {exports: {}}, URLSearchParams, AbortSignal,
     document: {getElementById: node, createElement: () => ({})},
-    window: {location: {search:fixtureOptions.search || "", assign: path => navigations.push(path)}, addEventListener(name, callback) { events[name] = callback; }},
+    window: {location, addEventListener(name, callback) { events[name] = callback; }},
     WaterGuardSession: {options: value => value, connect: async () => ({csrfToken: "fixture", expiresAt:Date.now()+3600000}),
       signIn() {}, signOut: async () => {}},
     fetch: async (url, options) => {
@@ -42,9 +43,55 @@ async function page(responses, fixtureOptions = {}) {
       return {ok: true, json: async () => body};
     },
   });
-  return {node: name => node("sync-" + name), allNode:node, events, calls, navigations};
+  return {node: name => node("sync-" + name), allNode:node, events, calls, navigations, location};
 }
 const grants = () => ({utilities: [{utilityId: utility, displayName: "Utility-Sync"}]});
+test("unsupported Sync security and unknown hashes show an unavailable workspace without reading demo or plant data", async () => {
+  for (const hash of ["#investigations", "#process", "#unknown"]) {
+    const value = await page([grants()], {hash});
+    assert.equal(value.node("view-title").textContent, "Workspace unavailable");
+    assert.equal(value.node("unavailable-panel").hidden, false);
+    assert.equal(value.node("dashboard-panel").hidden, true);
+    assert.equal(value.node("evidence-panel").hidden, true);
+    assert.equal(value.calls.length, 1);
+    assert.equal(value.calls[0].url, "/api/utilities");
+  }
+});
+test("Sync Dashboard reload is separate from same-utility evidence details, with back navigation and scope-preserving selection", async () => {
+  const value = await page([{utilities:[{utilityId:utility, displayName:"Utility-Sync"},
+    {utilityId:demo, displayName:demo}]}, evidence(), signals()], {hash:"#dashboard"});
+  assert.equal(value.node("view-title").textContent, "Dashboard");
+  assert.equal(value.node("dashboard-panel").hidden, false);
+  assert.equal(value.node("evidence-panel").hidden, true);
+  assert.equal(value.calls.some(c => /\/(?:signals|evidence)\?/.test(c.url)), false);
+  value.location.hash = "#signals"; value.events.hashchange();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(value.node("view-title").textContent, "Evidence & Signals");
+  assert.equal(value.node("evidence-panel").hidden, false);
+  assert.equal(value.node("dashboard-panel").hidden, true);
+  value.location.hash = "#dashboard"; value.events.hashchange();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(value.node("dashboard-panel").hidden, false);
+  value.node("utility").value = demo; value.node("utility").events.change();
+  assert.deepEqual(value.navigations, ["/#dashboard"]);
+  assert.equal(value.allNode("history-latest").textContent, "Not available");
+});
+test("late Sync detail results cannot restore a previous view or human-review selection on Dashboard", async () => {
+  let releaseEvidence, releaseSignals;
+  const value = await page([grants(), evidence(), signals(),
+    () => new Promise(resolve => { releaseEvidence = resolve; }),
+    () => new Promise(resolve => { releaseSignals = resolve; })]);
+  const loading = value.node("refresh").events.click();
+  value.location.hash = "#dashboard"; value.events.hashchange();
+  releaseEvidence(evidence()); releaseSignals({...signals(), visibility:{summary:"OLD VIEW RESULT"}});
+  await loading;
+  assert.equal(value.node("dashboard-panel").hidden, false);
+  assert.equal(value.node("evidence-panel").hidden, true);
+  assert.doesNotMatch(value.node("visibility").textContent, /OLD VIEW RESULT/);
+  assert.equal(value.node("review-case").value, "");
+  assert.equal(value.node("review-case").disabled, true);
+  assert.equal(value.node("reviewed").disabled, true);
+});
 test("foreign utility, unlabelled source and wrong selected run never render as Sync evidence", () => {
   assert.throws(() => validate({...evidence(), utilityId: demo}, "evidence", 15, ""));
   assert.throws(() => validate({...evidence(), records: [{utilityId: utility, kind: "process", payload: {}}]},

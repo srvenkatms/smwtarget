@@ -200,7 +200,7 @@ if (typeof document !== "undefined") {
   let iqRevision = 0, iqInFlight = false;
   let knowledgeRevision = 0, knowledgeBusy = false, knowledgeCandidate = null;
   let securityRevision = 0, securityBusy = false, securitySnapshot = null;
-  let signalsRevision = 0, signalsBusy = false, activeView = "signals";
+  let signalsRevision = 0, signalsBusy = false, activeView = "dashboard";
   let sharedSession = false;
   let syntheticRun = new URLSearchParams(window.location.search).get("runId") || "";
   const runQuery = () => syntheticRun ? `&runId=${encodeURIComponent(syntheticRun)}` : "";
@@ -217,14 +217,14 @@ if (typeof document !== "undefined") {
       if (investigations?.hasUnsavedChanges() && !window.confirm("Discard unsaved investigation edits and switch utility?"))
         return false;
       clear(); clearInvestigations(); return true;
-    }, path => window.location.assign(path));
+    }, path => window.location.assign(path), () => activeView === "dashboard" ? "dashboard" : "signals");
   const historyPanel = MonitoringHistory.create(document, "utility-demo-001", async path => {
     const response = await portalFetch(path, {headers:{Authorization:`Bearer ${accessToken}`},
       cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(30000)});
     const value = await response.json();
     if (!response.ok) throw new Error(value.error || "Retained Monitoring history could not be read.");
     return value;
-  }, () => !!accessToken && Date.now() < tokenExpires);
+  }, () => !!accessToken && Date.now() < tokenExpires && activeView === "dashboard");
   async function loadUtilityNavigation() {
     const admitted = generation;
     try {
@@ -293,7 +293,6 @@ if (typeof document !== "undefined") {
     clearSignals();
     const revision = signalsRevision, admittedGeneration = generation, minutes = el("window").value;
     signalsBusy = true; syncIQ();
-    void historyPanel.load();
     el("signals-notice").textContent = "Reading saved monitoring status and concerns...";
     el("signals-coverage-state").textContent = "Loading monitoring status...";
     el("signals-count").textContent = "Loading concerns...";
@@ -368,7 +367,7 @@ if (typeof document !== "undefined") {
         el("signals-visibility").textContent = "Monitoring coverage could not be read.";
         el("signals-count").textContent = "Could not load concerns.";
       }
-    } finally { signalsBusy = false; syncIQ(); }
+    } finally { if (revision === signalsRevision) signalsBusy = false; syncIQ(); }
   }
   function clearSecurity() {
     securityRevision++; securitySnapshot = null;
@@ -794,7 +793,7 @@ if (typeof document !== "undefined") {
           },
           confirmDiscard: message => window.confirm(message),
         });
-        views.investigations = ["Security investigations", "Review genuine investigation reports, source evidence and linked plant-impact status. No automatic investigation or equipment action."];
+        views.investigations = UtilityNavigation.evidenceViews(true).investigations;
         el("investigations-tab").addEventListener("click", () => showView("investigations"));
         window.addEventListener("beforeunload", event => {
           if (investigations.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ""; }
@@ -816,7 +815,8 @@ if (typeof document !== "undefined") {
         await loadUtilityNavigation();
         if (admittedGeneration !== generation || !accessToken || Date.now() >= tokenExpires) return;
         if (investigations) void investigations.connect();
-        if (activeView === "signals") await loadSignals();
+        if (activeView === "dashboard") await historyPanel.load();
+        else if (activeView === "signals") { await refresh(); await loadSignals(); }
         else if (activeView !== "investigations") await refresh();
         syncIQ();
         return;
@@ -837,12 +837,14 @@ if (typeof document !== "undefined") {
         accessToken = session.token; tokenExpires = session.expiresAt;
         if (investigations) { investigationSession = session; await investigations.connect(); }
         if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
-        el("sign-in").hidden = true; el("sign-out").hidden = false; await refresh();
+        el("sign-in").hidden = true; el("sign-out").hidden = false;
+        if (activeView !== "dashboard") await refresh();
         if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
         el("workspace-auth-status").textContent = "Signed in for evidence; investigation access is checked separately.";
         await loadUtilityNavigation();
         if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
-        if (activeView === "signals") await loadSignals();
+        if (activeView === "dashboard") await historyPanel.load();
+        else if (activeView === "signals") await loadSignals();
         syncIQ();
       }
     } catch (error) { clear(); note(error.message); }
@@ -888,41 +890,29 @@ if (typeof document !== "undefined") {
     snapshot = null; renderProcess(); renderCaseSources(); clearIQ(); note("Querying the selected window; prior activity is historical."); refresh();
     if (activeView === "signals") loadSignals();
   });
-  const views = {
-    process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
-    signals: ["Monitoring overview", "Plant monitoring and separately authorized security investigations for utility-demo-001. Refreshing reads saved plant results; it does not run an assessment."],
-    security: ["Security & activity", "Five existing feeds: Windows Security, Linux authentication/services, firewall, VPN and HMI actions."],
-    iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
-    knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],
-    case: ["Case drafts", "Prepare a source-cited packet for human review. Drafts are not saved or sent."]
-  };
+  const views = UtilityNavigation.evidenceViews();
   function showView(panel) {
-    activeView = panel;
-    for (const other of Object.keys(views)) {
-      el(`${other}-panel`).hidden = other !== panel;
-      el(`${other}-tab`).setAttribute("aria-pressed", String(other === panel));
-      el(`${other}-tab`).setAttribute("aria-current", other === panel ? "location" : "false");
+    if (activeView !== panel) {
+      clearSignals(); signalsBusy = false;
+      historyPanel.clear("Open Dashboard to read retained plant history.");
     }
-    el("view-title").textContent = views[panel][0];
-    el("view-description").textContent = views[panel][1];
-    el("view-description").hidden = !views[panel][1];
+    activeView = panel;
+    UtilityNavigation.renderEvidence(document, views, panel);
     el("evidence-auth").hidden = panel === "investigations" && !sharedSession;
-    el("signals-history").hidden = panel !== "signals";
-    el("evidence-toolbar").hidden = panel === "investigations";
+    el("synthetic-filter").hidden = !syntheticRun || panel === "dashboard";
     el("refresh").textContent = panel === "signals" ? "Refresh monitoring & concerns" : "Refresh evidence";
     el("notice").hidden = !el("notice").textContent || panel === "investigations" && !sharedSession;
     window.location.hash = "#" + panel;
-    if (panel === "signals") loadSignals();
+    if (panel === "dashboard") void historyPanel.load();
+    else if (panel === "signals") { void refresh(); void loadSignals(); }
     else if (["process", "case"].includes(panel) && accessToken && !snapshot) refresh();
   }
   for (const panel of Object.keys(views)) el(`${panel}-tab`).addEventListener("click", () => showView(panel));
-  const requestedView = window.location.hash.slice(1);
-  if (Object.hasOwn(views, requestedView)) showView(requestedView);
-  else if (!requestedView) showView("signals");
+  const requestedView = UtilityNavigation.evidenceView(window.location.hash, views, !!syntheticRun);
+  if (requestedView) showView(requestedView);
   window.addEventListener("hashchange", () => {
-    const requested = window.location.hash.slice(1);
-    const panel = requested === "security-review" ? "investigations" : requested || "signals";
-    if (Object.hasOwn(views, panel) && activeView !== panel) showView(panel);
+    const panel = UtilityNavigation.evidenceView(window.location.hash, views, !!syntheticRun);
+    if (panel && activeView !== panel) showView(panel);
   });
   window.addEventListener("waterguard-signed-out", () => {
     if (!sharedSession) return;
@@ -937,6 +927,10 @@ if (typeof document !== "undefined") {
     if (investigationSession && Date.now() >= investigationSession.expiresAt) clearInvestigations();
     renderProcess(); syncCaseButtons(); syncIQ();
   }, 1000);
-  setInterval(() => { if (!caseInFlight) refresh(); if (activeView === "signals") loadSignals(); }, 30000);
+  setInterval(() => {
+    if (!caseInFlight && activeView !== "dashboard") refresh();
+    if (activeView === "signals") loadSignals();
+    else if (activeView === "dashboard") void historyPanel.load();
+  }, 30000);
   initialize();
 }

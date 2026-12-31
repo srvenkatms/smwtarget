@@ -6,6 +6,7 @@
   <title>WaterGuard - Utility-Sync</title>
   <link rel="stylesheet" href="/static/utility_admin.css">
   <link rel="stylesheet" href="/static/primary_navigation.css">
+  <script src="/static/primary_navigation.js" defer></script>
   <script src="/static/workspace_session.js" defer></script>
   <script src="/static/utility_navigation.js" defer></script>
   <script src="/static/monitoring_history.js" defer></script>
@@ -30,7 +31,7 @@
   </div>
   <header class="page-header">
     <div><p class="eyebrow">WATERGUARD / SEPARATE SYNTHETIC LAB UTILITY</p>
-      <h1>Utility-Sync</h1>
+      <h1 id="sync-view-title">Evidence &amp; Signals</h1>
       <div class="utility-context" aria-label="Utility scope">
         <span>Viewing utility</span><strong>Utility-Sync</strong>
         <span>Utility ID: <code>utility-sync</code></span>
@@ -40,9 +41,17 @@
   </header>
   <p>Utility Setup has a separate configuration utility selection. Native security investigations are not available for utility-sync.</p>
   <p id="sync-status" role="status" aria-live="polite">Checking the existing shared WaterGuard session.</p>
+  <section id="sync-dashboard-panel" hidden>
   {% with history_utility="utility-sync", show_security_history=false %}
     {% include "retained_history_cards.html" %}
   {% endwith %}
+  </section>
+  <section id="sync-unavailable-panel" class="notice" hidden>
+    <h2>This workspace is unavailable for Utility-Sync</h2>
+    <p>Native security investigations are not available for <code>utility-sync</code>.
+      No demo investigations or incident totals are substituted. Use Dashboard or Evidence &amp; Signals for this utility's supported views.</p>
+  </section>
+  <section id="sync-evidence-panel">
   <section class="notice">
     <p><a href="/administration/simulation?utilityId=utility-sync">Generate utility test data in the simulation</a></p>
     <p>Utility-Sync has its own reviewed configuration, records, run journal, Monitoring tasks, concerns and notifications.
@@ -74,6 +83,7 @@
     <label><input id="sync-reviewed" type="checkbox" disabled> I reviewed this exact advisory draft and its evidence gaps.</label>
     <button id="sync-review" disabled>Record human review</button>
     <p id="sync-review-status" role="status" aria-live="polite">No draft selected.</p>
+  </section>
   </section>
 </main>
 </body>

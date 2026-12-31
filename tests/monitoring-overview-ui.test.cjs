@@ -4,10 +4,56 @@ const history = require("../site/target/static/monitoring_history.js");
 const utilities = require("../site/target/static/utility_navigation.js");
 const fixture = require("./fixtures/monitoring-history.json");
 const demo = "utility-demo-001", sync = "utility-sync";
+test("monitoring hashes render distinct summary/details for exact utilities and preserve view when switching", () => {
+  for (const utility of [demo, sync]) {
+    assert.equal(utilities.monitoringView("#dashboard", utility), "dashboard");
+    assert.equal(utilities.monitoringView("#signals", utility), "signals");
+    assert.equal(utilities.monitoringView("", utility), utility === demo ? "dashboard" : "signals");
+    const d = document(), select = d.element("select");
+    let active = "dashboard";
+    const routes = [], target = utility === demo ? sync : demo;
+    const picker = utilities.create(d, select, d.element("status"), utility, () => {}, path => routes.push(path), () => active);
+    picker.set({utilities:[{utilityId:demo, displayName:demo}, {utilityId:sync, displayName:"Utility-Sync"}]});
+    for (const view of ["dashboard", "signals"]) {
+      active = view; utilities.renderMonitoring(d, utility, view);
+      assert.equal(d.element(utility === sync ? "sync-dashboard-panel" : "dashboard-panel").hidden, view !== "dashboard");
+      assert.equal(d.element(utility === sync ? "sync-evidence-panel" : "signals-panel").hidden, view !== "signals");
+      select.value = target; select.events.change();
+      assert.equal(routes.at(-1), (target === sync ? "/utilities/utility-sync/" : "/") + "#" + view);
+    }
+  }
+  assert.throws(() => utilities.monitoringView("#dashboard", "utility-01"));
+});
+test("the shared production/preview router renders actual investigation sections, never plant details for a security hash", () => {
+  const d = document(), views = utilities.evidenceViews(true);
+  for (const hash of ["#dashboard", "#signals", "#investigations", "#signals", "#security-review", "#dashboard"]) {
+    const view = utilities.evidenceView(hash, views);
+    utilities.renderEvidence(d, views, view);
+    assert.equal(d.element("view-title").textContent, views[view][0]);
+    assert.equal(d.element("dashboard-panel").hidden, view !== "dashboard");
+    assert.equal(d.element("signals-panel").hidden, view !== "signals");
+    assert.equal(d.element("process-panel").hidden, view !== "signals");
+    assert.equal(d.element("investigations-panel").hidden, view !== "investigations");
+    assert.equal(d.element("evidence-toolbar").hidden, view !== "signals");
+  }
+  assert.equal(utilities.evidenceView("#investigations", utilities.evidenceViews()), null);
+  assert.equal(utilities.evidenceView("#unknown", views), null);
+  assert.throws(() => utilities.renderEvidence(d, views, "unknown"));
+  for (const hash of ["#investigations", "#unknown"]) {
+    const view = utilities.monitoringView(hash, sync);
+    utilities.renderMonitoring(d, sync, view);
+    assert.equal(view, "unavailable");
+    assert.equal(d.element("sync-view-title").textContent, "Workspace unavailable");
+    assert.equal(d.element("sync-unavailable-panel").hidden, false);
+    assert.equal(d.element("sync-dashboard-panel").hidden, true);
+    assert.equal(d.element("sync-evidence-panel").hidden, true);
+  }
+});
 function document() {
   const nodes = new Map();
   const element = id => {
     if (!nodes.has(id)) nodes.set(id, {textContent:"", value:"", disabled:false, children:[], events:{},
+      setAttribute(name, value) { this[name] = value; },
       addEventListener(name, callback) { this.events[name] = callback; },
       replaceChildren(...children) { this.children = children; }});
     return nodes.get(id);
