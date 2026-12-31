@@ -87,16 +87,17 @@ const CasesWorkspace = (() => {
     }
     function detail(item) {
       const view = el("detail"); view.replaceChildren(); view.hidden = false;
-      view.append(node("h2", readable.title(item.title)), node("p", sourceLabel(item)));
+      view.append(node("h2", "Selected case"));
       const technical = node("details", "");
-      technical.append(node("summary", "Technical case reference"), node("p", item.id));
+      technical.append(node("summary", "Supporting source reference and timeline"),
+        node("p", readable.title(item.title)), node("p", sourceLabel(item)), node("p", item.id));
       view.append(technical);
-      if (item.state) view.append(node("p", "Recorded status: " + readable.status(item.state)));
-      if (item.updatedAt) view.append(node("p", "Last observed update: " + utc(item.updatedAt)));
-      view.append(node("p", "Case scope is not classified by this source. Processing or human review does not establish resolution."));
+      if (item.state) technical.append(node("p", "Recorded status: " + readable.status(item.state)));
+      if (item.updatedAt) technical.append(node("p", "Source updated: " + utc(item.updatedAt)));
+      technical.append(node("p", "Source provenance is not case classification. Processing or human review does not establish resolution."));
       if (item.waitingOn?.length) {
-        view.append(node("h3", "What needs attention"));
-        for (const text of item.waitingOn) view.append(node("p", readable.prose(text)));
+        technical.append(node("h3", "What needs attention"));
+        for (const text of item.waitingOn) technical.append(node("p", readable.prose(text)));
       }
       if (item.stages?.length || item.timeline?.length) {
         const history = node("details", ""); history.append(node("summary", "Saved findings and timeline"));
@@ -104,7 +105,7 @@ const CasesWorkspace = (() => {
           history.append(node("p", `${stage.label}: ${readable.status(stage.status)}. ${readable.prose(stage.summary || stage.outcome)}`));
         for (const event of item.timeline || [])
           history.append(node("p", `${event.at ? utc(event.at) : "Time not recorded"} - ${readable.prose(event.label)}: ${readable.prose(event.detail)}`));
-        view.append(history);
+        technical.append(history);
       }
       view.focus();
     }

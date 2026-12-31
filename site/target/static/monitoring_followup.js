@@ -51,6 +51,7 @@ const MonitoringFollowup = (() => {
       el("review").textContent = "";
       el("record").textContent = "";
       el("readable").replaceChildren(); el("technical").open = false;
+      el("supporting").open = false;
       el("confirmed").checked = false;
       el("note").value = "";
     }
@@ -60,7 +61,7 @@ const MonitoringFollowup = (() => {
     }
     function render(value, caseId) {
       const next = validate(value, selectedUtility, caseId);
-      readable.render(document, el("readable"), next, false);
+      readable.render(document, el("readable"), next);
       current = next;
       uncertain = false;
       el("confirmed").checked = false; el("note").value = "";

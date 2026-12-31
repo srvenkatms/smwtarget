@@ -108,6 +108,41 @@ test("automatic Coordinator and Exposure advice remains literal and is not a hum
   await b.fire("failed-signins-load");
   assert.ok(!b.e("failed-signins").children[1].children.some(n => n.textContent === text));
 });
+test("selected native and sign-in cases use one briefing with saved observation dates and collapsed originals", async () => {
+  const descendants = root => [root, ...root.children.flatMap(descendants)];
+  const native = await browser();
+  await native.load();
+  assert.ok(descendants(native.e("briefing")).some(item => item.tag === "table"));
+  assert.ok(descendants(native.e("briefing")).some(item => item.textContent.includes("First observed: 11 Dec 2026, 17:00:00 UTC")));
+  assert.equal(native.e("saved").open, false);
+  native.state.value.review = {decision: "approve", reviewer, reviewedAt: "2026-12-11T18:30:00Z",
+    packetSha256: native.state.value.versions[0].packetSha256, note: "FICTIONAL saved review.",
+    nativeSourceCheckedByReviewer: true, verificationMethod: "human-attestation-not-api-verification"};
+  await native.load();
+  const nativeText = descendants(native.e("briefing")).map(item => item.textContent).join(" ");
+  assert.match(nativeText, /Report approved for handoff readiness/);
+  assert.doesNotMatch(nativeText, /Findings approved/);
+  const b = await browser();
+  b.state.intercept = path => path.endsWith("/failed-signins") ? {
+    utilityId: utility, sourceKind: "hmi-failed-signins", enabled: false, notificationsEnabled: false,
+    cases: [{id, utilityId: utility, sourceKind: "hmi-failed-signins", sourceEvidenceSha256: "a".repeat(64),
+      sourceFinding: {records: [{observedAt: "2026-12-11T16:00:00Z"}]},
+      assessment: {status: "held-unknown"}, responseCoordination: {status: "completed",
+        result: {summary: "FICTIONAL general advice, not procedure-derived."}}}],
+  } : undefined;
+  assert.equal(b.panel.openCase("hmi-failed-signins", id), true);
+  await settle();
+  const nodes = descendants(b.e("failed-signins"));
+  assert.equal(nodes.filter(item => item.tag === "table").length, 1);
+  assert.ok(nodes.some(item => item.textContent.includes("First observed: 11 Dec 2026, 16:00:00 UTC")));
+  assert.ok(nodes.some(item => item.textContent.includes("Not yet classified")));
+  assert.ok(nodes.some(item => item.tag === "details" && !item.open
+    && item.children[0]?.textContent === "Supporting evidence, execution and guidance review"));
+  assert.ok(b.state.calls.every(call => call.body === undefined));
+  b.panel.clear();
+  assert.equal(b.e("briefing").children.length, 0);
+  assert.equal(b.e("failed-signins").children.length, 0);
+});
 test("Operator Coach shows complete approved references literally and suppresses stale guidance", async () => {
   const b = await browser();
   const content = "<script>FIXTURE approved text, not live operating instructions.</script>";

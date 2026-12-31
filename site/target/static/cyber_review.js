@@ -130,6 +130,7 @@ const CyberReviewPanel = (() => {
       el("saved").hidden = true;
       for (const id of ["summary", "binding", "report", "handoff", "impact", "initial"]) el(id).textContent = "";
       el("review-summary").textContent = ""; el("impact-readable").replaceChildren();
+      el("briefing").replaceChildren(); el("saved").open = false;
       el("failed-signins").textContent = "";
       el("failed-signins").replaceChildren();
       coachButtons = []; coachUncertain = false;
@@ -162,6 +163,15 @@ const CyberReviewPanel = (() => {
       el("case-workspace").hidden = false;
       mapping = null; boxes = []; el("assets").replaceChildren();
       const latest = current.versions.at(-1), packet = latest.packet;
+      readable.render(document, el("briefing"), {utilityId: utility, caseId: current.id}, {
+        caseTitle: /^# +([^\r\n]{1,160})/.exec(packet.reportMarkdown)?.[1] || "Saved native investigation report",
+        incidentDetails: `Imported report version ${latest.version}. Native report provenance is human-attested, not automatically verified.`,
+        observedStart: packet.activityStart, observedEnd: packet.activityEnd,
+        statusLabel: current.review ? "Report review recorded" : "Awaiting authorized report review",
+        reviewSummary: current.review ? `Report ${current.review.decision === "approve" ? "approved for handoff readiness" : "rejected"}. `
+          + `Recorded ${readable.time(current.review.reviewedAt)}. This is not approval of plant findings or case resolution.`
+          : "No human decision recorded on this report.",
+      });
       reportSource = packet.reportMarkdown; el("file").value = "";
       el("configuration").value = packet.configurationVersion;
       for (const [id, field] of [["defender", "defenderIncidentId"], ["session", "nativeSessionId"],
@@ -457,8 +467,12 @@ const CyberReviewPanel = (() => {
         el("audit-workspace").hidden = false;
         coachButtons = [];
         const view = el("failed-signins");
-        view.replaceChildren(node("p", `Automatic UC-01 processing: ${value.enabled ? "enabled" : "paused"}. `
-          + `Notifications: ${value.notificationsEnabled ? "enabled" : "paused"}.`));
+        const runtime = node("p", `Automatic UC-01 processing: ${value.enabled ? "enabled" : "paused"}. `
+          + `Notifications: ${value.notificationsEnabled ? "enabled" : "paused"}.`);
+        if (selectedAuditId) {
+          const settings = node("details", ""); settings.append(node("summary", "Processing and notification settings"), runtime);
+          view.replaceChildren(settings);
+        } else view.replaceChildren(runtime);
         if (value.visibility?.status === "uc01-admission-unavailable")
           view.append(node("p", "Audit admission is unavailable. An empty case list is not proof of no suspicious activity."));
         if (!value.cases.length) view.append(node("p", "No audit-derived UC-01 case has been admitted. No Perception report is required."));
@@ -466,7 +480,25 @@ const CyberReviewPanel = (() => {
           "observed-operational-anomaly": "A configured-limit anomaly was observed",
           "no-impact-observed-in-available-evidence": "No configured-limit anomaly observed in the available evidence"};
         for (const item of value.cases) {
-          const section = node("section", ""), result = item.assessment?.result;
+          const section = node(selectedAuditId ? "details" : "section", ""), result = item.assessment?.result;
+          let selectedView = null;
+          if (selectedAuditId) {
+            section.append(node("summary", "Supporting evidence, execution and guidance review"));
+            const observed = (item.sourceFinding?.records || []).map(record => record.observedAt)
+              .filter(at => typeof at === "string" && Number.isFinite(Date.parse(at)))
+              .sort((a, b) => Date.parse(a) - Date.parse(b));
+            const briefing = node("div", "");
+            readable.render(document, briefing, {utilityId: utility, caseId: item.id,
+              followUp: {stages: {historical: item.assessment, operatorCoach: item.operatorCoaching,
+                responseCoordinator: item.responseCoordination, exposureAssessment: item.exposureAssessment}}}, {
+              caseTitle: "Repeated failed HMI sign-ins",
+              incidentDetails: `${item.sourceFinding?.records?.length ?? "Unknown number of"} distinct failed logins. `
+                + "Source: WaterGuard HMI audit; not a verified Sentinel incident read or native report.",
+              observedStart: observed[0], observedEnd: observed.at(-1),
+              statusLabel: "Saved sign-in evidence",
+            });
+            selectedView = node("section", ""); selectedView.append(briefing); selectedView.append(section);
+          }
           section.append(node("h4", "Repeated failed HMI sign-ins"));
           section.append(node("p", `${item.sourceFinding?.records?.length ?? "Unknown number of"} distinct failed logins. `
             + "Source: WaterGuard HMI audit; not a verified Sentinel incident read or Perception report."));
@@ -579,7 +611,7 @@ const CyberReviewPanel = (() => {
           section.append(node("p", "Service acceptance is not proof of inbox receipt. Findings do not establish compromise or cyber causation."));
           const details = node("details", "");
           details.append(node("summary", "Technical details"), node("pre", JSON.stringify(item, null, 2)));
-          section.append(details); view.append(section);
+          section.append(details); view.append(selectedView || section);
         }
         note(value.enabled
           ? "UC-01 audit-derived cases loaded. Perception is optional; missing evidence and delivery uncertainty remain explicit."

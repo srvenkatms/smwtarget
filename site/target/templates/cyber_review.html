@@ -107,15 +107,16 @@
   </form>
   </details>
   <section id="cyber-case-workspace" hidden aria-label="Selected saved report and review" tabindex="-1">
-  <section id="cyber-saved" hidden aria-labelledby="cyber-saved-heading">
-    <h3 id="cyber-saved-heading">Saved report - read-only</h3>
+  <div id="cyber-briefing"></div>
+  <details id="cyber-saved" hidden aria-labelledby="cyber-saved-heading">
+    <summary id="cyber-saved-heading">Complete saved report and supporting metadata</summary>
     <p id="cyber-summary"></p>
     <p id="cyber-review-summary"></p>
     <pre id="cyber-report" class="cyber-text"></pre>
     <details><summary>Technical source references</summary><pre id="cyber-binding" class="cyber-text"></pre></details>
     <details><summary>Report versions</summary><div id="cyber-versions"></div></details>
     <details><summary>Recorded review and submission history</summary><ol id="cyber-audit"></ol></details>
-  </section>
+  </details>
   <form id="cyber-review-form">
     <fieldset id="cyber-review" disabled>
       <legend>{% if role_self_approval %}Authorized{% else %}Independent{% endif %} human decision</legend>

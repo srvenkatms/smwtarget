@@ -84,7 +84,7 @@ const CaseReadable = (() => {
       + " Reviewer identity is retained in Technical details."
       : "No human decision recorded.";
   }
-  function render(document, container, value, showReview = true) {
+  function render(document, container, value, options = {}) {
     const follow = value.followup || value.followUp || {}, packet = follow.evidencePacket;
     const savedConcern = packet?.concern || packet?.sourceConcern;
     const scoped = packet?.utilityId === value.utilityId && packet.caseId === value.caseId
@@ -93,64 +93,102 @@ const CaseReadable = (() => {
     const context = iq?.approvalVerified === true && iq.context?.utilityId === value.utilityId ? iq.context : null;
     const policy = context ? packet.publishedPolicy : null, entities = context?.entities || [];
     const concern = scoped ? packet.concern || packet.sourceConcern : value.case;
+    const equipment = entities.find(item => item.id === concern?.assetId);
     const displayEntities = [...entities];
     if (typeof concern?.assetId === "string" && !entities.some(item => item.id === concern.assetId && item.label))
       displayEntities.push({id: concern.assetId, label: "equipment (name not recorded)"});
     const stages = follow.draft?.stages || follow.stages || {};
     const view = node(document, "div"); view.className = "case-readable";
-    const heading = text => view.append(node(document, "h3", text));
-    const paragraph = text => view.append(node(document, "p", text));
-    heading("What was recorded");
+    const table = node(document, "table"); table.className = "case-briefing";
+    table.append(node(document, "caption", "Selected case briefing"));
+    const head = node(document, "thead"), columns = node(document, "tr");
+    for (const label of ["Field", "Saved case information"]) {
+      const th = node(document, "th", label); th.scope = "col"; columns.append(th);
+    }
+    head.append(columns); table.append(head);
+    const body = node(document, "tbody"); table.append(body); view.append(table);
+    let cell;
+    const row = label => {
+      const tr = node(document, "tr"), th = node(document, "th", label);
+      th.scope = "row"; cell = node(document, "td"); tr.append(th); tr.append(cell); body.append(tr);
+    };
+    const paragraph = (text, target = cell) => target.append(node(document, "p", text));
+    const review = follow.review;
+    row("Case title");
+    const issue = value.case?.issueType || (measurements[concern?.tag] ? measurements[concern.tag]
+      + (labels[concern.condition] ? " - " + labels[concern.condition] : " concern") : "");
+    paragraph(title(options.caseTitle || concern?.title || [equipment?.label, issue].filter(Boolean).join(" - ")));
+    paragraph("Status: " + (options.statusLabel || status(follow.status || value.status)) + ". "
+      + (options.reviewSummary || (review ? status(review.decision) + ". Recorded " + time(review.reviewedAt) + "."
+        : "No human decision recorded.")));
+    row("Incident details");
     if (policy?.displayName) paragraph("Utility: " + prose(policy.displayName));
     paragraph("Plant/site name: not recorded in this saved context.");
     if (context?.simulation === true || policy?.simulation === true)
       paragraph("Synthetic/simulation evidence; not physical plant readback.");
-    const equipment = entities.find(item => item.id === concern?.assetId);
     paragraph("Equipment: " + (equipment?.label ? prose(equipment.label) : "name not recorded."));
     if (concern?.tag) paragraph("Measurement: " + (measurements[concern.tag] || "name not recorded")
       + ". A separate sensor display name was not recorded.");
-    if (concern?.summary) paragraph(prose(concern.summary, displayEntities));
-    if (concern?.firstObservedAt) paragraph(`Recorded window: ${time(concern.firstObservedAt)} to ${time(concern.lastObservedAt)}.`);
+    else paragraph("Separate sensor display name: not recorded in this saved context.");
+    const incident = options.incidentDetails || concern?.summary;
+    if (incident && incident.length <= 320) paragraph(prose(incident, displayEntities));
+    else if (incident) paragraph("Complete recorded incident description is in Supporting observations and saved advice.");
     const observations = scoped && Array.isArray(packet.observations) ? packet.observations.filter(item =>
       item.assetId === concern?.assetId && item.tag === concern?.tag && Number.isFinite(item.value)
       && typeof item.unit === "string" && Number.isFinite(Date.parse(item.observedAt))) : [];
     if (observations.length && new Set(observations.map(item => item.unit)).size === 1) {
       const values = observations.map(item => item.value), ordered = [...observations].sort(
         (a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
-      paragraph(`${observations.length} saved readings: ${Math.min(...values)} to ${Math.max(...values)} ${observations[0].unit}.`);
+      paragraph(observations.length === 1 ? "1 saved reading."
+        : `${observations.length} saved readings: ${Math.min(...values)} to ${Math.max(...values)} ${observations[0].unit}.`);
       if (packet.windows) paragraph("These readings span the saved historical evidence windows, not only the concern window.");
       paragraph(`Latest saved reading: ${ordered.at(-1).value} ${ordered.at(-1).unit} at ${time(ordered.at(-1).observedAt)}.`);
     } else paragraph("Comparable recorded readings are unavailable in this saved result.");
     const limit = policy?.assets?.find(item => item.id === concern?.assetId)?.limits?.find(item => item.tag === concern?.tag);
     if (limit && Number.isFinite(limit.minimum) && Number.isFinite(limit.maximum))
       paragraph(`Configured review range: ${limit.minimum} to ${limit.maximum} ${limit.unit}.`);
-    heading("Saved assessment and suggested follow-up");
-    let narratives = 0;
-    for (const [key, label] of [["historical", "Plant assessment"], ["responseCoordinator", "Human coordination advice"],
-      ["exposureAssessment", "Exposure and coverage"]]) {
-      const stage = stages[key];
-      if (!stage) continue;
-      paragraph(`${label}: ${status(stage.status)}.`);
-      if (stage.status === "completed" && typeof stage.result?.summary === "string") {
-        if (key === "historical" && labels[stage.result.outcome])
-          paragraph("Recorded outcome: " + status(stage.result.outcome) + ".");
-        paragraph(prose(stage.result.summary, displayEntities)); narratives++;
-      } else if (stage.status !== "completed") paragraph("No usable completed result is established for this stage.");
-      if (key === "responseCoordinator" && stage.status === "completed" && Number.isFinite(stage.result?.followUpMinutes))
-        paragraph(`Suggested human follow-up: ${stage.result.followUpMinutes} minutes; not scheduled.`);
-    }
-    if (!narratives) paragraph("A completed saved assessment narrative is not available.");
-    paragraph("Saved analysis is advisory, not confirmation of a cause or current plant safety.");
-    heading("Evidence gaps");
+    row("Observed date and time");
+    paragraph("First observed: " + time(options.observedStart || concern?.firstObservedAt) + ".");
+    paragraph("Last observed: " + time(options.observedEnd || concern?.lastObservedAt) + ".");
+    row("Classification");
+    paragraph("Not yet classified. This saved response does not provide authoritative Plant / Security / Both scope.");
+    row("Historical observations");
+    const historical = stages.historical;
+    if (historical?.visibility) paragraph("Historical observations unavailable: the saved source binding changed.");
+    else if (historical) {
+      paragraph("Historical assessor: " + status(historical.status) + (historical.status === "completed"
+        && labels[historical.result?.outcome] ? ". " + status(historical.result.outcome) : "") + ".");
+      if (historical.status === "completed" && typeof historical.result?.summary === "string")
+        paragraph(historical.result.summary.length <= 320 ? prose(historical.result.summary, displayEntities)
+          : "Complete saved historical observation is in Supporting observations and saved advice.");
+      else paragraph("No usable completed historical observation is established here.");
+    } else paragraph("Historical observations are not included in this saved response.");
+    const windows = scoped && packet.windows;
+    if (observations.length && ["before", "during", "after"].every(phase =>
+      Array.isArray(windows?.[phase]) && windows[phase].length === 2
+        && windows[phase].every(at => typeof at === "string" && Number.isFinite(Date.parse(at)))
+        && Date.parse(windows[phase][0]) <= Date.parse(windows[phase][1]))) {
+      for (const phase of ["before", "during", "after"]) {
+        const [left, right] = windows[phase].map(Date.parse);
+        const count = observations.filter(item => {
+          const at = Date.parse(item.observedAt);
+          return phase === "before" ? left <= at && at < right
+            : phase === "after" ? left < at && at <= right : left <= at && at <= right;
+        }).length;
+        paragraph(`${phase[0].toUpperCase() + phase.slice(1)}: ${count} retained reading${count === 1 ? "" : "s"} for this measurement.`);
+      }
+    } else paragraph("Before/during/after comparison is not established by this saved response.");
+    paragraph("Historical readings and saved findings do not establish current plant safety or cyber causation.");
     const recordedGaps = [...(scoped && Array.isArray(packet.gaps) ? packet.gaps : []),
-      ...Object.values(stages).flatMap(stage => Array.isArray(stage?.result?.gaps) ? stage.result.gaps : [])];
-    for (const gap of new Set(recordedGaps.filter(item => typeof item === "string" && gaps[item])))
-      paragraph(gaps[gap]);
-    if (recordedGaps.some(item => typeof item !== "string" || !gaps[item]))
-      paragraph("Additional evidence gaps are recorded in Technical details.");
-    if (!recordedGaps.length) paragraph("No separate gap list was recorded here; this does not establish complete coverage.");
-    heading("Operating procedure guidance");
+      ...Object.values(stages).flatMap(stage => !stage?.visibility && Array.isArray(stage?.result?.gaps) ? stage.result.gaps : [])];
+    const knownGaps = [...new Set(recordedGaps.filter(item => typeof item === "string" && gaps[item]))];
+    for (const gap of knownGaps.slice(0, 2)) paragraph(gaps[gap]);
+    if (knownGaps.length > 2 || recordedGaps.some(item => typeof item !== "string" || !gaps[item]))
+      paragraph("Additional recorded gaps are in Supporting observations and saved advice and Technical details.");
+    if (!recordedGaps.length) paragraph("No separate gap list was recorded here; complete coverage is not established.");
+    row("Operating procedure guidance");
     const coach = stages.operatorCoach;
+    let selectedProcedures = false;
     if (coach?.visibility) paragraph("Procedure guidance is unavailable because its saved source or agent binding changed.");
     else if (["unavailable", "unknown", "held-unknown", "guidance-unavailable"].includes(coach?.status))
       paragraph("Procedure guidance is unavailable; the saved stage did not establish a completed selection.");
@@ -158,9 +196,14 @@ const CaseReadable = (() => {
       if (coach.result.checklist.length > 8 || !["guidance", "not-applicable"].includes(coach.result.outcome)
           || !!coach.result.checklist.length !== (coach.result.outcome === "guidance"))
         throw new Error("Saved procedure outcome/checklist differs from the supported bound.");
-      if (coach.result.checklist.length) {
-        paragraph("Operator Coach selected these exact saved approved editions for review. Selection is not an authorized action plan.");
-        for (const step of coach.result.checklist) view.append(procedure(document, step, value.utilityId));
+      selectedProcedures = coach.result.checklist.length > 0;
+      if (selectedProcedures) {
+        paragraph("Operator Coach selected these exact saved editions in review order; no section-specific guidance was saved.");
+        const order = node(document, "ol");
+        for (const step of coach.result.checklist) {
+          const item = node(document, "li"); item.append(procedure(document, step, value.utilityId)); order.append(item);
+        }
+        cell.append(order);
       } else paragraph("No applicable procedure was selected for operational guidance in this saved result.");
     } else if (coach?.status === "not-eligible" && context && iq.knowledgeStatus === "not-required" && iq.knowledge?.length === 0)
       paragraph("No procedure links were configured for this advisory. Procedure guidance was withheld; it was not generated from operating procedures.");
@@ -168,11 +211,34 @@ const CaseReadable = (() => {
       paragraph("Approved procedure content was unavailable or incomplete. Procedure grounding is not established.");
     else if (!scoped || !context) paragraph("Procedure-use evidence is unavailable in this saved response.");
     else paragraph("Procedure selection was not recorded in this saved result. Available or published documents alone do not prove use.");
-    if (showReview) {
-      heading("Human review");
-      paragraph(reviewText(follow.review));
+    row("Suggested next steps");
+    paragraph(selectedProcedures
+      ? "No procedure-grounded next-step summary was saved. The Coach recorded whole-document review references, not operational instructions."
+      : "Procedure-grounded next steps are unavailable in this saved response; no substitute operational instructions.");
+    paragraph(selectedProcedures
+      ? "Review complete referenced procedures, including prerequisites and warnings, with an authorized operator. Human authorization remains required."
+      : "Human authorization remains required; no equipment action is permitted by this briefing.");
+    const supporting = node(document, "details");
+    supporting.append(node(document, "summary", "Supporting observations and saved advice"));
+    if (incident) paragraph("Complete recorded incident description: " + prose(incident, displayEntities), supporting);
+    for (const [key, label] of [["historical", "Historical assessor"], ["operatorCoach", "Procedure Coach"],
+      ["responseCoordinator", "General coordination advice - not procedure-derived"], ["exposureAssessment", "Exposure and coverage"]]) {
+      const stage = stages[key];
+      if (!stage) continue;
+      supporting.append(node(document, "h3", label));
+      paragraph(stage.visibility ? "Unavailable: the saved source or agent binding changed." : status(stage.status) + ".", supporting);
+      if (!stage.visibility && stage.status === "completed" && typeof stage.result?.summary === "string")
+        paragraph(prose(stage.result.summary, displayEntities), supporting);
+      if (!stage.visibility && key === "responseCoordinator" && stage.status === "completed" && Number.isFinite(stage.result?.followUpMinutes))
+        paragraph(`Suggested human follow-up: ${stage.result.followUpMinutes} minutes; not scheduled or procedure-derived.`, supporting);
     }
-    paragraph("Review does not resolve the case or authorize equipment action. Historical readings are not current plant state.");
+    supporting.append(node(document, "h3", "Recorded evidence gaps"));
+    for (const gap of knownGaps) paragraph(gaps[gap], supporting);
+    if (recordedGaps.some(item => typeof item !== "string" || !gaps[item]))
+      paragraph("Additional evidence gaps are recorded in Technical details.", supporting);
+    if (review?.note) paragraph("Human review note: " + prose(review.note), supporting);
+    view.append(supporting);
+    paragraph("Review does not resolve the case or authorize equipment action.", view);
     container.replaceChildren(view);
   }
   return {render, status, time, prose, title, procedure, procedureName, reviewText};

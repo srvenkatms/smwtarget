@@ -30,6 +30,9 @@ function saved() {
       operatorCoach: {status: "not-eligible", agentInvoked: false}}}};
 }
 function render(value) { const root = element(); Readable.render(document, root, value); return root; }
+function supporting(root) {
+  return all(root).find(item => item.tag === "details" && item.children[0]?.textContent === "Supporting observations and saved advice");
+}
 test("saved labels, units, dates and limits are readable without audit IDs or fabricated sensor/site names", () => {
   const value = saved(), before = JSON.stringify(value), root = render(value), text = visible(root);
   for (const phrase of ["FICTIONAL East Utility", "FICTIONAL East tank", "Chlorine residual",
@@ -89,7 +92,10 @@ test("human review notes are literal and do not imply resolution or disclose int
   const value = saved();
   value.followup.review = {decision: "reviewed-requires-operator-decision", actorId: id,
     reviewedAt: "2026-12-30T12:02:00Z", note: "<img src=x onerror=alert(1)>Check with the shift lead."};
-  const root = render(value), text = visible(root);
+  const root = render(value);
+  assert.doesNotMatch(visible(root), /onerror=alert/);
+  supporting(root).open = true;
+  const text = visible(root);
   assert.match(text, /operator decision is still required/);
   assert.match(text, /<img src=x onerror=alert\(1\)>Check with the shift lead/);
   assert.doesNotMatch(text, new RegExp(id));
@@ -101,13 +107,64 @@ test("status labels cannot rewrite narrative approval or review claims", () => {
   assert.equal(Readable.prose(narrative), narrative);
   const value = saved();
   value.followup.stages.exposureAssessment = {status: "completed", result: {summary: narrative}};
-  let text = visible(render(value));
+  let root = render(value);
+  assert.doesNotMatch(visible(root), /approved relationships/);
+  supporting(root).open = true;
+  let text = visible(root);
   assert.ok(text.includes(narrative));
   assert.doesNotMatch(text, /Human review recorded relationships|Human review recorded tag mappings|Approved action/);
   assert.match(text, /No human decision recorded/);
   value.followup.review = {decision: "reviewed-requires-operator-decision", reviewedAt: "2026-12-30T12:02:00Z"};
-  text = visible(render(value));
+  root = render(value); supporting(root).open = true;
+  text = visible(root);
   assert.ok(text.includes(narrative));
   assert.match(text, /Reviewed; an operator decision is still required/);
   assert.equal(Readable.status("reviewed"), "Human review recorded");
+});
+test("briefing has seven ordered accessible rows and never substitutes update time or source classification", () => {
+  const value = saved();
+  value.updatedAt = "2099-01-01T00:00:00Z"; value.sourceKind = "hmi-failed-signins";
+  const root = render(value), table = all(root).find(item => item.tag === "table");
+  assert.ok(all(table).some(item => item.tag === "caption" && item.textContent === "Selected case briefing"));
+  const rows = all(table).filter(item => item.tag === "th" && item.scope === "row");
+  assert.deepEqual(rows.map(item => item.textContent), ["Case title", "Incident details", "Observed date and time",
+    "Classification", "Historical observations", "Operating procedure guidance", "Suggested next steps"]);
+  assert.equal(all(table).filter(item => item.tag === "th" && item.scope === "col").length, 2);
+  assert.match(visible(root), /First observed: 30 Dec 2026/);
+  assert.match(visible(root), /Not yet classified/);
+  assert.doesNotMatch(visible(root), /2099/);
+  delete value.followup.evidencePacket.concern.firstObservedAt;
+  delete value.followup.evidencePacket.concern.lastObservedAt;
+  assert.match(visible(render(value)), /First observed: Time not recorded/);
+});
+test("historical phase counts use saved window boundaries; general advice cannot become procedure next steps", () => {
+  const value = saved(), packet = value.followup.evidencePacket;
+  packet.windows = {before: ["2026-12-30T11:55:00Z", "2026-12-30T12:00:00Z"],
+    during: ["2026-12-30T12:00:00Z", "2026-12-30T12:01:00Z"],
+    after: ["2026-12-30T12:01:00Z", "2026-12-30T12:06:00Z"]};
+  for (const observedAt of ["2026-12-30T11:59:00Z", "2026-12-30T12:01:00Z", "2026-12-30T12:02:00Z"])
+    packet.observations.push({...packet.observations[0], observedAt});
+  const advice = "FICTIONAL: call the shift lead; this is general coordination advice.";
+  value.followup.stages.responseCoordinator = {status: "completed", result: {summary: advice}};
+  value.followup.stages.historical.result.summary = "Complete historical observation. ".repeat(30);
+  const root = render(value), text = visible(root);
+  assert.match(text, /Before: 1 retained reading for/);
+  assert.match(text, /During: 2 retained readings/);
+  assert.match(text, /After: 1 retained reading for/);
+  assert.match(text, /Procedure-grounded next steps are unavailable/);
+  assert.doesNotMatch(text, /call the shift lead|Complete historical observation\. Complete historical/);
+  supporting(root).open = true;
+  assert.ok(visible(root).includes(value.followup.stages.historical.result.summary));
+  assert.ok(visible(root).includes(advice));
+});
+test("synthesized title includes only saved verified equipment and preserves an explicit saved title", () => {
+  const value = saved();
+  const titleCell = root => all(root).find(item => item.tag === "tr"
+    && item.children[0]?.textContent === "Case title").children[1].children[0].textContent;
+  assert.equal(titleCell(render(value)), "FICTIONAL East tank - Chlorine residual concern");
+  value.followup.evidencePacket.concern.title = "Recorded meaningful incident title";
+  assert.equal(titleCell(render(value)), "Recorded meaningful incident title");
+  delete value.followup.evidencePacket.concern.title;
+  value.followup.evidencePacket.utilityIQ.approvalVerified = false;
+  assert.equal(titleCell(render(value)), "Chlorine residual concern");
 });

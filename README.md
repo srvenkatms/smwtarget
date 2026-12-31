@@ -699,6 +699,18 @@ readability does not approve, resolve or regenerate historical findings.
 Status labels are translated only in structured status fields, never by rewriting
 ordinary approval or review words inside saved narratives.
 
+Selected cases use a two-column briefing: case title and compact review status,
+incident details, first/last observed UTC times, classification, historical
+observations, exact saved procedure editions, and suggested next steps. Source
+update/analysis timestamps never replace incident observations. Current saved
+contracts do not establish authoritative Plant/Security/Both classification, so
+the briefing says **Not yet classified**. Coach selections are whole-document
+review references, not a saved procedure-derived next-step summary; the missing
+summary is explicit rather than filled with general Coordinator advice. Complete
+saved narratives, warnings, evidence gaps, reports and workflow/delivery records
+remain deliberately expandable. This changes presentation only, not saved cases,
+review permissions, procedure bindings or analysis execution.
+
 Procedure publication does **not** automatically link every document to cases.
 Published plant settings pin the same utility's exact playbook editions.
 `MonitoringContext._knowledge` reads only those references through approved,
