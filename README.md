@@ -75,6 +75,10 @@ remain restricted to the existing relative workspace paths and their supported
 hashes/query parameters; duplicate or unknown login parameters are rejected. The
 browser sends the original return query for server validation instead of dropping
 unsupported or duplicate fields.
+The cloud listener permits HTTP request lines up to Gunicorn's finite 8,190-byte
+ceiling so legitimate Entra callback queries can reach sign-in validation.
+Longer request lines are rejected; access logging remains disabled. This parser
+allowance does not relax login state, nonce, PKCE or return-destination checks.
 
 Utility-demo-001 continues to read the utility-forwarder evidence path; Utility-Sync
 reads its separately labelled Simulation inputs. Sync's saved-run links open the

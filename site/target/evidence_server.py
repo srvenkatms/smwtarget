@@ -11,7 +11,7 @@ def server_options(environ):
         "bind": "0.0.0.0:8080" if mode == "container-apps" else "0.0.0.0:8443",
         "workers": 1 if mode == "container-apps" else 2, "threads": 2, "timeout": 100,
         "forwarded_allow_ips": "", "secure_scheme_headers": {},
-        "accesslog": None, "errorlog": "-", "limit_request_line": 2048,
+        "accesslog": None, "errorlog": "-", "limit_request_line": 8190,
     }
     if mode == "direct-tls":
         options.update(certfile=environ["EVIDENCE_TLS_CERT"], keyfile=environ["EVIDENCE_TLS_KEY"])

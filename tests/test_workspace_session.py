@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 
 from flask import Flask, jsonify, request
@@ -75,14 +76,15 @@ class Store:
 
 
 class Identity:
-    def __init__(self, token="fixture-server-held-token"):
+    def __init__(self, token="fixture-server-held-token", configuration=None):
         self.token, self.exchanges = token, 0
+        self.configuration = configuration or settings()
 
     def initiate_auth_code_flow(self, scopes, redirect_uri, response_mode):
         assert response_mode == "query"
         assert scopes == [f"api://{settings().audience}/Evidence.Read",
                           f"api://{settings().audience}/Configuration.Manage"]
-        assert redirect_uri == settings().origin + "/auth/callback"
+        assert redirect_uri == self.configuration.origin + "/auth/callback"
         return {"auth_uri": "https://login.microsoftonline.com/fixture", "state": "fixture-correlated-state"}
 
     def acquire_token_by_auth_code_flow(self, flow, args):
@@ -117,6 +119,67 @@ def sign_in(shared, target="/#signals"):
     assert result.headers["Location"] == target
     assert "fixture-server-held-token" not in result.get_data(as_text=True) + str(result.headers)
     return result
+
+
+@pytest.fixture
+def callback_listener():
+    pytest.importorskip("fcntl", reason="Exercise the actual Linux Gunicorn parser")
+    from gunicorn.config import Config
+    from gunicorn.http.parser import RequestParser
+    from gunicorn.http.wsgi import create
+    from werkzeug.wrappers import Response
+    from target.evidence_server import server_options
+
+    configuration = replace(settings(), hosting_mode="container-apps",
+        origin="https://ca-swutgt-evidence.fixture.westus3.azurecontainerapps.io")
+    options = server_options({"EVIDENCE_HOSTING_MODE": "container-apps"})
+    assert options["accesslog"] is None
+    cfg = Config()
+    for key, value in options.items():
+        cfg.set(key, value)
+    identity, app = Identity(configuration=configuration), Flask("fixture-callback-parser")
+    WorkspaceSession(configuration, Store(), "fixture-not-a-production-secret",
+                     client_factory=lambda: identity).install(app)
+    client = app.test_client()
+    assert client.get("/auth/login", base_url=configuration.origin,
+                      headers={"X-Forwarded-Proto": "https"},
+                      query_string={"returnTo": "/cases/?utilityId=utility-sync"}).status_code == 303
+    cookie = client.get_cookie(LOGIN_COOKIE, domain=configuration.origin.removeprefix("https://")).value
+
+    def callback(length, state="fixture-correlated-state"):
+        line = f"GET /auth/callback?state={state}&code=fixture-code-marker-"
+        line += "x" * (length - len(line) - len(" HTTP/1.1"))
+        raw = (line + " HTTP/1.1\r\nHost: " + configuration.origin.removeprefix("https://")
+               + "\r\nX-Forwarded-Proto: https\r\nCookie: " + LOGIN_COOKIE + "=" + cookie
+               + "\r\nConnection: close\r\n\r\n").encode("ascii")
+        parsed = next(RequestParser(cfg, iter([raw]), ("127.0.0.1", 12345)))
+        _, environ = create(parsed, None, ("127.0.0.1", 12345), ("127.0.0.1", 8080), cfg)
+        return Response.from_app(app, environ)
+    return SimpleNamespace(callback=callback, identity=identity)
+
+
+@pytest.mark.parametrize("length", [2086, 8190])
+def test_long_callback_passes_real_parser_but_keeps_state_and_replay_validation(callback_listener, length, caplog):
+    listener = callback_listener
+    assert listener.callback(length, state="fixture-mismatched-state").status_code == 400
+    assert listener.identity.exchanges == 0
+    response = listener.callback(length)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/cases/?utilityId=utility-sync"
+    assert listener.identity.exchanges == 1
+    assert listener.callback(length).status_code == 400
+    assert listener.identity.exchanges == 1
+    assert "fixture-code-marker-" not in caplog.text
+    assert "fixture-correlated-state" not in caplog.text
+
+
+def test_over_limit_callback_is_rejected_without_code_disclosure_or_exchange(callback_listener, caplog):
+    from gunicorn.http.errors import LimitRequestLine
+    with pytest.raises(LimitRequestLine) as raised:
+        callback_listener.callback(8191)
+    assert callback_listener.identity.exchanges == 0
+    assert "fixture-code-marker-" not in str(raised.value) + caplog.text
+    assert "fixture-correlated-state" not in str(raised.value) + caplog.text
 
 
 def test_shared_cookie_survives_navigation_across_mounts_and_revokes_globally(shared):
