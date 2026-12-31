@@ -250,6 +250,22 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             abort(503, "Signals unavailable. No claim about utility health or complete monitoring coverage.")
         return jsonify(body)
 
+    @app.get("/api/utilities/<utility>/monitoring-history")
+    def monitoring_history(utility):
+        if request.args:
+            abort(400, "Retained Monitoring history does not accept a window, run or case filter")
+        source = scoped_source(utility, "monitoring")
+        if source is None:
+            abort(503, "Retained Monitoring history is not configured for this utility")
+        try:
+            body = source.history(utility)
+            if body["utilityId"] != utility:
+                raise ValueError("Monitoring history differs from the authorized utility")
+        except (RuntimeError, AzureError, ValueError, KeyError, TypeError):
+            LOG.exception("Retained Monitoring history unavailable; no empty-history substitute")
+            abort(503, "Retained Monitoring history unavailable; no case count or latest case established")
+        return jsonify(body)
+
     @app.get("/api/utilities/<utility>/iq/read")
     def iq_read(utility):
         if (set(request.args) != {"configurationVersion", "assetIds", "sourceFamilies", "windowStart", "windowEnd"}

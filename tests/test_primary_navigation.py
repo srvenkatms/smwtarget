@@ -75,7 +75,9 @@ def test_sync_navigation_marks_only_scoped_evidence_and_retains_scoped_generatio
     nav = Navigation(content)
     assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == [
         "/utilities/utility-sync/"]
-    assert any(link["href"] == "/#investigations" for link in nav.links) == security
+    assert not any(link["href"] == "/#investigations" for link in nav.links)
+    assert any(link["href"] == "/utilities/utility-sync/#signals" for link in nav.links)
+    assert ("Unavailable for utility-sync" in content) == security
     assert [link["href"] for link in nav.links if link["text"] == "Utility Setup"] == ["/administration/"]
     assert 'href="/administration/simulation?utilityId=utility-sync"' in content
     assert not nav.buttons and nav.session_buttons == ["sync-signin", "sync-signout"]
@@ -93,7 +95,7 @@ def test_dashboard_has_same_main_navigation_with_independent_feature_gates(porta
     assert destinations[0] == "/#signals"
     assert ("/administration/" in destinations) == enabled
     assert ("/utilities/utility-sync/" in destinations) == (enabled and sync_enabled)
-    assert ("/administration/simulation" in destinations) == enabled
+    assert ("/administration/simulation?utilityId=utility-demo-001" in destinations) == enabled
     assert ("/#investigations" in destinations) == security
     assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == ["/#signals"]
     assert not nav.buttons and nav.session_buttons == ["sign-in", "sign-out"]
@@ -108,3 +110,22 @@ def test_unconfigured_dashboard_does_not_advertise_disabled_primary_destinations
         client.application.config.pop(key, None)
     content = client.get("/", base_url=settings().origin).get_data(as_text=True)
     assert [link["href"] for link in Navigation(content).links] == ["/#signals"]
+
+
+def test_monitoring_dashboard_separates_coverage_and_concerns_before_any_authorized_query(portal):
+    client, _, _ = portal
+    content = client.get("/", base_url=settings().origin).get_data(as_text=True)
+    assert '<h1 id="view-title">Alerts &amp; Monitoring</h1>' in content
+    assert "Utility: utility-demo-001. Concern window: past 15 minutes." in content
+    assert "<h2>Monitoring coverage</h2>" in content
+    assert "<h2>Concerns requiring review</h2>" in content
+    assert "No concern query for this session/window." in content
+    assert 'id="signals-coverage-state" class="signals-state" role="status">Not checked' in content
+    assert "No recorded concerns does not mean normal operation." in content
+    assert "Reported status and limitations" in content
+    assert "Concerns, not a log dump" not in content
+    assert "No concerns recorded in this window." not in content
+    assert "All retained Monitoring concerns" in content and "history-latest" in content
+    assert "Partial source coverage" in content
+    assert '<select id="utility-select" disabled>' in content
+    assert "Utility ID: <code>utility-demo-001</code>" in content

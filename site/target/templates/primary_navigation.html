@@ -1,13 +1,19 @@
 <nav class="primary-nav" aria-label="Main navigation"{% if active_page == "dashboard" %} data-dashboard-navigation{% endif %}>
-  {% if show_dashboard %}<a href="/#signals" data-primary-page="dashboard" {% if active_page == "dashboard" %}aria-current="page"{% endif %}>Dashboard</a>{% endif %}
+  {% if show_dashboard %}<a href="{% if navigation_utility|default('') == 'utility-sync' %}/utilities/utility-sync/#signals{% else %}/#signals{% endif %}" data-primary-page="dashboard" {% if active_page == "dashboard" %}aria-current="page"{% endif %}>Dashboard</a>{% endif %}
   {% if show_setup|default(true) %}
-  <a href="{{ setup_base }}/" {% if active_page == "setup" %}aria-current="page"{% endif %}>Utility Setup</a>
+  <a href="{{ setup_base }}/" title="Configuration utility is selected separately in Utility Setup" {% if active_page == "setup" %}aria-current="page"{% endif %}>Utility Setup</a>
   {% endif %}
-  {% if show_investigations %}<a href="/#investigations" data-primary-page="investigations">Security Investigations</a>{% endif %}
+  {% if show_investigations %}
+    {% if navigation_utility|default('') == 'utility-sync' %}
+      <span class="primary-nav-unavailable" aria-disabled="true">Security Investigations <small>Unavailable for utility-sync</small></span>
+    {% else %}
+      <a href="/#investigations" data-primary-page="investigations">Security Investigations</a>
+    {% endif %}
+  {% endif %}
   {% if show_evidence|default(true) %}
-  <a href="/utilities/utility-sync/" {% if active_page == "evidence" %}aria-current="page"{% endif %}>Evidence &amp; Signals</a>
+  <a href="/utilities/utility-sync/" title="Utility-Sync monitoring workspace" {% if active_page == "evidence" %}aria-current="page"{% endif %}>Evidence &amp; Signals</a>
   {% endif %}
   {% if show_setup|default(true) %}
-  <a href="{{ setup_base }}/simulation" target="_blank" rel="noopener noreferrer"{% if active_page == "simulation" %} aria-current="page"{% endif %}>Simulation<span class="sr-only"> (opens in a new tab)</span><span class="external-link" aria-hidden="true">&#8599;</span></a>
+  <a href="{{ setup_base }}/simulation{% if navigation_utility|default('') in ['utility-demo-001', 'utility-sync'] %}?utilityId={{ navigation_utility }}{% endif %}" target="_blank" rel="noopener noreferrer"{% if active_page == "simulation" %} aria-current="page"{% endif %}>Simulation<span class="sr-only"> (opens in a new tab)</span><span class="external-link" aria-hidden="true">&#8599;</span></a>
   {% endif %}
 </nav>

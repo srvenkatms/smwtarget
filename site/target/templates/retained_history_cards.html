@@ -1,0 +1,30 @@
+<section id="retained-case-overview" aria-labelledby="retained-case-title">
+  <h2 id="retained-case-title">Case overview</h2>
+  <p>All retained Monitoring concerns for <code>{{ history_utility }}</code>.
+    Partial source coverage, not all security incidents or complete all-time history.</p>
+  <p id="history-status" role="status">Sign in to read retained Monitoring concerns.</p>
+  <button id="history-refresh" disabled>Refresh case overview</button>
+  <div class="retained-history-cards">
+    <article class="history-summary-card">
+      <h3>Latest recorded case</h3>
+      <p id="history-latest" class="history-summary-value">Not available</p>
+      <p id="history-latest-detail"></p>
+      <details id="history-latest-source" hidden><summary>Source case reference</summary><p id="history-latest-reference"></p></details>
+    </article>
+    <article class="history-summary-card">
+      <h3>Open cases</h3>
+      <p id="history-pending" class="history-summary-value">Not available</p>
+      <p id="history-pending-detail"></p>
+    </article>
+    <article class="history-summary-card">
+      <h3>Issue types so far</h3>
+      <p id="history-types" class="history-summary-value">Not available</p>
+      <p id="history-types-detail"></p>
+    </article>
+  </div>
+  <details><summary>History coverage and limits</summary><p id="history-coverage"></p></details>
+  {% if show_security_history %}
+  <p><a href="/#investigations">Open this utility's security investigation history</a>.
+    Separate permission checks apply; that history does not include every Monitoring concern.</p>
+  {% endif %}
+</section>

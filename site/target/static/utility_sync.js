@@ -28,6 +28,11 @@ if (typeof document !== "undefined") (async () => {
     if (!response.ok) throw new Error(value.error || `Private portal HTTP ${response.status}`);
     return value;
   }
+  const utilityNavigation = UtilityNavigation.create(document, el("utility"), el("utility-selection-status"),
+    utility, () => clear("Switching utility; prior readings and review selection cleared."),
+    path => window.location.assign(path));
+  const historyPanel = MonitoringHistory.create(document, utility, path => api(path),
+    () => !!session && Date.now() < session.expiresAt);
   function clearReview(message) {
     reviewEpoch++; review = null;
     el("review").disabled = el("reviewed").disabled = true;
@@ -44,6 +49,7 @@ if (typeof document !== "undefined") (async () => {
     el("readings").textContent = "No authorized query.";
     el("visibility").textContent = "No authorized query. Empty Signals is not proof of health.";
     el("status").textContent = message;
+    utilityNavigation.clear(); historyPanel.clear();
     clearReview("No authorized draft.");
     el("review-case").replaceChildren(); el("review-case").disabled = true;
   }
@@ -51,6 +57,7 @@ if (typeof document !== "undefined") (async () => {
     if (!session || busy) return;
     const ticket = epoch, minutes = Number(el("window").value);
     busy = true; el("refresh").disabled = true;
+    void historyPanel.load();
     clearReview("Refresh clears the prior review selection.");
     el("review-case").replaceChildren(); el("review-case").disabled = true;
     el("process").textContent = el("signals").textContent = "";
@@ -87,9 +94,6 @@ if (typeof document !== "undefined") (async () => {
   el("signin").addEventListener("click", WaterGuardSession.signIn);
   el("signout").addEventListener("click", async () => {
     await WaterGuardSession.signOut(); clear("Signed out of WaterGuard.");
-  });
-  el("utility").addEventListener("change", () => {
-    if (el("utility").value === "utility-demo-001") window.location.assign("/");
   });
   el("refresh").addEventListener("click", refresh);
   el("window").addEventListener("change", () => { epoch++; busy = false; void refresh(); });
@@ -145,13 +149,12 @@ if (typeof document !== "undefined") (async () => {
     if (!session) { clear("Sign in to WaterGuard. Utility reader permission remains a separate check."); return; }
     const ticket = epoch, grants = await api("/api/utilities");
     if (ticket !== epoch || !session) return;
-    if (!Array.isArray(grants.utilities) || !grants.utilities.some(item => item.utilityId === utility))
-      throw new Error("Evidence.Reader and explicit Utility-Sync access are required; signing in again does not grant them.");
-    el("utility").replaceChildren(...grants.utilities.map(item => {
-      const option = document.createElement("option"); option.value = item.utilityId;
-      option.textContent = item.displayName; return option;
-    }));
-    el("utility").value = utility; el("utility").disabled = false;
+    const assigned = utilityNavigation.set(grants);
+    if (!assigned) {
+      el("signin").hidden = true; el("signout").hidden = false;
+      el("status").textContent = "Utility-Sync is not assigned. Choose a granted utility above; no data fallback is used.";
+      return;
+    }
     el("signin").hidden = true; el("signout").hidden = false; el("refresh").disabled = false;
     await refresh();
   } catch (error) { clear(error.message); }

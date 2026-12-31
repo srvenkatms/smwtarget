@@ -12,12 +12,32 @@
 .workspace-bar .session-actions button { min-height: 44px; background: #fff; color: #174875; border: 1px solid #b6c4d2; border-radius: .4rem; padding: .6rem 1rem; font: inherit; }
 .workspace-bar .session-actions button:hover:not(:disabled) { background: #f0f5fb; }
 .simulation-primary { margin: 20px; }
+.utility-context { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; width: fit-content; max-width: 100%; margin: .8rem 0; padding: .65rem .9rem; border: 1px solid #b8d5fa; border-left: 4px solid #075fc2; border-radius: .5rem; background: #eaf3ff; color: #214e7b; overflow-wrap: anywhere; }
+.utility-context > span { font-size: .75rem; }
+.utility-context strong { font-size: 1rem; }
+.utility-picker { flex: 0 1 270px; min-width: 0; max-width: 100%; }
+.utility-picker label { display: block; margin: 0; color: #456078; font-size: .75rem; font-weight: 600; }
+.utility-picker select { display: block; width: 100%; max-width: 100%; min-height: 44px; margin-top: .25rem; padding: .5rem; border: 1px solid #9cadbd; border-radius: .4rem; background: #fff; color: #223548; font: inherit; }
+.utility-picker select:focus { outline: 3px solid #075fc2; outline-offset: 3px; }
+.utility-picker p { margin: .25rem 0 0; color: #53677c; font-size: .7rem; }
+.primary-nav-unavailable { padding: .6rem .75rem; color: #58677e; font-size: .8rem; }
+.primary-nav-unavailable small { display: block; }
+.utility-scope-help { font-size: .75rem; }
+.retained-history-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.history-summary-card { min-width: 0; padding: 1.1rem; background: #fff; border: 1px solid #d6e0e9; border-radius: .75rem; overflow-wrap: anywhere; }
+.history-summary-card h3 { margin: 0 0 .6rem; font-size: 1rem; font-weight: 600; }
+.history-summary-card p { margin: .5rem 0 0; color: #53677c; font-size: .8rem; }
+.history-summary-card .history-summary-value { margin: .75rem 0; color: #223548; font-size: 1.25rem; font-weight: 600; }
+#history-status, #history-coverage { overflow-wrap: anywhere; font-size: .8rem; }
+#retained-case-overview summary { cursor: pointer; color: #0757ad; font-size: .8rem; }
+#retained-case-overview summary:focus { outline: 2px solid #075fc2; outline-offset: 3px; }
 @media (max-width: 780px) {
   .workspace-bar { gap: .75rem; margin-bottom: 1.25rem; }
   .workspace-bar .primary-nav { order: 3; flex-basis: 100%; padding-top: .65rem; border-top: 1px solid #e4ebf2; }
   .primary-nav a { flex: 1 1 auto; }
   .workspace-bar .session-actions { flex-wrap: wrap; }
   .simulation-primary { margin: 16px; }
+  .retained-history-cards { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   .primary-nav a { transition: none; }

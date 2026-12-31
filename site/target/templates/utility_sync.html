@@ -7,15 +7,22 @@
   <link rel="stylesheet" href="/static/utility_admin.css">
   <link rel="stylesheet" href="/static/primary_navigation.css">
   <script src="/static/workspace_session.js" defer></script>
+  <script src="/static/utility_navigation.js" defer></script>
+  <script src="/static/monitoring_history.js" defer></script>
   <script src="/static/utility_sync.js" defer></script>
 </head>
 <body>
 <main>
   <div class="workspace-bar">
     <a class="workspace-brand" href="/administration/"><span class="workspace-mark" aria-hidden="true">W</span><span>WaterGuard</span></a>
-    {% with setup_base="/administration", active_page="evidence", show_dashboard=true, show_investigations=config.CYBER_REVIEW_ENABLED %}
+    {% with setup_base="/administration", active_page="evidence", navigation_utility="utility-sync", show_dashboard=true, show_investigations=config.CYBER_REVIEW_ENABLED %}
       {% include "primary_navigation.html" %}
     {% endwith %}
+    <div class="utility-picker">
+      <label for="sync-utility">Utility</label>
+      <select id="sync-utility" disabled><option>Sign in to choose an authorized utility</option></select>
+      <p id="sync-utility-selection-status" role="status">Only utilities granted monitoring access are listed.</p>
+    </div>
     <div class="session-actions" aria-label="WaterGuard session">
       <button id="sync-signin" disabled>Sign in to WaterGuard</button>
       <button id="sync-signout" hidden>Sign out of WaterGuard</button>
@@ -24,11 +31,18 @@
   <header class="page-header">
     <div><p class="eyebrow">WATERGUARD / SEPARATE SYNTHETIC LAB UTILITY</p>
       <h1>Utility-Sync</h1>
+      <div class="utility-context" aria-label="Utility scope">
+        <span>Viewing utility</span><strong>Utility-Sync</strong>
+        <span>Utility ID: <code>utility-sync</code></span>
+      </div>
       <p>Real accelerator processing of labelled synthetic input. Not the demo OpenPLC, a running HMI,
         physical equipment, a water-safety assessment or permission to operate equipment.</p></div>
   </header>
-  <label>Authorized utility <select id="sync-utility" disabled><option>Sign in first</option></select></label>
+  <p>Utility Setup has a separate configuration utility selection. Native security investigations are not available for utility-sync.</p>
   <p id="sync-status" role="status" aria-live="polite">Checking the existing shared WaterGuard session.</p>
+  {% with history_utility="utility-sync", show_security_history=false %}
+    {% include "retained_history_cards.html" %}
+  {% endwith %}
   <section class="notice">
     <p><a href="/administration/simulation?utilityId=utility-sync">Generate utility test data in the simulation</a></p>
     <p>Utility-Sync has its own reviewed configuration, records, run journal, Monitoring tasks, concerns and notifications.

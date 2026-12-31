@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const view = require("../site/target/static/evidence.js");
 const {readFileSync} = require("node:fs");
 const vm = require("node:vm");
+const retainedHistory = require("./fixtures/monitoring-history.json");
 const now = Date.parse("2026-11-27T01:00:00Z");
 const snapshot = (secondsAgo, delivery = "timely", status = "fresh") => ({
   process: {observedAt: new Date(now - secondsAgo * 1000).toISOString(),
@@ -99,7 +100,8 @@ async function browser(options = {}) {
     iqPending:false, iqResolve:null, iqError:null, iqPacket:iqPacket(),
     knowledgePending:false, knowledgeResolve:null,
     securityPending:false, securityResolve:null, securityPacket:securityPacket(),
-    signalsPending:false, signalsResolve:null, signalsPacket:signalsPacket(), signalsError:null};
+    signalsPending:false, signalsResolve:null, signalsPacket:signalsPacket(), signalsError:null,
+    historyPending:false, historyResolve:null, historyPacket:structuredClone(retainedHistory)};
   if (options.runId) {
     body.syntheticRunId = options.runId;
     body.records = options.syntheticRecords || [];
@@ -136,6 +138,14 @@ async function browser(options = {}) {
     fetch:async (path, options) => {
       state.calls.push({path, options});
       if (path === "/portal-config") return response(config);
+      if (path === "/api/utilities") return response({utilities:fixtureOptions.utilities || [
+        {utilityId:"utility-demo-001", displayName:"utility-demo-001"},
+        {utilityId:"utility-sync", displayName:"Utility-Sync"}]});
+      if (path === "/api/utilities/utility-demo-001/monitoring-history") {
+        const result = response(state.historyPacket);
+        if (state.historyPending) return new Promise(resolve => { state.historyResolve = () => resolve(result); });
+        return result;
+      }
       if (path === "/auth/session") return response(fixtureOptions.signedOut
         ? {authenticated:false} : {authenticated:true, expiresAt:now + 3600000, csrfToken:"x".repeat(43)});
       if (path === "/auth/logout") return fixtureOptions.logoutFailure
@@ -198,7 +208,7 @@ async function browser(options = {}) {
       return response(body);
     }
   });
-  for (const script of ["delegated_auth", "workspace_session", ...(options.realInvestigations ? ["investigations"] : []),
+  for (const script of ["delegated_auth", "workspace_session", "utility_navigation", "monitoring_history", ...(options.realInvestigations ? ["investigations"] : []),
     "cyber_review", "evidence"])
     vm.runInContext(readFileSync(require.resolve(`../site/target/static/${script}.js`), "utf8"), context);
   await settle(); await settle();
@@ -207,7 +217,7 @@ async function browser(options = {}) {
 
 function signalsPacket() {
   return {schemaVersion:"1", utilityId:"utility-demo-001", generatedAt:new Date(now).toISOString(),
-    windowMinutes:15, visibility:{status:"current", summary:"Fixture monitoring coverage; not a water-safety assurance."},
+    windowMinutes:15, visibility:{status:"available", summary:"Fixture monitoring coverage; not a water-safety assurance."},
     concerns:[{id:"fixture-concern", severity:"medium", summary:"Tank trend <script>literal only</script> needs review.",
       firstSeenAt:new Date(now - 60000).toISOString(), lastSeenAt:new Date(now).toISOString(),
       notificationStatus:"submitted", evidence:[{assetId:"tank-01", tag:"TankLevelPct", value:96, unit:"%",
@@ -258,9 +268,9 @@ test("Security investigations is a first-class dashboard view and normal sign-in
 
 test("shared session opens Signals without browser tokens and keeps auth through a real investigation-list 503", async () => {
   const b = await browser({sharedSession:true, callback:false, investigations:true, realInvestigations:true});
-  assert.equal(b.element("view-title").textContent, "Signals");
-  assert.equal(b.element("view-description").textContent, "");
-  assert.equal(b.element("view-description").hidden, true);
+  assert.equal(b.element("view-title").textContent, "Alerts & Monitoring");
+  assert.match(b.element("view-description").textContent, /does not run an assessment/);
+  assert.equal(b.element("view-description").hidden, false);
   assert.equal(b.element("signals-panel").hidden, false);
   assert.equal(b.element("process-panel").hidden, true);
   assert.equal(b.element("signals-tab").attributes["aria-current"], "location");
@@ -289,6 +299,7 @@ test("authenticated reader denial preserves global sign-out and explains missing
   assert.match(b.element("workspace-auth-status").textContent, /Signed in/);
   assert.match(b.element("signals-notice").textContent, /Evidence.Reader/);
   assert.equal(b.element("signals-cards").children.length, 0);
+  assert.equal(b.element("signals-coverage-state").textContent, "Access denied");
   await b.element("sign-out").events.click();
   const logout = b.state.calls.find(call => call.path === "/auth/logout");
   assert.equal(logout.options.method, "POST");
@@ -325,9 +336,9 @@ test("shared session preserves investigation deep links and reports unconfirmed 
   await signedOut.element("sign-in").events.click();
   assert.equal(signedOut.state.authorizeUrl, "/auth/login?returnTo=%2F%23process");
   signedOut.location.hash = "#signals"; signedOut.events.hashchange();
-  assert.equal(signedOut.element("view-title").textContent, "Signals");
-  assert.equal(signedOut.element("view-description").textContent, "");
-  assert.equal(signedOut.element("view-description").hidden, true);
+  assert.equal(signedOut.element("view-title").textContent, "Alerts & Monitoring");
+  assert.match(signedOut.element("view-description").textContent, /does not run an assessment/);
+  assert.equal(signedOut.element("view-description").hidden, false);
 });
 
 test("investigation-only root callback needs no Evidence.Read session or evidence query", async () => {
@@ -412,7 +423,7 @@ test("logout cancels token exchange or access lookup without reviving either das
 
 test("Signals shows plain-English preliminary concerns with expandable evidence and honest delivery state", async () => {
   const b = await browser();
-  assert.equal(b.element("view-title").textContent, "Signals");
+  assert.equal(b.element("view-title").textContent, "Alerts & Monitoring");
   const cards = b.element("signals-cards").children;
   assert.equal(cards.length, 1);
   assert.equal(cards[0].children[1].textContent, b.state.signalsPacket.concerns[0].summary);
@@ -430,12 +441,67 @@ test("Signals keeps missing visibility separate from an empty concern list and n
   b.state.signalsPacket.concerns = [];
   b.state.signalsPacket.visibility = {status:"paused", summary:"Monitoring paused: independent source reviews are required."};
   b.element("signals-tab").events.click(); await settle(); await settle();
+  assert.equal(b.element("signals-coverage-state").textContent, "Monitoring paused");
   assert.match(b.element("signals-visibility").textContent, /paused/);
-  assert.match(b.element("signals-count").textContent, /not proof of normal operation/);
+  assert.equal(b.element("signals-count").textContent, "No concerns recorded in this window.");
   b.state.signalsError = "Private monitoring state unavailable.";
   await b.element("signals-load").events.click();
   assert.match(b.element("signals-notice").textContent, /unavailable/);
   assert.equal(b.element("signals-cards").children.length, 0);
+});
+
+test("monitoring coverage never turns an empty concern query into a healthy or current-state claim", async () => {
+  const b = await browser();
+  b.state.signalsPacket.concerns = [];
+  for (const [status, label] of [
+    ["context-unavailable", "Context unavailable"], ["stale", "Stale monitoring status"],
+    ["not-evaluated", "Not evaluated"], ["insufficient-evidence", "Insufficient evidence"],
+    ["available", "Evaluation recorded"], ["no-new-evidence", "No new evidence evaluated"],
+    ["unrecognized-status", "Unknown monitoring status"],
+  ]) {
+    b.state.signalsPacket.visibility = {status, summary:`Reported ${status}; worker warning retained verbatim.`};
+    await b.element("signals-load").events.click();
+    assert.equal(b.element("signals-coverage-state").textContent, label);
+    assert.equal(b.element("signals-visibility").textContent, b.state.signalsPacket.visibility.summary);
+    assert.equal(b.element("signals-count").textContent, "No concerns recorded in this window.");
+    assert.equal(b.element("signals-scope").textContent, "Utility: utility-demo-001. Concern window: past 15 minutes.");
+    assert.equal(b.element("signals-updated").textContent, `Status returned at ${b.state.signalsPacket.generatedAt}.`);
+    assert.equal(b.element("signals-notice").hidden, true);
+  }
+  b.state.signalsPacket.windowMinutes = 30;
+  b.element("window").value = "30"; b.element("window").events.change();
+  await settle(); await settle();
+  assert.match(b.element("signals-scope").textContent, /past 30 minutes/);
+  assert.equal(b.element("refresh").textContent, "Refresh monitoring & concerns");
+  b.element("process-tab").events.click();
+  assert.equal(b.element("refresh").textContent, "Refresh evidence");
+});
+
+test("unqueried, loading and failed monitoring reads are not presented as zero concerns", async () => {
+  const signedOut = await browser({sharedSession:true, callback:false, signedOut:true});
+  signedOut.element("window").value = "30"; signedOut.element("window").events.change();
+  await settle();
+  assert.equal(signedOut.state.calls.some(call => call.path.includes("/signals?")), false);
+  assert.equal(signedOut.element("signals-coverage-state").textContent, "Not checked");
+  assert.equal(signedOut.element("signals-count").textContent, "No concern query for this session/window.");
+  const b = await browser();
+  b.state.signalsPending = true;
+  const pending = b.element("signals-load").events.click();
+  assert.equal(b.element("signals-coverage-state").textContent, "Loading monitoring status...");
+  assert.equal(b.element("signals-count").textContent, "Loading concerns...");
+  assert.equal(b.element("signals-cards").children.length, 0);
+  assert.equal(b.element("signals-updated").textContent, "");
+  b.state.signalsResolve(); await pending;
+  b.state.signalsPending = false;
+  b.state.signalsError = "Private monitoring state unavailable.";
+  await b.element("signals-load").events.click();
+  assert.equal(b.element("signals-coverage-state").textContent, "Monitoring status unavailable");
+  assert.equal(b.element("signals-count").textContent, "Could not load concerns.");
+  assert.equal(b.element("signals-updated").textContent, "");
+  assert.equal(b.element("signals-cards").children.length, 0);
+  assert.equal(b.element("signals-notice").hidden, false);
+  assert.match(b.element("signals-notice").textContent, /unavailable/);
+  assert.equal(b.state.calls.filter(call => call.path.includes("/signals?")).length, 3);
 });
 
 test("Signals late results cannot revive after logout, window selection or token expiry", async () => {
@@ -451,6 +517,32 @@ test("Signals late results cannot revive after logout, window selection or token
   }
 });
 
+test("actual top picker switches the fixed monitoring route and clears pending old utility cards and run context", async () => {
+  const b = await browser({sharedSession:true, callback:false, runId:"11111111-2222-4333-8444-555555555555"});
+  assert.equal(b.element("utility-select").value, "utility-demo-001");
+  assert.equal(b.element("utility-select").disabled, false);
+  b.state.historyPending = b.state.signalsPending = true;
+  const reading = b.element("signals-load").events.click();
+  assert.ok(b.state.historyResolve && b.state.signalsResolve);
+  b.element("utility-select").value = "utility-sync"; b.element("utility-select").events.change();
+  assert.equal(b.state.authorizeUrl, "/utilities/utility-sync/#signals");
+  assert.equal(b.element("signals-cards").children.length, 0);
+  assert.equal(b.element("history-latest").textContent, "Not available");
+  b.state.historyResolve(); b.state.signalsResolve(); await reading; await settle();
+  assert.equal(b.element("signals-cards").children.length, 0);
+  assert.equal(b.element("history-latest").textContent, "Not available");
+  assert.equal(b.element("utility-select").disabled, true);
+});
+
+test("reader denial cancels a late retained-history read without clearing shared sign-out", async () => {
+  const options = {sharedSession:true, callback:false};
+  const b = await browser(options); b.state.historyPending = true; options.evidenceDenied = true;
+  await b.element("signals-load").events.click();
+  b.state.historyResolve(); await settle();
+  assert.equal(b.element("history-latest").textContent, "Not available");
+  assert.match(b.element("history-status").textContent, /Access denied/);
+  assert.equal(b.element("sign-out").hidden, false);
+});
 test("Signals validator rejects foreign utility/window/workspace and nonconcern cards", () => {
   const workspace = "11111111-1111-4111-8111-111111111111";
   for (const mutate of [
@@ -479,7 +571,7 @@ test("sidebar navigation selects exactly one view and keeps its heading and acce
   }
   assert.equal(b.state.calls.length, calls, "navigation must not query or write data");
   b.location.hash = ""; b.events.hashchange();
-  assert.equal(b.element("view-title").textContent, "Signals");
+  assert.equal(b.element("view-title").textContent, "Alerts & Monitoring");
   assert.equal(b.element("signals-tab").attributes["aria-current"], "location");
 });
 

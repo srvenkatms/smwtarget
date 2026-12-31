@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1",
+  "utilityId": "utility-demo-001",
+  "generatedAt": "2026-11-27T01:00:00+00:00",
+  "revision": 4,
+  "caseCount": 1,
+  "latestCase": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "issueType": "ClResidual / below-minimum",
+    "severity": "medium",
+    "firstObservedAt": "2026-11-25T00:00:00+00:00",
+    "lastObservedAt": "2026-11-25T00:01:00+00:00",
+    "followupStatus": "awaiting-human-review",
+    "humanReview": "not-recorded",
+    "incidentResolution": "not-established"
+  },
+  "pending": {"investigation": 0, "humanReview": 1},
+  "resolutionUnknownCount": 1,
+  "issueTypes": [{"label": "ClResidual / below-minimum", "count": 1}],
+  "coverage": {
+    "source": "retained-monitoring-workflow",
+    "status": "partial",
+    "completeForRetainedDocument": true,
+    "truncated": false,
+    "caseLimit": 128,
+    "documentByteLimit": 1500000,
+    "firstObservedAt": "2026-11-25T00:00:00+00:00",
+    "lastObservedAt": "2026-11-25T00:01:00+00:00",
+    "limitations": ["Fixture retained Monitoring history only, not a complete incident inventory."]
+  }
+}

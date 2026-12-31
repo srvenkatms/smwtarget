@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 const {validate} = require("../site/target/static/utility_sync.js");
+const retainedHistory = require("./fixtures/monitoring-history.json");
 const utility = "utility-sync", demo = "utility-demo-001";
 const caseId = "11111111-2222-4333-8444-555555555555";
 const evidence = () => ({utilityId: utility, schemaVersion: "1", windowMinutes: 15, records: [], sourceErrors: []});
@@ -13,7 +14,7 @@ const signals = () => ({utilityId: utility, schemaVersion: "1", windowMinutes: 1
 const saved = () => ({utilityId: utility, caseId, revision: 3, followup: {
   status: "awaiting-human-review", findingsSha256: "a".repeat(64), review: null,
   draft: {utilityId: utility, caseId, reviewRequired: true, limitations: ["Evidence gaps; no equipment authority."]}}});
-async function page(responses) {
+async function page(responses, fixtureOptions = {}) {
   const nodes = new Map(), events = {}, calls = [];
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {value: "", textContent: "", checked: false, disabled: true, hidden: false,
@@ -22,22 +23,26 @@ async function page(responses) {
     return nodes.get(id);
   }
   node("sync-window").value = "15";
-  const source = fs.readFileSync(path.join(__dirname, "../site/target/static/utility_sync.js"), "utf8");
+  const source = ["utility_navigation", "monitoring_history", "utility_sync"].map(name =>
+    fs.readFileSync(path.join(__dirname, `../site/target/static/${name}.js`), "utf8")).join("\n");
+  const navigations = [];
   await vm.runInNewContext(source, {
     module: {exports: {}}, URLSearchParams, AbortSignal,
     document: {getElementById: node, createElement: () => ({})},
-    window: {location: {search: "", assign() {}}, addEventListener(name, callback) { events[name] = callback; }},
-    WaterGuardSession: {options: value => value, connect: async () => ({csrfToken: "fixture"}),
+    window: {location: {search:fixtureOptions.search || "", assign: path => navigations.push(path)}, addEventListener(name, callback) { events[name] = callback; }},
+    WaterGuardSession: {options: value => value, connect: async () => ({csrfToken: "fixture", expiresAt:Date.now()+3600000}),
       signIn() {}, signOut: async () => {}},
     fetch: async (url, options) => {
       calls.push({url, options});
+      if (url.endsWith("/monitoring-history")) return {
+        ok:true, json:async () => ({...structuredClone(retainedHistory), utilityId:utility})};
       const value = responses.shift();
       if (value instanceof Error) throw value;
       const body = typeof value === "function" ? await value() : value;
       return {ok: true, json: async () => body};
     },
   });
-  return {node: name => node("sync-" + name), events, calls};
+  return {node: name => node("sync-" + name), allNode:node, events, calls, navigations};
 }
 const grants = () => ({utilities: [{utilityId: utility, displayName: "Utility-Sync"}]});
 test("foreign utility, unlabelled source and wrong selected run never render as Sync evidence", () => {
@@ -98,4 +103,20 @@ test("unknown review submission is never retried or presented as a recorded deci
   await value.node("review").events.click(); await value.node("review").events.click();
   assert.equal(value.calls.filter(call => call.options.method === "POST").length, 1);
   assert.match(value.node("review-status").textContent, /no automatic retry/);
+});
+test("Sync reload selects its exact granted ID and switching to demo clears review and never carries the synthetic run", async () => {
+  const run = "22222222-2222-4333-8444-555555555555";
+  const value = await page([{utilities:[{utilityId:utility, displayName:"Utility-Sync"},
+    {utilityId:demo, displayName:demo}]},
+  {...evidence(), synthetic:true, syntheticRunId:run}, {...signals(), synthetic:true, syntheticRunId:run}],
+  {search:"?runId="+run});
+  assert.equal(value.node("utility").value, utility);
+  assert.equal(value.node("utility").disabled, false);
+  value.node("reviewed").checked = true;
+  value.node("utility").value = demo; value.node("utility").events.change();
+  assert.deepEqual(value.navigations, ["/#signals"]);
+  assert.equal(value.node("reviewed").checked, false);
+  assert.equal(value.node("review-draft").textContent, "");
+  assert.equal(value.allNode("history-latest").textContent, "Not available");
+  assert.equal(value.calls.some(call => call.options.method), false);
 });

@@ -212,6 +212,32 @@ if (typeof document !== "undefined") {
     el("notice").hidden = !text || activeView === "investigations" && !sharedSession;
   };
   const portalFetch = (path, options) => fetch(path, sharedSession ? WaterGuardSession.options(options) : options);
+  const utilityNavigation = UtilityNavigation.create(document, el("utility-select"),
+    el("utility-selection-status"), "utility-demo-001", () => {
+      if (investigations?.hasUnsavedChanges() && !window.confirm("Discard unsaved investigation edits and switch utility?"))
+        return false;
+      clear(); clearInvestigations(); return true;
+    }, path => window.location.assign(path));
+  const historyPanel = MonitoringHistory.create(document, "utility-demo-001", async path => {
+    const response = await portalFetch(path, {headers:{Authorization:`Bearer ${accessToken}`},
+      cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(30000)});
+    const value = await response.json();
+    if (!response.ok) throw new Error(value.error || "Retained Monitoring history could not be read.");
+    return value;
+  }, () => !!accessToken && Date.now() < tokenExpires);
+  async function loadUtilityNavigation() {
+    const admitted = generation;
+    try {
+      const response = await portalFetch("/api/utilities", {headers:{Authorization:`Bearer ${accessToken}`},
+        cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(20000)});
+      const value = await response.json();
+      if (admitted !== generation || !accessToken || Date.now() >= tokenExpires) return;
+      if (!response.ok) throw new Error(value.error || "Assigned utilities unavailable.");
+      utilityNavigation.set(value);
+    } catch (error) {
+      if (admitted === generation) utilityNavigation.clear(error.message);
+    }
+  }
   function evidenceDenied() {
     if (!sharedSession) { clear(); return "Reader authorization rejected. Sign in with an assigned WaterGuard account."; }
     return "Signed in to WaterGuard, but evidence access was denied. Evidence.Reader and assigned utility access are required; signing in again does not grant permission.";
@@ -231,6 +257,7 @@ if (typeof document !== "undefined") {
     clearIQ(); syncIQ();
     clearSecurity();
     clearSignals();
+    utilityNavigation.clear(); historyPanel.clear();
     clearKnowledge(); el("knowledge-file").value = "";
     renderProcess();
   }
@@ -252,9 +279,13 @@ if (typeof document !== "undefined") {
   function clearSignals() {
     signalsRevision++;
     el("signals-cards").replaceChildren();
-    el("signals-count").textContent = "No current signals query.";
-    el("signals-visibility").textContent = "";
-    el("signals-notice").textContent = "Not queried for this session/window. No claim about utility health.";
+    el("signals-scope").textContent = `Utility: utility-demo-001. Concern window: past ${el("window").value} minutes.`;
+    el("signals-count").textContent = "No concern query for this session/window.";
+    el("signals-coverage-state").textContent = "Not checked";
+    el("signals-visibility").textContent = "Monitoring status has not been read for this session/window.";
+    el("signals-updated").textContent = "";
+    el("signals-notice").hidden = false;
+    el("signals-notice").textContent = "Not queried for this session/window.";
   }
   async function loadSignals() {
     syncIQ();
@@ -262,7 +293,10 @@ if (typeof document !== "undefined") {
     clearSignals();
     const revision = signalsRevision, admittedGeneration = generation, minutes = el("window").value;
     signalsBusy = true; syncIQ();
-    el("signals-notice").textContent = "Reading persisted concerns and monitoring visibility...";
+    void historyPanel.load();
+    el("signals-notice").textContent = "Reading saved monitoring status and concerns...";
+    el("signals-coverage-state").textContent = "Loading monitoring status...";
+    el("signals-count").textContent = "Loading concerns...";
     try {
       const response = await portalFetch(`/api/utilities/utility-demo-001/signals?windowMinutes=${encodeURIComponent(minutes)}${runQuery()}`, {
         headers:{Authorization:`Bearer ${accessToken}`}, cache:"no-store", credentials:"omit", redirect:"error",
@@ -272,18 +306,39 @@ if (typeof document !== "undefined") {
           || !accessToken || Date.now() >= tokenExpires) return;
       if (response.status === 401 || response.status === 403) {
         clearSignals();
+        historyPanel.clear("Access denied; retained Monitoring history is unavailable.");
         const message = evidenceDenied();
         note(message); el("signals-notice").textContent = message;
-        el("signals-count").textContent = "Signals access denied; utility health is unknown.";
+        el("signals-coverage-state").textContent = "Access denied";
+        el("signals-visibility").textContent = "Monitoring coverage is unknown for this session.";
+        el("signals-count").textContent = "Concerns unavailable; utility health is unknown.";
         return;
       }
       if (!response.ok) throw new Error(body.error || "Signals unavailable; monitoring coverage is unknown.");
       EvidenceView.validateSignals(body, Number(minutes), config.workspaceId);
       if (syntheticRun && body.syntheticRunId !== syntheticRun) throw new Error("Signals differ from the selected synthetic run.");
+      const coverageLabels = {
+        available: "Evaluation recorded",
+        "no-new-evidence": "No new evidence evaluated",
+        paused: "Monitoring paused",
+        disabled: "Monitoring disabled",
+        "not-evaluated": "Not evaluated",
+        "context-unavailable": "Context unavailable",
+        "insufficient-evidence": "Insufficient evidence",
+        stale: "Stale monitoring status",
+        "catch-up-gap": "Gap in monitoring coverage",
+        "backlog-full": "Assessment backlog full",
+        "assessment-expired": "Assessment expired",
+        "assessment-retry-pending": "Assessment retry pending",
+        "daily-assessment-cap-reached": "Daily assessment limit reached",
+      };
+      el("signals-coverage-state").textContent = Object.hasOwn(coverageLabels, body.visibility.status)
+        ? coverageLabels[body.visibility.status] : "Unknown monitoring status";
       el("signals-visibility").textContent = body.visibility.summary;
+      el("signals-updated").textContent = `Status returned at ${body.generatedAt}.`;
       el("signals-count").textContent = body.concerns.length
-        ? `${body.concerns.length} preliminary concern(s) active or updated in the last ${minutes} minutes. Human review required.`
-        : "No concerns recorded in this window. Check visibility above; an empty list is not proof of normal operation.";
+        ? `${body.concerns.length} potential concern${body.concerns.length === 1 ? "" : "s"} recorded in this window. Human review required.`
+        : "No concerns recorded in this window.";
       el("signals-cards").replaceChildren(...body.concerns.map(concern => {
         const card = document.createElement("article"); card.className = "card signal-concern";
         card.setAttribute("data-severity", concern.severity);
@@ -303,13 +358,15 @@ if (typeof document !== "undefined") {
         }
         card.append(title, summary, timing, notification, details); return card;
       }));
-      el("signals-notice").textContent = body.correlation
-        || "Persisted preliminary concerns only. No routine readings, confirmed incidents or automatic equipment actions.";
+      el("signals-notice").textContent = body.correlation || "";
+      el("signals-notice").hidden = !body.correlation;
     } catch (error) {
       if (revision === signalsRevision && admittedGeneration === generation && minutes === el("window").value
           && accessToken && Date.now() < tokenExpires) {
         el("signals-notice").textContent = error.message;
-        el("signals-count").textContent = "Signals unavailable. An empty display is not a healthy-state result.";
+        el("signals-coverage-state").textContent = "Monitoring status unavailable";
+        el("signals-visibility").textContent = "Monitoring coverage could not be read.";
+        el("signals-count").textContent = "Could not load concerns.";
       }
     } finally { signalsBusy = false; syncIQ(); }
   }
@@ -755,6 +812,9 @@ if (typeof document !== "undefined") {
         el("sign-in").hidden = true; el("sign-out").hidden = false;
         el("workspace-auth-status").textContent = "Signed in to WaterGuard. Each workspace checks its own permissions.";
         note("");
+        const admittedGeneration = generation;
+        await loadUtilityNavigation();
+        if (admittedGeneration !== generation || !accessToken || Date.now() >= tokenExpires) return;
         if (investigations) void investigations.connect();
         if (activeView === "signals") await loadSignals();
         else if (activeView !== "investigations") await refresh();
@@ -780,6 +840,8 @@ if (typeof document !== "undefined") {
         el("sign-in").hidden = true; el("sign-out").hidden = false; await refresh();
         if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
         el("workspace-auth-status").textContent = "Signed in for evidence; investigation access is checked separately.";
+        await loadUtilityNavigation();
+        if (accessToken !== session.token || Date.now() >= session.expiresAt) return;
         if (activeView === "signals") await loadSignals();
         syncIQ();
       }
@@ -828,7 +890,7 @@ if (typeof document !== "undefined") {
   });
   const views = {
     process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
-    signals: ["Signals", ""],
+    signals: ["Alerts & Monitoring", "Saved concerns and coverage for utility-demo-001. Refreshing reads saved results; it does not run an assessment."],
     security: ["Security & activity", "Five existing feeds: Windows Security, Linux authentication/services, firewall, VPN and HMI actions."],
     iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
     knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],
@@ -845,7 +907,9 @@ if (typeof document !== "undefined") {
     el("view-description").textContent = views[panel][1];
     el("view-description").hidden = !views[panel][1];
     el("evidence-auth").hidden = panel === "investigations" && !sharedSession;
+    el("signals-history").hidden = panel !== "signals";
     el("evidence-toolbar").hidden = panel === "investigations";
+    el("refresh").textContent = panel === "signals" ? "Refresh monitoring & concerns" : "Refresh evidence";
     el("notice").hidden = !el("notice").textContent || panel === "investigations" && !sharedSession;
     window.location.hash = "#" + panel;
     if (panel === "signals") loadSignals();

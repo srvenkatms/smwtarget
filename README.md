@@ -63,6 +63,42 @@ hash navigation, sign-out stays separate, and sidebar controls select dashboard
 subviews. The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
+Dashboard opens **Alerts & Monitoring** (the existing `/#signals` route) for
+`utility-demo-001`. Monitoring coverage is separate from concerns recorded in the
+selected 15/30/60-minute window. Unqueried, loading, denied and failed queries are
+not empty results; no recorded concerns is not a healthy-state verdict. Reported
+monitoring details retain the source's full status and limitations, including
+worker warnings. Refresh controls still only read saved results; they do not
+start an assessment. **Evidence & Signals** remains the separate Utility-Sync page.
+Both monitoring pages prominently identify the utility name and canonical ID.
+Their top **Utility** dropdown lists only the actual `/api/utilities`
+evidence-reader grants. Selection navigates to the supported utility's real
+workspace (`utility-demo-001` on Dashboard; `utility-sync` on Evidence & Signals),
+clearing prior readings, case/review selection and synthetic-run context. Reload
+retains scope through the route, not a local-storage label. Switching never starts
+monitoring or changes configuration. Configuration-only IDs such as `utility-01`
+are not aliases or evidence-reader grants; Utility Setup keeps its independent
+selection. A granted but unsupported monitoring ID is visibly unavailable, never
+routed to demo. The current reader contract admits only demo and Sync. Simulation
+links carry an explicit admitted utility; native Security Investigations are
+unavailable for Sync rather than silently switching back to demo.
+
+The card-based **Case overview** uses read-only
+`GET /api/utilities/{utility}/monitoring-history` under the same Evidence.Reader
+and exact utility assignment as Signals, not cyber-review permissions. It reads
+one existing utility workflow document (no create-on-read), bounded to 128
+original Monitoring cases / 1,500,000 stored bytes, failing explicitly on
+unavailable, invalid or overflowing state. There is no recent-window/run filter,
+pagination, automatic eviction or inferred all-time completeness. Cards show the
+most recently observed retained case, recorded pending assessment/human-review
+states, and counts by the stored tag/condition (explicitly Uncategorized if
+absent). Recovery attempts are not additional cases. Unknown incident resolution
+stays unknown even after analysis or human review completes. Coverage is
+explicitly partial: native security investigations, prior external archival or
+deletion and non-Monitoring incidents are not included. History errors remain
+unavailable, never zero or an invented latest case; a genuinely empty retained
+document is labelled only as no retained Monitoring cases.
+
 Optional Azure test-data controls reuse authenticated, bounded synthetic ingestion
 in Setup and **on the same `/administration/simulation` page**, beside Play.
 They require separate activation; source availability does not establish live deployment.

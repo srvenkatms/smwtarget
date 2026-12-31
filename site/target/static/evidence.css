@@ -39,7 +39,7 @@ button:hover:enabled{background:#edf3fd;border-color:#a6bfe2}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.primary:hover:enabled{background:#064695}
 button:disabled{opacity:.5;cursor:not-allowed}
-button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:focus-visible,select:focus-visible,a:focus-visible,.signals-overview summary:focus{outline:2px solid var(--accent);outline-offset:3px}
 .toolbar{display:flex;gap:15px;align-items:center;flex-wrap:wrap;margin:20px 0}
 .evidence-toolbar{margin:22px 0 24px}
 .toolbar-label{margin-right:auto;font-size:13px;font-weight:600}
@@ -54,6 +54,13 @@ button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(
 .card{margin:20px 0}
 .process-layout>.card{margin:0}
 .card p{font-size:12px}
+.signals-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.signals-overview .card{margin-bottom:0}
+.signals-overview .signals-state{font-size:18px;font-weight:600;color:var(--ink)}
+.signals-overview details{font-size:12px;overflow-wrap:anywhere}
+.signals-overview summary{cursor:pointer;color:var(--accent)}
+#signals-scope,#signals-updated{overflow-wrap:anywhere}
+@media(max-width:1050px){.signals-overview{grid-template-columns:minmax(0,1fr);gap:0}}
 .signal-concern{border-left:5px solid #b87500}
 .signal-concern[data-severity=high],.signal-concern[data-severity=critical]{border-left-color:#b4232a}
 .signal-concern .signal-summary{font-size:15px;color:var(--ink);white-space:pre-wrap}
