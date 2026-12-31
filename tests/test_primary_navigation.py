@@ -40,6 +40,37 @@ class Navigation(HTMLParser):
             self.link = None
 
 
+def test_investigations_keep_manual_ids_and_filters_out_of_the_case_first_workflow(portal):
+    class Structure(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.parents, self.nodes = [], {}
+
+        def handle_starttag(self, tag, attributes):
+            attrs = dict(attributes)
+            if attrs.get("id"):
+                self.nodes[attrs["id"]] = (attrs, list(self.parents))
+            if tag in ("details", "section", "form"):
+                self.parents.append((tag, attrs))
+
+        def handle_endtag(self, tag):
+            if tag in ("details", "section", "form"):
+                assert self.parents[-1][0] == tag
+                self.parents.pop()
+
+    client, _, _ = portal
+    client.application.config["CYBER_REVIEW_ENABLED"] = True
+    parsed = Structure()
+    parsed.feed(client.get("/", base_url=settings().origin).get_data(as_text=True))
+    for identifier in ("investigation-state", "investigation-source", "investigation-since", "investigation-until"):
+        assert any(tag == "details" and "open" not in attrs for tag, attrs in parsed.nodes[identifier][1])
+    assert not any(tag == "details" for tag, _ in parsed.nodes["investigation-search"][1])
+    assert any(attrs.get("id") == "cyber-advanced" for _, attrs in parsed.nodes["cyber-case-id"][1])
+    assert not any(attrs.get("id") == "cyber-advanced" for _, attrs in parsed.nodes["cyber-review-form"][1])
+    assert "hidden" in parsed.nodes["cyber-case-workspace"][0]
+    assert "open" not in parsed.nodes["cyber-advanced"][0]
+
+
 @pytest.mark.parametrize("cloud,security,base", [
     (False, False, ""), (True, False, "/administration"), (True, True, "/administration"),
 ])

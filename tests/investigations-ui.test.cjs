@@ -60,6 +60,8 @@ async function browser() {
 test("active/history show recorded processing, literal findings and a selected timeline without writes", async () => {
   const b = await browser();
   assert.equal(b.e("rows").children.length, 1);
+  assert.doesNotMatch(b.text(b.e("rows")), new RegExp(id));
+  assert.equal(b.e("detail").hidden, true, "No case is chosen automatically");
   assert.match(b.e("health").textContent, /processing: paused/);
   assert.match(b.e("counts").textContent, /1 active \/ 2 stored/);
   b.e("rows").children[0].children[0].children[0].click();
@@ -76,6 +78,35 @@ test("active/history show recorded processing, literal findings and a selected t
   assert.equal(b.state.native, second);
   assert.match(b.text(b.e("detail")), /Incident resolution.*not established/);
   assert.ok(b.state.calls.every(call => call.body === undefined && call.path.endsWith("/investigations")));
+});
+test("active is the default for zero, one or multiple cases without inventing closed incidents or choosing a case", async () => {
+  for (const count of [0, 1, 3]) {
+    const b = await browser(), entry = fixture().cases[0];
+    b.state.value.cases = [fixture().cases[1], ...Array.from({length:count}, (_, index) =>
+      ({...structuredClone(entry), id:`b0000000-0000-4000-8000-${String(index).padStart(12, "0")}`}))];
+    await b.fire("refresh");
+    assert.equal(b.e("active").attributes["aria-pressed"], "true");
+    assert.equal(b.e("rows").children.length, count);
+    assert.equal(b.e("detail").hidden, true);
+    if (!count) assert.match(b.e("empty").textContent, /No active cases.*History.*resolution remains unknown/);
+    await b.fire("history"); assert.equal(b.e("rows").children.length, count + 1);
+  }
+});
+test("stale case controls cannot open a different snapshot, and loading/error are not a zero result", async () => {
+  const b = await browser();
+  const staleRow = b.e("rows").children[0].children[0].children[0];
+  staleRow.click(); const staleAction = b.e("detail").children.at(-1);
+  let release; b.state.intercept = () => new Promise(resolve => { release = resolve; });
+  const loading = b.fire("refresh"); await settle();
+  assert.match(b.e("empty").textContent, /Loading/);
+  staleRow.click(); staleAction.click(); assert.equal(b.state.audit, 0);
+  release(fixture()); await loading;
+  staleAction.click(); assert.equal(b.state.audit, 0);
+  b.state.intercept = async () => { throw new Error("Investigation permission denied"); };
+  await b.fire("refresh");
+  assert.match(b.e("empty").textContent, /unavailable.*No zero-case/);
+  assert.match(b.e("status").textContent, /permission denied/);
+  assert.equal(b.e("detail").hidden, true);
 });
 test("search, source, status and inclusive UTC admission dates filter history", async () => {
   const b = await browser();
@@ -137,6 +168,7 @@ test("validation rejects foreign scope, duplicates, fabricated resolution and ma
 });
 test("the actual cyber controller composes the new dashboard under existing delegated view access", async () => {
   const d = dom(), calls = [];
+  let auditMissing = false;
   const context = vm.createContext({document: d.document, TextEncoder, console, module: {exports: {}}});
   vm.runInContext(readFileSync("site/target/static/investigations.js", "utf8"), context);
   vm.runInContext(readFileSync("site/target/static/cyber_review.js", "utf8"), context);
@@ -145,7 +177,9 @@ test("the actual cyber controller composes the new dashboard under existing dele
     if (path.endsWith("/api/access")) return {actorId: second, utilityId: utility, permissions: ["view"]};
     if (path.endsWith("/investigations")) return fixture();
     if (path.endsWith("/failed-signins")) return {utilityId: utility, sourceKind: "hmi-failed-signins",
-      enabled: false, notificationsEnabled: false, cases: []};
+      enabled: false, notificationsEnabled: false, cases: auditMissing ? [] : [
+        {id, utilityId:utility, sourceKind:"hmi-failed-signins", sourceEvidenceSha256:"a".repeat(64)},
+        {id:second, utilityId:utility, sourceKind:"hmi-failed-signins", sourceEvidenceSha256:"b".repeat(64)}]};
     if (path.endsWith("/cases/" + second)) return {id: second, utilityId: utility, revision: 1,
       review: null, handoff: null, audit: [], versions: [{version: 1, packetSha256: "a".repeat(64),
         submittedBy: id, submittedAt: at, packet: {sentinelIncidentId: second,
@@ -159,12 +193,24 @@ test("the actual cyber controller composes the new dashboard under existing dele
   assert.equal(calls.length, 2); assert.ok(calls.every(call => call.body === undefined));
   d.e("rows").children[0].children[0].children[0].click();
   d.e("detail").children.at(-1).click(); await settle();
-  assert.equal(d.details.open, true);
+  assert.equal(d.details.open, false, "Routine case review must not open technical/import fields");
+  assert.equal(d.get("cyber-audit-workspace").hidden, false);
+  assert.equal(d.get("cyber-case-id").value, "", "An audit case ID is not a Sentinel lookup ID");
+  assert.doesNotMatch([...d.get("cyber-failed-signins").children].map(x =>
+    [x.textContent, ...x.children.map(y => y.textContent)].join(" ")).join(" "), new RegExp(second));
   assert.ok(calls.at(-1).path.endsWith("/failed-signins"));
+  auditMissing = true;
+  d.e("detail").children.at(-1).click(); await settle();
+  assert.equal(d.get("cyber-audit-workspace").hidden, true);
+  assert.match(d.get("cyber-status").textContent, /Selected sign-in case is not present.*no other case/);
+  auditMissing = false;
   d.e("history").click();
   d.e("rows").children[1].children[0].children[0].click();
   d.e("detail").children.at(-1).click(); await settle();
   assert.equal(d.get("cyber-case-id").value, second);
+  assert.equal(d.get("cyber-case-workspace").hidden, false);
+  assert.equal(d.get("cyber-review-form").hidden, true, "View-only permission does not advertise a decision");
+  assert.equal(d.details.open, false);
   assert.equal(d.get("cyber-report").textContent, "Saved fixture, not a live report.");
   assert.match(d.get("cyber-status").textContent, /No decision or dispatch/);
   d.get("cyber-markdown").events.input();

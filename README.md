@@ -75,6 +75,14 @@ Security Investigations retains its distinct, independently authorized workspace
 at `/#investigations`, not the plant-evidence view. Production and offline preview
 share the same view resolver and panel renderer. Unsupported Sync hashes show
 an unavailable workspace without substituting demo investigations or plant details.
+Investigations defaults to **Active cases** (zero, one or many), without selecting
+or running a case automatically. Choose a readable case name to inspect what
+happened, attention needed and recorded evidence; its next-step button opens only
+that saved report or sign-in case. History retains completed processing without
+claiming incident closure. Search is visible; technical filters, manual GUID lookup
+and report import are under Advanced. Routine report viewing never opens import
+fields. Review still requires its separate role, exact saved version and explicit
+human confirmation; selecting or viewing a case does not invoke agents or notifications.
 Monitoring coverage is separate from concerns recorded in the
 selected 15/30/60-minute window. Unqueried, loading, denied and failed queries are
 not empty results; no recorded concerns is not a healthy-state verdict. Reported

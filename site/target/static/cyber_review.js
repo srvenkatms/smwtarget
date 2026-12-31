@@ -43,17 +43,33 @@ const CyberReviewPanel = (() => {
     let generation = 0, access = null, current = null, mapping = null, boxes = [], reportSource = null;
     let dirty = false, busy = false, reloadRequired = false, knownNew = false, impactEnabled = false, initialEnabled = false;
     let coachButtons = [], coachUncertain = false;
+    let selectedAuditId = null;
     const coordinator = typeof ResponseCoordination === "undefined" ? null : ResponseCoordination.create(document, api);
     const investigations = typeof InvestigationsPanel === "undefined" ? null : InvestigationsPanel.create(document, api, {
-      openAudit: () => {
-        document.getElementById("cyber-failed-signins").closest("details").open = true;
-        el("failed-signins-load").click();
+      beforeSelectionChange: () => {
+        if (busy) { note("Wait for the current case request before changing selection."); return false; }
+        if (dirty && !actions.confirmDiscard("Changing cases discards unsaved report edits. Continue?")) return false;
+        generation += 1; current = mapping = reportSource = null; boxes = [];
+        dirty = knownNew = reloadRequired = false; selectedAuditId = null;
+        el("case-id").value = ""; el("attested").checked = false;
+        el("assets").replaceChildren(); emptyView(); buttons();
+        return true;
+      },
+      openAudit: id => {
+        if (!access?.permissions.includes("view") || !guid.test(id) || busy) return;
+        generation += 1; selectedAuditId = id; emptyView();
+        note("Reading the selected sign-in case...");
+        run(async active => {
+          const value = await api(`${path}/failed-signins`);
+          if (active()) { renderFailedSignins(value); note("Selected sign-in case loaded. No agent, decision or notification was started."); }
+        });
       },
       openNative: id => {
+        if (!access?.permissions.includes("view") || !guid.test(id) || busy) return;
         if (dirty && !actions.confirmDiscard("Opening a report discards unsaved report edits. Continue?")) return;
-        document.getElementById("cyber-open-form").closest("details").open = true;
         generation += 1; busy = false; current = mapping = null;
         emptyView(); el("case-id").value = id;
+        note("Reading the selected saved report...");
         run(async active => {
           const value = await api(`${path}/cases/${id}`);
           if (active()) { render(value); note("Saved report loaded from investigation history. No decision or dispatch occurred."); }
@@ -76,6 +92,7 @@ const CyberReviewPanel = (() => {
       el("open").disabled = !access || busy;
       el("failed-signins-load").disabled = !access || busy;
       el("submit-form").hidden = !permissions.includes("submit");
+      el("review-form").hidden = !permissions.includes("review");
       el("submit").disabled = !access || busy || !permissions.includes("submit");
       el("save").disabled = !mapping || busy || reloadRequired || !(current || knownNew)
         || Number(el("configuration").value) !== mapping.configurationVersion;
@@ -100,6 +117,7 @@ const CyberReviewPanel = (() => {
         : "Review the literal report and binding below, verify the native sources, then record a decision.";
     }
     function emptyView() {
+      el("case-workspace").hidden = el("audit-workspace").hidden = true;
       el("saved").hidden = true;
       for (const id of ["summary", "binding", "report", "handoff", "impact", "initial"]) el(id).textContent = "";
       el("failed-signins").textContent = "";
@@ -112,7 +130,7 @@ const CyberReviewPanel = (() => {
       investigations?.clear();
       coordinator?.clear();
       generation += 1;
-      access = current = mapping = reportSource = null; boxes = [];
+      access = current = mapping = reportSource = selectedAuditId = null; boxes = [];
       dirty = busy = reloadRequired = knownNew = false;
       for (const id of ["case-id", "configuration", "defender", "session", "start", "end", "markdown", "file", "note"])
         el(id).value = "";
@@ -130,6 +148,7 @@ const CyberReviewPanel = (() => {
     }
     function render(value) {
       current = validateCase(value, selectedId()); knownNew = false; dirty = false; reloadRequired = false;
+      el("case-workspace").hidden = false;
       mapping = null; boxes = []; el("assets").replaceChildren();
       const latest = current.versions.at(-1), packet = latest.packet;
       reportSource = packet.reportMarkdown; el("file").value = "";
@@ -191,7 +210,7 @@ const CyberReviewPanel = (() => {
         access = value; buttons();
         coordinator?.connect(value);
         investigations?.connect();
-        note(`Signed in for ${utility}. Actions: ${value.permissions.join(", ")}. Load an actual case GUID first.`);
+        note(`Signed in for ${utility}. Actions: ${value.permissions.join(", ")}. Choose an active case, or open History.`);
       } catch (error) { if (ticket === generation) note("Security review unavailable: " + error.message); }
     }
     el("sign-in").addEventListener("click", actions.signIn);
@@ -404,7 +423,13 @@ const CyberReviewPanel = (() => {
           || value.cases.some(item => item.utilityId !== utility || item.sourceKind !== "hmi-failed-signins"
             || !guid.test(item.id) || !hash.test(item.sourceEvidenceSha256)))
         throw new Error("UC-01 response differs from the owned audit-derived scope.");
+      if (selectedAuditId) {
+        const selected = value.cases.find(item => item.id === selectedAuditId);
+        if (!selected) throw new Error("Selected sign-in case is not present in the authorized response. Refresh cases; no other case is substituted.");
+        value = {...value, cases: [selected]};
+      }
       {
+        el("audit-workspace").hidden = false;
         coachButtons = [];
         const view = el("failed-signins");
         view.replaceChildren(node("p", `Automatic UC-01 processing: ${value.enabled ? "enabled" : "paused"}. `
@@ -531,6 +556,7 @@ const CyberReviewPanel = (() => {
       }
     }
     el("failed-signins-load").addEventListener("click", () => run(async active => {
+      selectedAuditId = null;
       const value = await api(`${path}/failed-signins`);
       if (active()) renderFailedSignins(value);
     }));

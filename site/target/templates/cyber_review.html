@@ -1,23 +1,22 @@
 <section id="security-review" class="card" aria-labelledby="cyber-title">
   <p class="eyebrow">SECURITY / INVESTIGATION WORKSPACE</p>
-  <h2 id="cyber-title">Investigations</h2>
-  <p>Track recorded agent work, previous investigations, findings and pending human review.
-    Select a case to inspect its timeline. Failed sign-ins alone do not prove compromise.</p>
+  <h2 id="cyber-title">Your investigation cases</h2>
+  <p>Choose an active case to see what happened, what needs attention and the available next step.
+    No case IDs to remember. Recorded concerns are not confirmed attacks.</p>
   <button id="cyber-sign-in" type="button">Sign in for security review</button>
   <button id="cyber-sign-out" type="button" hidden>Sign out of investigations</button>
   <p id="cyber-status" role="status" aria-live="polite">Sign in with an assigned investigation role. Evidence-reader access alone does not authorize report changes.</p>
   <section class="investigation-overview" aria-labelledby="investigation-heading">
-    <h3 id="investigation-heading">Active investigations and history</h3>
-    <p id="investigation-health" class="notice" role="status"></p>
+    <h3 id="investigation-heading">Choose a case</h3>
     <div class="toolbar" aria-label="Investigation views">
-      <button id="investigation-active" type="button" aria-pressed="true">Active investigations</button>
-      <button id="investigation-history" type="button" aria-pressed="false">Investigation history</button>
-      <button id="investigation-refresh" type="button" disabled>Refresh investigations</button>
+      <button id="investigation-active" type="button" aria-pressed="true">Active cases</button>
+      <button id="investigation-history" type="button" aria-pressed="false">History</button>
+      <button id="investigation-refresh" type="button" disabled>Refresh cases</button>
     </div>
     <p>Active means processing, waiting or needing attention, not confirmed compromise.
       History includes ongoing and previous processing. Analysis completion does not close an incident.</p>
-    <div class="grid">
-      <label>Search case or asset <input id="investigation-search" maxlength="200" type="search"></label>
+    <label>Search cases <input id="investigation-search" placeholder="Case name or affected asset" maxlength="200" type="search"></label>
+    <details><summary>Advanced filters</summary><div class="grid">
       <label>Processing status <select id="investigation-state">
         <option value="">All statuses</option><option value="processing">Processing</option>
         <option value="waiting">Waiting for processing</option><option value="awaiting-human">Waiting on a person</option>
@@ -30,18 +29,25 @@
       </select></label>
       <label>Admitted from (UTC) <input id="investigation-since" type="date"></label>
       <label>Admitted through (UTC) <input id="investigation-until" type="date"></label>
-    </div>
+    </div></details>
     <p id="investigation-counts"></p>
     <p id="investigation-status" role="status" aria-live="polite"></p>
+    <details><summary>Coverage and processing status</summary><p id="investigation-health" role="status"></p></details>
     <div class="table-scroll"><table>
-      <caption>Admitted WaterGuard investigations; select a case to inspect its timeline.</caption>
-      <thead><tr><th>Investigation</th><th>Status</th><th>Assets in source scope</th><th>Progress / waiting on</th><th>Last recorded update (UTC)</th></tr></thead>
+      <caption>Saved cases for this utility. Select a name to view its details.</caption>
+      <thead><tr><th>What happened</th><th>Status / needs attention</th><th>Affected assets</th><th>Updated (UTC)</th></tr></thead>
       <tbody id="investigation-rows"></tbody>
     </table></div>
     <p id="investigation-empty"></p>
-    <section id="investigation-detail" aria-label="Selected investigation details" hidden></section>
+    <p id="investigation-selection" role="status">Select a case to see its evidence and next step.</p>
+    <section id="investigation-detail" tabindex="-1" aria-label="Selected investigation details" hidden></section>
   </section>
-  <details><summary>Audit evidence, Coach review and optional native-report workflows</summary>
+  <section id="cyber-audit-workspace" hidden aria-label="Selected sign-in case evidence">
+    <h3>Sign-in evidence and permitted review</h3>
+    <div id="cyber-failed-signins" aria-live="polite"></div>
+  </section>
+  <details id="cyber-advanced"><summary>Advanced tools: manual lookup and report import</summary>
+  <p>Usually, choose a case above. These tools are for finding a case not listed or importing an actual external report.</p>
   <p>For optional native enrichment, import an actual Perception Markdown report, link its incident and reviewed plant assets,
     {% if role_self_approval %}then review it using your assigned role. Approvers may review their own import;
     this is recorded as self-review, not independent review.{% else %}
@@ -55,7 +61,6 @@
     Approved utility procedures are references, not an automatic action plan.
     This view does not import, approve or modify a native report.</p>
   <button id="cyber-failed-signins-load" type="button" disabled>Refresh UC-01 cases and delivery status</button>
-  <div id="cyber-failed-signins" aria-live="polite"></div>
   {% if config.RESPONSE_COORDINATOR_ENABLED %}{% include "response_coordinator.html" %}{% endif %}
   <form id="cyber-open-form">
     <fieldset id="cyber-open" disabled>
@@ -98,11 +103,13 @@
       <button id="cyber-save" type="submit" disabled>Save report for {% if role_self_approval %}authorized{% else %}independent{% endif %} review</button>
     </fieldset>
   </form>
+  </details>
+  <section id="cyber-case-workspace" hidden aria-label="Selected saved report and review" tabindex="-1">
   <section id="cyber-saved" hidden aria-labelledby="cyber-saved-heading">
     <h3 id="cyber-saved-heading">Saved report - read-only</h3>
     <p id="cyber-summary"></p>
-    <pre id="cyber-binding" class="cyber-text"></pre>
     <pre id="cyber-report" class="cyber-text"></pre>
+    <details><summary>Technical source references</summary><pre id="cyber-binding" class="cyber-text"></pre></details>
     <details><summary>Report versions</summary><div id="cyber-versions"></div></details>
     <details><summary>Recorded review and submission history</summary><ol id="cyber-audit"></ol></details>
   </section>
@@ -117,6 +124,7 @@
       <button id="cyber-decide" type="submit">Record decision on this exact saved version</button>
     </fieldset>
   </form>
+  <details><summary>Linked assessment and delivery tools</summary>
   <button id="cyber-handoff-load" type="button" disabled>Check approved handoff readiness</button>
   <pre id="cyber-handoff" class="cyber-text"></pre>
   <h3>Linked historical plant-impact assessment</h3>
@@ -130,4 +138,5 @@
   <button id="cyber-impact-dispatch" type="button" disabled>Dispatch approved report for historical assessment</button>
   <pre id="cyber-impact" class="cyber-text"></pre>
   </details>
+  </section>
 </section>
