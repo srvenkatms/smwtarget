@@ -29,43 +29,6 @@
       <p id="utility-selection-status" role="status">Only utilities granted monitoring access are listed.</p>
     </div>
   </div>
-  <aside class="sidebar" aria-label="WaterGuard workspace">
-    <a class="brand" href="#main-content"><span class="brand-mark" aria-hidden="true">W</span>
-      <span>WaterGuard<span class="brand-caption">Small water utilities</span></span></a>
-    <nav aria-label="Evidence views">
-      <p class="nav-group">Observe</p>
-      <button id="dashboard-tab" aria-pressed="true" aria-current="location">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z"/></svg>
-        <span>Dashboard</span></button>
-      <button id="signals-tab" aria-pressed="false" aria-current="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20ZM12 9v5m0 3v1"/></svg>
-        <span>Evidence &amp; Signals</span></button>
-      <button id="process-tab" aria-pressed="false" aria-current="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h4l3-8 4 14 3-6h4"/></svg>
-        <span>Process overview</span></button>
-      <button id="security-tab" aria-pressed="false" aria-current="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-5 8-8 9-3-1-8-5-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg>
-        <span>Security &amp; activity</span></button>
-      <p class="nav-group">Understand</p>
-      <button id="iq-tab" aria-pressed="false" aria-current="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17h7m-3.5-3.5v7"/></svg>
-        <span>IQ assets &amp; history</span></button>
-      <button id="knowledge-tab" aria-pressed="false" aria-current="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8Z"/><path d="M14 3v5h5M8 12h8m-8 4h6"/></svg>
-        <span>Document review</span></button>
-      <p class="nav-group">Review</p>
-      {% if config.CYBER_REVIEW_ENABLED %}
-      <button id="investigations-tab" aria-pressed="false" aria-current="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-5 8-8 9-3-1-8-5-8-9V6Z"/><circle cx="11" cy="11" r="3"/><path d="m13 13 4 4"/></svg>
-        <span>Security investigations</span></button>
-      {% endif %}
-      <button id="case-tab" aria-pressed="false" aria-current="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 12h18m-11 0v3h4v-3"/></svg>
-        <span>Case drafts</span></button>
-    </nav>
-    <div class="sidebar-note"><strong>No equipment controls</strong>
-      <p>Human control stays at the local HMI. No equipment controls or automatic containment.</p></div>
-  </aside>
   <div class="workspace">
   <header><div><span class="eyebrow">PRIVATE CLOUD / UTILITY-DEMO-001</span>
     <h1 id="view-title">Dashboard</h1>
@@ -83,6 +46,18 @@
         <span class="scope-badge">Permission-checked access</span></div></div>
   </header>
   <main id="main-content" tabindex="-1">
+    <nav id="evidence-navigation" class="evidence-navigation" aria-label="Evidence &amp; Signals views" hidden>
+      <button id="signals-tab" type="button" aria-pressed="false" aria-current="false">Overview</button>
+      <button id="process-tab" type="button" aria-pressed="false" aria-current="false">Process &amp; feed health</button>
+      <button id="security-tab" type="button" aria-pressed="false" aria-current="false">Security activity</button>
+      <details id="evidence-tools"><summary>More tools</summary>
+        <div class="evidence-tool-links">
+          <button id="iq-tab" type="button" aria-pressed="false" aria-current="false">IQ assets &amp; history</button>
+          <button id="knowledge-tab" type="button" aria-pressed="false" aria-current="false">Document review</button>
+          <button id="case-tab" type="button" aria-pressed="false" aria-current="false">Case drafts</button>
+        </div>
+      </details>
+    </nav>
     <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
     <div id="dashboard-panel"><div id="signals-history">
       {% with history_utility="utility-demo-001", show_security_history=config.get("CYBER_REVIEW_ENABLED", false) %}
@@ -283,7 +258,7 @@
         <pre id="case-json"></pre>
       </article>
     </section>
-    <footer>Private cloud evidence / bounded read-only queries{% if config.CYBER_REVIEW_ENABLED %} / role-authorized report review{% endif %} / no equipment controls / no automatic containment.</footer>
+    <footer>Private cloud evidence / bounded read-only queries{% if config.CYBER_REVIEW_ENABLED %} / role-authorized report review{% endif %} / no equipment controls / no automatic containment. Human control stays at the local HMI.</footer>
   </main>
   </div>
 </body>

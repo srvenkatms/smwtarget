@@ -71,6 +71,47 @@ def test_investigations_keep_manual_ids_and_filters_out_of_the_case_first_workfl
     assert "open" not in parsed.nodes["cyber-advanced"][0]
 
 
+@pytest.mark.parametrize("security", [False, True])
+def test_root_has_one_primary_navigation_and_all_unique_views_in_context_not_a_sidebar(portal, security):
+    class Context(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.nav = None
+            self.tools = False
+            self.controls, self.tool_controls = [], []
+            self.primary_count = 0
+
+        def handle_starttag(self, tag, attributes):
+            attrs = dict(attributes)
+            if tag == "nav":
+                self.primary_count += attrs.get("aria-label") == "Main navigation"
+                self.nav = attrs.get("id")
+            if tag == "details" and attrs.get("id") == "evidence-tools":
+                self.tools = True
+            if tag == "button" and self.nav == "evidence-navigation":
+                self.controls.append(attrs["id"])
+                if self.tools:
+                    self.tool_controls.append(attrs["id"])
+
+        def handle_endtag(self, tag):
+            if tag == "nav":
+                self.nav = None
+            if tag == "details":
+                self.tools = False
+
+    client, _, _ = portal
+    client.application.config["CYBER_REVIEW_ENABLED"] = security
+    content = client.get("/", base_url=settings().origin).get_data(as_text=True)
+    parsed = Context()
+    parsed.feed(content)
+    assert parsed.primary_count == 1
+    assert 'class="sidebar"' not in content
+    assert parsed.controls == ["signals-tab", "process-tab", "security-tab", "iq-tab", "knowledge-tab", "case-tab"]
+    assert parsed.tool_controls == ["iq-tab", "knowledge-tab", "case-tab"]
+    assert 'id="dashboard-tab"' not in content and 'id="investigations-tab"' not in content
+    assert 'href="#main-content"' in content
+
+
 @pytest.mark.parametrize("cloud,security,base", [
     (False, False, ""), (True, False, "/administration"), (True, True, "/administration"),
 ])

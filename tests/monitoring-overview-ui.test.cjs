@@ -35,6 +35,7 @@ test("the shared production/preview router renders actual investigation sections
     assert.equal(d.element("process-panel").hidden, view !== "signals");
     assert.equal(d.element("investigations-panel").hidden, view !== "investigations");
     assert.equal(d.element("evidence-toolbar").hidden, view !== "signals");
+    assert.equal(d.element("evidence-navigation").hidden, view !== "signals");
   }
   assert.equal(utilities.evidenceView("#investigations", utilities.evidenceViews()), null);
   assert.equal(utilities.evidenceView("#unknown", views), null);
@@ -48,6 +49,38 @@ test("the shared production/preview router renders actual investigation sections
     assert.equal(d.element("sync-dashboard-panel").hidden, true);
     assert.equal(d.element("sync-evidence-panel").hidden, true);
   }
+});
+test("only unique evidence views bind contextual controls; More tools stays visible for its current view", () => {
+  const d = document(), routes = [];
+  d.getElementById = id => {
+    assert.ok(!["dashboard-tab", "investigations-tab"].includes(id), "Primary destinations have no duplicate controls");
+    return d.element(id);
+  };
+  utilities.bindEvidenceNavigation(d, view => routes.push(view));
+  const views = utilities.evidenceViews(true);
+  for (const view of ["signals", "process", "security", "iq", "knowledge", "case"]) {
+    d.element(view + "-tab").events.click();
+    assert.equal(routes.at(-1), view);
+    utilities.renderEvidence(d, views, view);
+    assert.equal(d.element("evidence-navigation").hidden, false);
+    assert.equal(d.element("evidence-tools").open, ["iq", "knowledge", "case"].includes(view));
+    assert.equal(d.element(view + "-tab")["aria-current"], "location");
+  }
+  for (const view of ["dashboard", "investigations"]) {
+    utilities.renderEvidence(d, views, view);
+    assert.equal(d.element("evidence-navigation").hidden, true);
+    assert.equal(d.element("evidence-tools").open, false);
+  }
+  d.activeElement = d.element("case-tab");
+  d.element("evidence-navigation").contains = item => item === d.activeElement;
+  d.element("evidence-tools").contains = item => item === d.activeElement;
+  let focused = null;
+  d.element("signals-tab").focus = () => { focused = "signals"; };
+  d.element("main-content").focus = () => { focused = "main"; };
+  utilities.renderEvidence(d, views, "signals");
+  assert.equal(focused, "signals", "Returning from a tool must not strand focus inside its closed menu");
+  utilities.renderEvidence(d, views, "dashboard");
+  assert.equal(focused, "main", "Hiding contextual navigation keeps the skip-link/main focus target usable");
 });
 function document() {
   const nodes = new Map();

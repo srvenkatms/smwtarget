@@ -223,7 +223,8 @@ async function browser(options = {}) {
     "cyber_review", "evidence"])
     vm.runInContext(readFileSync(require.resolve(`../site/target/static/${script}.js`), "utf8"), context);
   await settle(); await settle();
-  return {element, state, intervals, body, events, storage, location, config};
+  return {element, state, intervals, body, events, storage, location, config,
+    navigate(hash) { location.hash = hash; events.hashchange(); }};
 }
 
 function signalsPacket() {
@@ -266,13 +267,13 @@ test("Security investigations is a first-class dashboard view and normal sign-in
   assert.equal(access.options.headers.Authorization, "Bearer fixture-not-a-real-access-token");
   assert.equal(access.options.credentials, "omit");
   assert.equal(access.options.redirect, "error");
-  b.element("investigations-tab").events.click();
+  b.navigate("#investigations");
   assert.equal(b.element("view-title").textContent, "Security investigations");
   assert.equal(b.element("investigations-panel").hidden, false);
   assert.equal(b.element("process-panel").hidden, true);
   assert.equal(b.element("signals-panel").hidden, true);
   assert.equal(b.element("dashboard-panel").hidden, true);
-  assert.equal(b.element("investigations-tab").attributes["aria-current"], "location");
+  assert.equal(b.element("evidence-navigation").hidden, true);
   assert.equal(b.element("evidence-auth").hidden, true);
   assert.match(b.element("cyber-status").textContent, /view, review/);
   assert.equal(b.state.calls.filter(call => call.options?.method === "POST").length, 1);
@@ -314,7 +315,7 @@ test("shared session opens Signals without browser tokens and keeps auth through
     assert.equal(options.credentials, "same-origin");
     assert.equal(options.headers.Authorization, undefined);
   }
-  b.element("investigations-tab").events.click();
+  b.navigate("#investigations");
   assert.equal(b.element("evidence-auth").hidden, false);
   assert.equal(b.state.calls.filter(call => call.path === "/auth/session").length, 1);
 });
@@ -407,11 +408,11 @@ test("reader access never implies investigation rights and foreign scopes or exp
 
 test("dashboard navigation preserves unsaved reports, while logout and expiry clear pending investigation data", async () => {
   const b = await browser({investigations:true});
-  b.element("investigations-tab").events.click();
+  b.navigate("#investigations");
   b.element("cyber-markdown").value = "Fixture unsaved source; not live";
   b.element("cyber-submit-form").events.input();
   b.element("process-tab").events.click();
-  b.element("investigations-tab").events.click();
+  b.navigate("#investigations");
   assert.equal(b.element("cyber-markdown").value, "Fixture unsaved source; not live");
   let warned = false;
   b.events.beforeunload({preventDefault() { warned = true; }});
@@ -591,7 +592,7 @@ test("Dashboard is a distinct summary on default/reload, while Signals links and
     b.location.hash = "#dashboard"; b.events.hashchange(); await settle();
     assert.equal(b.element("dashboard-panel").hidden, false);
     assert.equal(b.element("signals-panel").hidden, true);
-    assert.equal(b.element("dashboard-tab").attributes["aria-current"], "location");
+    assert.equal(b.element("evidence-navigation").hidden, true);
   }
 });
 test("legacy selected-run links still open details and do not imply Dashboard history is run-filtered", async () => {
@@ -599,7 +600,7 @@ test("legacy selected-run links still open details and do not imply Dashboard hi
     runId:"11111111-2222-4333-8444-555555555555"});
   assert.equal(b.element("view-title").textContent, "Evidence & Signals");
   assert.equal(b.element("synthetic-filter").hidden, false);
-  b.element("dashboard-tab").events.click(); await settle();
+  b.navigate("#dashboard"); await settle();
   assert.equal(b.element("view-title").textContent, "Dashboard");
   assert.equal(b.element("synthetic-filter").hidden, true);
   assert.ok(b.state.calls.filter(call => call.path.includes("/monitoring-history"))
@@ -619,7 +620,7 @@ test("Signals validator rejects foreign utility/window/workspace and nonconcern 
   }
 });
 
-test("sidebar navigation selects exactly one view and keeps its heading and accessible state aligned", async () => {
+test("contextual evidence navigation retains every unique view, reveals More tools and hides on primary destinations", async () => {
   const b = await browser();
   const titles = {process:"Process overview", security:"Security & activity",
     iq:"IQ assets & history", knowledge:"Document review", case:"Case drafts"};
@@ -627,6 +628,8 @@ test("sidebar navigation selects exactly one view and keeps its heading and acce
   for (const panel of ["case", "knowledge", "iq", "security", "process"]) {
     b.element(`${panel}-tab`).events.click();
     assert.equal(b.element("view-title").textContent, titles[panel]);
+    assert.equal(b.element("evidence-navigation").hidden, false);
+    assert.equal(b.element("evidence-tools").open, ["iq", "knowledge", "case"].includes(panel));
     assert.ok(b.element("view-description").textContent.length > 0);
     for (const other of Object.keys(titles)) {
       assert.equal(b.element(`${other}-panel`).hidden, other !== panel);
@@ -637,7 +640,7 @@ test("sidebar navigation selects exactly one view and keeps its heading and acce
   assert.equal(b.state.calls.length, calls, "navigation must not query or write data");
   b.location.hash = ""; b.events.hashchange();
   assert.equal(b.element("view-title").textContent, "Dashboard");
-  assert.equal(b.element("dashboard-tab").attributes["aria-current"], "location");
+  assert.equal(b.element("evidence-navigation").hidden, true);
 });
 
 function iqPacket() {

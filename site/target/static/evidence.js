@@ -794,7 +794,6 @@ if (typeof document !== "undefined") {
           confirmDiscard: message => window.confirm(message),
         });
         views.investigations = UtilityNavigation.evidenceViews(true).investigations;
-        el("investigations-tab").addEventListener("click", () => showView("investigations"));
         window.addEventListener("beforeunload", event => {
           if (investigations.hasUnsavedChanges()) { event.preventDefault(); event.returnValue = ""; }
         });
@@ -907,7 +906,7 @@ if (typeof document !== "undefined") {
     else if (panel === "signals") { void refresh(); void loadSignals(); }
     else if (["process", "case"].includes(panel) && accessToken && !snapshot) refresh();
   }
-  for (const panel of Object.keys(views)) el(`${panel}-tab`).addEventListener("click", () => showView(panel));
+  UtilityNavigation.bindEvidenceNavigation(document, showView);
   const requestedView = UtilityNavigation.evidenceView(window.location.hash, views, !!syntheticRun);
   if (requestedView) showView(requestedView);
   window.addEventListener("hashchange", () => {

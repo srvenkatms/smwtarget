@@ -23,15 +23,27 @@ const UtilityNavigation = (() => {
     if (!Object.hasOwn(views, view)) throw new Error("Unsupported evidence view.");
     for (const other of Object.keys(views)) {
       document.getElementById(other + "-panel").hidden = other !== view;
-      document.getElementById(other + "-tab").setAttribute("aria-current", other === view ? "location" : "false");
-      document.getElementById(other + "-tab").setAttribute("aria-pressed", String(other === view));
+      if (!["dashboard", "investigations"].includes(other)) {
+        document.getElementById(other + "-tab").setAttribute("aria-current", other === view ? "location" : "false");
+        document.getElementById(other + "-tab").setAttribute("aria-pressed", String(other === view));
+      }
     }
+    const navigation = document.getElementById("evidence-navigation"), tools = document.getElementById("evidence-tools");
+    const hidden = ["dashboard", "investigations"].includes(view), more = ["iq", "knowledge", "case"].includes(view);
+    const restoreFocus = navigation.contains?.(document.activeElement)
+      && (hidden || tools.contains?.(document.activeElement) && !more);
+    navigation.hidden = hidden; tools.open = more;
+    if (restoreFocus) document.getElementById(hidden ? "main-content" : view + "-tab").focus?.();
     document.getElementById("view-title").textContent = views[view][0];
     document.getElementById("view-description").textContent = views[view][1];
     document.getElementById("view-description").hidden = !views[view][1];
     document.getElementById("signals-history").hidden = view !== "dashboard";
     document.getElementById("evidence-toolbar").hidden = ["dashboard", "investigations"].includes(view);
     if (view === "signals") document.getElementById("process-panel").hidden = false;
+  }
+  function bindEvidenceNavigation(document, navigate) {
+    for (const view of Object.keys(evidenceViews()).filter(view => view !== "dashboard"))
+      document.getElementById(view + "-tab").addEventListener("click", () => navigate(view));
   }
   function monitoringView(hash, utility) {
     if (!Object.hasOwn(routes, utility)) throw new Error("Unsupported monitoring utility.");
@@ -97,6 +109,6 @@ const UtilityNavigation = (() => {
       },
     };
   }
-  return {validate, create, evidenceViews, evidenceView, renderEvidence, monitoringView, renderMonitoring};
+  return {validate, create, evidenceViews, evidenceView, renderEvidence, bindEvidenceNavigation, monitoringView, renderMonitoring};
 })();
 if (typeof module !== "undefined") module.exports = UtilityNavigation;

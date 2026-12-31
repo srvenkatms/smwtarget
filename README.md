@@ -58,9 +58,15 @@ Microsoft Foundry IQ**.
 
 Dashboard, Setup, Utility-Sync and the hosted Simulation share responsive primary
 navigation: **Dashboard**, **Utility Setup**, **Security Investigations**, **Evidence &
-Signals** (Utility-Sync), and **Simulation**. The current page follows dashboard
-hash navigation, sign-out stays separate, and sidebar controls select dashboard
-subviews. The standalone offline simulation is unchanged. Existing feature visibility, utility
+Signals**, and **Simulation**. The current page follows dashboard
+hash navigation, and sign-out stays separate. The top bar is the only primary
+navigation: there is no duplicate left sidebar or reserved sidebar column.
+Within **Evidence & Signals**, compact contextual controls open Overview,
+Process & feed health and Security activity. **More tools** retains IQ assets &
+history, Document review and Case drafts; their existing section hashes and
+controller IDs are preserved. The tools menu stays open for its selected view.
+This contextual navigation is absent from Dashboard and Security Investigations.
+The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
 Dashboard opens its own summary (`/#dashboard` for `utility-demo-001`;

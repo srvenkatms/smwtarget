@@ -448,7 +448,7 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
     assert b"script-src 'self'" in shell.headers["Content-Security-Policy"].encode()
     assert client.get("/administration/static/cyber_review.js", base_url=origin).status_code == 200
     dashboard = client.get("/", base_url=origin)
-    assert b'id="investigations-tab"' in dashboard.data
+    assert b'href="/#investigations" data-primary-page="investigations"' in dashboard.data
     assert b'id="investigations-panel"' in dashboard.data
     assert b'id="cyber-open-form"' in dashboard.data
     assert b'/static/cyber_review.js' in dashboard.data
@@ -482,7 +482,7 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
     assert disabled.get(path + "/" + INCIDENT, base_url=origin).status_code == 404
     assert disabled.get("/administration/admin-config", base_url=origin).json["cyberReviewEnabled"] is False
     assert b'id="security-review"' not in disabled.get("/administration/", base_url=origin).data
-    assert b'id="investigations-tab"' not in disabled.get("/", base_url=origin).data
+    assert b'data-primary-page="investigations"' not in disabled.get("/", base_url=origin).data
     assert "investigations" not in disabled.get("/portal-config", base_url=origin).json
 
 
