@@ -67,6 +67,8 @@ def test_coach_prioritizes_bound_references_and_retains_complete_approved_text_w
     packet = json.loads(body["input"][0]["content"])
     assert packet["assessmentTaskId"] == task["id"] and packet["caseId"] == task["caseId"]
     assert packet["assetIds"] and packet["utilityIQ"]["context"]["relationships"]
+    assert packet["utilityIQ"]["knowledge"][0]["document"] == document
+    assert packet["utilityIQ"]["knowledge"][0]["document"]["content"]
     case = impact.failed_signins.status()["cases"][0]
     status = case["operatorCoaching"]
     step = status["result"]["checklist"][0]

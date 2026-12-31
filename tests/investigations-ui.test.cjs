@@ -169,7 +169,8 @@ test("validation rejects foreign scope, duplicates, fabricated resolution and ma
 test("the actual cyber controller composes the new dashboard under existing delegated view access", async () => {
   const d = dom(), calls = [];
   let auditMissing = false;
-  const context = vm.createContext({document: d.document, TextEncoder, console, module: {exports: {}}});
+  const context = vm.createContext({document: d.document, TextEncoder, console, module: {exports: {}},
+    require: require("node:module").createRequire(require.resolve("../site/target/static/cyber_review.js"))});
   vm.runInContext(readFileSync("site/target/static/investigations.js", "utf8"), context);
   vm.runInContext(readFileSync("site/target/static/cyber_review.js", "utf8"), context);
   const panel = context.module.exports.create(d.document, async (path, body) => {

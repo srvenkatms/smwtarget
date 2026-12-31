@@ -1,5 +1,6 @@
 "use strict";
 const AdvisoryReview = (() => {
+  const readable = typeof module !== "undefined" ? require("./case_readable.js") : CaseReadable;
   const utility = "utility-sync", guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   const hash = /^[a-f0-9]{64}$/;
   function validate(value, caseId) {
@@ -29,6 +30,7 @@ const AdvisoryReview = (() => {
     function clear() {
       generation++; current = null; permissions = []; busy = uncertain = false;
       el("confirmed").checked = false; el("record").textContent = ""; el("status").textContent = ""; buttons();
+      el("readable").replaceChildren(); el("technical").open = false;
     }
     async function load(caseId, granted) {
       clear(); permissions = [...granted];
@@ -41,11 +43,16 @@ const AdvisoryReview = (() => {
         const value = validate(await api(path(caseId)), caseId);
         if (ticket !== generation) return;
         current = value;
+        readable.render(document, el("readable"), value);
         el("record").textContent = JSON.stringify(value, null, 2);
-        el("status").textContent = `${value.followup.status}. ${value.followup.review
-          ? "Human review recorded." : "Human review not recorded."}`;
+        el("status").textContent = value.followup.review
+          ? "Human review recorded; an operator decision is still required."
+          : `${readable.status(value.followup.status)}. Human review not recorded.`;
       } catch (error) {
-        if (ticket === generation) el("status").textContent = "Saved advisory unavailable: " + error.message;
+        if (ticket === generation) {
+          current = null; el("readable").replaceChildren(); el("record").textContent = "";
+          el("status").textContent = "Saved advisory unavailable: " + error.message;
+        }
       } finally { if (ticket === generation) { busy = false; buttons(); } }
     }
     el("confirmed").addEventListener("change", buttons);
@@ -60,6 +67,7 @@ const AdvisoryReview = (() => {
         if (!value.followup.review || value.followup.findingsSha256 !== saved.followup.findingsSha256
             || value.revision <= saved.revision) throw new Error("The exact review is not confirmed in saved state.");
         current = value; el("confirmed").checked = false;
+        readable.render(document, el("readable"), value);
         el("record").textContent = JSON.stringify(value, null, 2);
         el("status").textContent = "Human review recorded. No equipment action or case closure.";
       } catch (error) {

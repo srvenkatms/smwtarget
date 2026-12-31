@@ -1,5 +1,6 @@
 "use strict";
 const CasesWorkspace = (() => {
+  const readable = typeof module !== "undefined" ? require("./case_readable.js") : CaseReadable;
   const utilities = ["utility-demo-001", "utility-sync"];
   const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   const sources = ["monitoring", "native-report", "hmi-failed-signins"];
@@ -31,7 +32,7 @@ const CasesWorkspace = (() => {
   const key = item => item.sourceKind + "/" + item.id;
   const sourceLabel = item => item.sourceKind === "monitoring" ? "Plant monitoring"
     : item.sourceKind === "native-report" ? "Native investigation report" : "HMI sign-in investigation";
-  const utc = value => new Date(value).toISOString().replace("T", " ").replace(/\.000Z$/, " UTC").replace(/Z$/, " UTC");
+  const utc = readable.time;
   function create(document, api, panels, actions) {
     const el = name => document.getElementById("cases-" + name);
     const node = (tag, text) => { const result = document.createElement(tag); result.textContent = text; return result; };
@@ -76,7 +77,7 @@ const CasesWorkspace = (() => {
       el("count").textContent = `${visible.length} retained source records shown.${
         available.plant && available.security ? "" : " Other source coverage is unavailable."}`;
       for (const item of visible) {
-        const button = node("button", `${item.title || item.id} - ${item.state} - ${sourceLabel(item)}`);
+        const button = node("button", `${readable.title(item.title)} - ${readable.status(item.state)} - ${sourceLabel(item)}`);
         button.type = "button"; button.className = "secondary";
         button.setAttribute("aria-pressed", String(selected === key(item)));
         const ticket = epoch;
@@ -86,21 +87,23 @@ const CasesWorkspace = (() => {
     }
     function detail(item) {
       const view = el("detail"); view.replaceChildren(); view.hidden = false;
-      view.append(node("h2", item.title || "Selected saved case"),
-        node("p", `${sourceLabel(item)} / ${item.id}`));
-      if (item.state) view.append(node("p", "Recorded status: " + item.state));
+      view.append(node("h2", readable.title(item.title)), node("p", sourceLabel(item)));
+      const technical = node("details", "");
+      technical.append(node("summary", "Technical case reference"), node("p", item.id));
+      view.append(technical);
+      if (item.state) view.append(node("p", "Recorded status: " + readable.status(item.state)));
       if (item.updatedAt) view.append(node("p", "Last observed update: " + utc(item.updatedAt)));
       view.append(node("p", "Case scope is not classified by this source. Processing or human review does not establish resolution."));
       if (item.waitingOn?.length) {
         view.append(node("h3", "What needs attention"));
-        for (const text of item.waitingOn) view.append(node("p", text));
+        for (const text of item.waitingOn) view.append(node("p", readable.prose(text)));
       }
       if (item.stages?.length || item.timeline?.length) {
         const history = node("details", ""); history.append(node("summary", "Saved findings and timeline"));
         for (const stage of item.stages || [])
-          history.append(node("p", `${stage.label}: ${stage.status}. ${stage.summary || stage.outcome || ""}`));
+          history.append(node("p", `${stage.label}: ${readable.status(stage.status)}. ${readable.prose(stage.summary || stage.outcome)}`));
         for (const event of item.timeline || [])
-          history.append(node("p", `${event.at ? utc(event.at) : "Time not recorded"} - ${event.label}: ${event.detail}`));
+          history.append(node("p", `${event.at ? utc(event.at) : "Time not recorded"} - ${readable.prose(event.label)}: ${readable.prose(event.detail)}`));
         view.append(history);
       }
       view.focus();

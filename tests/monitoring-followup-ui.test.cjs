@@ -63,8 +63,9 @@ test("loading is GET-only; step-10 notice is available before step-11 human revi
   assert.equal(f.el("notify").disabled, false);
   assert.equal(f.el("approve").disabled, true);
   assert.match(f.el("review").textContent, /no human decision recorded/i);
-  assert.match(f.el("stages").children[0].textContent, /historical-evidence-gate-no-model/);
-  assert.match(f.el("stages").children[1].textContent, /not-eligible/);
+  assert.match(f.el("stages").children[0].textContent, /Plant assessment: Completed/);
+  assert.match(f.el("stages").children[1].textContent, /Procedure guidance: Not eligible/);
+  assert.match(f.el("record").textContent, /historical-evidence-gate-no-model/);
 });
 test("service success never supplies human approval or claimed recipient delivery", async () => {
   const f = fixture(), value = response();
@@ -96,8 +97,9 @@ test("a real attempted but rejected agent reply stays held, with returned respon
     review: null, notification: null};
   f.set(value);
   await f.el("load").events.click();
-  assert.match(f.el("stages").children[0].textContent, /2 returned response\(s\); 1 IQ read/);
-  assert.match(f.el("summary").textContent, /held-unknown/);
+  assert.match(f.el("stages").children[0].textContent, /Held: outcome requires inspection/);
+  assert.equal(JSON.parse(f.el("record").textContent).followUp.stages.historical.modelCallTrace.length, 2);
+  assert.match(f.el("summary").textContent, /Held: outcome requires inspection/);
   assert.equal(f.el("run").disabled, true);
   assert.equal(f.el("notify").disabled, true);
   assert.equal(f.el("approve").disabled, true);
@@ -136,6 +138,26 @@ test("uncertain mutation blocks further writes without automatic replay", async 
   await f.el("notify").events.click();
   assert.equal(f.calls.length, 2);
   assert.match(f.el("status").textContent, /load the exact saved case/i);
+});
+test("an unreadable procedure reply cannot replace displayed findings or leave actions enabled", async () => {
+  const f = fixture();
+  await f.el("load").events.click();
+  const summary = f.el("summary").textContent, record = f.el("record").textContent;
+  const changed = response();
+  changed.status = "recovery-authorized";
+  changed.followUp.stages.operatorCoach = {status: "completed", result: {outcome: "guidance", checklist: []}};
+  f.set(changed);
+  await f.el("notify").events.click();
+  assert.equal(f.el("summary").textContent, summary);
+  assert.equal(f.el("record").textContent, record);
+  assert.match(f.el("status").textContent, /outcome\/checklist.*Outcome is not assumed/);
+  for (const action of ["run", "notify", "approve", "reject", "request-changes"])
+    assert.equal(f.el(action).disabled, true);
+  assert.equal(f.calls.length, 2);
+  await f.el("load").events.click();
+  assert.equal(f.el("record").textContent, "");
+  assert.equal(f.el("readable").children.length, 0);
+  assert.equal(f.el("confirmed").disabled, true);
 });
 test("a utility change discards an in-flight response and review confirmation", async () => {
   const f = fixture();

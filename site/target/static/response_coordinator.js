@@ -82,8 +82,9 @@ const ResponseCoordination = (() => {
       el("source").textContent = JSON.stringify(value.source, null, 2);
       el("record").textContent = JSON.stringify(value.record, null, 2);
       el("approved").textContent = value.activeDraft ? value.activeDraft.content : "No current unexpired approved coordination draft.";
-      el("proposal").textContent = value.agentProposal ? JSON.stringify(value.agentProposal.result, null, 2)
+      el("proposal").textContent = value.agentProposal ? value.agentProposal.result.summary
         : `No current model proposal. Attempt: ${value.record?.aiProposal?.status || "none"}; AI ${value.agentEnabled ? "enabled" : "disabled"}.`;
+      el("proposal-technical").textContent = value.agentProposal ? JSON.stringify(value.agentProposal, null, 2) : "";
       el("note").value = ""; el("confirmed").checked = false;
       status("Saved coordination loaded. Review is not external-sharing or equipment authority.");
     }
@@ -91,7 +92,7 @@ const ResponseCoordination = (() => {
       generation += 1; access = value = null; busy = uncertain = false;
       el("panel").hidden = true;
       for (const name of ["case-id", "note", "due", "content", "expiry", "proof"]) el(name).value = "";
-      for (const name of ["source", "record", "approved", "summary", "proposal"]) el(name).textContent = "";
+      for (const name of ["source", "record", "approved", "summary", "proposal", "proposal-technical"]) el(name).textContent = "";
       el("confirmed").checked = false; buttons();
     }
     function connect(next) {
@@ -127,7 +128,7 @@ const ResponseCoordination = (() => {
     el("load").addEventListener("click", load);
     function resetSelection() {
       generation += 1; value = null; busy = uncertain = false;
-      for (const name of ["source", "record", "approved", "summary", "proposal"]) el(name).textContent = "";
+      for (const name of ["source", "record", "approved", "summary", "proposal", "proposal-technical"]) el(name).textContent = "";
       for (const name of ["note", "due", "content", "expiry", "proof"]) el(name).value = "";
       el("confirmed").checked = false; buttons();
     }

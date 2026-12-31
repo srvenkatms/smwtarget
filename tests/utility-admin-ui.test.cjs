@@ -218,7 +218,7 @@ test("follow-up sign-in target selects its authorized utility and reuses delegat
   assert.equal(calls.length, 1);
   assert.equal(calls[0].options.body, undefined);
   assert.equal(calls[0].options.headers.Authorization, "Bearer fixture-not-a-token");
-  assert.match(b.element("followup-summary").textContent, /pending/);
+  assert.match(b.element("followup-summary").textContent, /Waiting/);
   b.element("utility").value = "utility-01"; await b.element("utility").events.change();
   assert.equal(b.element("followup-panel").hidden, true);
   b.element("sign-out").events.click();

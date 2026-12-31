@@ -101,7 +101,7 @@ test("automatic Coordinator and Exposure advice remains literal and is not a hum
   const section = b.e("failed-signins").children[1];
   assert.equal(section.children.filter(n => n.textContent === text).length, 2);
   assert.ok(section.children.some(n => /Not scheduled. No owner/.test(n.textContent)));
-  assert.ok(section.children.some(n => /Coverage gap: windows/.test(n.textContent)));
+  assert.ok(section.children.some(n => /coverage gaps are recorded in Technical details/.test(n.textContent)));
   assert.equal(b.state.calls.at(-1).body, undefined);
   value.cases[0].responseCoordination.visibility = "stale-agent-result-suppressed";
   value.cases[0].exposureAssessment.visibility = "stale-agent-result-suppressed";
@@ -122,7 +122,10 @@ test("Operator Coach shows complete approved references literally and suppresses
   b.state.intercept = path => path.endsWith("/failed-signins") ? value : undefined;
   await b.fire("failed-signins-load");
   let section = b.e("failed-signins").children[1];
-  assert.ok(section.children.some(n => n.tag === "pre" && n.textContent === content));
+  const descendants = root => [root, ...root.children.flatMap(descendants)];
+  assert.ok(descendants(section).some(n => n.tag === "pre" && n.textContent === content));
+  assert.ok(section.children.some(n => n.tag === "details" && !n.open
+    && n.children.some(child => /version 1.0.0/.test(child.textContent))));
   assert.ok(section.children.some(n => /Review tracking does not perform equipment actions/.test(n.textContent)));
   assert.equal(b.state.calls.at(-1).body, undefined);
   coaching.visibility = "stale-coaching-result-suppressed";
@@ -130,7 +133,7 @@ test("Operator Coach shows complete approved references literally and suppresses
   await b.fire("failed-signins-load");
   section = b.e("failed-signins").children[1];
   assert.ok(section.children.some(n => /source binding changed/.test(n.textContent)));
-  assert.ok(!section.children.some(n => n.tag === "pre" && n.textContent === content));
+  assert.ok(!descendants(section).some(n => n.tag === "pre" && n.textContent === content));
 });
 async function coachBrowser(permissions = ["view", "coach"]) {
   const b = await browser({permissions});
@@ -171,7 +174,7 @@ test("Coach acknowledgement and reversible review use exact guidance revisions a
   const acknowledge = b.nodes().find(n => n.tag === "button" && n.textContent === "Acknowledge guidance");
   await acknowledge.events.click();
   assert.equal(b.coaching.progress.acknowledgement.actor, reviewer);
-  assert.ok(b.nodes().some(n => n.textContent.includes("Guidance acknowledged by " + reviewer)));
+  assert.ok(b.nodes().some(n => n.textContent.includes("Guidance acknowledged at ")));
   checkbox = b.nodes().find(n => n.type === "checkbox");
   assert.equal(checkbox.disabled, false);
   checkbox.checked = true; await checkbox.events.change();
@@ -209,7 +212,7 @@ test("Unknown Coach action requires explicit reload without retrying or assuming
   assert.ok(!b.nodes().some(n => n.tag === "button"));
   const checkbox = b.nodes().find(n => n.type === "checkbox");
   assert.equal(checkbox.disabled, false);
-  assert.ok(b.nodes().some(n => n.textContent.includes("Guidance acknowledged by")));
+  assert.ok(b.nodes().some(n => n.textContent.includes("Guidance acknowledged at")));
 });
 test("Stale Coach visibility and malformed progress cannot expose action controls", async () => {
   const b = await coachBrowser();
@@ -268,9 +271,9 @@ test("UC-01 status needs no native report and renders audit-derived data literal
   b.state.intercept = path => path.endsWith("/failed-signins") ? value : undefined;
   await b.fire("failed-signins-load");
   const section = b.e("failed-signins").children[1];
-  assert.equal(section.children[0].textContent, "UC-01: repeated failed HMI sign-ins");
-  assert.equal(section.children[4].textContent, "<script>fixture, not live</script>");
-  assert.match(section.children[5].textContent, /No plant reading/);
+  assert.equal(section.children[0].textContent, "Repeated failed HMI sign-ins");
+  assert.ok(section.children.some(n => n.textContent === "<script>fixture, not live</script>"));
+  assert.ok(section.children.some(n => /No plant reading/.test(n.textContent)));
   assert.equal(b.state.calls.at(-1).body, undefined);
   assert.match(b.e("status").textContent, /Perception is optional/);
   b.panel.clear();

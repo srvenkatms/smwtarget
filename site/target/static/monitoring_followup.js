@@ -1,5 +1,6 @@
 "use strict";
 const MonitoringFollowup = (() => {
+  const readable = typeof module !== "undefined" ? require("./case_readable.js") : CaseReadable;
   const utility = "utility-demo-001";
   const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   const hash = /^[a-f0-9]{64}$/;
@@ -49,6 +50,7 @@ const MonitoringFollowup = (() => {
       el("notification").textContent = "";
       el("review").textContent = "";
       el("record").textContent = "";
+      el("readable").replaceChildren(); el("technical").open = false;
       el("confirmed").checked = false;
       el("note").value = "";
     }
@@ -57,22 +59,20 @@ const MonitoringFollowup = (() => {
       resetResult(); el("case-id").value = ""; el("panel").hidden = true; note(""); buttons();
     }
     function render(value, caseId) {
-      current = validate(value, selectedUtility, caseId);
+      const next = validate(value, selectedUtility, caseId);
+      readable.render(document, el("readable"), next, false);
+      current = next;
       uncertain = false;
       el("confirmed").checked = false; el("note").value = "";
-      el("summary").textContent = `Case ${current.caseId}: ${current.status}. ` +
+      el("summary").textContent = readable.status(current.status) + ". " +
         "AI findings and procedure references remain advisory; no equipment action or resolution is recorded here." +
         (current.followUp?.recovery ? " The rejected prior attempt is retained. Recovery authorization is not approval of findings." : "");
       el("stages").replaceChildren();
       for (const [name, record] of Object.entries(current.followUp?.stages || {})) {
         const row = document.createElement("li");
-        row.textContent = `${name}: ${record.status || "unknown"}` +
-          (record.agentName ? `; agent: ${record.agentName} v${record.agentVersion}; ` +
-            `${(record.modelCallTrace || []).filter(item => item.status === "returned" && item.responseId).length} returned response(s); ` +
-            `${(record.toolTrace || []).length} IQ read(s)` : "") +
-          (record.assessmentMethod || record.method ? `; method: ${record.assessmentMethod || record.method}` : "") +
-          (record.result?.summary ? `. ${record.result.summary}` : "") +
-          (record.reason || record.error ? `. ${record.reason || record.error}` : "");
+        const label = {historical: "Plant assessment", operatorCoach: "Procedure guidance",
+          responseCoordinator: "Human coordination advice", exposureAssessment: "Exposure and coverage"}[name] || "Saved analysis";
+        row.textContent = `${label}: ${readable.status(record.status)}.`;
         el("stages").append(row);
       }
       const notification = current.followUp?.notification;
@@ -81,10 +81,7 @@ const MonitoringFollowup = (() => {
           `service: ${notification.serviceStatus || "not confirmed"}. Recipient arrival is not independently verified.`
         : "No assessment-ready notice recorded.";
       const review = current.followUp?.review;
-      el("review").textContent = review
-        ? `Human decision: ${review.decision}. See the saved identity, timestamp and exact findings binding below. ` +
-          "This does not operate equipment, verify recovery or close the case."
-        : "No human decision recorded.";
+      el("review").textContent = readable.reviewText(review);
       el("record").textContent = JSON.stringify(current, null, 2);
       note("Saved case state loaded.");
       buttons();

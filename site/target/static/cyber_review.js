@@ -1,5 +1,6 @@
 "use strict";
 const CyberReviewPanel = (() => {
+  const readable = typeof module !== "undefined" ? require("./case_readable.js") : CaseReadable;
   const utility = "utility-demo-001";
   const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   const hash = /^[a-f0-9]{64}$/;
@@ -128,6 +129,7 @@ const CyberReviewPanel = (() => {
       el("case-workspace").hidden = el("audit-workspace").hidden = true;
       el("saved").hidden = true;
       for (const id of ["summary", "binding", "report", "handoff", "impact", "initial"]) el(id).textContent = "";
+      el("review-summary").textContent = ""; el("impact-readable").replaceChildren();
       el("failed-signins").textContent = "";
       el("failed-signins").replaceChildren();
       coachButtons = []; coachUncertain = false;
@@ -168,10 +170,15 @@ const CyberReviewPanel = (() => {
       el("note").value = ""; el("attested").checked = false; el("decision").value = "reject";
       el("handoff").textContent = ""; el("saved").hidden = false;
       el("impact").textContent = ""; impactEnabled = false;
-      el("summary").textContent = `Case ${current.id}; revision ${current.revision}; report version ${latest.version}. `
-        + (current.review ? `${current.review.decision} by ${current.review.reviewer} at ${current.review.reviewedAt}.${
+      el("summary").textContent = `Saved report version ${latest.version}. `
+        + (current.review ? `Review: ${current.review.decision === "approve" ? "approved" : "rejected"} at ${readable.time(current.review.reviewedAt)}.${
           current.review.approvalMode ? " Role-authorized self-review; not independent review." : ""}`
           : "Awaiting authorized review.");
+      el("review-summary").textContent = current.review
+        ? `Report ${current.review.decision === "approve" ? "approved for handoff readiness" : "rejected"}. `
+          + (current.review.note ? "Review note: " + readable.prose(current.review.note) + " " : "")
+          + "This is not approval of plant findings, equipment action or case resolution."
+        : "No human decision recorded on this report.";
       el("binding").textContent = JSON.stringify({
         packetSha256: latest.packetSha256, reportSha256: packet.reportSha256,
         submittedBy: latest.submittedBy, submittedAt: latest.submittedAt,
@@ -351,8 +358,16 @@ const CyberReviewPanel = (() => {
           || value.tasks.some(task => task.caseId !== current.id || task.reportVersion !== latest.version
             || task.packetSha256 !== latest.packetSha256))
         throw new Error("Historical impact response differs from the exact selected report version.");
-      impactEnabled = value.enabled;
       el("impact").textContent = JSON.stringify(value, null, 2);
+      el("impact-readable").replaceChildren();
+      for (const task of value.tasks) {
+        const view = node("section", "");
+        readable.render(document, view, {utilityId: utility, caseId: current.id,
+          followUp: {stages: {historical: task, operatorCoach: task.operatorCoaching,
+            responseCoordinator: task.responseCoordination, exposureAssessment: task.exposureAssessment}}});
+        el("impact-readable").append(view);
+      }
+      impactEnabled = value.enabled;
       note(value.enabled
         ? "Historical task and final email outbox status loaded. Submitted is not recipient delivery; historical evidence is not current plant state."
         : "Historical cyber-impact runtime is disabled. Reading this case did not activate it.");
@@ -452,23 +467,32 @@ const CyberReviewPanel = (() => {
           "no-impact-observed-in-available-evidence": "No configured-limit anomaly observed in the available evidence"};
         for (const item of value.cases) {
           const section = node("section", ""), result = item.assessment?.result;
-          section.append(node("h4", "UC-01: repeated failed HMI sign-ins"), node("p", `Case: ${item.id}`));
+          section.append(node("h4", "Repeated failed HMI sign-ins"));
           section.append(node("p", `${item.sourceFinding?.records?.length ?? "Unknown number of"} distinct failed logins. `
             + "Source: WaterGuard HMI audit; not a verified Sentinel incident read or Perception report."));
+          const observed = (item.sourceFinding?.records || []).map(record => record.observedAt)
+            .filter(value => typeof value === "string" && Number.isFinite(Date.parse(value)))
+            .sort((a, b) => Date.parse(a) - Date.parse(b));
+          if (observed.length) section.append(node("p", `Saved sign-in window: ${readable.time(observed[0])} to ${readable.time(observed.at(-1))}.`));
+          section.append(node("p", "Equipment and sensor display names were not recorded in this saved response."));
           section.append(node("p", "Plant assessment: " + (result ? outcomes[result.outcome] || result.outcome
             : item.assessment?.visibility ? "Unavailable because the context binding changed"
             : item.assessment?.status || item.assessmentAdmission || "pending")));
           if (result) {
-            section.append(node("p", result.summary));
+            section.append(node("p", readable.prose(result.summary)));
             if (result.gaps?.includes("process-during-no-actual-observation"))
               section.append(node("p", "No plant reading was captured during the sign-in burst. Other logs cannot fill that gap."));
             const guidance = result.operatorGuidance;
-            section.append(node("p", `Operator procedure references: ${guidance?.status || "unavailable"}. `
-              + "These are not an incident-specific authorized action plan. No equipment action has been taken."));
+            section.append(node("p", !guidance
+              ? "Procedure availability was not recorded with this assessment. Any saved Coach selection is shown separately."
+              : guidance.status === "complete"
+              ? "Approved references were available. Availability alone does not prove that the Coach selected a procedure."
+              : "Approved procedure content was unavailable or incomplete; no substitute guidance."));
             for (const entry of guidance?.documents || []) {
-              section.append(node("p", `${entry.documentId} / ${entry.version}: ${entry.status}`));
               if (entry.status === "available" && typeof entry.document?.content === "string")
-                section.append(node("pre", entry.document.content));
+                section.append(readable.procedure(document,
+                  {...entry, contentSha256: entry.document.contentSha256}, utility));
+              else section.append(node("p", "A configured procedure edition is unavailable; no substitute guidance."));
             }
           }
           const coaching = item.operatorCoaching;
@@ -476,7 +500,7 @@ const CyberReviewPanel = (() => {
             section.append(node("h4", "Operator Coach"));
             section.append(node("p", coaching.visibility
               ? "Guidance unavailable: the Coach configuration or source binding changed."
-              : `Coaching: ${coaching.status}.`));
+              : `Coaching: ${readable.status(coaching.status)}.`));
             const guidance = coaching.visibility ? null : coaching.result;
             if (guidance) {
               if (guidance.guidanceScope === "local-failed-login-review-only")
@@ -490,11 +514,10 @@ const CyberReviewPanel = (() => {
                     || step.contentSha256 !== step.document.contentSha256 || !hash.test(step.contentSha256)
                     || typeof step.document.content !== "string")
                   throw new Error("Coach reference differs from an approved utility procedure.");
-                section.append(node("p", `Review ${step.documentId} / ${step.version}. ` +
-                  `Supporting historical evidence: ${(step.evidenceIds || []).join(", ")}.`));
-                section.append(node("pre", step.document.content));
+                section.append(readable.procedure(document, step, utility));
               }
-              for (const gap of guidance.gaps || []) section.append(node("p", `Coaching gap: ${gap}`));
+              if (guidance.gaps?.length)
+                section.append(node("p", "Procedure guidance has recorded evidence gaps; see Technical details."));
               if (guidance.outcome === "not-applicable")
                 section.append(node("p", "No applicable procedure selected. This is not a safety or no-action verdict."));
               const progress = coachProgress(coaching);
@@ -502,7 +525,7 @@ const CyberReviewPanel = (() => {
                 if (guidance.checklist.some((step, index) => step.step !== index + 1))
                   throw new Error("Coach review steps differ from the bound checklist.");
                 section.append(node("p", progress.acknowledgement
-                  ? `Guidance acknowledged by ${progress.acknowledgement.actor} at ${progress.acknowledgement.at}.`
+                  ? `Guidance acknowledged at ${readable.time(progress.acknowledgement.at)}. Identity is retained in Technical details.`
                   : "Guidance has not been acknowledged."));
                 if (access?.permissions.includes("coach")) {
                   if (!progress.acknowledgement) {
@@ -518,13 +541,13 @@ const CyberReviewPanel = (() => {
                       step: step.step, reviewed: control.checked,
                     }));
                     coachButtons.push({control, locked: !progress.acknowledgement});
-                    label.append(control, node("span", ` Reviewed complete procedure ${step.documentId} / ${step.version}`));
+                    label.append(control, node("span", ` Reviewed complete ${readable.procedureName(step.document)} - version ${step.version}`));
                     section.append(label);
                   }
                 }
                 for (const [step, receipt] of Object.entries(progress.steps))
                   section.append(node("p", `Procedure ${step}: ${receipt.reviewed ? "reviewed" : "reopened"} by ` +
-                    `${receipt.actor} at ${receipt.at}.`));
+                    `an operator at ${readable.time(receipt.at)}. Identity is retained in Technical details.`));
                 const count = Object.values(progress.steps).filter(entry => entry.reviewed).length;
                 section.append(node("p", `${count} of ${guidance.checklist.length} procedures marked reviewed. ` +
                   "Operator-reported review only; not verified execution of procedure actions."));
@@ -532,22 +555,21 @@ const CyberReviewPanel = (() => {
             }
             section.append(node("p", "Review complete approved procedures with an authorized operator. " +
               "Review tracking does not perform equipment actions, resolve the case or establish plant safety."));
-          }
+          } else section.append(node("p", "Procedure selection was not recorded for this saved case."));
           for (const [key, label] of [["responseCoordination", "Response Coordinator automatic brief"],
             ["exposureAssessment", "Exposure Assessor"]]) {
             const advice = item[key];
             if (!advice) continue;
             section.append(node("h4", label));
             section.append(node("p", advice.visibility ? "Advice unavailable: its source or agent binding changed."
-              : `Advisory processing: ${advice.status}.`));
+              : `Advisory processing: ${readable.status(advice.status)}.`));
             if (!advice.visibility && advice.status === "completed" && advice.result) {
-              section.append(node("p", advice.result.summary));
-              section.append(node("p", `Supporting evidence: ${(advice.result.evidenceIds || []).join(", ")}.`));
+              section.append(node("p", readable.prose(advice.result.summary)));
               if (key === "responseCoordination")
                 section.append(node("p", `Suggested human follow-up: ${advice.result.followUpMinutes} minutes. ` +
                   "Not scheduled. No owner, acknowledgement or action approval has been assigned."));
-              for (const gap of advice.result.gaps || [])
-                section.append(node("p", `Coverage gap: ${gap.family} / ${gap.reason}.`));
+              if (advice.result.gaps?.length)
+                section.append(node("p", "Additional coverage gaps are recorded in Technical details."));
             }
             section.append(node("p", "Automatic advice only. No account blocking, external reporting or equipment action."));
           }
@@ -556,7 +578,7 @@ const CyberReviewPanel = (() => {
               + `${entry.status}${entry.serviceStatus ? ` / service ${entry.serviceStatus}` : ""}.`));
           section.append(node("p", "Service acceptance is not proof of inbox receipt. Findings do not establish compromise or cyber causation."));
           const details = node("details", "");
-          details.append(node("summary", "Evidence, coverage and provenance"), node("pre", JSON.stringify(item, null, 2)));
+          details.append(node("summary", "Technical details"), node("pre", JSON.stringify(item, null, 2)));
           section.append(details); view.append(section);
         }
         note(value.enabled

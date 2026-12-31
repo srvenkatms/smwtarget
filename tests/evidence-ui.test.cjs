@@ -259,7 +259,7 @@ async function browser(options = {}) {
     }
   });
   for (const script of ["delegated_auth", "workspace_session", "utility_navigation", "monitoring_history", ...(options.realInvestigations ? ["investigations"] : []),
-    "cyber_review", "evidence"])
+    "case_readable", "cyber_review", "evidence"])
     vm.runInContext(readFileSync(require.resolve(`../site/target/static/${script}.js`), "utf8"), context);
   await settle(); await settle();
   return {element, state, intervals, body, events, storage, location, config,

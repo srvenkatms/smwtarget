@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/utility_admin.css">
   <link rel="stylesheet" href="/static/primary_navigation.css">
   <script src="/static/workspace_session.js" defer></script>
+  <script src="/static/case_readable.js" defer></script>
   <script src="/static/investigations.js" defer></script>
   {% if config.RESPONSE_COORDINATOR_ENABLED %}<script src="/static/response_coordinator.js" defer></script>{% endif %}
   <script src="/static/cyber_review.js" defer></script>
@@ -45,7 +46,10 @@
   <section id="advisory-panel" class="card" hidden>
     <h2>Saved advisory and human review</h2>
     <p id="advisory-status" role="status" aria-live="polite"></p>
-    <pre id="advisory-record" class="cyber-text"></pre>
+    <div id="advisory-readable"></div>
+    <details id="advisory-technical"><summary>Technical details</summary>
+      <pre id="advisory-record" class="cyber-text"></pre>
+    </details>
     <label><input id="advisory-confirmed" type="checkbox" disabled> I read this saved advisory and its evidence gaps.</label>
     <button id="advisory-review" type="button" disabled>Record human review</button>
     <p class="help">Records review only. It does not adopt recommendations, operate equipment or close the case.</p>

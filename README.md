@@ -689,6 +689,28 @@ follows saved concern admission, assessment-ready follows saved validated
 findings, and human review is a separate authorized decision, never equipment
 authority or automatic incident closure.
 
+Saved Cases advisories render their existing narratives, historical readings,
+units, limits, UTC times, exact saved equipment labels and human-review notes
+without another model call. Missing plant/site or sensor display names are
+explicitly identified, not inferred from technical IDs or today's configuration.
+Raw records, IDs, hashes and wire diagnostics are under collapsed **Technical
+details**. Human review still binds the original saved revision/findings hash;
+readability does not approve, resolve or regenerate historical findings.
+
+Procedure publication does **not** automatically link every document to cases.
+Published plant settings pin the same utility's exact playbook editions.
+`MonitoringContext._knowledge` reads only those references through approved,
+immutable-version/hash-scoped readers. An eligible Operator Coach receives
+complete content and selects applicable whole-document references against saved
+case evidence; its result retains each exact version, hash and content snapshot.
+The current contract does not produce section citations, so the UI does not
+invent them or substitute newer editions. Configured-but-unselected references,
+unrecorded selection, unavailable content and explicit no-applicable-procedure
+results are distinct. The existing Sync advisory records no configured procedure
+links and a not-eligible Coach with operational guidance withheld; it is not
+presented as procedure-grounded. Future guidance still requires approved
+same-utility links, applicable evidence and the existing runtime/access gates.
+
 **Automatic failed-sign-in integration:** an opt-in bounded
 runtime now connects Monitoring triage to immediate security-only Coach guidance,
 historical plant assessment, automatic Coordinator briefs and read-only Exposure
