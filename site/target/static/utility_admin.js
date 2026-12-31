@@ -487,7 +487,7 @@ if (typeof document !== "undefined") (() => {
         populate(UtilityAdministration.initial(ticket.utility));
         loaded = true; buttons();
         el("save-state").textContent = "Not saved yet";
-        note("Set up this utility below, then choose Save changes.");
+        note("Set up this utility below, then choose Save plant settings draft.");
       } else {
         clearFields();
         note(error.message);
@@ -514,7 +514,7 @@ if (typeof document !== "undefined") (() => {
     const ticket = selection.ticket();
     busy = true; buttons(); el("utility").disabled = true;
     el("save-state").textContent = action === "approve" ? "Approving saved settings..."
-      : action === "publish" ? "Publishing reviewed version..." : "Saving changes...";
+      : action === "publish" ? "Publishing reviewed version..." : "Saving plant settings draft...";
     try {
       const body = {expectedRevision: current?.revision || 0};
       if (configuration) body.configuration = configuration;
@@ -522,7 +522,7 @@ if (typeof document !== "undefined") (() => {
       const value = await api(`${path(ticket.utility)}/${action}`, body);
       if (!selection.accepts(ticket)) return;
       render(value); note(action === "save" || action === "create"
-        ? "Your changes have been saved. You can switch utilities or reload to check them."
+        ? "Plant settings draft saved. Review and publication are separate; runtime activation is unchanged."
         : action === "approve" ? "Saved settings approved. An authorized publisher can now publish this version."
         : action === "publish" ? `Version ${value.publishedVersion} published. Deployed runtime activation is unchanged.`
         : "Earlier settings restored as a draft. A new review is required; the published version is unchanged.");
@@ -684,8 +684,8 @@ if (typeof document !== "undefined") (() => {
       if (!file || file.size > 65536) throw new Error("Select a JSON configuration up to 64 KiB.");
       const value = JSON.parse(await file.text());
       if (!selection.accepts(ticket)) return;
-      populate(value); dirty = true; buttons();
-      note("Imported into editor only. Save and review required; no active version changed.");
+      populate(value); changed();
+      note("Backup opened in this form only. Choose Save plant settings draft to save it; review and publication are separate.");
     } catch (error) { if (selection.accepts(ticket)) note(error.message); }
     finally { el("import-file").value = ""; }
   });

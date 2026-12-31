@@ -400,7 +400,7 @@ test("mounted cloud script saves disabled drafts on the mounted API without publ
   const save = b.state.calls.find(call => call.path.endsWith("/utility-01/save"));
   assert.equal(save.path, "/administration/api/configuration/utilities/utility-01/save");
   assert.equal(JSON.parse(save.options.body).configuration.monitoring.enabled, false);
-  assert.match(b.element("status").textContent, /changes have been saved/);
+  assert.match(b.element("status").textContent, /Plant settings draft saved\. Review and publication are separate/);
   assert.equal(b.element("publish").disabled, true);
 });
 
@@ -417,6 +417,26 @@ test("failed save shows the actual reason beside Save and preserves edited field
   assert.equal(controls(b.element("assets"), "Lowest normal value")[0].value, "10");
   assert.equal(b.element("editor").disabled, false);
   assert.equal(b.state.calls.filter(call => call.path.endsWith("/save")).length, 1);
+});
+
+test("opening a same-utility backup marks only the form unsaved and requires a fresh review", async () => {
+  const b = await browser(true, configured(), {publishing: true});
+  b.element("review-confirmed").checked = true;
+  b.element("review-confirmed").events.change();
+  assert.equal(b.element("approve").disabled, false);
+  const reads = b.state.calls.length;
+  const backup = {...configured(), displayName: "Backup form values"};
+  b.element("import-file").files = [{size: 2048, text: async () => JSON.stringify(backup)}];
+  await b.element("import-file").events.change();
+  assert.equal(b.element("display-name").value, "Backup form values");
+  assert.equal(b.element("save-state").textContent, "Unsaved changes");
+  assert.equal(b.element("review-confirmed").checked, false);
+  assert.equal(b.element("approve").disabled, true);
+  assert.equal(b.element("publish").disabled, true);
+  assert.match(b.element("publication-state").textContent, /revision 1\..*Unsaved edits must be saved before review/);
+  assert.match(b.element("status").textContent, /form only.*Save plant settings draft.*review and publication are separate/);
+  assert.equal(b.state.calls.length, reads);
+  assert.equal(b.element("import-file").value, "");
 });
 
 test("unfinished form explains the correction beside Save without sending a write", async () => {

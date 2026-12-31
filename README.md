@@ -635,6 +635,16 @@ separate. Real identities and an explicit self-review audit marker are retained.
 The current playbook edition is 1.0.2; earlier saved editions are immutable.
 Self-approval does not confirm Blob publication or link an edition to Coach.
 
+Utility Setup keeps seven numbered steps, with matching **STEP 6** and **STEP 7**
+labels on the two review cards. **Save plant settings draft** saves only the
+selected utility's settings edits, including selected plant context and linked
+procedure references; it does not approve, publish or activate either workflow.
+**Link published operating procedures** is not required: it links exact
+references, not procedure uploads. **Settings file backup & restore** downloads
+the current form (including unsaved edits); opening a valid same-utility file
+replaces form values, not saved or published versions. Save, review and
+publication remain separate.
+
 Utility Setup separates **Review & publish plant settings** (`#publication`,
 preserved for existing bookmarks) from **Review & publish operating procedures**
 (`#procedure-library`). The procedure menu lists only the selected utility's

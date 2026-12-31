@@ -146,9 +146,11 @@ def test_setup_exposes_independent_review_destinations_without_hiding_unavailabl
     content = app.test_client().get("/", base_url=settings().origin).get_data(as_text=True)
     assert 'href="#publication">6. Review &amp; publish plant settings</a>' in content
     assert content.count('href="#procedure-library"') == 2
-    for identifier in ("publication", "procedure-library"):
-        tag = content.split(f'<section id="{identifier}"', 1)[1].split(">", 1)[0]
+    for step, identifier in ((6, "publication"), (7, "procedure-library")):
+        section = content.split(f'<section id="{identifier}"', 1)[1].split("</section>", 1)[0]
+        tag = section.split(">", 1)[0]
         assert "hidden" not in tag and 'tabindex="-1"' in tag
+        assert f'<p class="step">STEP {step}</p>' in section
     assert 'id="publication-heading">Review &amp; publish plant settings</h2>' in content
     assert 'id="procedure-heading">Review &amp; publish operating procedures</h2>' in content
     assert "separate library below" not in content
@@ -157,6 +159,15 @@ def test_setup_exposes_independent_review_destinations_without_hiding_unavailabl
     assert ("Operating procedure management is not enabled in this environment." in content) == (not procedures)
     assert 'id="procedure-menu"' in content
     assert 'id="publication-state"' in content and 'id="procedure-status"' in content
+    assert "STEP 8" not in content
+    assert 'aria-describedby="save-help">Save plant settings draft</button>' in content
+    assert "including selected plant context and linked procedure references." in content
+    assert "It does not approve or publish settings or procedures, or activate monitoring." in content
+    assert "<summary>Link published operating procedures</summary>" in content
+    assert "Not required. Use this when plant settings need a published procedure reference." in content
+    assert "<summary>Settings file backup &amp; restore</summary>" in content
+    assert "Opening a valid backup for this utility replaces the form values, including unsaved edits." in content
+    assert "Optional: link" not in content and "Optional: backup" not in content
 
 
 @pytest.mark.parametrize("security", [False, True])
