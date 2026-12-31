@@ -115,17 +115,43 @@ def test_unconfigured_dashboard_does_not_advertise_disabled_primary_destinations
 def test_monitoring_dashboard_separates_coverage_and_concerns_before_any_authorized_query(portal):
     client, _, _ = portal
     content = client.get("/", base_url=settings().origin).get_data(as_text=True)
-    assert '<h1 id="view-title">Alerts &amp; Monitoring</h1>' in content
+    assert '<h1 id="view-title">Monitoring overview</h1>' in content
     assert "Utility: utility-demo-001. Concern window: past 15 minutes." in content
-    assert "<h2>Monitoring coverage</h2>" in content
-    assert "<h2>Concerns requiring review</h2>" in content
+    assert "<h2>Plant monitoring coverage</h2>" in content
+    assert "<h2>Plant concerns requiring review</h2>" in content
     assert "No concern query for this session/window." in content
     assert 'id="signals-coverage-state" class="signals-state" role="status">Not checked' in content
     assert "No recorded concerns does not mean normal operation." in content
     assert "Reported status and limitations" in content
     assert "Concerns, not a log dump" not in content
     assert "No concerns recorded in this window." not in content
-    assert "All retained Monitoring concerns" in content and "history-latest" in content
-    assert "Partial source coverage" in content
+    assert "All retained plant monitoring concerns" in content and "history-latest" in content
+    assert "A plant anomaly does not establish a cyber cause." in content
+    assert "Plant history sources and limits" in content
     assert '<select id="utility-select" disabled>' in content
     assert "Utility ID: <code>utility-demo-001</code>" in content
+
+
+@pytest.mark.parametrize("route", ["/", "/utilities/utility-sync/"])
+@pytest.mark.parametrize("security", [False, True])
+def test_monitoring_categories_keep_security_separate_and_limits_inside_plant_history(portal, route, security):
+    client, _, _ = portal
+    client.application.config["CYBER_REVIEW_ENABLED"] = security
+    response = client.get(route, base_url=settings().origin)
+    assert response.status_code == 200
+    section = response.get_data(as_text=True).split(
+        '<section id="retained-case-overview"', 1)[1].split("</section>", 1)[0]
+    assert section.count("data-monitoring-category=") == 2
+    assert "<h3>Plant Monitoring</h3>" in section and "<h3>Security Incidents</h3>" in section
+    assert "View plant cases and history" in section
+    assert section.index("Plant history sources and limits") < section.index('data-monitoring-category="security"')
+    assert "History coverage and limits" not in section
+    assert "Open this utility's security investigation history" not in section
+    assert ("data-security-history" in section) == (route == "/" and security)
+    if route != "/":
+        assert "Unavailable" in section and "not configured" in section and 'href="/#investigations"' not in section
+        assert "No security incident count is available" in section
+        assert "0 incidents" not in section and "0 recorded incidents" not in section
+    elif security:
+        assert "No confirmed incident count is inferred" in section
+        assert "Independent security workspace permissions apply" in section

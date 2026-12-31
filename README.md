@@ -63,7 +63,7 @@ hash navigation, sign-out stays separate, and sidebar controls select dashboard
 subviews. The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
-Dashboard opens **Alerts & Monitoring** (the existing `/#signals` route) for
+Dashboard opens **Monitoring overview** (the existing `/#signals` route) for
 `utility-demo-001`. Monitoring coverage is separate from concerns recorded in the
 selected 15/30/60-minute window. Unqueried, loading, denied and failed queries are
 not empty results; no recorded concerns is not a healthy-state verdict. Reported
@@ -83,7 +83,16 @@ routed to demo. The current reader contract admits only demo and Sync. Simulatio
 links carry an explicit admitted utility; native Security Investigations are
 unavailable for Sync rather than silently switching back to demo.
 
-The card-based **Case overview** uses read-only
+Two primary category cards separate **Plant Monitoring** and **Security Incidents**.
+The Plant card retains latest/open/type history and source limits inside its
+expandable history. The Security card links to the existing independently authorized
+investigations workspace, without querying or inventing an incident count. Security
+coverage and permission details are secondary disclosures. Sync shows Unavailable:
+its native feeds/workspace are not configured and no supported authorized retained
+security-history count source establishes a recorded zero. Existing cyber-review
+contracts and assignments admit only demo, not Sync; plant reader access does not
+grant security case access. Investigation presence is not a confirmed incident
+classification. The plant history uses read-only
 `GET /api/utilities/{utility}/monitoring-history` under the same Evidence.Reader
 and exact utility assignment as Signals, not cyber-review permissions. It reads
 one existing utility workflow document (no create-on-read), bounded to 128
@@ -92,7 +101,9 @@ unavailable, invalid or overflowing state. There is no recent-window/run filter,
 pagination, automatic eviction or inferred all-time completeness. Cards show the
 most recently observed retained case, recorded pending assessment/human-review
 states, and counts by the stored tag/condition (explicitly Uncategorized if
-absent). Recovery attempts are not additional cases. Unknown incident resolution
+absent). These are plant process concerns, not a native/HMI security incident
+inventory; a plant anomaly does not establish a cyber cause. Security investigations
+remain separate. Recovery attempts are not additional cases. Unknown incident resolution
 stays unknown even after analysis or human review completes. Coverage is
 explicitly partial: native security investigations, prior external archival or
 deletion and non-Monitoring incidents are not included. History errors remain

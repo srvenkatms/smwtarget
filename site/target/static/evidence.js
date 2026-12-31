@@ -890,7 +890,7 @@ if (typeof document !== "undefined") {
   });
   const views = {
     process: ["Process overview", "Collected water-process readings and feed health. Actual OpenPLC, simulated water process."],
-    signals: ["Alerts & Monitoring", "Saved concerns and coverage for utility-demo-001. Refreshing reads saved results; it does not run an assessment."],
+    signals: ["Monitoring overview", "Plant monitoring and separately authorized security investigations for utility-demo-001. Refreshing reads saved plant results; it does not run an assessment."],
     security: ["Security & activity", "Five existing feeds: Windows Security, Linux authentication/services, firewall, VPN and HMI actions."],
     iq: ["IQ assets & history", "Versioned asset context and cited history. Candidate relationships require review."],
     knowledge: ["Document review", "Extract and inspect unreviewed document candidates. Nothing is published or saved."],

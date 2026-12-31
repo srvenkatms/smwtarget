@@ -268,7 +268,7 @@ test("Security investigations is a first-class dashboard view and normal sign-in
 
 test("shared session opens Signals without browser tokens and keeps auth through a real investigation-list 503", async () => {
   const b = await browser({sharedSession:true, callback:false, investigations:true, realInvestigations:true});
-  assert.equal(b.element("view-title").textContent, "Alerts & Monitoring");
+  assert.equal(b.element("view-title").textContent, "Monitoring overview");
   assert.match(b.element("view-description").textContent, /does not run an assessment/);
   assert.equal(b.element("view-description").hidden, false);
   assert.equal(b.element("signals-panel").hidden, false);
@@ -336,7 +336,7 @@ test("shared session preserves investigation deep links and reports unconfirmed 
   await signedOut.element("sign-in").events.click();
   assert.equal(signedOut.state.authorizeUrl, "/auth/login?returnTo=%2F%23process");
   signedOut.location.hash = "#signals"; signedOut.events.hashchange();
-  assert.equal(signedOut.element("view-title").textContent, "Alerts & Monitoring");
+  assert.equal(signedOut.element("view-title").textContent, "Monitoring overview");
   assert.match(signedOut.element("view-description").textContent, /does not run an assessment/);
   assert.equal(signedOut.element("view-description").hidden, false);
 });
@@ -423,7 +423,7 @@ test("logout cancels token exchange or access lookup without reviving either das
 
 test("Signals shows plain-English preliminary concerns with expandable evidence and honest delivery state", async () => {
   const b = await browser();
-  assert.equal(b.element("view-title").textContent, "Alerts & Monitoring");
+  assert.equal(b.element("view-title").textContent, "Monitoring overview");
   const cards = b.element("signals-cards").children;
   assert.equal(cards.length, 1);
   assert.equal(cards[0].children[1].textContent, b.state.signalsPacket.concerns[0].summary);
@@ -571,7 +571,7 @@ test("sidebar navigation selects exactly one view and keeps its heading and acce
   }
   assert.equal(b.state.calls.length, calls, "navigation must not query or write data");
   b.location.hash = ""; b.events.hashchange();
-  assert.equal(b.element("view-title").textContent, "Alerts & Monitoring");
+  assert.equal(b.element("view-title").textContent, "Monitoring overview");
   assert.equal(b.element("signals-tab").attributes["aria-current"], "location");
 });
 
