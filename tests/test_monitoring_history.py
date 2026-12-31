@@ -104,6 +104,29 @@ def test_runtime_history_uses_only_existing_point_read_with_no_worker_or_initial
         instance.history(UTILITY_SYNC)
     assert calls == [("GET", UTILITY)]
 
+def test_case_inventory_is_opt_in_minimized_bounded_and_preserves_original_identities(portal):
+    client, token, _ = portal
+    document = history_document()
+    document["cases"][str(uuid.UUID(int=1))]["private"] = "PRIVATE-NOTES"
+    before = deepcopy(document)
+    calls = []
+    def history(utility, *, include_cases=False):
+        calls.append((utility, include_cases))
+        return snapshot(document, utility, NOW, include_cases=include_cases)
+    client.application.config["MONITORING_RUNTIME"] = SimpleNamespace(history=history)
+    path = f"/api/utilities/{UTILITY}/monitoring-cases"
+    result = get(client, token(), path)
+    assert result.status_code == 200 and result.json["caseCount"] == 3
+    assert {row["id"] for row in result.json["cases"]} == set(document["cases"])
+    assert "PRIVATE-" not in result.text
+    assert "cases" not in snapshot(document, UTILITY, NOW)
+    assert document == before and calls == [(UTILITY, True)]
+    assert get(client, token({"roles": []}), path).status_code == 401
+    assert get(client, token(), path.replace(UTILITY, UTILITY_SYNC)).status_code == 403
+    assert get(client, token(), path + "?caseId=" + str(uuid.UUID(int=1))).status_code == 400
+    assert client.post(path, base_url=settings().origin).status_code == 405
+    assert calls == [(UTILITY, True)]
+
 
 def test_history_endpoint_retains_reader_role_utility_and_read_only_boundaries(portal):
     client, token, _ = portal

@@ -441,14 +441,17 @@ def test_explicit_production_mount_preserves_admin_and_requires_separate_cyber_g
     assert config.status_code == 200 and config.json["cyberReviewEnabled"] is True
     assert config.json["redirectUri"] == origin + "/administration/"
     shell = client.get("/administration/", base_url=origin)
-    assert shell.status_code == 200 and b'id="security-review"' in shell.data
+    assert shell.status_code == 200 and b'id="security-review"' not in shell.data
     assert b'/administration/static/cyber_review.js' not in shell.data
     assert b'id="cyber-open-form"' not in shell.data
-    assert b'href="/#investigations"' in shell.data
+    assert b'href="/cases/"' in shell.data
     assert b"script-src 'self'" in shell.headers["Content-Security-Policy"].encode()
     assert client.get("/administration/static/cyber_review.js", base_url=origin).status_code == 200
     dashboard = client.get("/", base_url=origin)
-    assert b'href="/#investigations" data-primary-page="investigations"' in dashboard.data
+    assert b'href="/cases/?utilityId=utility-demo-001"' in dashboard.data
+    cases = client.get("/cases/", base_url=origin)
+    assert cases.status_code == 200 and b'id="cyber-open-form"' in cases.data
+    assert b'id="monitoring-followup"' in cases.data and b'id="advisory-panel"' in cases.data
     assert b'id="investigations-panel"' in dashboard.data
     assert b'id="cyber-open-form"' in dashboard.data
     assert b'/static/cyber_review.js' in dashboard.data

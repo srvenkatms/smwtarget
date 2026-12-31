@@ -6,6 +6,7 @@
       <p>Retained plant monitoring concerns for <code>{{ history_utility }}</code>.</p>
       <p id="history-types" class="history-summary-value">Not available</p>
       <p id="history-status" role="status">Sign in to read retained plant monitoring concerns.</p>
+      <p><a href="/cases/?utilityId={{ history_utility }}">Open Cases &amp; Investigations</a></p>
       <button id="history-refresh" disabled>Refresh plant cases</button>
       <details>
         <summary>View plant cases and history</summary>
@@ -38,7 +39,7 @@
       {% if history_utility == "utility-sync" %}
       <p class="history-summary-value">Unavailable</p>
       {% elif show_security_history %}
-      <p class="history-summary-value"><a href="/#investigations" data-security-history>View investigations</a></p>
+      <p class="history-summary-value"><a href="/cases/?utilityId=utility-demo-001" data-security-history>View cases</a></p>
       {% else %}
       <p class="history-summary-value">Unavailable</p>
       {% endif %}

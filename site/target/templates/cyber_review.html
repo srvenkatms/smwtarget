@@ -1,12 +1,14 @@
 <section id="security-review" class="card" aria-labelledby="cyber-title">
+  {% if not cases_workspace|default(false) %}
   <p class="eyebrow">SECURITY / INVESTIGATION WORKSPACE</p>
   <h2 id="cyber-title">Your investigation cases</h2>
   <p>Choose an active case to see what happened, what needs attention and the available next step.
     No case IDs to remember. Recorded concerns are not confirmed attacks.</p>
+  {% else %}<h2 id="cyber-title">Saved evidence and permitted case actions</h2>{% endif %}
   <button id="cyber-sign-in" type="button">Sign in for security review</button>
   <button id="cyber-sign-out" type="button" hidden>Sign out of investigations</button>
   <p id="cyber-status" role="status" aria-live="polite">Sign in with an assigned investigation role. Evidence-reader access alone does not authorize report changes.</p>
-  <section class="investigation-overview" aria-labelledby="investigation-heading">
+  <section class="investigation-overview" aria-labelledby="investigation-heading"{% if cases_workspace|default(false) %} hidden{% endif %}>
     <h3 id="investigation-heading">Choose a case</h3>
     <div class="toolbar" aria-label="Investigation views">
       <button id="investigation-active" type="button" aria-pressed="true">Active cases</button>
@@ -60,7 +62,7 @@
     Historical plant assessment uses configured limits and preserves missing evidence.
     Approved utility procedures are references, not an automatic action plan.
     This view does not import, approve or modify a native report.</p>
-  <button id="cyber-failed-signins-load" type="button" disabled>Refresh UC-01 cases and delivery status</button>
+  <button id="cyber-failed-signins-load" type="button" disabled{% if cases_workspace|default(false) %} hidden{% endif %}>Refresh UC-01 cases and delivery status</button>
   {% if config.RESPONSE_COORDINATOR_ENABLED %}{% include "response_coordinator.html" %}{% endif %}
   <form id="cyber-open-form">
     <fieldset id="cyber-open" disabled>

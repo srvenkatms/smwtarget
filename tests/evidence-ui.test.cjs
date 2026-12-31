@@ -171,7 +171,7 @@ async function browser(options = {}) {
     verifier:"fixture-verifier", state:options.storedState || callbackState, createdAt:now - (options.transactionAge || 0)}));
   const location = {search:options.runId ? `?runId=${options.runId}` : options.callback === false ? "" : `?code=fixture&state=${callbackState}`,
     pathname:"/", origin:config.origin, hash:options.hash ?? "#signals",
-    assign:url => { state.authorizeUrl = url; }};
+    assign:url => { state.authorizeUrl = url; }, replace:url => { state.authorizeUrl = url; }};
   const response = data => ({ok:true, status:200, json:async () => data});
   const context = vm.createContext({
     document:{getElementById:element, createElement:tag => element(Symbol(tag)), body:element("body")},
@@ -318,10 +318,10 @@ test("Security investigations is a first-class dashboard view and normal sign-in
   assert.equal(b.state.calls.filter(call => call.options?.method === "POST").length, 1);
   assert.equal([...b.storage.values()].some(value => value.includes("fixture-not-a-real-access-token")), false);
 });
-test("Dashboard, evidence and investigation reload/back transitions keep actual content mutually distinct", async () => {
-  for (const hash of ["#dashboard", "#signals", "#investigations"]) {
+test("Dashboard and evidence remain distinct; shared-session legacy investigation navigation routes to Cases", async () => {
+  for (const hash of ["#dashboard", "#signals"]) {
     const b = await browser({sharedSession:true, callback:false, investigations:true, hash});
-    for (const target of [hash, "#signals", "#investigations", "#dashboard", hash]) {
+    for (const target of [hash, "#signals", "#dashboard", hash]) {
       b.location.hash = target; b.events.hashchange(); await settle();
       const name = target.slice(1);
       assert.equal(b.element("view-title").textContent, {
@@ -330,6 +330,8 @@ test("Dashboard, evidence and investigation reload/back transitions keep actual 
         assert.equal(b.element(panel + "-panel").hidden, panel !== name);
       assert.equal(b.element("process-panel").hidden, name !== "signals");
     }
+    b.navigate("#investigations");
+    assert.equal(b.state.authorizeUrl, "/cases/?utilityId=utility-demo-001");
   }
 });
 
@@ -390,11 +392,11 @@ test("reader denial clears previously loaded concerns without clearing the share
   assert.equal(b.element("sign-in").hidden, true);
 });
 
-test("shared session preserves investigation deep links and reports unconfirmed sign-out", async () => {
-  const b = await browser({sharedSession:true, callback:false, investigations:true, hash:"#investigations",
-    logoutFailure:true});
-  assert.equal(b.element("view-title").textContent, "Security investigations");
-  assert.equal(b.element("evidence-auth").hidden, false);
+test("shared session routes investigation deep links to Cases and reports unconfirmed sign-out on its current page", async () => {
+  const legacy = await browser({sharedSession:true, callback:false, investigations:true, hash:"#investigations"});
+  assert.equal(legacy.state.authorizeUrl, "/cases/?utilityId=utility-demo-001");
+  assert.equal(legacy.state.calls.some(call => call.path === "/auth/session"), false);
+  const b = await browser({sharedSession:true, callback:false, investigations:true, logoutFailure:true});
   await b.element("sign-out").events.click();
   assert.equal(b.element("sign-out").hidden, false);
   assert.match(b.element("notice").textContent, /revocation is not confirmed/);

@@ -38,6 +38,10 @@ function setup(api) {
   const controller = create(document, api);
   return {controller, el};
 }
+function choose(el) {
+  el("select").value = '["tank-procedure","1.0.0"]';
+  el("select").events.change();
+}
 function review(value) {
   item(value).review = {reviewer, at: now, decision: "approve", note: "Full saved text checked."};
   return value;
@@ -66,6 +70,10 @@ test("only explicit procedure viewers can load the correct utility library", asy
   assert.equal(el("library").hidden, false);
   assert.equal(el("review").disabled, true);
   assert.equal(el("publish").disabled, true);
+  assert.equal(el("content").textContent, "");
+  assert.equal(el("detail").hidden, true);
+  choose(el);
+  assert.equal(el("detail").hidden, false);
   assert.equal(el("content").textContent, item(snapshot()).document.content);
 });
 
@@ -75,6 +83,7 @@ test("approval requires a different human, explicit attestation and bounded revi
     if (value) { body = value; return review(snapshot({revision: 2})); } return state;
   });
   await controller.connect(utility, roles);
+  choose(el);
   el("confirmed").checked = true; el("confirmed").events.change();
   el("note").value = "Complete text and warnings checked.";
   await el("review").click();
@@ -84,6 +93,7 @@ test("approval requires a different human, explicit attestation and bounded revi
   assert.equal(el("review").disabled, true);
   state = snapshot({actor: author});
   await controller.connect(utility, roles);
+  choose(el);
   el("confirmed").checked = true; el("confirmed").events.change();
   assert.equal(el("review").disabled, true);
   assert.equal(el("reject").disabled, true);
@@ -101,6 +111,7 @@ test("assigned self-approvers attest explicitly and saved self-review remains vi
     return state;
   });
   await controller.connect(utility, permissions);
+  choose(el);
   assert.equal(el("confirmed").disabled, false);
   assert.equal(el("review").disabled, true);
   assert.match(el("review-mode").textContent, /not independent/);
@@ -113,6 +124,7 @@ test("assigned self-approvers attest explicitly and saved self-review remains vi
   assert.match(el("review-mode").textContent, /not independent/);
   state.actorId = reviewer; state.permissions = ["view", "procedure-view"];
   await controller.connect(utility, state.permissions);
+  choose(el);
   assert.equal(el("content").textContent, item(state).document.content);
   assert.match(el("review-mode").textContent, /role-authorized self-review/);
 });
@@ -120,7 +132,7 @@ test("assigned self-approvers attest explicitly and saved self-review remains vi
 test("upload preserves original BOM and CRLF bytes and never submits unsupported formats", async () => {
   let body;
   const {controller, el} = setup(async (path, value) => {
-    if (value) body = value; return snapshot({entry: false, revision: value ? 1 : 0});
+    if (value) body = value; return snapshot({entry: !!value, revision: value ? 1 : 0});
   });
   await controller.connect(utility, roles);
   const bytes = Buffer.from("\ufeffWARNING\r\nComplete operating procedure.\r\n", "utf8");
@@ -133,6 +145,9 @@ test("upload preserves original BOM and CRLF bytes and never submits unsupported
   assert.equal(body.sourceFormat, "markdown");
   assert.deepEqual(Buffer.from(body.sourceBase64, "base64"), bytes);
   assert.equal(body.expectedRevision, 0);
+  assert.equal(el("select").value, '["tank-procedure","1.0.0"]');
+  assert.equal(el("detail").hidden, false);
+  assert.equal(el("detail").focused, true);
 });
 
 test("lost publication response requires explicit reload and never offers another PUT", async () => {
@@ -141,7 +156,21 @@ test("lost publication response requires explicit reload and never offers anothe
     if (body) { mutations += 1; state = publish(snapshot({revision: 4}), "unknown"); throw new Error("Lost response."); }
     return state;
   });
+
+  test("an upload without its exact confirmed saved edition never selects another document", async () => {
+    const {controller, el} = setup(async () => snapshot());
+    await controller.connect(utility, roles);
+    const bytes = Buffer.from("Complete fictional procedure.");
+    el("document-id").value = "new-procedure"; el("version").value = "2.0.0";
+    el("file").files = [{name: "procedure.txt", size: bytes.length, arrayBuffer: async () => bytes}];
+    await el("upload").click();
+    assert.equal(el("detail").hidden, true);
+    assert.equal(el("content").textContent, "");
+    assert.equal(el("upload").disabled, true);
+    assert.match(el("status").textContent, /uploaded edition is not confirmed/);
+  });
   await controller.connect(utility, roles);
+  choose(el);
   await el("publish").click();
   assert.equal(mutations, 1);
   assert.equal(el("publish").disabled, true);
@@ -160,6 +189,7 @@ test("reconciliation is a distinct action bound to saved revision and content, n
     return publish(snapshot({revision: 4}), "unknown");
   });
   await controller.connect(utility, roles);
+  choose(el);
   await el("reconcile").click();
   assert.match(call.path, /\/tank-procedure\/1\.0\.0\/reconcile$/);
   assert.deepEqual(call.body, {expectedRevision: 4, contentSha256: sha});
@@ -187,6 +217,7 @@ test("a failed explicit refresh cannot reactivate previously loaded publication 
     if (unavailable) throw new Error("Storage unavailable."); return review(snapshot());
   });
   await controller.connect(utility, roles);
+  choose(el);
   assert.equal(el("publish").disabled, false);
   unavailable = true; await el("reload").click();
   assert.equal(el("publish").disabled, true);
@@ -236,6 +267,7 @@ test("in-flight review response after logout cannot restore content or controls"
     if (body) return new Promise(resolve => { release = resolve; }); return snapshot();
   });
   await controller.connect(utility, roles);
+  choose(el);
   el("confirmed").checked = true; el("confirmed").events.change(); el("note").value = "Checked";
   const pending = el("review").click(); controller.clear();
   release(review(snapshot({revision: 2}))); await pending;

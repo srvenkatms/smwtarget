@@ -143,11 +143,11 @@ class MonitoringRuntime:
                 LOG.exception("Monitoring tick failed; no substituted evaluation or automatic resend")
             self.stopping.wait(self.poll_seconds)
 
-    def history(self, utility):
+    def history(self, utility, *, include_cases=False):
         if utility != self.utility:
             raise ValueError("History is outside the configured utility scope")
         from .monitoring_history import snapshot
-        return snapshot(self.store.read_existing(utility), utility, self.clock())
+        return snapshot(self.store.read_existing(utility), utility, self.clock(), include_cases=include_cases)
 
     def signals(self, utility, minutes):
         if utility != self.utility or type(minutes) is not int or minutes not in (15, 30, 60):

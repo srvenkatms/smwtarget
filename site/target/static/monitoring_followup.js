@@ -77,16 +77,16 @@ const MonitoringFollowup = (() => {
       }
       const notification = current.followUp?.notification;
       el("notification").textContent = notification
-        ? `Step-10 assessment-ready notice: ${notification.status}; attempts: ${notification.attempts ?? "unknown"}; ` +
+        ? `Assessment-ready notice: ${notification.status}; attempts: ${notification.attempts ?? "unknown"}; ` +
           `service: ${notification.serviceStatus || "not confirmed"}. Recipient arrival is not independently verified.`
-        : "No step-10 assessment-ready notice is recorded. The earlier step-7 initial alert is not replayed here.";
+        : "No assessment-ready notice recorded.";
       const review = current.followUp?.review;
       el("review").textContent = review
         ? `Human decision: ${review.decision}. See the saved identity, timestamp and exact findings binding below. ` +
           "This does not operate equipment, verify recovery or close the case."
-        : "Step 11: no human decision recorded. Email submission or arrival is not approval.";
+        : "No human decision recorded.";
       el("record").textContent = JSON.stringify(current, null, 2);
-      note("Saved case state loaded. Notifications follow steps 7 and 10; step 11 is the human decision.");
+      note("Saved case state loaded.");
       buttons();
     }
     async function perform(action) {
@@ -115,7 +115,7 @@ const MonitoringFollowup = (() => {
       }
       busy = true; buttons();
       note(action === "run" ? "Running the bounded saved-case investigation. Do not retry an uncertain request."
-        : action === "notify" ? "Submitting the saved step-10 assessment-ready notice; not a resolution email."
+        : action === "notify" ? "Submitting the assessment-ready notice; this does not resolve the case."
         : mutation ? "Recording your decision on the exact saved findings." : "Reading saved case state...");
       try {
         const suffix = mutation ? "/" + (["run", "notify"].includes(action) ? action : "review") : "";
@@ -147,7 +147,8 @@ const MonitoringFollowup = (() => {
     el("confirmed").addEventListener("change", buttons);
     el("note").addEventListener("input", buttons);
     clear();
-    return {clear, connect};
+    return {clear, connect, load: () => perform("load"), isBusy: () => busy,
+      hasUnsavedChanges: () => uncertain || el("confirmed").checked || !!el("note").value.trim()};
   }
   return {create, target, validate};
 })();

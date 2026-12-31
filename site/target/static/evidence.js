@@ -800,6 +800,9 @@ if (typeof document !== "undefined") {
         if (["#investigations", "#security-review"].includes(window.location.hash)) showView("investigations");
       }
       if (sharedSession) {
+        if (["#investigations", "#security-review"].includes(window.location.hash)) {
+          window.location.replace("/cases/?utilityId=utility-demo-001"); return;
+        }
         const session = await WaterGuardSession.connect();
         if (!session) {
           note("");
@@ -910,6 +913,9 @@ if (typeof document !== "undefined") {
   const requestedView = UtilityNavigation.evidenceView(window.location.hash, views, !!syntheticRun);
   if (requestedView) showView(requestedView);
   window.addEventListener("hashchange", () => {
+    if (sharedSession && ["#investigations", "#security-review"].includes(window.location.hash)) {
+      window.location.replace("/cases/?utilityId=utility-demo-001"); return;
+    }
     const panel = UtilityNavigation.evidenceView(window.location.hash, views, !!syntheticRun);
     if (panel && activeView !== panel) showView(panel);
   });

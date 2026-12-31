@@ -57,7 +57,7 @@ Microsoft Foundry IQ**.
 | Reproducible operation | Bicep/Python lifecycle, pinned software, scoped identities, guarded startup/parking, and explicit destruction/data-loss boundaries |
 
 Dashboard, Setup, Utility-Sync and the hosted Simulation share responsive primary
-navigation: **Dashboard**, **Utility Setup**, **Security Investigations**, **Evidence &
+navigation: **Dashboard**, **Utility Setup**, **Cases & Investigations**, **Evidence &
 Signals**, and **Simulation**. The current page follows dashboard
 hash navigation, and sign-out stays separate. The top bar is the only primary
 navigation: there is no duplicate left sidebar or reserved sidebar column.
@@ -65,7 +65,7 @@ Within **Evidence & Signals**, compact contextual controls open Overview,
 Process & feed health and Security activity. **More tools** retains IQ assets &
 history, Document review and Case drafts; their existing section hashes and
 controller IDs are preserved. The tools menu stays open for its selected view.
-This contextual navigation is absent from Dashboard and Security Investigations.
+This contextual navigation is absent from Dashboard and Cases & Investigations.
 The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
@@ -636,7 +636,9 @@ The current playbook edition is 1.0.2; earlier saved editions are immutable.
 Self-approval does not confirm Blob publication or link an edition to Coach.
 
 Utility Setup keeps seven numbered steps, with matching **STEP 6** and **STEP 7**
-labels on the two review cards. **Save plant settings draft** saves only the
+labels on the two review cards. Ordinary entry opens Step 1; the menu shows one
+section at a time without discarding unsaved form edits. Existing section hashes
+still open their section. **Save plant settings draft** saves only the
 selected utility's settings edits, including selected plant context and linked
 procedure references; it does not approve, publish or activate either workflow.
 **Link published operating procedures** is not required: it links exact
@@ -650,12 +652,42 @@ preserved for existing bookmarks) from **Review & publish operating procedures**
 (`#procedure-library`). The procedure menu lists only the selected utility's
 authorized saved names and exact editions, grouped by waiting for approval,
 approved but not published, confirmed published, and rejected/unconfirmed
-versions. Selecting a link reads the existing saved text; it does not approve,
+versions. No saved edition is automatically selected. Selecting a link displays
+only that edition's saved text and permitted review/publication actions; a
+confirmed upload selects its exact returned edition, never another document.
+Selecting does not approve,
 publish, link it into settings, or activate runtime. The current procedure
 backend supports only `utility-demo-001` with explicit `procedure-view` and
 independently assigned action permissions. Other utilities, denied access,
 disabled capability and failed reads remain visible as unavailable states,
 not empty authorized libraries or new grants.
+
+**Cases & Investigations** (`/cases/`) is outside Utility Setup and uses the
+existing shared WaterGuard session. Its bounded read-only plant inventory uses
+the same Evidence.Reader/utility checks and retained workflow point read
+(128 original cases, 1.5 MB stored-document bound). Native and HMI inventory
+remains independently authorized and Demo-only. A source outage or denied view
+does not become a zero count. Source namespace/UUID pairs remain distinct, even
+when their UUIDs match. Plant/security source filters are not exclusive case
+classifications: these contracts publish no authoritative combined-case scope,
+so Plant + Security explicitly reports classification unavailable, not zero
+combined cases or a proposed correlation.
+
+Selecting a record reads its original saved evidence and reuses the existing
+native, Monitoring or Sync review workflow. It never starts an investigation,
+sends a notice, approves findings or merges cases automatically. Current manual
+Demo follow-up still supports only its configured original case; other retained
+plant records remain listed but show the real workflow restriction. Sync's saved
+advisory and exact revision/findings-hash review are available with their existing
+configuration permissions. No owner, resolution, combined classification or
+unsupported detail is inferred. Legacy Setup case hashes and shared-session
+Dashboard investigation hashes route to this workspace; exact source/case sign-in
+returns are strictly admitted. Legacy browser-PKCE deployments retain their
+existing root investigation route; the new workspace requires shared sign-in.
+Technical workflow notification stages remain unchanged: the initial notice
+follows saved concern admission, assessment-ready follows saved validated
+findings, and human review is a separate authorized decision, never equipment
+authority or automatic incident closure.
 
 **Automatic failed-sign-in integration:** an opt-in bounded
 runtime now connects Monitoring triage to immediate security-only Coach guidance,

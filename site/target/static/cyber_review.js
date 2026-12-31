@@ -45,13 +45,19 @@ const CyberReviewPanel = (() => {
     let coachButtons = [], coachUncertain = false;
     let selectedAuditId = null;
     const coordinator = typeof ResponseCoordination === "undefined" ? null : ResponseCoordination.create(document, api);
-    const investigations = typeof InvestigationsPanel === "undefined" ? null : InvestigationsPanel.create(document, api, {
+    const selection = {
       beforeSelectionChange: () => {
-        if (busy) { note("Wait for the current case request before changing selection."); return false; }
-        if (dirty && !actions.confirmDiscard("Changing cases discards unsaved report edits. Continue?")) return false;
+        if (busy || coordinator?.isBusy?.()) { note("Wait for the current case request before changing selection."); return false; }
+        if ((dirty || coordinator?.hasUnsavedChanges?.())
+            && !actions.confirmDiscard("Changing cases discards unsaved case edits. Continue?")) return false;
+        coordinator?.clear();
+        if (access) coordinator?.connect(access);
         generation += 1; current = mapping = reportSource = null; boxes = [];
         dirty = knownNew = reloadRequired = false; selectedAuditId = null;
-        el("case-id").value = ""; el("attested").checked = false;
+        for (const id of ["case-id", "configuration", "defender", "session", "start", "end", "markdown", "file", "note"])
+          el(id).value = "";
+        el("attested").checked = false;
+        if (actions.externalInventory) el("advanced").open = false;
         el("assets").replaceChildren(); emptyView(); buttons();
         return true;
       },
@@ -75,7 +81,9 @@ const CyberReviewPanel = (() => {
           if (active()) { render(value); note("Saved report loaded from investigation history. No decision or dispatch occurred."); }
         });
       },
-    });
+    };
+    const investigations = actions.externalInventory || typeof InvestigationsPanel === "undefined"
+      ? null : InvestigationsPanel.create(document, api, selection);
     const note = message => { el("status").textContent = message; };
     const selectedId = () => {
       const id = el("case-id").value.trim();
@@ -148,6 +156,7 @@ const CyberReviewPanel = (() => {
     }
     function render(value) {
       current = validateCase(value, selectedId()); knownNew = false; dirty = false; reloadRequired = false;
+      actions.onCaseSelected?.("native-report", current.id);
       el("case-workspace").hidden = false;
       mapping = null; boxes = []; el("assets").replaceChildren();
       const latest = current.versions.at(-1), packet = latest.packet;
@@ -196,11 +205,11 @@ const CyberReviewPanel = (() => {
         }
       } finally { if (ticket === generation) { busy = false; buttons(); } }
     }
-    async function connect() {
+    async function connect(assignment) {
       clear();
       const ticket = generation;
       try {
-        const value = await api("/cyber-review/api/access");
+        const value = assignment || await api("/cyber-review/api/access");
         if (ticket !== generation) return;
         if (value.utilityId !== utility || !guid.test(value.actorId) || !Array.isArray(value.permissions)
             || !value.permissions.includes("view") || new Set(value.permissions).size !== value.permissions.length
@@ -427,6 +436,7 @@ const CyberReviewPanel = (() => {
         const selected = value.cases.find(item => item.id === selectedAuditId);
         if (!selected) throw new Error("Selected sign-in case is not present in the authorized response. Refresh cases; no other case is substituted.");
         value = {...value, cases: [selected]};
+        actions.onCaseSelected?.("hmi-failed-signins", selectedAuditId);
       }
       {
         el("audit-workspace").hidden = false;
@@ -578,7 +588,15 @@ const CyberReviewPanel = (() => {
       }
     }, true));
     clear();
-    return {connect, clear, hasUnsavedChanges: () => dirty};
+    return {connect, clear, isBusy: () => busy || !!coordinator?.isBusy?.(), prepareSelection: selection.beforeSelectionChange,
+      hasUnsavedChanges: () => dirty || reloadRequired || coachUncertain || !!coordinator?.hasUnsavedChanges?.(),
+      openCase: (source, id) => {
+        if (!access || !guid.test(id) || !["native-report", "hmi-failed-signins"].includes(source)
+            || !selection.beforeSelectionChange()) return false;
+        if (source === "native-report") selection.openNative(id);
+        else selection.openAudit(id);
+        return true;
+      }};
   }
   return {create, validateCase};
 })();

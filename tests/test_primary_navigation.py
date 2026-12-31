@@ -125,8 +125,8 @@ def test_setup_and_hosted_simulation_preserve_navigation_on_every_destination(st
     assert response.status_code == 200
     nav = Navigation(response.get_data(as_text=True))
     expected = ([("/#dashboard", "Dashboard")] if cloud else []) + [(base + "/", "Utility Setup")]
-    if security:
-        expected.append(("/#investigations", "Security Investigations"))
+    if security or cloud:
+        expected.append(("/cases/", "Cases & Investigations"))
     expected += [("/utilities/utility-sync/#signals", "Evidence & Signals"),
                  (base + "/simulation", "Simulation (opens in a new tab)\u2197")]
     assert [(link["href"], link["text"]) for link in nav.links] == expected
@@ -149,7 +149,7 @@ def test_setup_exposes_independent_review_destinations_without_hiding_unavailabl
     for step, identifier in ((6, "publication"), (7, "procedure-library")):
         section = content.split(f'<section id="{identifier}"', 1)[1].split("</section>", 1)[0]
         tag = section.split(">", 1)[0]
-        assert "hidden" not in tag and 'tabindex="-1"' in tag
+        assert "hidden" in tag and 'tabindex="-1"' in tag
         assert f'<p class="step">STEP {step}</p>' in section
     assert 'id="publication-heading">Review &amp; publish plant settings</h2>' in content
     assert 'id="procedure-heading">Review &amp; publish operating procedures</h2>' in content
@@ -163,9 +163,9 @@ def test_setup_exposes_independent_review_destinations_without_hiding_unavailabl
     assert 'aria-describedby="save-help">Save plant settings draft</button>' in content
     assert "including selected plant context and linked procedure references." in content
     assert "It does not approve or publish settings or procedures, or activate monitoring." in content
-    assert "<summary>Link published operating procedures</summary>" in content
+    assert "<h2>Link published operating procedures</h2>" in content
     assert "Not required. Use this when plant settings need a published procedure reference." in content
-    assert "<summary>Settings file backup &amp; restore</summary>" in content
+    assert "<h2>Settings file backup &amp; restore</h2>" in content
     assert "Opening a valid backup for this utility replaces the form values, including unsaved edits." in content
     assert "Optional: link" not in content and "Optional: backup" not in content
 
@@ -182,7 +182,7 @@ def test_sync_navigation_marks_only_scoped_evidence_and_retains_scoped_generatio
         "/utilities/utility-sync/#signals"]
     assert not any(link["href"] == "/#investigations" for link in nav.links)
     assert any(link["href"] == "/utilities/utility-sync/#dashboard" for link in nav.links)
-    assert ("Unavailable for utility-sync" in content) == security
+    assert any(link["href"] == "/cases/?utilityId=utility-sync" for link in nav.links)
     assert [link["href"] for link in nav.links if link["text"] == "Utility Setup"] == ["/administration/"]
     assert 'href="/administration/simulation?utilityId=utility-sync"' in content
     assert not nav.buttons and nav.session_buttons == ["sync-signin", "sync-signout"]
@@ -202,7 +202,7 @@ def test_dashboard_has_same_main_navigation_with_independent_feature_gates(porta
     assert "/#signals" in destinations
     assert "/utilities/utility-sync/#signals" not in destinations
     assert ("/administration/simulation?utilityId=utility-demo-001" in destinations) == enabled
-    assert ("/#investigations" in destinations) == security
+    assert "/cases/?utilityId=utility-demo-001" in destinations
     assert [link["href"] for link in nav.links if link.get("aria-current") == "page"] == ["/#dashboard"]
     assert not nav.buttons and nav.session_buttons == ["sign-in", "sign-out"]
     assert 'src="/static/primary_navigation.js"' in content
@@ -215,7 +215,8 @@ def test_unconfigured_dashboard_does_not_advertise_disabled_primary_destinations
     for key in ("UTILITY_ADMIN_ENABLED", "UTILITY_SYNC_SERVICES", "CYBER_REVIEW_ENABLED"):
         client.application.config.pop(key, None)
     content = client.get("/", base_url=settings().origin).get_data(as_text=True)
-    assert [link["href"] for link in Navigation(content).links] == ["/#dashboard", "/#signals"]
+    assert [link["href"] for link in Navigation(content).links] == [
+        "/#dashboard", "/cases/?utilityId=utility-demo-001", "/#signals"]
 
 
 def test_monitoring_dashboard_separates_coverage_and_concerns_before_any_authorized_query(portal):
@@ -267,4 +268,4 @@ def test_monitoring_categories_preserve_useful_history_without_technical_disclos
         assert "Unavailable" in section and 'href="/#investigations"' not in section
         assert "0 incidents" not in section and "0 recorded incidents" not in section
     else:
-        assert "View investigations" in section
+        assert "View cases" in section

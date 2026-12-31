@@ -72,7 +72,7 @@ test("service success never supplies human approval or claimed recipient deliver
   value.capabilities.canNotify = false; f.set(value);
   await f.el("load").events.click();
   assert.match(f.el("notification").textContent, /arrival is not independently verified/);
-  assert.match(f.el("review").textContent, /no human decision/);
+  assert.match(f.el("review").textContent, /no human decision/i);
   assert.equal(f.el("approve").disabled, true);
 });
 test("recovery keeps the rejected attempt visible without supplying findings approval", async () => {
@@ -82,7 +82,7 @@ test("recovery keeps the rejected attempt visible without supplying findings app
   await f.el("load").events.click();
   assert.match(f.el("summary").textContent, /rejected prior attempt is retained/);
   assert.match(f.el("summary").textContent, /not approval of findings/);
-  assert.match(f.el("review").textContent, /no human decision/);
+  assert.match(f.el("review").textContent, /no human decision/i);
   assert.equal(f.el("approve").disabled, true);
 });
 test("a real attempted but rejected agent reply stays held, with returned responses and IQ reads visible", async () => {

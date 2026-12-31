@@ -69,6 +69,7 @@ const ProcedureManagement = (() => {
       const key = el("select").value;
       const pair = key ? JSON.parse(key) : [];
       selected = access?.library.documents[pair[0]]?.[pair[1]] || null;
+      el("detail").hidden = !selected;
       el("selection-state").textContent = selected
         ? `${selected.document.documentId} / ${selected.document.version}: ${state(selected)}.` : "No saved procedure selected.";
       for (const [key, link] of menuLinks)
@@ -88,8 +89,7 @@ const ProcedureManagement = (() => {
       el("confirmed").checked = false; el("note").value = "";
       buttons();
     }
-    function render(value) {
-      const previous = el("select").value;
+    function render(value, previous = el("select").value) {
       access = validate(value);
       const options = [];
       for (const [name, versions] of Object.entries(access.library.documents))
@@ -126,8 +126,10 @@ const ProcedureManagement = (() => {
         }
         el("menu").append(group);
       }
-      el("select").replaceChildren(...options);
-      el("select").value = options.some(item => item.value === previous) ? previous : options[0]?.value || "";
+      const placeholder = document.createElement("option");
+      placeholder.value = ""; placeholder.textContent = "Choose a saved procedure";
+      el("select").replaceChildren(placeholder, ...options);
+      el("select").value = options.some(item => item.value === previous) ? previous : "";
       uncertain = false; select();
       note(options.length ? "Choose a saved procedure by name and version to review its text and status."
         : "No saved operating procedures for this utility.");
@@ -135,7 +137,7 @@ const ProcedureManagement = (() => {
     function clear(message = "Sign in and choose a utility to review operating procedures.") {
       generation += 1; access = selected = null; busy = uncertain = connected = false;
       menuLinks = []; el("menu").replaceChildren(); el("controls").hidden = true;
-      el("library").hidden = false; el("select").replaceChildren(); el("select").value = "";
+      el("detail").hidden = true; el("select").replaceChildren(); el("select").value = "";
       for (const name of ["document-id", "version", "file", "note"]) el(name).value = "";
       el("content").textContent = el("provenance").textContent = el("reference").textContent = "";
       el("review-mode").textContent = "";
@@ -199,7 +201,13 @@ const ProcedureManagement = (() => {
       const value = await api(path, {expectedRevision: access.library.revision, documentId, version,
         sourceFormat: /\.md$/i.test(file.name) ? "markdown" : "text",
         sourceBase64: btoa(String.fromCharCode(...bytes))});
-      if (active()) { render(value); el("file").value = ""; }
+      if (active()) {
+        validate(value);
+        if (!value.library.documents[documentId]?.[version])
+          throw new Error("The uploaded edition is not confirmed in saved history. No other document was selected.");
+        render(value, JSON.stringify([documentId, version])); el("file").value = "";
+        el("detail").focus?.();
+      }
     }, true));
     for (const action of ["review", "reject", "publish", "reconcile"])
       el(action).addEventListener("click", () => run(async (active, attempted) => {

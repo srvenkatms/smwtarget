@@ -169,7 +169,9 @@ const ResponseCoordination = (() => {
       }, true);
     });
     clear();
-    return {connect, clear, select: async id => { resetSelection(); el("case-id").value = id; await load(); }, can};
+    return {connect, clear, select: async id => { resetSelection(); el("case-id").value = id; await load(); }, can,
+      isBusy: () => busy, hasUnsavedChanges: () => uncertain || el("confirmed").checked
+        || ["note", "due", "content", "expiry", "proof"].some(name => !!el(name).value.trim())};
   }
   return {create, validate};
 })();

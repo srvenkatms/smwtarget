@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WaterGuard - Cases &amp; Investigations</title>
+  <link rel="stylesheet" href="/static/utility_admin.css">
+  <link rel="stylesheet" href="/static/primary_navigation.css">
+  <script src="/static/workspace_session.js" defer></script>
+  <script src="/static/investigations.js" defer></script>
+  {% if config.RESPONSE_COORDINATOR_ENABLED %}<script src="/static/response_coordinator.js" defer></script>{% endif %}
+  <script src="/static/cyber_review.js" defer></script>
+  <script src="/static/monitoring_followup.js" defer></script>
+  <script src="/static/advisory_review.js" defer></script>
+  <script src="/static/cases.js" defer></script>
+</head>
+<body>
+<main>
+  <div class="workspace-bar">
+    <a class="workspace-brand" href="/"><span>WaterGuard</span></a>
+    {% with setup_base="/administration", active_page="cases", show_dashboard=true, show_investigations=true %}
+      {% include "primary_navigation.html" %}
+    {% endwith %}
+    <div class="session-actions">
+      <button id="cases-signin" type="button" disabled>Sign in</button>
+      <button id="cases-signout" type="button" hidden>Sign out of WaterGuard</button>
+    </div>
+  </div>
+  <h1>Cases &amp; Investigations</h1>
+  <label>Utility <select id="cases-utility" disabled><option value="">Choose a utility</option></select></label>
+  <p id="cases-status" role="status" aria-live="polite">Getting the workspace ready...</p>
+  <button id="cases-refresh" type="button" class="secondary" disabled>Refresh saved cases</button>
+  <label>Case evidence <select id="cases-filter" disabled>
+    <option value="all">All sources</option><option value="plant">Plant evidence source</option>
+    <option value="security">Security evidence source</option><option value="both">Plant + Security</option>
+  </select></label>
+  <p class="help">Source filters do not mean a case is exclusively plant or security.
+    Combined case classification is not provided by the current sources.</p>
+  <p id="cases-plant-status" role="status"></p>
+  <p id="cases-security-status" role="status"></p>
+  <p id="cases-count" role="status"></p>
+  <div id="cases-list" class="case-list"></div>
+  <section id="cases-detail" class="card" tabindex="-1" aria-label="Selected saved case" hidden></section>
+  {% include "monitoring_case.html" %}
+  <section id="advisory-panel" class="card" hidden>
+    <h2>Saved advisory and human review</h2>
+    <p id="advisory-status" role="status" aria-live="polite"></p>
+    <pre id="advisory-record" class="cyber-text"></pre>
+    <label><input id="advisory-confirmed" type="checkbox" disabled> I read this saved advisory and its evidence gaps.</label>
+    <button id="advisory-review" type="button" disabled>Record human review</button>
+    <p class="help">Records review only. It does not adopt recommendations, operate equipment or close the case.</p>
+  </section>
+  <div id="cases-native" hidden>
+    {% with cases_workspace=true %}{% include "cyber_review.html" %}{% endwith %}
+  </div>
+</main>
+</body>
+</html>

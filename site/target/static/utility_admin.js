@@ -271,6 +271,7 @@ if (typeof document !== "undefined") (() => {
   let sharedSession = false;
   let selectedController;
   const procedurePanel = typeof ProcedureManagement === "undefined" ? null : ProcedureManagement.create(document, api, basePath);
+  if (typeof UtilitySetup !== "undefined") UtilitySetup.create(document, window);
   const followupPanel = typeof MonitoringFollowup === "undefined" ? null : MonitoringFollowup.create(document, api, basePath);
   const syntheticPanel = typeof SyntheticData === "undefined" ? null : SyntheticData.create(document, api, basePath);
   const note = message => { el("status").textContent = message; };
@@ -543,8 +544,8 @@ if (typeof document !== "undefined") (() => {
       const challenge = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       const fragment = typeof returnTo === "string" && returnTo ? returnTo : window.location.hash;
       sessionStorage.setItem("target-admin-pkce", JSON.stringify({verifier, state, createdAt: Date.now(),
-        returnTo: ["#publication", "#procedure-library", "#security-review"].includes(fragment)
-          || followupPanel && MonitoringFollowup.target(fragment) ? fragment : ""}));
+        returnTo: typeof UtilitySetup !== "undefined" && (UtilitySetup.sections.includes(fragment?.slice(1))
+          || UtilitySetup.destination(fragment)) ? fragment : ""}));
       const query = new URLSearchParams({client_id: config.clientId, response_type: "code",
         redirect_uri: config.redirectUri, response_mode: "query", scope: config.scope,
         code_challenge: challenge, code_challenge_method: "S256", state});
@@ -552,6 +553,8 @@ if (typeof document !== "undefined") (() => {
     } catch (error) { note(error.message); }
   }
   async function loadAssignments(pending) {
+    const destination = typeof UtilitySetup === "undefined" ? null : UtilitySetup.destination(pending.returnTo);
+    if (destination) { window.location.replace(destination); return; }
     const body = await api(`${basePath}/api/configuration/utilities`);
     if (!Array.isArray(body.utilities) || body.utilities.some(item => !/^[a-z][a-z0-9-]{1,63}$/.test(item.utilityId)
         || !Array.isArray(item.permissions))) throw new Error("Invalid utility assignments.");
@@ -566,13 +569,14 @@ if (typeof document !== "undefined") (() => {
     el("utility").disabled = false; el("sign-in").hidden = true; el("sign-out").hidden = false;
     if (followupTarget) window.location.hash = pending.returnTo;
     await load();
-    if (["#publication", "#procedure-library"].includes(pending.returnTo)
+    if ((typeof UtilitySetup !== "undefined" && UtilitySetup.sections.includes(pending.returnTo?.slice(1)))
+        || ["#publication", "#procedure-library"].includes(pending.returnTo)
         || config.cyberReviewEnabled && pending.returnTo === "#security-review")
       window.location.hash = pending.returnTo;
   }
   async function initialize() {
     const callback = new URLSearchParams(window.location.search);
-    if (window.location.search) history.replaceState(null, "", window.location.pathname);
+    if (window.location.search) history.replaceState(null, "", window.location.pathname + window.location.hash);
     try {
       const result = await fetch(`${basePath}/admin-config`, {cache: "no-store", credentials: "omit", redirect: "error",
         signal: AbortSignal.timeout(20000)});

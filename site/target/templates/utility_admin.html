@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="{{ admin_base }}/static/primary_navigation.css">
   <script src="{{ admin_base }}/static/workspace_session.js" defer></script>
   {% if procedures_enabled %}<script src="{{ admin_base }}/static/procedure_library.js" defer></script>{% endif %}
-  {% if monitoring_followup_enabled %}<script src="{{ admin_base }}/static/monitoring_followup.js" defer></script>{% endif %}
   {% if synthetic_data_enabled %}<script src="{{ admin_base }}/static/synthetic_data.js" defer></script>{% endif %}
+  <script src="{{ admin_base }}/static/utility_setup.js" defer></script>
   <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
 <body data-admin-base="{{ admin_base }}">
@@ -74,10 +74,7 @@
         An uncertain submission is held, never retried. Ingestion confirmation is not an AI assessment.</p>
     </section>
     {% endif %}
-    <form id="configuration">
-      <fieldset id="editor" disabled>
-        <legend class="sr-only">Utility settings</legend>
-        <div class="settings-layout">
+    <div class="settings-layout">
           <nav class="section-nav" aria-label="Settings sections">
             <a href="#about">1. Utility details</a>
             <a href="#equipment">2. Equipment &amp; limits</a>
@@ -91,9 +88,16 @@
               <p id="procedure-menu-status" class="help">{% if procedures_enabled %}Sign in and choose a utility to list its saved procedures.{% else %}Operating procedure management is not enabled in this environment.{% endif %}</p>
               <div id="procedure-menu" class="procedure-menu"></div>
             </div>
+            <a href="#procedure-links">Link published procedures</a>
+            <a href="#settings-file">Settings file backup &amp; restore</a>
+            <a href="#changes">Recent saved changes</a>
           </nav>
+      <div class="settings-content">
+    <form id="configuration">
+      <fieldset id="editor" disabled>
+        <legend class="sr-only">Utility settings</legend>
           <div class="settings-sections">
-            <section id="about">
+            <section id="about" tabindex="-1">
               <p class="step">STEP 1</p>
               <h2>Utility details</h2>
               <p class="help">Use a name your team will recognize.</p>
@@ -101,7 +105,7 @@
               <p id="version" class="help">Choose a utility to get started.</p>
               <label>Plant-context edition <input id="context-version" value="1.0.0" required></label>
             </section>
-            <section id="equipment">
+            <section id="equipment" tabindex="-1" hidden>
               <p class="step">STEP 2</p>
               <h2>Equipment &amp; normal limits</h2>
               <p>Add tanks, pumps and other equipment. For each measurement, enter the range your team considers normal.</p>
@@ -110,7 +114,7 @@
               <div id="assets"></div>
               <button id="add-equipment" type="button" class="secondary">+ Add equipment</button>
             </section>
-            <section id="connections">
+            <section id="connections" tabindex="-1" hidden>
               <p class="step">STEP 3 <span class="optional">OPTIONAL</span></p>
               <h2>How is the equipment connected?</h2>
               <p class="help">For example: a pump fills a tank, or a controller operates a pump. Add at least two pieces of equipment first.</p>
@@ -118,7 +122,7 @@
               <div id="relationships"></div>
               <button id="add-connection" type="button" class="secondary" disabled>+ Add connection</button>
             </section>
-            <section id="plant-context" {% if not cloud_publication %}hidden{% endif %}>
+            <section id="plant-context" tabindex="-1" data-setup-available="{{ 'true' if cloud_publication else 'false' }}" hidden>
               <h2>Plant context - review and publish with these settings</h2>
               <label><input id="include-plant-context" type="checkbox"> Include plant context in the same saved, approved and published version</label>
               <p class="help">The equipment and connections above become this context's inventory and relationships.
@@ -142,7 +146,7 @@
                 {% endfor %}
               </ul>
             </section>
-            <section id="monitoring">
+            <section id="monitoring" tabindex="-1" hidden>
               <p class="step">STEP 4</p>
               <h2>Monitoring preferences</h2>
               <p class="help">Plan how often to check this utility when monitoring becomes available. Saving does not turn it on.</p>
@@ -172,7 +176,7 @@
               <label>Maintenance or handover note <input id="maintenance" maxlength="500" placeholder="For example, tank inspection planned for Monday"></label>
               <label {% if cloud_drafts and not monitoring_supported %}hidden{% endif %}><input id="enabled" type="checkbox" {% if cloud_drafts and not monitoring_supported %}disabled{% endif %}> Request monitoring in this policy (requires approved publication and a separate, version-pinned runtime deployment)</label>
             </section>
-            <section id="notifications">
+            <section id="notifications" tabindex="-1" hidden>
               <p class="step">STEP 5</p>
               <h2>Who should be notified?</h2>
               <p class="help">Save the intended email recipients for this utility. Only a separately enabled workflow sends notifications; saving these settings does not.</p>
@@ -184,8 +188,8 @@
               </label>
               <p class="help">How soon an operator should acknowledge a future notification. This does not start a timer yet.</p>
             </section>
-            <details class="card">
-              <summary>Link published operating procedures</summary>
+            <section id="procedure-links" tabindex="-1" hidden>
+              <h2>Link published operating procedures</h2>
               <p class="help">Not required. Use this when plant settings need a published procedure reference.
                 Enter its exact reference and edition; this does not upload or publish a procedure.
                 <a href="#procedure-library">Review &amp; publish operating procedures</a> in Step 7.
@@ -193,9 +197,9 @@
               <p id="procedures-empty" class="empty">No procedures linked. You can leave this empty.</p>
               <div id="playbooks"></div>
               <button id="add-procedure" type="button" class="secondary">+ Link procedure</button>
-            </details>
-            <details class="card">
-              <summary>Settings file backup &amp; restore</summary>
+            </section>
+            <section id="settings-file" tabindex="-1" hidden>
+              <h2>Settings file backup &amp; restore</h2>
               <p class="help">Use this if you need a JSON copy of the current form, including unsaved edits.</p>
               <p class="help">Opening a valid backup for this utility replaces the form values, including unsaved edits.
                 Copy anything you want to keep first. Choose Save plant settings draft to save it;
@@ -203,9 +207,8 @@
               <button id="export" type="button" class="secondary">Download settings backup</button>
               <button id="import" type="button" class="secondary">Open settings backup</button>
               <input id="import-file" type="file" accept=".json,application/json" hidden>
-            </details>
+            </section>
           </div>
-        </div>
         <div class="save-bar">
           <div><strong id="save-state" role="status" aria-live="polite">No settings loaded</strong>
             <p id="save-help" class="help">Saves this utility's plant settings draft, including selected plant context and linked procedure references.
@@ -214,18 +217,18 @@
         </div>
       </fieldset>
     </form>
-    <details class="card">
+    <details id="changes" class="card" tabindex="-1" hidden open>
       <summary>Recent saved changes</summary>
       <p class="help">Latest saved actions for the selected utility. Unsaved edits are not listed.</p>
       <ol id="history"></ol>
     </details>
-    <section id="publication" class="card publication-panel" aria-labelledby="publication-heading" tabindex="-1">
+    <section id="publication" class="card publication-panel" aria-labelledby="publication-heading" tabindex="-1" hidden>
       <p class="step">STEP 6</p>
       <h2 id="publication-heading">Review &amp; publish plant settings</h2>
       {% if cloud_drafts and not cloud_publication %}<p>Review and publication are not available in this environment. Saved drafts do not activate monitoring.</p>{% endif %}
       {% if not cloud_drafts %}<p>Local development review only.</p>{% endif %}
       {% if not cloud_drafts or cloud_publication %}
-      <p>Choose Save plant settings draft above, {% if poc_self_approval or role_self_approval %}review and approve the saved version if explicitly assigned self-approval,
+      <p><a href="#about">Save your plant settings draft</a>, {% if poc_self_approval or role_self_approval %}review and approve the saved version if explicitly assigned self-approval,
         or ask a different authorized reviewer to approve the saved version,{% else %}ask a different authorized reviewer to approve the saved version,{% endif %}
         then publish the reviewed version. Publishing never starts monitoring or sends notifications.</p>
       {% endif %}
@@ -246,24 +249,25 @@
         <div id="published-preview"></div>
       </details>
     </section>
-    <section id="procedure-library" class="card publication-panel" aria-labelledby="procedure-heading" tabindex="-1">
+    <section id="procedure-library" class="card publication-panel" aria-labelledby="procedure-heading" tabindex="-1" hidden>
       <p class="step">STEP 7</p>
       <h2 id="procedure-heading">Review &amp; publish operating procedures</h2>
-      <p>Review each saved procedure separately from plant settings. Publishing a procedure does not publish plant settings or activate monitoring.</p>
+      <p>Choose a saved procedure from the menu, or upload a new edition for review.</p>
       <p id="procedure-status" role="status" aria-live="polite">{% if procedures_enabled %}Sign in and choose a utility to review operating procedures.{% else %}Operating procedure management is not enabled in this environment.{% endif %}</p>
       {% if procedures_enabled %}
       <div id="procedure-controls" hidden>
-      <p>UTF-8 .txt/.md only, up to 32 KiB and 8000 complete characters. No PDF, DOCX,
-        extraction, truncation or generated operating instructions. New uploads remain unapproved.
-        Only assigned reviewers may approve the full text, warnings and prerequisites.
-        Explicitly assigned self-approvers may review their own upload; this is not independent review.
-        Publication still requires separate publisher permission.</p>
+      <p class="help">UTF-8 .txt/.md, up to 32 KiB and 8000 characters. Uploading does not approve or publish.</p>
+      <details><summary>Review and publication requirements</summary>
+        <p>Assigned reviewers check the complete text, warnings and prerequisites.
+          Authorized self-review is recorded, not independent review. Publication requires publisher permission.
+          Procedure publication does not publish plant settings or activate monitoring.</p></details>
       <button id="procedure-reload" type="button" class="secondary" disabled>Reload procedure history</button>
       <label>Procedure ID <input id="procedure-document-id" maxlength="64" disabled></label>
       <label>New version <input id="procedure-version" maxlength="32" placeholder="1.0.0" disabled></label>
       <label>Complete procedure file <input id="procedure-file" type="file" accept=".txt,.md,text/plain,text/markdown" disabled></label>
       <button id="procedure-upload" type="button" disabled>Upload for review</button>
       <label>Saved procedure edition <select id="procedure-select" disabled></select></label>
+      <div id="procedure-detail" tabindex="-1" hidden>
       <p id="procedure-selection-state" class="workflow-state" role="status" aria-live="polite"></p>
       <pre id="procedure-content" class="cyber-text" tabindex="-1" aria-label="Complete selected procedure text"></pre>
       <p id="procedure-review-mode" class="help"></p>
@@ -280,44 +284,11 @@
         then review and publish those settings. No existing case, worker or equipment is changed here.</p>
       <pre id="procedure-reference" class="cyber-text"></pre>
       </div>
+      </div>
       {% endif %}
     </section>
-    {% if monitoring_followup_enabled %}
-    <section id="monitoring-followup" class="card publication-panel">
-      <h2>Monitoring case: investigation and human review</h2>
-      <p>Notification 1 follows step 7: the initial concern is saved. Notification 2 follows step 10:
-        validated findings and gaps are saved and ready for review. Neither message means the case
-        is resolved. Step 11 is the authorized human decision; no equipment action or automatic closure occurs.</p>
-      <div id="followup-panel" hidden>
-        <label>Existing case UUID <input id="followup-case-id" maxlength="36" disabled></label>
-        <button id="followup-load" type="button" class="secondary" disabled>Read saved case state</button>
-        <p id="followup-status" role="status" aria-live="polite"></p>
-        <p id="followup-summary"></p>
-        <ol id="followup-stages"></ol>
-        <button id="followup-run" type="button" disabled>Run bounded investigation (steps 8-10)</button>
-        <button id="followup-notify" type="button" disabled>Send assessment-ready notice after step 10</button>
-        <p id="followup-notification"></p>
-        <p id="followup-review"></p>
-        <details><summary>Saved findings, evidence gaps, procedures and provenance</summary>
-          <pre id="followup-record" class="cyber-text"></pre>
-        </details>
-        <label><input id="followup-confirmed" type="checkbox" disabled> I reviewed this exact saved
-          version, including its citations, gaps, limitations and any complete referenced procedures.</label>
-        <label>Human review note <textarea id="followup-note" maxlength="1000" disabled></textarea></label>
-        <button id="followup-approve" type="button" disabled>Approve these findings for human follow-up</button>
-        <button id="followup-reject" type="button" class="secondary" disabled>Reject these findings</button>
-        <button id="followup-request-changes" type="button" class="secondary" disabled>Request changes</button>
-        <p>Approval records your decision only. It does not release operating commands, verify a remedy,
-          publish plant knowledge, send another email, enable continuous monitoring or resolve the concern.</p>
       </div>
-    </section>
-    {% endif %}
-    {% if cyber_review_enabled %}
-    <section id="security-review" class="notice">
-      Security investigations has moved to the main dashboard.
-      <a href="/#investigations">Open Security investigations</a>.
-    </section>
-    {% endif %}
+    </div>
   </main>
 </body>
 </html>

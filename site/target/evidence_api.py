@@ -143,6 +143,11 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
     def utility_sync_page():
         return render_template("utility_sync.html")
 
+    @app.get("/cases/")
+    def cases_page():
+        return render_template("cases.html",
+                               role_self_approval=app.config.get("CYBER_REVIEW_SELF_APPROVAL", False))
+
     @app.get("/api/utilities")
     def assigned_utilities():
         return jsonify(utilities=[
@@ -250,6 +255,7 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
             abort(503, "Signals unavailable. No claim about utility health or complete monitoring coverage.")
         return jsonify(body)
 
+    @app.get("/api/utilities/<utility>/monitoring-cases")
     @app.get("/api/utilities/<utility>/monitoring-history")
     def monitoring_history(utility):
         if request.args:
@@ -258,7 +264,8 @@ def create_app(settings, provider, reader=None, context_loader=None, iq_provider
         if source is None:
             abort(503, "Retained Monitoring history is not configured for this utility")
         try:
-            body = source.history(utility)
+            body = (source.history(utility, include_cases=True) if request.path.endswith("/monitoring-cases")
+                    else source.history(utility))
             if body["utilityId"] != utility:
                 raise ValueError("Monitoring history differs from the authorized utility")
         except (RuntimeError, AzureError, ValueError, KeyError, TypeError):

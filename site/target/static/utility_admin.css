@@ -35,6 +35,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .section-nav { position: sticky; top: 1rem; display: grid; gap: .4rem; }
 .section-nav a { padding: .65rem .75rem; text-decoration: none; border-radius: .35rem; font-size: .9rem; }
 .section-nav a:hover, .section-nav a:focus-visible { background: #e0ecfb; }
+.section-nav a[aria-current="step"] { background: #e0ecfb; font-weight: 700; }
+.settings-content { min-width: 0; }
+.settings-content > .publication-panel { margin: 0; }
+.case-list { display: grid; gap: .6rem; margin: 1rem 0; max-height: 32rem; overflow: auto; padding: .25rem; }
+.case-list button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+#cases-detail, #cases-native, #monitoring-followup, #advisory-panel { margin: 1rem 0; }
 .section-nav > div { min-width: 0; max-width: 100%; }
 .procedure-menu { max-height: 24rem; overflow: auto; }
 .procedure-menu h3 { font-size: .85rem; margin: .5rem 0 0; }

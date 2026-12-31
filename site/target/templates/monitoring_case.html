@@ -1,0 +1,24 @@
+<section id="monitoring-followup" class="card" hidden aria-labelledby="followup-heading">
+  <h2 id="followup-heading">Saved case findings and human review</h2>
+  <div id="followup-panel" hidden>
+    <label>Existing case UUID <input id="followup-case-id" maxlength="36" readonly disabled></label>
+    <button id="followup-load" type="button" class="secondary" disabled>Read saved case state</button>
+    <p id="followup-status" role="status" aria-live="polite"></p>
+    <p id="followup-summary"></p>
+    <ol id="followup-stages"></ol>
+    <button id="followup-run" type="button" disabled>Run bounded investigation</button>
+    <button id="followup-notify" type="button" disabled>Send assessment-ready notice</button>
+    <p id="followup-notification"></p>
+    <p id="followup-review"></p>
+    <details><summary>Saved findings, evidence gaps, procedures and provenance</summary>
+      <pre id="followup-record" class="cyber-text"></pre>
+    </details>
+    <label><input id="followup-confirmed" type="checkbox" disabled> I reviewed this exact saved
+      version, including its citations, gaps, limitations and complete referenced procedures.</label>
+    <label>Human review note <textarea id="followup-note" maxlength="1000" disabled></textarea></label>
+    <button id="followup-approve" type="button" disabled>Approve these findings for human follow-up</button>
+    <button id="followup-reject" type="button" class="secondary" disabled>Reject these findings</button>
+    <button id="followup-request-changes" type="button" class="secondary" disabled>Request changes</button>
+    <p class="help">Approval records your decision. It does not operate equipment or close the case.</p>
+  </div>
+</section>

@@ -11,6 +11,28 @@ from test_evidence import settings
 from test_evidence_api import portal
 
 
+@pytest.mark.parametrize("value", [
+    "/cases/", "/cases/?utilityId=utility-sync",
+    "/cases/?utilityId=utility-demo-001&source=native-report&caseId=11111111-2222-4333-8444-555555555555",
+    "/cases/?utilityId=utility-sync&source=monitoring&caseId=11111111-2222-4333-8444-555555555555",
+    "/administration/#equipment", "/administration/#procedure-library",
+])
+def test_case_and_setup_signin_returns_accept_only_supported_selected_workspaces(value):
+    assert return_path(value) == value
+
+
+@pytest.mark.parametrize("value", [
+    "/cases/?utilityId=foreign", "/cases/?utilityId=utility-sync&utilityId=utility-demo-001",
+    "/cases/?utilityId=utility-sync&source=native-report&caseId=11111111-2222-4333-8444-555555555555",
+    "/cases/?utilityId=utility-demo-001&source=monitoring", "/cases/?source=monitoring&caseId=bad",
+    "/cases/?utilityId=utility-demo-001&source=monitoring&caseId=bad",
+    "/cases/?returnTo=https://example.com", "/cases/#procedure-library", "//example.com/cases/",
+])
+def test_case_signin_returns_reject_ambiguous_foreign_and_unsupported_source_locations(value):
+    with pytest.raises(ValueError):
+        return_path(value)
+
+
 class Store:
     def __init__(self):
         self.records = {}

@@ -9,7 +9,7 @@ from .utility_config import text
 from .utility_scope import UTILITY_SYNC, admitted_utility
 
 
-def snapshot(document, utility, now):
+def snapshot(document, utility, now, *, include_cases=False):
     admitted_utility(utility)
     if (document["utilityId"] != utility or type(document["revision"]) is not int
             or document["revision"] < 0 or not isinstance(document["cases"], dict)
@@ -55,7 +55,7 @@ def snapshot(document, utility, now):
             "incidentResolution": "not-established",
         })
     cases.sort(key=lambda case: (utc(case["lastObservedAt"]), case["id"]), reverse=True)
-    return {
+    result = {
         "schemaVersion": "1", "utilityId": utility, "generatedAt": now.isoformat(),
         "revision": document["revision"], "caseCount": len(cases),
         "latestCase": cases[0] if cases else None, "pending": pending,
@@ -73,7 +73,10 @@ def snapshot(document, utility, now):
                 "No time-window or synthetic-run filter. Recovery attempts are not additional cases.",
                 "Storage does not automatically evict cases; prior external archival/deletion is not known.",
                 "Pending counts use recorded follow-up states only. Completed analysis or human review does not establish incident resolution.",
-                "Native security reports and HMI investigations remain in their separately authorized workspace.",
+                "Native reports and HMI investigations require their separate source authorization in Cases & Investigations.",
             ],
         },
     }
+    if include_cases:
+        result["cases"] = cases
+    return result

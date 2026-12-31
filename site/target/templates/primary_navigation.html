@@ -3,12 +3,9 @@
   {% if show_setup|default(true) %}
   <a href="{{ setup_base }}/" title="Configuration utility is selected separately in Utility Setup" {% if active_page == "setup" %}aria-current="page"{% endif %}>Utility Setup</a>
   {% endif %}
-  {% if show_investigations %}
-    {% if navigation_utility|default('') == 'utility-sync' %}
-      <span class="primary-nav-unavailable" aria-disabled="true">Security Investigations <small>Unavailable for utility-sync</small></span>
-    {% else %}
-      <a href="/#investigations" data-primary-page="investigations">Security Investigations</a>
-    {% endif %}
+  {% if show_investigations or show_dashboard %}
+    <a href="/cases/{% if navigation_utility|default('') in ['utility-demo-001', 'utility-sync'] %}?utilityId={{ navigation_utility }}{% endif %}"
+       data-primary-page="cases" {% if active_page == "cases" %}aria-current="page"{% endif %}>Cases &amp; Investigations</a>
   {% endif %}
   {% if show_evidence|default(true) %}
   <a href="{% if navigation_utility|default('') == 'utility-demo-001' %}/#signals{% else %}/utilities/utility-sync/#signals{% endif %}" data-primary-page="evidence" {% if active_page == "evidence" %}aria-current="page"{% endif %}>Evidence &amp; Signals</a>

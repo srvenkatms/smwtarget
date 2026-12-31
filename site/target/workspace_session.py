@@ -40,12 +40,22 @@ def return_path(value):
         raise ValueError("One relative workspace path without raw whitespace or control characters is required")
     parsed = urlsplit(value)
     if parsed.scheme or parsed.netloc or parsed.path not in (
-            "/", "/administration/", "/administration/simulation", "/utilities/utility-sync/"):
+            "/", "/administration/", "/administration/simulation", "/utilities/utility-sync/", "/cases/"):
         raise ValueError("Only a WaterGuard workspace return path is permitted")
     query = parse_qs(parsed.query, keep_blank_values=True)
     if parsed.query:
         run = query.get("runId", [])
-        if parsed.path == "/administration/simulation":
+        if parsed.path == "/cases/":
+            if (set(query) not in ({"utilityId"}, {"utilityId", "source", "caseId"})
+                    or any(len(values) != 1 for values in query.values())
+                    or query["utilityId"][0] not in ADMITTED_UTILITIES):
+                raise ValueError("One admitted case utility and optional exact source/case are required")
+            if "source" in query and (
+                    query["source"][0] not in ("monitoring", "native-report", "hmi-failed-signins")
+                    or str(uuid.UUID(query["caseId"][0])) != query["caseId"][0]
+                    or query["utilityId"][0] != "utility-demo-001" and query["source"][0] != "monitoring"):
+                raise ValueError("Case identity must match an admitted utility/source")
+        elif parsed.path == "/administration/simulation":
             utilities = query.get("utilityId", [])
             if set(query) != {"utilityId"} or len(utilities) != 1 or utilities[0] not in ADMITTED_UTILITIES:
                 raise ValueError("Only an explicitly admitted utility selection is permitted")
@@ -56,8 +66,8 @@ def return_path(value):
     if parsed.path in ("/", "/utilities/utility-sync/"):
         if fragment and fragment not in (VIEWS if parsed.path == "/" else {"dashboard", "signals", "evidence"}):
             raise ValueError("Unsupported dashboard view")
-    elif parsed.path == "/administration/simulation" and fragment:
-        raise ValueError("Simulation return does not accept a fragment")
+    elif parsed.path in ("/administration/simulation", "/cases/") and fragment:
+        raise ValueError("This workspace return does not accept a fragment")
     elif fragment and not (
             re.fullmatch(r"[a-z][a-z-]{0,40}", fragment)
             or re.fullmatch(r"monitoring-followup/utility-demo-001/[a-f0-9-]{36}", fragment)):
