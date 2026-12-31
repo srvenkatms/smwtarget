@@ -10,6 +10,7 @@
   <script src="/static/workspace_session.js" defer></script>
   <script src="/static/utility_navigation.js" defer></script>
   <script src="/static/monitoring_history.js" defer></script>
+  <script src="/static/synthetic_data.js" defer></script>
   <script src="/static/utility_sync.js" defer></script>
 </head>
 <body>
@@ -64,6 +65,22 @@
     <option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
   <button id="sync-refresh" disabled>Refresh actual evidence and Signals</button>
   <p id="sync-run-filter" hidden></p>
+  <section id="sync-run-progress" class="notice" hidden>
+    <h2>Selected simulation run - saved processing results</h2>
+    <p>Refresh reads this exact run; it never starts processing. Dashboard cards cover all retained plant concerns,
+      not only this run. Recent readings and concerns use the selected evidence window.</p>
+    <p id="sync-run-progress-status" role="status" aria-live="polite"></p>
+    <dl>
+      <dt>Upload receipt</dt><dd id="sync-upload-state"></dd>
+      <dt>Exact ingestion records - query availability within 24 hours</dt><dd id="sync-ingestion-state"></dd>
+      <dt>Saved Monitoring assessments</dt><dd id="sync-assessment-state"></dd>
+      <dt>Current notification gate - not a delivery receipt</dt><dd id="sync-notification-gate"></dd>
+    </dl>
+    <h3>Correlated concerns and advisory stages</h3>
+    <ul id="sync-advisory-stages"></ul>
+    <p>No matched concern is not proof of health. Normal or gap scenarios need not produce a concern.
+      Analysis completion does not close an incident. Saved run details require separate configuration-view permission.</p>
+  </section>
   <section id="process">
     <h2>Process - actual ingested synthetic observations</h2>
     <p id="sync-readings">No authorized query.</p>

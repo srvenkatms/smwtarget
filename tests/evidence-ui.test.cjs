@@ -53,6 +53,27 @@ test("main navigation survives dashboard hash transitions with exactly one curre
     assert.equal(links.length, 5);
   }
 });
+test("same-utility Dashboard and Evidence navigation retain one exact run without leaking into other destinations", () => {
+  for (const search of ["?runId=11111111-2222-4333-8444-555555555555", "?runId=invalid",
+    "?runId=11111111-2222-4333-8444-555555555555&runId=22222222-2222-4333-8444-555555555555"]) {
+    const links = ["dashboard", "evidence", "investigations"].map(page => ({
+      dataset:{primaryPage:page}, href:"https://portal.invalid/utilities/utility-sync/#"+page,
+      setAttribute() {}, removeAttribute() {}}));
+    const foreign = {dataset:{primaryPage:"evidence"}, href:"https://portal.invalid/#signals",
+      setAttribute() {}, removeAttribute() {}};
+    links.push(foreign);
+    vm.runInNewContext(readFileSync("site/target/static/primary_navigation.js", "utf8"), {
+      URL, URLSearchParams, document:{querySelector:() => ({querySelectorAll:() => links})},
+      window:{location:{pathname:"/utilities/utility-sync/", href:"https://portal.invalid/utilities/utility-sync/"+search,
+        search, hash:"#signals"}, addEventListener() {}}
+    });
+    const valid = !search.includes("invalid") && !search.includes("&");
+    assert.equal(links[0].href.includes("?runId="), valid);
+    assert.equal(links[1].href.includes("?runId="), valid);
+    assert.equal(links[2].href.includes("?runId="), false);
+    assert.equal(foreign.href.includes("?runId="), false);
+  }
+});
 test("disabled investigations cannot become a phantom current primary page", () => {
   const attributes = {}, events = {};
   const link = {dataset:{primaryPage:"dashboard"}, setAttribute:(name, value) => { attributes[name] = value; },

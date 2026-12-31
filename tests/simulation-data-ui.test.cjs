@@ -8,6 +8,13 @@ const first = "11111111-2222-4333-8444-555555555555", second = "22222222-2222-43
 const run = (runId, scenario = "normal", status = "upload-accepted") => ({runId, scenario, status});
 const saved = (entry = null, runs = entry ? [entry] : []) => ({
   utilityId, run: entry, runs, latestRunId: runs.at(-1)?.runId || null});
+test("Sync simulation evidence and Signals links both reach the supported same-run workspace", async () => {
+  const value = ui([{...saved(run(first)), utilityId:"utility-sync"}]);
+  await value.panel.connect(true, ["view"], "utility-sync");
+  for (const name of ["evidence", "signals"])
+    assert.equal(value.node(name).href, `/utilities/utility-sync/?runId=${first}#signals`);
+  assert.ok(value.calls.every(call => !call.body));
+});
 function ui(responses) {
   const nodes = new Map(), calls = [];
   function node(id) {

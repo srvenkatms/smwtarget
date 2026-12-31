@@ -69,6 +69,16 @@ This contextual navigation is absent from Dashboard and Security Investigations.
 The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
+Utility-demo-001 continues to read the utility-forwarder evidence path; Utility-Sync
+reads its separately labelled Simulation inputs. Sync's saved-run links open the
+supported Evidence & Signals view and keep the exact run across same-utility
+Dashboard/Evidence navigation (switching utilities clears it). Refreshing a selected
+Sync run also reads its existing, separately configuration-view-authorized run journal:
+upload receipt, bounded ingestion availability, saved assessment and current notification
+gate. Correlated concerns show only actually saved advisory stages and review state.
+Missing, denied, failed or aged-out results are not successful processing or healthy
+empty states. No refresh initiates a simulation, model, email or review.
+
 Dashboard opens its own summary (`/#dashboard` for `utility-demo-001`;
 `/utilities/utility-sync/#dashboard` for Sync), separate from **Evidence & Signals**
 on each utility's `#signals` view. Root without a hash defaults to Dashboard.

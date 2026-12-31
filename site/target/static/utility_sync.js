@@ -52,6 +52,54 @@ if (typeof document !== "undefined") (async () => {
     el("review-draft").textContent = "";
     el("review-status").textContent = message;
   }
+  function clearProgress(message) {
+    el("run-progress-status").textContent = message;
+    for (const name of ["upload-state", "ingestion-state", "assessment-state", "notification-gate"])
+      el(name).textContent = "Not available";
+    el("advisory-stages").replaceChildren();
+  }
+  function renderProgress(journal, signals, minutes) {
+    if (!runId) return;
+    clearProgress("Read-only saved run query finished; no stage was started.");
+    if (journal.status === "rejected") {
+      el("run-progress-status").textContent = "Run journal unavailable: " + journal.reason.message
+        + " Configuration-view permission is separate from Evidence.Reader.";
+    } else {
+      const value = journal.value;
+      el("upload-state").textContent = `${value.run.scenario}: ${value.run.status}`;
+      el("ingestion-state").textContent = value.ingestion
+        ? `${value.ingestion.queryable} / ${value.ingestion.expected} exact records queryable; ${
+          value.ingestion.complete ? "ingestion verified" : "not yet verified or outside query retention"}. Not an assessment.`
+        : "Unavailable: no ingestion receipt.";
+      el("assessment-state").textContent = value.assessment
+        ? `${value.assessment.status}: ${value.assessment.reason} ${
+          (value.assessment.evaluations || []).map(row => `${row.outcome} (${row.completedAt})`).join("; ")}`
+        : "Unavailable: no assessment receipt.";
+      el("notification-gate").textContent = value.notifications
+        ? `${value.notifications.status}: ${value.notifications.reason}` : "Unavailable: no gate receipt.";
+    }
+    const lines = [];
+    if (signals.status === "rejected") lines.push("Correlated concerns unavailable: " + signals.reason.message);
+    else if (!signals.value.concerns.length)
+      lines.push(`No saved concern citing this run in the selected ${minutes}-minute window. Older concerns may remain in retained history.`);
+    else for (const concern of signals.value.concerns) {
+      const follow = concern.followup;
+      if (follow && (follow.utilityId !== utility || follow.concernId !== concern.id))
+        throw new Error("Saved advisory differs from the selected utility/concern.");
+      lines.push(`${concern.summary || "Recorded preliminary concern"}: ${follow?.status || "no saved advisory"}`);
+      for (const [key, label] of Object.entries({historical:"Historical assessment", operatorCoach:"Operator advice",
+        responseCoordinator:"Response coordination", exposureAssessment:"Exposure assessment"})) {
+        const stage = follow?.stages?.[key];
+        if (stage) lines.push(`${label}: ${stage.status}${stage.reason ? " - " + stage.reason : ""}`);
+      }
+      if (follow?.notification) lines.push("Saved notification service receipt: "
+        + (follow.notification.serviceStatus || "not recorded") + "; recipient delivery is not established.");
+      if (follow) lines.push(follow.review ? "Human review recorded; resolution not established." : "Human review not recorded.");
+    }
+    el("advisory-stages").replaceChildren(...lines.map(text => {
+      const item = document.createElement("li"); item.textContent = text; return item;
+    }));
+  }
   function clear(message) {
     epoch++; session = null; busy = false;
     el("refresh").disabled = el("utility").disabled = true;
@@ -62,6 +110,7 @@ if (typeof document !== "undefined") (async () => {
     el("visibility").textContent = "No authorized query. Empty Signals is not proof of health.";
     el("status").textContent = message;
     utilityNavigation.clear(); historyPanel.clear();
+    clearProgress("No authorized run query.");
     clearReview("No authorized draft.");
     el("review-case").replaceChildren(); el("review-case").disabled = true;
   }
@@ -74,11 +123,19 @@ if (typeof document !== "undefined") (async () => {
     el("process").textContent = el("signals").textContent = "";
     el("readings").textContent = "Reading actual Azure records...";
     el("visibility").textContent = "Reading persisted Monitoring state...";
+    clearProgress("Reading this selected run; no upload, assessment or notification is started.");
     const suffix = `?windowMinutes=${minutes}` + (runId ? `&runId=${encodeURIComponent(runId)}` : "");
-    const results = await Promise.allSettled(["evidence", "signals"].map(async kind =>
-      UtilitySync.validate(await api(`/api/utilities/${utility}/${kind}${suffix}`), kind, minutes, runId)));
+    const requests = ["evidence", "signals"].map(async kind =>
+      UtilitySync.validate(await api(`/api/utilities/${utility}/${kind}${suffix}`), kind, minutes, runId));
+    if (runId) requests.push((async () => {
+      const value = SyntheticData.validate(await api(
+        `/administration/api/configuration/utilities/${utility}/synthetic-data?runId=${encodeURIComponent(runId)}`), utility);
+      if (value.run?.runId !== runId) throw new Error("Saved journal differs from the selected run.");
+      return value;
+    })());
+    const results = await Promise.allSettled(requests);
     if (ticket !== epoch || selectedView !== viewEpoch || !session) return;
-    results.forEach((result, index) => {
+    results.slice(0, 2).forEach((result, index) => {
       const field = index ? "signals" : "process", status = index ? "visibility" : "readings";
       if (result.status === "rejected") {
         el(status).textContent = "Unavailable: " + result.reason.message + " No demo-state or healthy fallback.";
@@ -91,6 +148,10 @@ if (typeof document !== "undefined") (async () => {
           && !row.followup.review).map(row => {
           const option = document.createElement("option"); option.value = row.id; option.textContent = row.id; return option;
         });
+        if (runId) {
+          try { renderProgress(results[2], results[1], minutes); }
+          catch (error) { clearProgress("Run progress unavailable: " + error.message); }
+        }
         el("review-case").replaceChildren(blank, ...options); el("review-case").disabled = options.length === 0;
       }
       el(field).textContent = JSON.stringify(value, null, 2);
@@ -154,7 +215,10 @@ if (typeof document !== "undefined") (async () => {
     if (query.getAll("runId").length > 1 || [...query.keys()].some(key => key !== "runId")
         || runId && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(runId))
       throw new Error("Only one canonical synthetic run filter is accepted.");
-    if (runId) { el("run-filter").hidden = false; el("run-filter").textContent = `Exact SYNTHETIC run ${runId}`; }
+    if (runId) {
+      el("run-filter").hidden = el("run-progress").hidden = false;
+      el("run-filter").textContent = `Exact SYNTHETIC run ${runId}`;
+    }
     const connecting = epoch, value = await WaterGuardSession.connect();
     if (connecting !== epoch) return;
     session = value;

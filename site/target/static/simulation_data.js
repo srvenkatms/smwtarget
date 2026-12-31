@@ -48,7 +48,7 @@ const SimulationData = (() => {
       for (const [name, view] of [["evidence", "process"], ["signals", "signals"]]) {
         el(name).hidden = !value.run;
         if (value.run) el(name).href = `${utility === "utility-sync" ? "/utilities/utility-sync/" : "/"
-          }?runId=${encodeURIComponent(value.run.runId)}#${view}`;
+          }?runId=${encodeURIComponent(value.run.runId)}#${utility === "utility-sync" ? "signals" : view}`;
       }
     }
     function clear(message = "Sign in to WaterGuard; utility access and generation authority are checked separately.") {

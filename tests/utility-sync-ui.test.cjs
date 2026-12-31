@@ -23,7 +23,7 @@ async function page(responses, fixtureOptions = {}) {
     return nodes.get(id);
   }
   node("sync-window").value = "15";
-  const source = ["utility_navigation", "monitoring_history", "utility_sync"].map(name =>
+  const source = ["utility_navigation", "monitoring_history", "synthetic_data", "utility_sync"].map(name =>
     fs.readFileSync(path.join(__dirname, `../site/target/static/${name}.js`), "utf8")).join("\n");
   const navigations = [];
   const location = {search:fixtureOptions.search || "", hash:fixtureOptions.hash || "", assign: path => navigations.push(path)};
@@ -166,4 +166,69 @@ test("Sync reload selects its exact granted ID and switching to demo clears revi
   assert.equal(value.node("review-draft").textContent, "");
   assert.equal(value.allNode("history-latest").textContent, "Not available");
   assert.equal(value.calls.some(call => call.options.method), false);
+});
+
+const journal = () => ({utilityId:utility, run:{runId:caseId, scenario:"concern", status:"upload-accepted"},
+  ingestion:{expected:6, queryable:6, complete:true},
+  assessment:{status:"evaluated", reason:"Saved worker result cites this exact run.",
+    evaluations:[{outcome:"potential-concern", completedAt:"2026-12-30T12:00:00Z"}]},
+  notifications:{status:"not-evaluated", reason:"Gate is not a delivery receipt."}});
+const scoped = value => ({...value, synthetic:true, syntheticRunId:caseId});
+test("selected Sync run shows authoritative ingestion, assessment, advisory omissions and review without starting work", async () => {
+  const value = await page([grants(), scoped(evidence()), scoped({...signals(), concerns:[{
+    id:caseId, utilityId:utility, summary:"Saved low chlorine concern", followup:{
+      utilityId:utility, concernId:caseId, status:"awaiting-human-review", review:null,
+      stages:{historical:{status:"completed"}, operatorCoach:{status:"skipped", reason:"No eligible advice."},
+        responseCoordinator:{status:"rejected"}},
+      notification:{serviceStatus:"Succeeded"}}}]}), journal()], {search:"?runId="+caseId});
+  assert.match(value.node("ingestion-state").textContent, /6 \/ 6.*verified/);
+  assert.match(value.node("assessment-state").textContent, /evaluated.*potential-concern/);
+  const lines = value.node("advisory-stages").children.map(node => node.textContent).join("\n");
+  assert.match(lines, /awaiting-human-review/);
+  assert.match(lines, /Operator advice: skipped - No eligible advice/);
+  assert.match(lines, /Response coordination: rejected/);
+  assert.match(lines, /recipient delivery is not established/);
+  assert.match(lines, /Human review not recorded/);
+  assert.equal(value.calls.length, 4);
+  assert.ok(value.calls.every(call => !call.options.method));
+});
+test("incomplete or unknown upload and missing-window concern never become a successful assessment or healthy result", async () => {
+  const receipt = journal();
+  receipt.run.status = "upload-outcome-unknown";
+  receipt.ingestion = {expected:6, queryable:2, complete:false};
+  receipt.assessment = {status:"blocked", reason:"Scheduling disabled."};
+  const value = await page([grants(), scoped(evidence()), scoped({...signals(), concerns:[]}), receipt],
+    {search:"?runId="+caseId});
+  assert.match(value.node("upload-state").textContent, /upload-outcome-unknown/);
+  assert.match(value.node("ingestion-state").textContent, /2 \/ 6.*not yet verified/);
+  assert.match(value.node("assessment-state").textContent, /blocked/);
+  assert.match(value.node("advisory-stages").children[0].textContent, /15-minute window.*Older concerns/);
+});
+test("denied or foreign selected journal is unavailable while independent scoped evidence remains readable", async () => {
+  for (const receipt of [new Error("403 configuration view denied"), {...journal(), utilityId:demo},
+    {...journal(), run:{...journal().run, runId:"22222222-2222-4333-8444-555555555555"}}]) {
+    const value = await page([grants(), scoped(evidence()), scoped({...signals(), concerns:[]}), receipt],
+      {search:"?runId="+caseId});
+    assert.match(value.node("run-progress-status").textContent, /unavailable.*separate/);
+    assert.equal(value.node("upload-state").textContent, "Not available");
+    assert.doesNotMatch(value.node("readings").textContent, /Unavailable/);
+    assert.ok(value.calls.every(call => !call.options.method));
+  }
+});
+test("late selected-run receipt after a view or utility change cannot restore processing results", async () => {
+  for (const change of ["sign-out", "view", "utility"]) {
+    let release;
+    const value = await page([{utilities:[{utilityId:utility, displayName:"Utility-Sync"},
+      {utilityId:demo, displayName:demo}]}, scoped(evidence()), scoped(signals()), journal(),
+      scoped(evidence()), scoped(signals()), () => new Promise(resolve => { release = resolve; })],
+      {search:"?runId="+caseId});
+    const reading = value.node("refresh").events.click();
+    if (change === "sign-out") value.events["waterguard-signed-out"]();
+    else if (change === "view") { value.location.hash = "#dashboard"; value.events.hashchange(); }
+    else { value.node("utility").value = demo; value.node("utility").events.change(); }
+    release(journal()); await reading;
+    assert.equal(value.node("upload-state").textContent, "Not available");
+    assert.equal(value.node("advisory-stages").children.length, 0);
+    assert.ok(value.calls.every(call => !call.options.method));
+  }
 });
