@@ -22,7 +22,8 @@ LOG = logging.getLogger(__name__)
 COOKIE = "__Host-waterguard-session"
 LOGIN_COOKIE = "__Host-waterguard-login"
 OPAQUE = re.compile(r"[A-Za-z0-9_-]{43}")
-VIEWS = {"signals", "process", "security", "iq", "knowledge", "case", "investigations", "security-review"}
+VIEWS = {"dashboard", "signals", "evidence", "process", "security", "iq", "knowledge", "case",
+         "investigations", "security-review", "main-content"}
 
 
 class SessionUnavailable(RuntimeError):
@@ -34,6 +35,9 @@ class SessionConflict(SessionUnavailable):
 
 
 def return_path(value):
+    if (not isinstance(value, str) or not value.startswith("/") or value.startswith("//")
+            or any(ord(char) <= 32 or ord(char) == 127 for char in value)):
+        raise ValueError("One relative workspace path without raw whitespace or control characters is required")
     parsed = urlsplit(value)
     if parsed.scheme or parsed.netloc or parsed.path not in (
             "/", "/administration/", "/administration/simulation", "/utilities/utility-sync/"):
@@ -50,7 +54,7 @@ def return_path(value):
             raise ValueError("Only a canonical synthetic run filter is permitted")
     fragment = parsed.fragment
     if parsed.path in ("/", "/utilities/utility-sync/"):
-        if fragment and fragment not in (VIEWS if parsed.path == "/" else {"signals", "process"}):
+        if fragment and fragment not in (VIEWS if parsed.path == "/" else {"dashboard", "signals", "evidence"}):
             raise ValueError("Unsupported dashboard view")
     elif parsed.path == "/administration/simulation" and fragment:
         raise ValueError("Simulation return does not accept a fragment")
@@ -133,6 +137,8 @@ class WorkspaceSession:
             if not self.secure(request.environ):
                 abort(403)
             try:
+                if set(request.args) - {"returnTo"} or len(request.args.getlist("returnTo")) > 1:
+                    raise ValueError("Only one workspace return destination is permitted")
                 target = return_path(request.args.get("returnTo", "/"))
             except ValueError:
                 abort(400, "Invalid workspace return destination")

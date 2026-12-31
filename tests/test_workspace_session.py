@@ -273,6 +273,58 @@ def test_shared_login_preserves_exact_simulation_and_selected_portal_run(shared,
     sign_in(shared, target)
 
 
+@pytest.mark.parametrize("target", [
+    path + query + ("#" + view if view else "")
+    for path, views in [
+        ("/", ("", "dashboard", "signals", "evidence", "process", "security", "iq", "knowledge",
+               "case", "investigations", "security-review", "main-content")),
+        ("/utilities/utility-sync/", ("", "dashboard", "signals", "evidence")),
+    ]
+    for view in views
+    for query in ("", "?runId=11111111-2222-4333-8444-555555555555")
+] + ["/administration/simulation?utilityId=" + utility for utility in ("utility-demo-001", "utility-sync")]
+  + ["/administration/", "/administration/#monitoring-followup/utility-demo-001/11111111-2222-4333-8444-555555555555"])
+def test_shared_login_returns_to_current_navigation_without_changing_utility_or_run(shared, target):
+    sign_in(shared, target)
+    assert shared.identity.exchanges == 1
+    assert shared.client.get("/auth/session", base_url=settings().origin).json["authenticated"]
+
+
+@pytest.mark.parametrize("target", [
+    " /#dashboard", "\t/#dashboard", "/#dash\nboard", "/#dashboard\x00", "/#%64ashboard",
+    "/%23dashboard", "/%2f%2fforeign.example/", "/\\foreign.example/", "///#dashboard", "/#unknown",
+    "/utilities/utility-sync/#process", "/utilities/utility-sync/#investigations",
+    "/utilities/utility-sync/#unknown", "/utilities/utility-other/#dashboard",
+    "/?%72unId=11111111-2222-4333-8444-555555555555&runId=11111111-2222-4333-8444-555555555555#dashboard",
+    "/?runId=%253131111111-2222-4333-8444-555555555555#dashboard",
+    "/?runId=#dashboard", "/?utilityId=utility-sync#dashboard",
+    "/?runId=11111111-2222-4333-8444-555555555555&utilityId=utility-sync#dashboard",
+    "/administration/simulation?utilityId=utility-sync&utilityId=utility-demo-001",
+    "/administration/simulation?utilityId=utility-sync&%75tilityId=utility-sync",
+    "/administration/simulation?utilityId=utility-other", "/administration/simulation?utilityId=",
+    "/administration/simulation?utilityId=utility-sync&runId=11111111-2222-4333-8444-555555555555",
+])
+def test_login_return_rejects_noncanonical_unknown_or_mixed_scope_destinations(shared, target):
+    with pytest.raises(ValueError):
+        return_path(target)
+    assert shared.client.get("/auth/login", base_url=settings().origin,
+                             query_string={"returnTo": target}).status_code == 400
+    assert not shared.store.records
+    assert shared.identity.exchanges == 0
+
+
+@pytest.mark.parametrize("query", [
+    "returnTo=%2F%23dashboard&returnTo=%2F%23signals",
+    "returnTo=%2F%23dashboard&%72eturnTo=%2F%23signals",
+    "returnTo=%2F%23dashboard&unexpected=value",
+    "returnTo=%252F%2523dashboard",
+])
+def test_login_rejects_duplicate_or_unknown_outer_parameters_before_starting_auth(shared, query):
+    assert shared.client.get("/auth/login?" + query, base_url=settings().origin).status_code == 400
+    assert not shared.store.records
+    assert shared.identity.exchanges == 0
+
+
 def test_real_reader_role_validation_is_not_bypassed_by_shared_authentication(portal):
     client, token, _ = portal
     identity, store = Identity(token({"roles": ["Configuration.Administrator"]})), Store()

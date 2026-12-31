@@ -74,6 +74,24 @@ test("same-utility Dashboard and Evidence navigation retain one exact run withou
     assert.equal(foreign.href.includes("?runId="), false);
   }
 });
+test("shared sign-in preserves the exact current return query so server validation cannot be bypassed by filtering", () => {
+  for (const [pathname, search, hash] of [
+    ["/", "", "#dashboard"],
+    ["/utilities/utility-sync/", "?runId=11111111-2222-4333-8444-555555555555", "#dashboard"],
+    ["/administration/simulation", "?utilityId=utility-sync", ""],
+    ["/", "?runId=11111111-2222-4333-8444-555555555555&runId=bad", "#signals"],
+    ["/administration/simulation", "?utilityId=utility-sync&unexpected=value", ""],
+  ]) {
+    let destination;
+    const module = {exports:{}};
+    vm.runInNewContext(readFileSync("site/target/static/workspace_session.js", "utf8"), {
+      module, URLSearchParams, window:{location:{pathname, search, hash, assign:value => { destination = value; }},
+        addEventListener() {}}
+    });
+    module.exports.signIn();
+    assert.equal(new URL(destination, "https://portal.invalid").searchParams.get("returnTo"), pathname + search + hash);
+  }
+});
 test("disabled investigations cannot become a phantom current primary page", () => {
   const attributes = {}, events = {};
   const link = {dataset:{primaryPage:"dashboard"}, setAttribute:(name, value) => { attributes[name] = value; },

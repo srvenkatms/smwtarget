@@ -69,6 +69,13 @@ This contextual navigation is absent from Dashboard and Security Investigations.
 The standalone offline simulation is unchanged. Existing feature visibility, utility
 permissions and sign-in checks still apply; navigation never activates processing.
 
+Shared sign-in returns to the current supported Dashboard, Evidence or investigation
+view, preserving the selected utility and any exact run filter. Return destinations
+remain restricted to the existing relative workspace paths and their supported
+hashes/query parameters; duplicate or unknown login parameters are rejected. The
+browser sends the original return query for server validation instead of dropping
+unsupported or duplicate fields.
+
 Utility-demo-001 continues to read the utility-forwarder evidence path; Utility-Sync
 reads its separately labelled Simulation inputs. Sync's saved-run links open the
 supported Evidence & Signals view and keep the exact run across same-utility
