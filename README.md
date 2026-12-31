@@ -696,6 +696,8 @@ explicitly identified, not inferred from technical IDs or today's configuration.
 Raw records, IDs, hashes and wire diagnostics are under collapsed **Technical
 details**. Human review still binds the original saved revision/findings hash;
 readability does not approve, resolve or regenerate historical findings.
+Status labels are translated only in structured status fields, never by rewriting
+ordinary approval or review words inside saved narratives.
 
 Procedure publication does **not** automatically link every document to cases.
 Published plant settings pin the same utility's exact playbook editions.

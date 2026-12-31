@@ -44,7 +44,7 @@ const CaseReadable = (() => {
     if (value.length > 8000) return "Saved text exceeds the display bound; read Technical details.";
     let text = value.replace(/\b[a-f0-9]{64}\b/gi, "[saved content reference]")
       .replace(/\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b/gi, "[saved evidence reference]");
-    for (const [key, label] of [...Object.entries(measurements), ...Object.entries(labels),
+    for (const [key, label] of [...Object.entries(measurements),
       ...entities.filter(item => typeof item.id === "string" && typeof item.label === "string")
         .map(item => [item.id, item.label])]) {
       if (key !== label) text = text.replace(new RegExp("\\b" + key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "g"), label);

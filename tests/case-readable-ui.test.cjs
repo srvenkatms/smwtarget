@@ -96,3 +96,18 @@ test("human review notes are literal and do not imply resolution or disclose int
   assert.ok(all(root).every(node => !["img", "script"].includes(node.tag)));
   assert.match(text, /does not resolve the case or authorize equipment action/);
 });
+test("status labels cannot rewrite narrative approval or review claims", () => {
+  const narrative = "These approved relationships and reviewed tag mappings describe fixture topology. No approved action was recorded.";
+  assert.equal(Readable.prose(narrative), narrative);
+  const value = saved();
+  value.followup.stages.exposureAssessment = {status: "completed", result: {summary: narrative}};
+  let text = visible(render(value));
+  assert.ok(text.includes(narrative));
+  assert.doesNotMatch(text, /Human review recorded relationships|Human review recorded tag mappings|Approved action/);
+  assert.match(text, /No human decision recorded/);
+  value.followup.review = {decision: "reviewed-requires-operator-decision", reviewedAt: "2026-12-30T12:02:00Z"};
+  text = visible(render(value));
+  assert.ok(text.includes(narrative));
+  assert.match(text, /Reviewed; an operator decision is still required/);
+  assert.equal(Readable.status("reviewed"), "Human review recorded");
+});
