@@ -50,9 +50,12 @@
     <details id="advisory-technical"><summary>Technical details</summary>
       <pre id="advisory-record" class="cyber-text"></pre>
     </details>
+    <fieldset id="advisory-review-controls" hidden>
+    <legend>Review this exact saved advisory</legend>
     <label><input id="advisory-confirmed" type="checkbox" disabled> I read this saved advisory and its evidence gaps.</label>
     <button id="advisory-review" type="button" disabled>Record human review</button>
     <p class="help">Records review only. It does not adopt recommendations, operate equipment or close the case.</p>
+    </fieldset>
   </section>
   <div id="cases-native" hidden>
     {% with cases_workspace=true %}{% include "cyber_review.html" %}{% endwith %}

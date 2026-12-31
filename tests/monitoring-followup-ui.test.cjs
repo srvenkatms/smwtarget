@@ -62,10 +62,29 @@ test("loading is GET-only; step-10 notice is available before step-11 human revi
   assert.equal(f.calls[0].body, undefined);
   assert.equal(f.el("notify").disabled, false);
   assert.equal(f.el("approve").disabled, true);
+  assert.equal(f.el("review-controls").hidden, false);
+  assert.equal(f.el("review-controls").disabled, false);
   assert.match(f.el("review").textContent, /no human decision recorded/i);
   assert.match(f.el("stages").children[0].textContent, /Plant assessment: Completed/);
   assert.match(f.el("stages").children[1].textContent, /Procedure guidance: Not eligible/);
   assert.match(f.el("record").textContent, /historical-evidence-gate-no-model/);
+});
+test("restricted selection hides review but a later authorized exact saved case restores its guarded controls", async () => {
+  const f = fixture();
+  f.panel.connect(utility, ["view", "edit", "approve"], "11111111-2222-4333-8444-555555555555");
+  f.fail(new Error("Monitoring follow-up is restricted to the configured original process case"));
+  await f.panel.load();
+  assert.equal(f.el("review-controls").hidden, true);
+  assert.equal(f.el("confirmed").disabled, true);
+  f.fail(null);
+  f.panel.connect(utility, ["view", "edit", "approve"], caseId);
+  await f.panel.load();
+  assert.equal(f.el("review-controls").hidden, false);
+  assert.equal(f.el("review-controls").disabled, false);
+  assert.equal(f.el("confirmed").disabled, false);
+  assert.equal(f.el("confirmed").checked, false);
+  assert.equal(f.el("approve").disabled, true);
+  assert.ok(f.calls.every(call => call.body === undefined));
 });
 test("service success never supplies human approval or claimed recipient delivery", async () => {
   const f = fixture(), value = response();

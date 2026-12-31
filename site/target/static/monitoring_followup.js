@@ -24,9 +24,9 @@ const MonitoringFollowup = (() => {
       throw new Error("Saved findings are required before notification or review.");
     return value;
   }
-  function create(document, api, basePath = "/administration") {
+  function create(document, api, basePath = "/administration", onBriefing = () => {}) {
     const el = name => document.getElementById("followup-" + name);
-    let selectedUtility = "", access = [], current = null, generation = 0, busy = false, uncertain = false;
+    let selectedUtility = "", inventory = null, access = [], current = null, generation = 0, busy = false, uncertain = false;
     const note = value => { el("status").textContent = value; };
     const allowed = permission => access.includes(permission);
     const path = caseId => `${basePath}/api/configuration/utilities/${selectedUtility}/monitoring-followup/${caseId}`;
@@ -38,6 +38,8 @@ const MonitoringFollowup = (() => {
       el("run").disabled = blocked || !allowed("edit") || !current?.capabilities.canRun;
       el("notify").disabled = blocked || !allowed("edit") || !current?.capabilities.canNotify;
       const reviewable = !blocked && allowed("approve") && current.capabilities.canReview;
+      el("review-controls").hidden = !reviewable; el("review-controls").disabled = !reviewable;
+      el("supporting").hidden = el("technical").hidden = !current;
       el("confirmed").disabled = !reviewable;
       el("note").disabled = !reviewable;
       for (const action of ["approve", "reject", "request-changes"])
@@ -54,14 +56,15 @@ const MonitoringFollowup = (() => {
       el("supporting").open = false;
       el("confirmed").checked = false;
       el("note").value = "";
+      onBriefing(utility, "monitoring", el("case-id").value, false);
     }
     function clear() {
-      generation += 1; selectedUtility = ""; access = []; busy = uncertain = false;
+      generation += 1; selectedUtility = ""; inventory = null; access = []; busy = uncertain = false;
       resetResult(); el("case-id").value = ""; el("panel").hidden = true; note(""); buttons();
     }
     function render(value, caseId) {
       const next = validate(value, selectedUtility, caseId);
-      readable.render(document, el("readable"), next);
+      readable.render(document, el("readable"), next, {fallbackCase: inventory});
       current = next;
       uncertain = false;
       el("confirmed").checked = false; el("note").value = "";
@@ -86,6 +89,7 @@ const MonitoringFollowup = (() => {
       el("record").textContent = JSON.stringify(current, null, 2);
       note("Saved case state loaded.");
       buttons();
+      onBriefing(utility, "monitoring", caseId, true);
     }
     async function perform(action) {
       if (busy) return;
@@ -129,10 +133,11 @@ const MonitoringFollowup = (() => {
           ? " Outcome is not assumed. Read saved case state before doing anything else; no automatic retry was made." : ""));
       } finally { if (ticket === generation) { busy = false; buttons(); } }
     }
-    function connect(utilityId, permissions, caseId = "") {
+    function connect(utilityId, permissions, caseId = "", sourceCase = null) {
       clear();
       if (utilityId !== utility || !permissions.includes("view")) return;
       selectedUtility = utilityId; access = [...permissions]; el("panel").hidden = false;
+      inventory = sourceCase;
       if (guid.test(caseId)) el("case-id").value = caseId;
       note("Load an existing Monitoring case. This never generates another initial alert.");
       buttons();

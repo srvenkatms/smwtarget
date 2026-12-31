@@ -3,13 +3,14 @@ const assert = require("node:assert/strict");
 const {create, target, plant} = require("../site/target/static/cases.js");
 const Setup = require("../site/target/static/utility_setup.js");
 const Advisory = require("../site/target/static/advisory_review.js");
+const Followup = require("../site/target/static/monitoring_followup.js");
 global.InvestigationsPanel = require("../site/target/static/investigations.js");
 const demo = "utility-demo-001", sync = "utility-sync", id = "11111111-2222-4333-8444-555555555555";
 const now = "2026-12-30T12:00:00Z";
 const settle = () => new Promise(resolve => setImmediate(resolve));
 function dom() {
   const nodes = new Map();
-  const node = () => ({value: "", textContent: "", children: [], events: {}, attrs: {}, hidden: false,
+  const node = (tag = "div") => ({tag, value: "", textContent: "", children: [], events: {}, attrs: {}, hidden: false,
     disabled: false, checked: false, addEventListener(name, callback) { this.events[name] = callback; },
     replaceChildren(...children) { this.children = children; }, append(...children) { this.children.push(...children); },
     setAttribute(name, value) { this.attrs[name] = value; }, getAttribute(name) { return this.attrs[name]; },
@@ -47,7 +48,7 @@ function fixture(api = async path => path.includes("monitoring-cases") ? history
   const controller = create(document, api, panels, {confirmDiscard: () => true, navigate: item => routes.push(item)});
   const connect = requested => controller.connect([demo, sync], {utilityId: demo, permissions: ["view"]},
     [demo, sync].map(utilityId => ({utilityId, permissions: ["view"]})), requested || {utility: demo});
-  return {controller, connect, panels, calls, routes, el: name => el("cases-" + name)};
+  return {controller, connect, panels, calls, routes, document, get: el, el: name => el("cases-" + name)};
 }
 test("Setup shows exactly one section, preserves unsaved fields and routes canonical legacy cases", () => {
   const {document, el} = dom(), events = {}, window = {location: {hash: ""}, addEventListener(name, fn) { events[name] = fn; }};
@@ -107,7 +108,10 @@ test("source denial is not zero cases and does not hide independently authorized
     if (path.includes("monitoring-cases")) throw new Error("Reader denied");
     return security();
   });
-  await f.connect();
+  await f.connect({utility: demo, source: "monitoring", id});
+  const allText = node => [node.textContent, ...node.children.map(allText)].join(" ");
+  assert.match(allText(f.el("detail")), /Selected reference only; authorized inventory evidence is unavailable/);
+  assert.doesNotMatch(allText(f.el("detail")), /Authorized selected source inventory only/);
   assert.equal(f.el("list").children.length, 1);
   assert.match(f.el("plant-status").textContent, /Reader denied/);
   f.el("filter").value = "plant"; f.el("filter").events.change();
@@ -127,9 +131,72 @@ test("utility switch clears names immediately; late old-scope inventory never re
   release(); await pending;
   assert.equal(f.el("list").children.length, 1);
   f.el("list").children[0].events.click(); await settle();
-  assert.deepEqual(f.calls.find(call => call[0] === "advisory" && call[1] === "load"),
+  assert.deepEqual(f.calls.find(call => call[0] === "advisory" && call[1] === "load").slice(0, 4),
     ["advisory", "load", id, ["view"]]);
   assert.equal(f.calls.some(call => call[0] === "native" && call[1] === "open"), false);
+});
+test("restricted selected Demo case keeps its inventory briefing, clears other case findings and never expands action scope", async () => {
+  const other = "22222222-3333-4444-8555-666666666666", calls = [];
+  let failure = false;
+  const api = async (path, body) => {
+    calls.push({path, body});
+    if (path.includes("monitoring-cases")) {
+      const value = history(path.includes(sync) ? sync : demo);
+      if (value.utilityId === demo) {
+        value.cases[0].followupStatus = "pending-mon07";
+        value.cases.push({...value.cases[0], id: other, issueType: "FICTIONAL other concern"});
+        value.caseCount++;
+      }
+      return value;
+    }
+    if (path.includes("monitoring-followup")) {
+      if (path.endsWith(id)) throw new Error("Monitoring follow-up is restricted to the configured original process case");
+      if (failure) throw new Error("FICTIONAL source unavailable");
+      return {utilityId: demo, caseId: other, workflowRevision: 1, sourceSha256: "a".repeat(64),
+        case: {id: other, utilityId: demo}, status: "pending-mon07", followUp: null, limitations: [],
+        capabilities: {canRun: false, canNotify: false, canReview: false}};
+    }
+    return security();
+  };
+  const f = fixture(api);
+  f.panels.followup = Followup.create(f.document, api, "/administration",
+    (...args) => f.controller.briefingAvailable(...args));
+  const text = node => node.hidden ? "" : [node.textContent,
+    ...(node.tag === "details" && !node.open ? node.children.slice(0, 1) : node.children).map(text)].join(" ");
+  const all = node => [node, ...node.children.flatMap(all)];
+  await f.connect({utility: demo, source: "monitoring", id});
+  let fallback = f.el("detail").children[1];
+  assert.equal(fallback.hidden, false);
+  assert.equal(all(fallback).filter(node => node.tag === "th" && node.scope === "row").length, 7);
+  assert.match(text(fallback), /Waiting for investigation/);
+  assert.match(text(fallback), /First observed: 30 Dec 2026, 12:00:00 UTC/);
+  assert.match(text(fallback), /Historical observations are not included/);
+  assert.match(f.get("followup-status").textContent, /restricted to the configured original/);
+  assert.equal(f.get("followup-review-controls").hidden, true);
+  assert.equal(f.get("followup-supporting").hidden, true);
+  f.controller.briefingAvailable(sync, "monitoring", id, true);
+  f.controller.briefingAvailable(demo, "native-report", id, true);
+  f.controller.briefingAvailable(demo, "monitoring", other, true);
+  assert.equal(fallback.hidden, false);
+  f.el("list").children[1].events.click(); await settle();
+  fallback = f.el("detail").children[1];
+  assert.equal(fallback.hidden, true);
+  assert.match(text(f.get("followup-readable")), /FICTIONAL other concern/);
+  assert.match(text(f.get("followup-readable")), /First observed: 30 Dec 2026/);
+  failure = true;
+  await f.get("followup-load").events.click();
+  assert.equal(fallback.hidden, false);
+  assert.equal(f.get("followup-readable").children.length, 0);
+  assert.match(f.get("followup-status").textContent, /FICTIONAL source unavailable/);
+  f.el("list").children[0].events.click(); await settle();
+  assert.doesNotMatch(text(f.el("detail")), /FICTIONAL other concern/);
+  assert.equal(f.get("followup-note").value, "");
+  assert.equal(f.get("followup-approve").disabled, true);
+  f.el("utility").value = sync; f.el("utility").events.change(); await settle();
+  assert.equal(f.el("detail").hidden, true);
+  f.controller.briefingAvailable(demo, "monitoring", id, true);
+  assert.equal(f.el("detail").children.length, 0);
+  assert.ok(calls.every(call => call.body === undefined));
 });
 test("logout invalidates pending inventories, detached links and selected details", async () => {
   let release;

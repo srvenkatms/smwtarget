@@ -92,7 +92,9 @@ const CaseReadable = (() => {
     const iq = scoped && packet.utilityIQ?.utilityId === value.utilityId ? packet.utilityIQ : null;
     const context = iq?.approvalVerified === true && iq.context?.utilityId === value.utilityId ? iq.context : null;
     const policy = context ? packet.publishedPolicy : null, entities = context?.entities || [];
-    const concern = scoped ? packet.concern || packet.sourceConcern : value.case;
+    const fallback = options.fallbackCase?.utilityId === value.utilityId && options.fallbackCase.id === value.caseId
+      ? options.fallbackCase : null;
+    const concern = scoped ? packet.concern || packet.sourceConcern : {...fallback, ...value.case};
     const equipment = entities.find(item => item.id === concern?.assetId);
     const displayEntities = [...entities];
     if (typeof concern?.assetId === "string" && !entities.some(item => item.id === concern.assetId && item.label))
@@ -115,7 +117,7 @@ const CaseReadable = (() => {
     const paragraph = (text, target = cell) => target.append(node(document, "p", text));
     const review = follow.review;
     row("Case title");
-    const issue = value.case?.issueType || (measurements[concern?.tag] ? measurements[concern.tag]
+    const issue = concern?.issueType || (measurements[concern?.tag] ? measurements[concern.tag]
       + (labels[concern.condition] ? " - " + labels[concern.condition] : " concern") : "");
     paragraph(title(options.caseTitle || concern?.title || [equipment?.label, issue].filter(Boolean).join(" - ")));
     paragraph("Status: " + (options.statusLabel || status(follow.status || value.status)) + ". "
@@ -148,8 +150,8 @@ const CaseReadable = (() => {
     if (limit && Number.isFinite(limit.minimum) && Number.isFinite(limit.maximum))
       paragraph(`Configured review range: ${limit.minimum} to ${limit.maximum} ${limit.unit}.`);
     row("Observed date and time");
-    paragraph("First observed: " + time(options.observedStart || concern?.firstObservedAt) + ".");
-    paragraph("Last observed: " + time(options.observedEnd || concern?.lastObservedAt) + ".");
+    paragraph("First observed: " + time(options.observedStart || concern?.firstObservedAt || fallback?.firstObservedAt) + ".");
+    paragraph("Last observed: " + time(options.observedEnd || concern?.lastObservedAt || fallback?.lastObservedAt) + ".");
     row("Classification");
     paragraph("Not yet classified. This saved response does not provide authoritative Plant / Security / Both scope.");
     row("Historical observations");

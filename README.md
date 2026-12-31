@@ -714,6 +714,12 @@ summary is explicit rather than filled with general Coordinator advice. Complete
 saved narratives, warnings, evidence gaps, reports and workflow/delivery records
 remain deliberately expandable. This changes presentation only, not saved cases,
 review permissions, procedure bindings or analysis execution.
+Every selected case first has a source briefing using only available authorized
+inventory titles and observation times. If detailed follow-up is pending, missing,
+denied or restricted to the original Demo case, that table remains visible with
+explicitly unavailable findings and the actual source error. Successful bound
+details replace the inventory view; this does not broaden follow-up access or
+enable investigation/review actions for unsupported cases.
 
 Procedure publication does **not** automatically link every document to cases.
 Published plant settings pin the same utility's exact playbook editions.

@@ -37,7 +37,7 @@ const CasesWorkspace = (() => {
     const el = name => document.getElementById("cases-" + name);
     const node = (tag, text) => { const result = document.createElement(tag); result.textContent = text; return result; };
     let epoch = 0, utility = "", records = [], assignments = [], nativeAccess = null, connected = false;
-    let selected = "", busy = false, filter = "all", available = {plant: false, security: false};
+    let selected = "", fallback = null, busy = false, filter = "all", available = {plant: false, security: false};
     const note = text => { el("status").textContent = text; };
     function leave() {
       if (Object.values(panels).some(panel => panel.isBusy())) {
@@ -48,7 +48,7 @@ const CasesWorkspace = (() => {
       return panels.native.prepareSelection();
     }
     function clearSelection() {
-      selected = ""; panels.followup.clear(); panels.advisory.clear();
+      selected = ""; fallback = null; panels.followup.clear(); panels.advisory.clear();
       el("detail").replaceChildren(); el("detail").hidden = true;
       document.getElementById("monitoring-followup").hidden = true;
       document.getElementById("advisory-panel").hidden = true;
@@ -87,7 +87,21 @@ const CasesWorkspace = (() => {
     }
     function detail(item) {
       const view = el("detail"); view.replaceChildren(); view.hidden = false;
+      const retained = records.some(record => key(record) === key(item));
       view.append(node("h2", "Selected case"));
+      fallback = node("div", "");
+      readable.render(document, fallback, {utilityId: utility, caseId: item.id, status: item.state,
+        case: {title: item.title, firstObservedAt: item.firstObservedAt || item.activityStart,
+          lastObservedAt: item.lastObservedAt || item.activityEnd}}, {
+        statusLabel: item.state ? readable.status(item.state) : "Source details unavailable",
+        reviewSummary: item.humanReview === "not-recorded" ? "No human review is recorded in this inventory."
+          : item.humanReview === "recorded" ? "Human review is marked recorded; its exact saved decision is unavailable here."
+          : "The human review decision is not provided by this inventory.",
+        incidentDetails: (retained ? "Authorized selected source inventory only."
+          : "Selected reference only; authorized inventory evidence is unavailable for this reference.")
+          + " Detailed findings are not loaded or are unavailable; any source restriction or error is shown separately. No investigation was started.",
+      });
+      view.append(fallback);
       const technical = node("details", "");
       technical.append(node("summary", "Supporting source reference and timeline"),
         node("p", readable.title(item.title)), node("p", sourceLabel(item)), node("p", item.id));
@@ -117,10 +131,10 @@ const CasesWorkspace = (() => {
       if (item.sourceKind === "monitoring") {
         if (utility === "utility-sync") {
           document.getElementById("advisory-panel").hidden = false;
-          await panels.advisory.load(item.id, permissions);
+          await panels.advisory.load(item.id, permissions, item);
         } else {
           document.getElementById("monitoring-followup").hidden = false;
-          panels.followup.connect(utility, permissions, item.id);
+          panels.followup.connect(utility, permissions, item.id, item);
           if (!permissions.includes("view"))
             note("Saved follow-up unavailable: configuration-view permission is separate from case inventory access.");
           else await panels.followup.load();
@@ -215,7 +229,9 @@ const CasesWorkspace = (() => {
       clearSelection(); render();
     });
     clear();
-    return {clear, connect, sourceSelected: (source, id) => {
+    return {clear, connect, briefingAvailable: (scope, source, id, available) => {
+      if (scope === utility && selected === source + "/" + id && fallback) fallback.hidden = !!available;
+    }, sourceSelected: (source, id) => {
       if (!connected || utility !== "utility-demo-001" || !sources.includes(source) || !guid.test(id)) return;
       const item = records.find(item => key(item) === source + "/" + id)
         || {utilityId: utility, sourceKind: source, id};
@@ -237,11 +253,15 @@ if (typeof document !== "undefined") (async () => {
     return value;
   }
   let bootEpoch = 0, expiration = null;
+  let workspace;
+  const briefingChanged = (...args) => workspace?.briefingAvailable(...args);
   const native = CyberReviewPanel.create(document, api, {externalInventory: true, globalSession: true,
+    onBriefing: briefingChanged,
     signIn: WaterGuardSession.signIn, signOut: WaterGuardSession.signOut, confirmDiscard: text => window.confirm(text),
     onCaseSelected: (source, id) => workspace.sourceSelected(source, id)});
-  const panels = {native, followup: MonitoringFollowup.create(document, api), advisory: AdvisoryReview.create(document, api)};
-  const workspace = CasesWorkspace.create(document, api, panels, {
+  const panels = {native, followup: MonitoringFollowup.create(document, api, "/administration", briefingChanged),
+    advisory: AdvisoryReview.create(document, api, briefingChanged)};
+  workspace = CasesWorkspace.create(document, api, panels, {
     confirmDiscard: text => window.confirm(text),
     navigate: item => {
       const query = new URLSearchParams();

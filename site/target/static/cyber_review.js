@@ -126,6 +126,8 @@ const CyberReviewPanel = (() => {
         : "Review the literal report and binding below, verify the native sources, then record a decision.";
     }
     function emptyView() {
+      actions.onBriefing?.(utility, selectedAuditId ? "hmi-failed-signins" : "native-report",
+        selectedAuditId || current?.id || el("case-id").value, false);
       el("case-workspace").hidden = el("audit-workspace").hidden = true;
       el("saved").hidden = true;
       for (const id of ["summary", "binding", "report", "handoff", "impact", "initial"]) el(id).textContent = "";
@@ -208,6 +210,7 @@ const CyberReviewPanel = (() => {
         + (item.note ? `; note: ${item.note}` : ""))));
       el("mapping").textContent = "Stored source bindings are shown above. Reload reviewed assets before submitting a revision.";
       buttons();
+      actions.onBriefing?.(utility, "native-report", current.id, true);
     }
     async function run(operation, mutation = false) {
       if (busy) return;
@@ -617,6 +620,7 @@ const CyberReviewPanel = (() => {
           ? "UC-01 audit-derived cases loaded. Perception is optional; missing evidence and delivery uncertainty remain explicit."
           : "UC-01 automatic admission is disabled. Reading this view did not activate it.");
         coachUncertain = false;
+        if (selectedAuditId) actions.onBriefing?.(utility, "hmi-failed-signins", selectedAuditId, true);
       }
     }
     el("failed-signins-load").addEventListener("click", () => run(async active => {

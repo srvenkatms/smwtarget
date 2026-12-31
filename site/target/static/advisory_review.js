@@ -19,21 +19,25 @@ const AdvisoryReview = (() => {
   }
   const reviewable = value => value.followup.status === "awaiting-human-review" && !value.followup.review
     && hash.test(value.followup.findingsSha256) && !!value.followup.draft;
-  function create(document, api) {
+  function create(document, api, onBriefing = () => {}) {
     const el = name => document.getElementById("advisory-" + name);
-    let generation = 0, current = null, permissions = [], busy = false, uncertain = false;
+    let generation = 0, selectedCase = "", inventory = null, current = null, permissions = [], busy = false, uncertain = false;
     const path = id => `/administration/api/configuration/utilities/${utility}/advisory-followup/${id}`;
     function buttons() {
       el("confirmed").disabled = busy || uncertain || !current || !permissions.includes("approve") || !reviewable(current);
       el("review").disabled = el("confirmed").disabled || !el("confirmed").checked;
+      el("review-controls").hidden = el("confirmed").disabled;
+      el("technical").hidden = !current;
     }
     function clear() {
+      onBriefing(utility, "monitoring", selectedCase, false);
+      selectedCase = ""; inventory = null;
       generation++; current = null; permissions = []; busy = uncertain = false;
       el("confirmed").checked = false; el("record").textContent = ""; el("status").textContent = ""; buttons();
       el("readable").replaceChildren(); el("technical").open = false;
     }
-    async function load(caseId, granted) {
-      clear(); permissions = [...granted];
+    async function load(caseId, granted, sourceCase = null) {
+      clear(); selectedCase = caseId; inventory = sourceCase; permissions = [...granted];
       if (!permissions.includes("view") || !guid.test(caseId)) {
         el("status").textContent = "Saved advisory unavailable: configuration-view permission is required."; return;
       }
@@ -43,7 +47,8 @@ const AdvisoryReview = (() => {
         const value = validate(await api(path(caseId)), caseId);
         if (ticket !== generation) return;
         current = value;
-        readable.render(document, el("readable"), value);
+        readable.render(document, el("readable"), value, {fallbackCase: inventory});
+        onBriefing(utility, "monitoring", caseId, true);
         el("record").textContent = JSON.stringify(value, null, 2);
         el("status").textContent = value.followup.review
           ? "Human review recorded; an operator decision is still required."
@@ -51,6 +56,7 @@ const AdvisoryReview = (() => {
       } catch (error) {
         if (ticket === generation) {
           current = null; el("readable").replaceChildren(); el("record").textContent = "";
+          onBriefing(utility, "monitoring", caseId, false);
           el("status").textContent = "Saved advisory unavailable: " + error.message;
         }
       } finally { if (ticket === generation) { busy = false; buttons(); } }
@@ -67,7 +73,8 @@ const AdvisoryReview = (() => {
         if (!value.followup.review || value.followup.findingsSha256 !== saved.followup.findingsSha256
             || value.revision <= saved.revision) throw new Error("The exact review is not confirmed in saved state.");
         current = value; el("confirmed").checked = false;
-        readable.render(document, el("readable"), value);
+        readable.render(document, el("readable"), value, {fallbackCase: inventory});
+        onBriefing(utility, "monitoring", value.caseId, true);
         el("record").textContent = JSON.stringify(value, null, 2);
         el("status").textContent = "Human review recorded. No equipment action or case closure.";
       } catch (error) {
