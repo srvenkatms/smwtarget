@@ -251,16 +251,26 @@ def test_monitoring_categories_preserve_useful_history_without_technical_disclos
     client.application.config["CYBER_REVIEW_ENABLED"] = security
     response = client.get(route, base_url=settings().origin)
     assert response.status_code == 200
-    section = response.get_data(as_text=True).split(
+    content = response.get_data(as_text=True)
+    section = content.split(
         '<section id="retained-case-overview"', 1)[1].split("</section>", 1)[0]
     assert section.count("data-monitoring-category=") == 2
     assert "<h3>Plant Monitoring</h3>" in section and "<h3>Security Incidents</h3>" in section
     assert "View plant cases and history" in section
+    source_notice = "<p>Native security sources are not configured for Utility-Sync.</p>"
+    if route == "/utilities/utility-sync/":
+        security_card = section.split('data-monitoring-category="security">', 1)[1].split("</article>", 1)[0]
+        assert source_notice in security_card
+        assert content.count(source_notice) == 1
+        assert source_notice not in content.split("</header>", 1)[0]
+    else:
+        assert source_notice not in content
+    technical_section = section.replace(source_notice, "")
     for removed in ("Security coverage", "Security source and access", "Plant history sources and limits",
                     "History coverage and limits", "history-coverage", "Partial source coverage",
                     "Partial scope", "Observed range", "not configured", "No security incident count",
                     "No supported retained security-history count source", "All retained", "not a complete"):
-        assert removed not in section
+        assert removed not in technical_section
     for useful in ("history-types", "history-status", "history-refresh", "history-latest",
                    "history-latest-detail", "history-pending", "history-pending-detail", "history-types-detail"):
         assert f'id="{useful}"' in section
