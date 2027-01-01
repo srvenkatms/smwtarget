@@ -183,7 +183,21 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
     @app.get("/api/utilities/<utility>/cases/<case_id>")
     def read(utility, case_id):
         assigned(utility, "view")
-        return jsonify(workflow.read(case_id))
+        case = workflow.read(case_id)
+        packet = case["versions"][-1]["packet"]
+        try:
+            reader = getattr(workflow.context, "read_case_display_context", None)
+            if reader is None:
+                raise CyberReviewDenied("Case display context reader is not configured")
+            case["displayContext"] = reader(
+                utility, case_id, packet["configurationVersion"], packet["assetIds"])
+        except (RuntimeError, ValueError, TypeError, KeyError, OSError, AzureError) as error:
+            app.logger.warning("Native case display context unavailable: %s", type(error).__name__)
+            case["displayContext"] = {"utilityId": utility, "caseId": case_id,
+                                      "status": "unavailable",
+                                      "reason": "Reviewed Utility IQ context could not be read for this exact published version.",
+                                      "errorType": type(error).__name__}
+        return jsonify(case)
 
     @app.post("/api/utilities/<utility>/cases")
     def submit(utility):

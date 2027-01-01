@@ -126,7 +126,11 @@ test("selected native and sign-in cases use one briefing with saved observation 
   b.state.intercept = path => path.endsWith("/failed-signins") ? {
     utilityId: utility, sourceKind: "hmi-failed-signins", enabled: false, notificationsEnabled: false,
     cases: [{id, utilityId: utility, sourceKind: "hmi-failed-signins", sourceEvidenceSha256: "a".repeat(64),
-      sourceFinding: {records: [{observedAt: "2026-12-11T16:00:00Z"}]},
+      sourceFinding: {records: [{observedAt: "2026-12-11T16:00:00Z", sourceAssetId: "hmi-01"}]},
+      displayContext: {utilityId: utility, caseId: id, status: "available", source: "published-version",
+        configurationVersion: 2, publishedAt: "2026-12-10T12:00:00Z", utilityName: "FICTIONAL Setup utility",
+        assetIds: ["hmi-01"], entities: [{id: "hmi-01", label: "FICTIONAL control-room HMI", type: "HMI"}],
+        tagMappings: [], missingAssetIds: []},
       assessment: {status: "held-unknown"}, responseCoordination: {status: "completed",
         result: {summary: "FICTIONAL general advice, not procedure-derived."}}}],
   } : undefined;
@@ -136,6 +140,9 @@ test("selected native and sign-in cases use one briefing with saved observation 
   assert.equal(nodes.filter(item => item.tag === "table").length, 1);
   assert.ok(nodes.some(item => item.textContent.includes("First observed: 11 Dec 2026, 16:00:00 UTC")));
   assert.ok(nodes.some(item => item.textContent.includes("Not yet classified")));
+  assert.ok(nodes.some(item => item.textContent.includes("Utility: FICTIONAL Setup utility")));
+  assert.ok(nodes.some(item => item.textContent.includes("Equipment: FICTIONAL control-room HMI")));
+  assert.ok(nodes.some(item => item.textContent.includes("published settings version 2")));
   assert.ok(nodes.some(item => item.tag === "details" && !item.open
     && item.children[0]?.textContent === "Supporting evidence, execution and guidance review"));
   assert.ok(b.state.calls.every(call => call.body === undefined));

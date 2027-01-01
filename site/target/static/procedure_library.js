@@ -48,6 +48,9 @@ const ProcedureManagement = (() => {
       : entry.review?.decision === "approve" ? "Approved - not yet published"
       : entry.review?.decision === "reject" ? "Rejected" : "Waiting for approval";
     const allowed = action => access?.permissions.includes("procedure-" + action);
+    const time = value => Number.isFinite(Date.parse(value))
+      ? new Intl.DateTimeFormat("en-GB", {dateStyle: "medium", timeStyle: "medium", timeZone: "UTC"})
+        .format(new Date(value)) + " UTC" : "Not recorded";
     const selfReviewBlocked = () => selected?.author === access?.actorId && !access?.permissions.includes("approve-own");
     function buttons() {
       const blocked = busy || uncertain || !access, review = selected?.review, publication = selected?.publication;
@@ -75,10 +78,32 @@ const ProcedureManagement = (() => {
       for (const [key, link] of menuLinks)
         link.setAttribute("aria-current", key === el("select").value ? "true" : "false");
       el("content").textContent = selected?.document.content || "";
+      el("receipt").replaceChildren();
+      if (selected) {
+        const heading = /^#{1,2} +([^\r\n]{1,160})/.exec(selected.document.content);
+        const fields = [
+          ["Document", heading?.[1] || selected.document.documentId],
+          ["Edition", selected.document.version], ["Status", state(selected)],
+          ["Uploaded", time(selected.uploadedAt)], ["Author audit ID", selected.author],
+          ["Human review", selected.review
+            ? `${selected.review.decision === "approve" ? "Approved" : "Rejected"}; ${time(selected.review.at)}`
+              + (selected.review.approvalMode === selfApproval ? "; role-authorized self-review, not independent review" : "")
+            : "Not recorded"],
+          ["Reviewer audit ID", selected.review?.reviewer || "Not recorded"],
+          ["Published", selected.publication?.status === "published" ? time(selected.publication.completedAt) : "Not confirmed"],
+          ["Publisher audit ID", selected.publication?.publisher || "Not recorded"],
+        ];
+        for (const [label, text] of fields) {
+          const term = document.createElement("dt"), description = document.createElement("dd");
+          term.textContent = label; description.textContent = text; el("receipt").append(term, description);
+        }
+      }
       el("provenance").textContent = selected ? JSON.stringify({...selected, document: {
         documentId: selected.document.documentId, version: selected.document.version}}, null, 2) : "";
       el("reference").textContent = selected?.publication?.status === "published"
-        ? JSON.stringify({documentId: selected.document.documentId, version: selected.document.version}) : "";
+        ? `In Link published operating procedures, choose ${selected.document.documentId}, edition ${selected.document.version}. `
+          + "Save, review and publish plant settings separately. Publication does not establish this procedure's applicability to a case." : "";
+      el("link").hidden = selected?.publication?.status !== "published";
       el("review-mode").textContent = !selected ? "" : selected.review
         ? selected.review.approvalMode === selfApproval
           ? "Recorded role-authorized self-review; this is not independent review."
@@ -140,6 +165,7 @@ const ProcedureManagement = (() => {
       el("detail").hidden = true; el("select").replaceChildren(); el("select").value = "";
       for (const name of ["document-id", "version", "file", "note"]) el(name).value = "";
       el("content").textContent = el("provenance").textContent = el("reference").textContent = "";
+      el("receipt").replaceChildren(); el("link").hidden = true;
       el("review-mode").textContent = "";
       el("selection-state").textContent = "";
       note(message);

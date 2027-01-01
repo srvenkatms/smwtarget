@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="{{ admin_base }}/static/primary_navigation.css">
   <script src="{{ admin_base }}/static/workspace_session.js" defer></script>
   {% if procedures_enabled %}<script src="{{ admin_base }}/static/procedure_library.js" defer></script>{% endif %}
-  {% if synthetic_data_enabled %}<script src="{{ admin_base }}/static/synthetic_data.js" defer></script>{% endif %}
   <script src="{{ admin_base }}/static/utility_setup.js" defer></script>
   <script src="{{ admin_base }}/static/utility_admin.js" defer></script>
 </head>
@@ -53,27 +52,6 @@
       <p class="help">Each utility has its own equipment, limits and notification preferences.</p>
     </section>
     <p id="status" role="status" aria-live="polite">Getting the page ready...</p>
-    {% if synthetic_data_enabled %}
-    <section id="synthetic-data" hidden aria-labelledby="synthetic-heading">
-      <h2 id="synthetic-heading">Azure test data</h2>
-      <p>This writes labelled synthetic records to the real lab evidence pipeline, not to equipment.
-        Existing monitoring, Sentinel and notification policies may consume them. This button does not
-        directly invoke an agent, send email or start a Perception investigation.</p>
-      <label>Scenario <select id="synthetic-scenario" disabled>
-        <option value="normal">Normal plant readings</option>
-        <option value="gap">HMI health only (does not erase existing plant readings)</option>
-        <option value="concern">Low chlorine</option>
-      </select></label>
-      <label><input id="synthetic-confirm" type="checkbox" disabled> I authorize one real synthetic lab batch
-        and understand that enabled downstream services may process it.</label>
-      <button id="synthetic-generate" type="button" disabled>Generate test data</button>
-      <button id="synthetic-read" type="button" disabled>Show ingestion result</button>
-      <p id="synthetic-status" role="status" aria-live="polite">Sign in and select the assigned lab utility.</p>
-      <pre id="synthetic-result"></pre>
-      <p>At most 4 runs per UTC day, at least one minute apart; 64 receipts retained without eviction.
-        An uncertain submission is held, never retried. Ingestion confirmation is not an AI assessment.</p>
-    </section>
-    {% endif %}
     <div class="settings-layout">
           <nav class="section-nav" aria-label="Settings sections">
             <a href="#about">1. Utility details</a>
@@ -269,6 +247,7 @@
       <label>Saved procedure edition <select id="procedure-select" disabled></select></label>
       <div id="procedure-detail" tabindex="-1" hidden>
       <p id="procedure-selection-state" class="workflow-state" role="status" aria-live="polite"></p>
+      <dl id="procedure-receipt" aria-label="Saved procedure status"></dl>
       <pre id="procedure-content" class="cyber-text" tabindex="-1" aria-label="Complete selected procedure text"></pre>
       <p id="procedure-review-mode" class="help"></p>
       <label><input id="procedure-confirmed" type="checkbox" disabled> I checked the complete saved procedure,
@@ -278,11 +257,12 @@
       <button id="procedure-reject" type="button" class="secondary" disabled>Reject saved text</button>
       <button id="procedure-publish" type="button" disabled>Publish approved version</button>
       <button id="procedure-reconcile" type="button" class="secondary" disabled>Reconcile unconfirmed publication (read only)</button>
-      <details><summary>Identity, hashes, human review and publication receipt</summary>
+      <details><summary>Technical details: identity, hashes and saved receipt</summary>
         <pre id="procedure-provenance" class="cyber-text"></pre></details>
       <p>After confirmed publication, explicitly link this exact reference in utility settings,
         then review and publish those settings. No existing case, worker or equipment is changed here.</p>
-      <pre id="procedure-reference" class="cyber-text"></pre>
+      <p id="procedure-reference"></p>
+      <a id="procedure-link" href="#procedure-links" hidden>Link this published edition in plant settings</a>
       </div>
       </div>
       {% endif %}

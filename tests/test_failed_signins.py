@@ -15,6 +15,7 @@ from target.cyber_review_api import create_cyber_review_app
 from target.evidence import UTILITY, normalize, utc
 from target.evidence_query import SourceUnavailable
 from target.failed_signins import FailedSignInFlow, KIND, finding_records
+from target.utility_config import configuration_digest
 from target.monitoring_email import RECIPIENT
 from target.monitoring_foundry import AssessmentUnavailable, FoundryAssessor
 from target.monitoring_state import CosmosWorkflowStore
@@ -66,6 +67,59 @@ def setup(*, missing_process=False, anomaly=False, notifications=True):
 def admit(impact):
     return impact.failed_signins.admit((NOW - timedelta(minutes=10)).isoformat(), NOW.isoformat())
 
+
+def test_read_only_hmi_case_projects_exact_published_source_names_without_assessment_or_writes():
+    impact, _, _, _ = setup(notifications=False)
+    admit(impact)
+    before = deepcopy(impact.store.read_existing(UTILITY))
+    case = impact.failed_signins.status()["cases"][0]
+    display = case["displayContext"]
+    assert display["caseId"] == case["id"] and display["utilityId"] == UTILITY
+    assert display["source"] == "published-version" and display["configurationVersion"] == 2
+    assert display["assetIds"] == ["hmi-01"]
+    assert [(item["id"], item["label"]) for item in display["entities"]] == [("hmi-01", "HMI")]
+    assert not display["tagMappings"]  # HMI has no configured plant measurement limits.
+    assert display["utilityName"]
+    assert "plantName" not in display and "sensorName" not in display
+    assert impact.store.read_existing(UTILITY) == before
+
+
+def test_hmi_display_context_failure_keeps_saved_case_and_does_not_match_another_asset(monkeypatch):
+    impact, _, review, _ = setup(notifications=False)
+    admit(impact)
+    before = deepcopy(impact.store.read_existing(UTILITY))
+    def denied(*args):
+        raise ValueError("Exact context is unavailable")
+    monkeypatch.setattr(review.context, "read_case_display_context", denied)
+    case = impact.failed_signins.status()["cases"][0]
+    assert case["displayContext"]["status"] == "unavailable"
+    assert case["sourceFinding"] and "entities" not in case["displayContext"]
+    assert impact.store.read_existing(UTILITY) == before
+
+
+def test_hmi_saved_iq_label_precedes_published_display_supplement(monkeypatch):
+    impact, _, review, _ = setup(notifications=False)
+    admit(impact)
+    document = deepcopy(impact.store.read_existing(UTILITY))
+    case = next(item for item in document["cases"].values() if item.get("sourceKind") == KIND)
+    iq = deepcopy(review.context.read_signal_context(UTILITY, 2)["utilityIQ"])
+    for asset in iq["context"]["entities"]:
+        if asset["id"] == "hmi-01":
+            asset["label"] = "FICTIONAL saved incident HMI"
+    iq["contentSha256"] = configuration_digest(iq["context"])
+    case["taskId"] = "fixture-task"
+    document["tasks"]["fixture-task"] = {"status": "completed", "result": {"utilityIQ": iq}}
+    monkeypatch.setattr(impact.store, "read_existing", lambda utility: deepcopy(document))
+    monkeypatch.setattr(impact.failed_signins, "handoff", lambda task: {})
+    display = impact.failed_signins.status()["cases"][0]["displayContext"]
+    assert display["source"] == "saved-case"
+    assert display["entities"][0]["label"] == "FICTIONAL saved incident HMI"
+    assert display["supplementedFromPublishedVersion"] is True and display["utilityName"]
+    assert document["tasks"]["fixture-task"]["result"]["utilityIQ"] == iq
+    monkeypatch.setattr(review, "context", SimpleNamespace())
+    display = impact.failed_signins.status()["cases"][0]["displayContext"]
+    assert display["entities"][0]["label"] == "FICTIONAL saved incident HMI"
+    assert display["supplementUnavailable"] == "CyberReviewDenied"
 
 def sender(sent):
     return SimpleNamespace(

@@ -173,6 +173,7 @@ const CyberReviewPanel = (() => {
         reviewSummary: current.review ? `Report ${current.review.decision === "approve" ? "approved for handoff readiness" : "rejected"}. `
           + `Recorded ${readable.time(current.review.reviewedAt)}. This is not approval of plant findings or case resolution.`
           : "No human decision recorded on this report.",
+        displayContext: current.displayContext,
       });
       reportSource = packet.reportMarkdown; el("file").value = "";
       el("configuration").value = packet.configurationVersion;
@@ -499,6 +500,9 @@ const CyberReviewPanel = (() => {
                 + "Source: WaterGuard HMI audit; not a verified Sentinel incident read or native report.",
               observedStart: observed[0], observedEnd: observed.at(-1),
               statusLabel: "Saved sign-in evidence",
+              displayContext: item.displayContext,
+              sourceAssetId: new Set((item.sourceFinding?.records || []).map(record => record.sourceAssetId)).size === 1
+                ? item.sourceFinding.records[0]?.sourceAssetId : undefined,
             });
             selectedView = node("section", ""); selectedView.append(briefing); selectedView.append(section);
           }
@@ -509,7 +513,9 @@ const CyberReviewPanel = (() => {
             .filter(value => typeof value === "string" && Number.isFinite(Date.parse(value)))
             .sort((a, b) => Date.parse(a) - Date.parse(b));
           if (observed.length) section.append(node("p", `Saved sign-in window: ${readable.time(observed[0])} to ${readable.time(observed.at(-1))}.`));
-          section.append(node("p", "Equipment and sensor display names were not recorded in this saved response."));
+          section.append(node("p", item.displayContext?.entities?.length
+            ? "Equipment labels are shown in the briefing with their context source. Separate sensor display names are unavailable."
+            : "Equipment and sensor display names were not recorded in this saved response."));
           section.append(node("p", "Plant assessment: " + (result ? outcomes[result.outcome] || result.outcome
             : item.assessment?.visibility ? "Unavailable because the context binding changed"
             : item.assessment?.status || item.assessmentAdmission || "pending")));

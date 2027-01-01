@@ -387,6 +387,51 @@ class FailedSignInFlow:
                     if entry["kind"] == "utility-impact-final":
                         entry.pop("summary", None)
                         entry["visibility"] = task["visibility"]
+            if not include_advisory:
+                cases.append(item)
+                continue
+            source_assets = sorted({record["sourceAssetId"] for record in case["sourceFinding"]["records"]})
+            saved_iq = (task or {}).get("result", {}).get("utilityIQ") if (task or {}).get("result") else None
+            try:
+                if saved_iq is not None and not (task or {}).get("visibility"):
+                    from .monitoring_context import case_display_context
+                    item["displayContext"] = case_display_context(
+                        UTILITY, case["id"], case["configurationVersion"], source_assets, saved_iq)
+                    try:
+                        reader = getattr(self.impact.review.context, "read_case_display_context", None)
+                        if reader is None:
+                            raise CyberReviewDenied("Case display context reader is not configured")
+                        supplement = reader(
+                            UTILITY, case["id"], case["configurationVersion"], source_assets)
+                        display = item["displayContext"]
+                        display["utilityName"] = supplement["utilityName"]
+                        display["publishedAt"] = supplement["publishedAt"]
+                        display["supplementedFromPublishedVersion"] = True
+                        saved_assets = {asset["id"] for asset in display["entities"]}
+                        display["supplementedAssetIds"] = [
+                            asset["id"] for asset in supplement["entities"] if asset["id"] not in saved_assets]
+                        display["entities"].extend(asset for asset in supplement["entities"]
+                                                   if asset["id"] not in saved_assets)
+                        display["tagMappings"].extend(tag for tag in supplement["tagMappings"]
+                                                      if tag["entity"] in display["supplementedAssetIds"])
+                        display["missingAssetIds"] = [
+                            asset for asset in display["missingAssetIds"]
+                            if not any(entity["id"] == asset for entity in display["entities"])]
+                    except EXPECTED_FAILURES as error:
+                        LOG.warning("UC-01 display supplement unavailable: %s", type(error).__name__)
+                        item["displayContext"]["supplementUnavailable"] = type(error).__name__
+                else:
+                    reader = getattr(self.impact.review.context, "read_case_display_context", None)
+                    if reader is None:
+                        raise CyberReviewDenied("Case display context reader is not configured")
+                    item["displayContext"] = reader(
+                        UTILITY, case["id"], case["configurationVersion"], source_assets)
+            except EXPECTED_FAILURES as error:
+                LOG.warning("UC-01 display context unavailable: %s", type(error).__name__)
+                item["displayContext"] = {"utilityId": UTILITY, "caseId": case["id"],
+                                          "status": "unavailable",
+                                          "reason": "Reviewed Utility IQ context could not be read for this exact published version.",
+                                          "errorType": type(error).__name__}
             cases.append(item)
         return {"utilityId": UTILITY, "sourceKind": KIND, "enabled": self.impact.enabled,
                 "notificationsEnabled": self.impact.notifications_enabled, "cases": cases,

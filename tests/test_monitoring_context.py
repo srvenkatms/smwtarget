@@ -12,6 +12,7 @@ from target.evidence import UTILITY, normalize
 from target.evidence_query import MonitorEvidence, SourceUnavailable
 from target.iq import CosmosContext
 from target.monitoring_context import MonitoringContext, PublishedConfigurationRequired
+from target.monitoring_context import case_display_context
 from target.monitoring_contract import validate_result
 from target.monitoring_knowledge import KnowledgeNotApproved
 from target.utility_config import configuration_digest
@@ -22,6 +23,40 @@ from test_utility_configuration import ACTOR, APPROVER, configuration
 
 
 NOW = datetime(2026, 12, 8, 18, 30, tzinfo=timezone.utc)
+
+
+def test_case_display_context_uses_exact_scoped_setup_version_and_preserves_saved_labels():
+    source, store, policy, _, _ = sources()
+    case = "11111111-2222-4333-8444-555555555555"
+    display = source.read_case_display_context(UTILITY, case, 1, ["tank-01"])
+    assert display["utilityName"] == policy["displayName"]
+    assert display["entities"][0]["label"] == policy["assets"][0]["label"]
+    assert {item["entity"] for item in display["tagMappings"]} == {"tank-01"}
+    changed = deepcopy(policy)
+    changed["displayName"] = "New draft name"
+    changed["assets"][0]["label"] = "New draft tank"
+    store.change(UTILITY, ACTOR, "save", 3, changed)
+    assert source.read_case_display_context(UTILITY, case, 1, ["tank-01"]) == display
+    joined = source.read_signal_context(UTILITY, 1)
+    saved = case_display_context(UTILITY, case, 1, ["tank-01"], joined["utilityIQ"])
+    assert saved["source"] == "saved-case" and saved["utilityName"] is None
+    assert saved["entities"][0]["label"] == joined["utilityIQ"]["context"]["entities"][0]["label"]
+    absent = source.read_case_display_context(UTILITY, case, 1, ["hmi-absent"])
+    assert absent["status"] == "partial" and absent["entities"] == []
+    assert absent["missingAssetIds"] == ["hmi-absent"]
+    with pytest.raises(ValueError):
+        source.read_case_display_context("utility-other", case, 1, ["tank-01"])
+    foreign = deepcopy(joined["utilityIQ"])
+    foreign["utilityId"] = "utility-other"
+    with pytest.raises(ValueError):
+        case_display_context(UTILITY, case, 1, ["tank-01"], foreign)
+    unmapped = deepcopy(joined["utilityIQ"])
+    unmapped["context"]["tags"] = []
+    unmapped["contentSha256"] = configuration_digest(unmapped["context"])
+    unmapped["configurationSha256"] = joined["configuration"]["contentSha256"]
+    display = case_display_context(UTILITY, case, 1, ["tank-01"], unmapped,
+                                   published=joined["configuration"], source="published-version")
+    assert display["status"] == "partial" and display["tagMappings"] == [] and display["mappingGaps"]
 
 
 def sources(utility=UTILITY, *, reviewed=True, publish=True, procedures=False, monitoring=False):

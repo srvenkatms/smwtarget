@@ -168,6 +168,9 @@ def test_setup_exposes_independent_review_destinations_without_hiding_unavailabl
     assert "<h2>Settings file backup &amp; restore</h2>" in content
     assert "Opening a valid backup for this utility replaces the form values, including unsaved edits." in content
     assert "Optional: link" not in content and "Optional: backup" not in content
+    assert ('id="procedure-receipt" aria-label="Saved procedure status"' in content) == procedures
+    assert ("Technical details: identity, hashes and saved receipt" in content) == procedures
+    assert ('id="procedure-link" href="#procedure-links" hidden' in content) == procedures
 
 
 @pytest.mark.parametrize("security", [False, True])

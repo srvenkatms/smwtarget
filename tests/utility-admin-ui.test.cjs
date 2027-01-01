@@ -97,6 +97,7 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
     cyberReviewEnabled: options.cyber || false,
     procedureLibraryEnabled: options.procedures || false,
     monitoringFollowupEnabled: options.followup || false,
+    syntheticDataEnabled: options.synthetic || false,
     combinedContextPublication: options.publishing || false,
     basePath, redirectUri: origin + basePath + "/",
     actions: cloud && !options.publishing ? ["create", "save"] : ["create", "save", "approve", "publish", "restore"]};
@@ -105,6 +106,7 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
     CyberReviewPanel: require("../site/target/static/cyber_review.js"),
     ProcedureManagement: options.procedures ? require("../site/target/static/procedure_library.js") : undefined,
     MonitoringFollowup: options.followup ? require("../site/target/static/monitoring_followup.js") : undefined,
+    SyntheticData: {create() { throw new Error("Setup must not initialize the removed generator."); }},
     document: {...document, body: {dataset: {adminBase: basePath}}},
     window: {location: {search: options.sharedSession ? "" : "?code=fixture&state=state", pathname: basePath + "/", origin,
       hash:options.sharedSession ? options.returnTo || "" : undefined, assign:value => { state.authorizeUrl = value; }},
@@ -168,6 +170,15 @@ async function browser(cloud = false, draft = initial("utility-01"), options = {
   await settle(); await settle();
   return {element, state, location: context.window.location};
 }
+
+test("Setup never initializes or reads synthetic generation on load or utility switch", async () => {
+  const b = await browser(true, initial("utility-01"), {sharedSession:true, synthetic:true});
+  b.element("utility").value = "utility-02";
+  await b.element("utility").events.change();
+  await settle();
+  assert.equal(b.state.calls.some(call => call.path.includes("/synthetic-data")), false);
+  assert.ok(b.state.calls.filter(call => call.options.body).length === 0);
+});
 
 test("Administration reuses the cookie session without another sign-in and signs out globally with CSRF", async () => {
   const b = await browser(true, initial("utility-01"), {sharedSession:true});

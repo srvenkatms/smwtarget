@@ -30,6 +30,40 @@ function saved() {
       operatorCoach: {status: "not-eligible", agentInvoked: false}}}};
 }
 function render(value) { const root = element(); Readable.render(document, root, value); return root; }
+test("exact HMI display context supplies utility and source equipment names without inventing plant or sensor fields", () => {
+  const root = element(), value = {utilityId: utility, caseId: id};
+  const display = {utilityId: utility, caseId: id, status: "available", source: "published-version",
+    configurationVersion: 7, publishedAt: "2026-12-29T12:00:00Z", utilityName: "FICTIONAL Setup utility",
+    assetIds: ["hmi-01"], entities: [{id: "hmi-01", label: "FICTIONAL operator console", type: "HMI"}],
+    tagMappings: [], missingAssetIds: []};
+  Readable.render(document, root, value, {displayContext: display, sourceAssetId: "hmi-01"});
+  const text = visible(root);
+  assert.match(text, /Utility: FICTIONAL Setup utility/);
+  assert.match(text, /Equipment: FICTIONAL operator console/);
+  assert.match(text, /published settings version 7/);
+  assert.match(text, /Plant\/site name: not recorded/);
+  assert.match(text, /sensor display name: not recorded/);
+  Readable.render(document, root, value, {displayContext: {...display, source: "saved-case",
+    supplementedFromPublishedVersion: true, supplementedAssetIds: ["hmi-01"]}, sourceAssetId: "hmi-01"});
+  assert.match(visible(root), /Equipment label supplemented from exact published settings version 7/);
+  assert.doesNotMatch(visible(root), /Equipment labels from the saved reviewed case context/);
+  Readable.render(document, root, value, {...{displayContext: display}, sourceAssetId: "hmi-other"});
+  assert.match(visible(root), /Equipment: name not recorded/);
+  assert.doesNotMatch(visible(root), /Equipment: FICTIONAL operator console/);
+  assert.throws(() => Readable.render(document, root, value,
+    {displayContext: {...display, utilityId: "utility-other"}}), /selected case\/utility/);
+  Readable.render(document, root, value, {displayContext: {
+    utilityId: utility, caseId: id, status: "unavailable", reason: "Permission denied"}});
+  assert.match(visible(root), /display context unavailable: Permission denied/);
+});
+test("saved case equipment labels take precedence over an exact published-version lookup", () => {
+  const value = saved(), root = element();
+  Readable.render(document, root, value, {displayContext: {utilityId: utility, caseId: id,
+    status: "available", source: "published-version", assetIds: ["tank-01"],
+    entities: [{id: "tank-01", label: "NEW setup tank", type: "Tank"}], tagMappings: []}});
+  assert.match(visible(root), /Equipment: FICTIONAL East tank/);
+  assert.doesNotMatch(visible(root), /Equipment: NEW setup tank/);
+});
 function supporting(root) {
   return all(root).find(item => item.tag === "details" && item.children[0]?.textContent === "Supporting observations and saved advice");
 }

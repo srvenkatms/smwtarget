@@ -240,8 +240,10 @@ def test_generator_api_requires_utility_permission_origin_and_explicit_json_conf
     assert denied.post(path, base_url=settings().origin, headers=headers, json=request()).status_code == 403
     assert len(uploads) == 1
     page = client.get("/", base_url=settings().origin).text
-    assert "Generate test data" in page
-    assert page.index("/static/synthetic_data.js") < page.index("/static/utility_admin.js")
+    assert "Azure test data" not in page and 'id="synthetic-data"' not in page
+    assert "/static/synthetic_data.js" not in page
+    simulation = client.get("/simulation", base_url=settings().origin).text
+    assert "Generate utility test data" in simulation and "/static/simulation_data.js" in simulation
     assert client.get("/admin-config", base_url=settings().origin).json["syntheticDataEnabled"] is True
     disabled = create_admin_app(settings(), LocalConfigurationStore(tmp_path / "off.db"),
                                 grants, reader=reader).test_client()

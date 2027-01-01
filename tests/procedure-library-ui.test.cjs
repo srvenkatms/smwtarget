@@ -55,6 +55,27 @@ function publish(value, status = "published") {
   return value;
 }
 
+test("published procedure shows readable saved receipt but preserves conflicting draft text and audit bindings", async () => {
+  const value = publish(snapshot());
+  item(value).document.content = "# FICTIONAL review procedure\nDRAFT-NOT APPROVED\nComplete original warnings.";
+  const {controller, el} = setup(async () => value);
+  await controller.connect(utility, roles); choose(el);
+  const receipt = el("receipt").children.map(child => child.textContent).join(" ");
+  assert.match(receipt, /FICTIONAL review procedure/);
+  assert.match(receipt, /Edition 1.0.0 Status Published/);
+  assert.match(receipt, /Author audit ID/);
+  assert.match(receipt, /Reviewer audit ID/);
+  assert.match(receipt, /Publisher audit ID/);
+  assert.match(receipt, /13 Dec 2026/);
+  assert.equal(el("content").textContent, item(value).document.content);
+  assert.match(el("reference").textContent, /does not establish.*applicability/);
+  assert.match(el("provenance").textContent, /contentSha256/);
+  assert.doesNotMatch(receipt, /contentSha256|[a-f0-9]{64}/);
+  controller.clear();
+  assert.equal(el("receipt").children.length, 0);
+  assert.equal(el("link").hidden, true);
+});
+
 test("only explicit procedure viewers can load the correct utility library", async () => {
   const calls = [];
   const {controller, el} = setup(async (...args) => { calls.push(args); return snapshot(); });
@@ -127,6 +148,15 @@ test("assigned self-approvers attest explicitly and saved self-review remains vi
   choose(el);
   assert.equal(el("content").textContent, item(state).document.content);
   assert.match(el("review-mode").textContent, /role-authorized self-review/);
+  const selfReview = item(state).review;
+  publish(state); item(state).review = selfReview; item(state).publication.pin.reviewer = author;
+  await controller.connect(utility, state.permissions); choose(el);
+  const receipt = el("receipt").children.map(child => child.textContent).join(" ");
+  assert.match(receipt, /Status Published/);
+  assert.match(receipt, /role-authorized self-review, not independent review/);
+  assert.match(receipt, new RegExp("Reviewer audit ID " + author));
+  assert.equal(el("review").disabled, true);
+  assert.equal(el("publish").disabled, true);
 });
 
 test("upload preserves original BOM and CRLF bytes and never submits unsupported formats", async () => {
@@ -193,7 +223,8 @@ test("reconciliation is a distinct action bound to saved revision and content, n
   await el("reconcile").click();
   assert.match(call.path, /\/tank-procedure\/1\.0\.0\/reconcile$/);
   assert.deepEqual(call.body, {expectedRevision: 4, contentSha256: sha});
-  assert.equal(el("reference").textContent, '{"documentId":"tank-procedure","version":"1.0.0"}');
+  assert.match(el("reference").textContent, /choose tank-procedure, edition 1.0.0/);
+  assert.equal(el("link").hidden, false);
   assert.equal(el("publish").disabled, true);
   assert.equal(el("reconcile").disabled, true);
 });

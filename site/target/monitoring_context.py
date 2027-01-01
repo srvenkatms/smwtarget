@@ -25,6 +25,67 @@ class PublishedConfigurationRequired(ValueError):
     pass
 
 
+def case_display_context(utility, case_id, selected_version, asset_ids, iq, *,
+                         published=None, source="saved-case"):
+    """Project exact reviewed identities without treating topology as incident evidence."""
+    canonical_guid(case_id)
+    integer(selected_version, 1, 2_147_483_647)
+    if (not isinstance(asset_ids, list) or not 1 <= len(asset_ids) <= 64
+            or len(set(asset_ids)) != len(asset_ids)):
+        raise ContextUnavailable("Exact source or saved case asset IDs are required")
+    for asset in asset_ids:
+        identifier(asset)
+    context = iq.get("context", {})
+    if (iq.get("utilityId") != utility or iq.get("configurationVersion") != selected_version
+            or iq.get("approvalVerified") is not True or context.get("utilityId") != utility
+            or not isinstance(iq.get("configurationSha256"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", iq["configurationSha256"])
+            or iq.get("contentSha256") != configuration_digest(context)):
+        raise ContextUnavailable("Case display context differs from the reviewed utility/version")
+    checked_context(context, utility=utility)
+    policy = None
+    if published is not None:
+        policy = validate_configuration(published["configuration"], utility)
+        if (published["utilityId"] != utility or published["version"] != selected_version
+                or published["contentSha256"] != configuration_digest(policy)
+                or published["contentSha256"] != iq.get("configurationSha256")):
+            raise ContextUnavailable("Case display configuration binding differs")
+    entities = {entity["id"]: entity for entity in context["entities"]}
+    configured = {asset["id"]: asset for asset in policy["assets"]} if policy else {}
+    selected, mappings, missing, mapping_gaps = [], [], [], []
+    for asset in asset_ids:
+        entity = entities.get(asset)
+        if (entity is None or policy and (asset not in configured
+                or configured[asset]["type"] != entity["type"])):
+            missing.append(asset)
+            continue
+        selected.append({**deepcopy(entity), **({"label": configured[asset]["label"]} if policy else {})})
+        for tag in context["tags"]:
+            if tag["entity"] != asset:
+                continue
+            if policy and not any(limit["tag"] == tag["name"] and limit["unit"] == tag["unit"]
+                                  for limit in configured[asset]["limits"]):
+                continue
+            mappings.append(deepcopy(tag))
+        if policy:
+            mapping_gaps.extend({"assetId": asset, "tag": limit["tag"]}
+                                for limit in configured[asset]["limits"] if not any(
+                                    tag["entity"] == asset and tag["name"] == limit["tag"]
+                                    and tag["unit"] == limit["unit"] for tag in mappings))
+    return {"utilityId": utility, "caseId": case_id,
+            "status": "partial" if missing or mapping_gaps else "available",
+            "source": source, "configurationVersion": selected_version,
+            "configurationSha256": iq.get("configurationSha256"),
+            "contextVersion": context["version"], "contextSha256": iq["contentSha256"],
+            "validFrom": context["validFrom"], "publishedAt": published["publishedAt"] if published else None,
+            "utilityName": policy["displayName"] if policy else None,
+            "assetIds": list(asset_ids), "entities": selected, "tagMappings": mappings,
+            "missingAssetIds": missing, "mappingGaps": mapping_gaps,
+            "limitations": ["Exact asset/tag mappings are context, not proof of incident involvement or cyber cause.",
+                            "Published-version context is not proof of the active or historically effective configuration.",
+                            "Plant/site names and separate sensor display names are not fields in this settings contract."]}
+
+
 def checked_reviews(reviews, utility):
     if not isinstance(reviews, dict) or set(reviews) - {utility}:
         raise ValueError("Context review pins must match the admitted utility")
@@ -73,6 +134,12 @@ class MonitoringContext:
             iq["knowledge"], iq["knowledgeStatus"], iq["sourceErrors"])
         return joined
 
+    def read_case_display_context(self, utility, case_id, selected_version, asset_ids):
+        joined = self._read(utility, selected_version, include_evidence=False,
+                            include_signal_context=True, include_knowledge=False)
+        return case_display_context(utility, case_id, selected_version, asset_ids, joined["utilityIQ"],
+                                    published=joined["configuration"], source="published-version")
+
     def operator_guidance(self, utility, selected_version):
         joined = self.read_binding(utility, selected_version)
         if joined["context"]["approvalVerified"] is not True:
@@ -91,7 +158,8 @@ class MonitoringContext:
                 "limitations": ["Version-pinned utility procedures are references, not an incident-specific authorized action plan.",
                                 "Unavailable/unapproved procedures have no substitute steps. Equipment actions remain human-operated."]}
 
-    def _read(self, utility, selected_version, include_evidence=True, include_signal_context=False):
+    def _read(self, utility, selected_version, include_evidence=True, include_signal_context=False,
+              include_knowledge=True):
         if utility != self.utility:
             raise ValueError("Monitoring context is outside the configured utility scope")
         integer(selected_version, 1, 2_147_483_647)
@@ -182,7 +250,8 @@ class MonitoringContext:
             if include_signal_context:
                 if not reviewed:
                     raise ContextUnavailable("Security signal enrichment requires reviewed Utility IQ context")
-                documents, knowledge_status = self._knowledge(policy, errors)
+                documents, knowledge_status = (self._knowledge(policy, errors) if include_knowledge
+                                                else ([], "not-requested"))
                 result["utilityIQ"] = {
                     "tool": "utility-iq.read-context", "utilityId": utility, "workspaceId": self.workspace,
                     "source": "published-configuration" if "plantContext" in policy else "CosmosDB/target/context",

@@ -91,11 +91,27 @@ const CaseReadable = (() => {
       && savedConcern?.id === value.caseId && savedConcern.utilityId === value.utilityId;
     const iq = scoped && packet.utilityIQ?.utilityId === value.utilityId ? packet.utilityIQ : null;
     const context = iq?.approvalVerified === true && iq.context?.utilityId === value.utilityId ? iq.context : null;
-    const policy = context ? packet.publishedPolicy : null, entities = context?.entities || [];
+    const display = options.displayContext;
+    if (display && (display.utilityId !== value.utilityId || display.caseId !== value.caseId
+        || !["available", "partial", "unavailable"].includes(display.status)))
+      throw new Error("Display context differs from the selected case/utility.");
+    if (display && display.status !== "unavailable" && (
+        !["saved-case", "published-version"].includes(display.source)
+        || !Array.isArray(display.assetIds) || display.assetIds.length > 64
+        || !Array.isArray(display.entities) || display.entities.length > 64
+        || display.entities.some(item => !display.assetIds.includes(item.id)
+          || typeof item.label !== "string" || !item.label || item.label.length > 200)
+        || !Array.isArray(display.tagMappings) || display.tagMappings.some(item =>
+          !display.entities.some(entity => entity.id === item.entity)
+          || typeof item.name !== "string" || typeof item.unit !== "string")))
+      throw new Error("Exact reviewed display asset/tag mappings are invalid.");
+    const policy = context ? packet.publishedPolicy : null;
+    const entities = [...(context?.entities || []), ...(display?.entities || []).filter(item =>
+      !(context?.entities || []).some(saved => saved.id === item.id))];
     const fallback = options.fallbackCase?.utilityId === value.utilityId && options.fallbackCase.id === value.caseId
       ? options.fallbackCase : null;
     const concern = scoped ? packet.concern || packet.sourceConcern : {...fallback, ...value.case};
-    const equipment = entities.find(item => item.id === concern?.assetId);
+    const equipment = entities.find(item => item.id === (concern?.assetId || options.sourceAssetId));
     const displayEntities = [...entities];
     if (typeof concern?.assetId === "string" && !entities.some(item => item.id === concern.assetId && item.label))
       displayEntities.push({id: concern.assetId, label: "equipment (name not recorded)"});
@@ -125,10 +141,34 @@ const CaseReadable = (() => {
         : "No human decision recorded.")));
     row("Incident details");
     if (policy?.displayName) paragraph("Utility: " + prose(policy.displayName));
+    else if (display?.utilityName) paragraph("Utility: " + prose(display.utilityName));
     paragraph("Plant/site name: not recorded in this saved context.");
     if (context?.simulation === true || policy?.simulation === true)
       paragraph("Synthetic/simulation evidence; not physical plant readback.");
     paragraph("Equipment: " + (equipment?.label ? prose(equipment.label) : "name not recorded."));
+    if (!equipment && display?.entities?.length)
+      paragraph("Referenced equipment: " + display.entities.map(item => prose(item.label) + " (" + item.type + ")").join("; ")
+        + ". These are selected context references, not proof of incident involvement.");
+    if (display?.status === "unavailable") paragraph("Utility IQ display context unavailable: "
+      + prose(display.reason || "published-version context could not be read") + ". Saved incident evidence is unchanged.");
+    else if (display) {
+      paragraph(display.source === "saved-case" ? display.supplementedAssetIds?.includes(equipment?.id)
+        ? `Equipment label supplemented from exact published settings version ${display.configurationVersion}; saved incident evidence is unchanged.`
+        : "Equipment labels from the saved reviewed case context."
+        : `Equipment context from published settings version ${display.configurationVersion}, published ${time(display.publishedAt)}. `
+          + "This lookup is not proof of active settings or historical incident context.");
+      if (display.supplementedFromPublishedVersion) paragraph(
+        `Missing display metadata supplemented from exact published settings version ${display.configurationVersion}. `
+        + "Saved labels take precedence; this does not replace historical evidence.");
+      if (display.supplementUnavailable) paragraph(
+        "Published settings display supplement unavailable. Saved context labels are retained.");
+      if (display.missingAssetIds?.length) paragraph("Some exact source assets are absent from this reviewed context; no alternative asset was matched.");
+      if (display.mappingGaps?.length) paragraph("Some configured measurements lack an exact reviewed asset/tag mapping; no sensor or reading was inferred.");
+      const mappings = display.tagMappings.filter(item => item.entity === equipment?.id);
+      if (mappings.length) paragraph("Configured measurement mappings: " + mappings.map(item =>
+        (measurements[item.name] || item.name) + " / " + item.unit + " / register " + item.register).join("; ")
+        + ". No sensor display name or incident reading is inferred.");
+    }
     if (concern?.tag) paragraph("Measurement: " + (measurements[concern.tag] || "name not recorded")
       + ". A separate sensor display name was not recorded.");
     else paragraph("Separate sensor display name: not recorded in this saved context.");

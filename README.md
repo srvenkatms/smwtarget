@@ -157,11 +157,27 @@ unavailable, never zero or an invented latest case; a genuinely empty retained
 document is labelled only as no retained Monitoring cases.
 
 Optional Azure test-data controls reuse authenticated, bounded synthetic ingestion
-in Setup and **on the same `/administration/simulation` page**, beside Play.
+**on the same `/administration/simulation` page**, beside Play. Utility Setup no
+longer shows or initializes a duplicate generator; existing APIs and saved runs remain unchanged.
 They require separate activation; source availability does not establish live deployment.
 Play/Next/Reset remain browser-only and independent of real ingestion.
 If configuration or session discovery fails, the page reports the error and keeps
 real-data operations disabled; Sign in remains available for a fresh normal login.
+
+Selected HMI/native cases can show exact equipment labels from reviewed Utility IQ
+context at the case's published settings version. Bound saved case labels take
+precedence; separately labelled version reads supplement missing metadata without
+changing incident readings, timestamps or stored findings. Only exact source/case
+asset IDs and reviewed tag mappings are used. Utility display names are not plant
+or site names; the current settings contract has no separate plant/site-name or
+sensor-display-name fields. Unavailable context stays explicit, with no alternative
+asset match or assessment triggered by reading.
+
+Procedure selection shows a readable saved document/version, review and publication
+receipt. Identities without verified display names are labelled audit IDs; hashes
+and complete internal receipts remain under Technical details. Published editions
+have a human-readable link instruction to plant settings. Full source text, including
+draft wording or warnings, stays verbatim: publication is not proof of case applicability.
 
 ### Same-page utility test data (separate rollout required)
 
@@ -240,8 +256,8 @@ procedures, observations, cases or run history. The original deployed generator
 and its existing receipts remain independent.
 
 After authorized initialization, Setup lists **both utilities**, each with its own
-draft, published version and status. Select the utility in Setup or on the same
-simulation page before generating. `/utilities/utility-sync/` shows its actual
+draft, published version and status. Select the utility on the simulation page
+before generating. `/utilities/utility-sync/` shows its actual
 Process/Signals and exact-run links using the existing shared WaterGuard session.
 Its labelled readings are synthetic input, **not demo OpenPLC or physical HMI
 observations**. Native audit, host, network, Sentinel and Defender feeds are
