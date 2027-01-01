@@ -186,6 +186,12 @@ def test_sync_navigation_marks_only_scoped_evidence_and_retains_scoped_generatio
     assert [link["href"] for link in nav.links if link["text"] == "Utility Setup"] == ["/administration/"]
     assert 'href="/administration/simulation?utilityId=utility-sync"' in content
     assert not nav.buttons and nav.session_buttons == ["sync-signin", "sync-signout"]
+    assert "<span>Synthetic data</span>" in content
+    assert "Real accelerator processing of labelled synthetic input." not in content
+    assert "Utility Setup has a separate configuration utility selection." not in content
+    assert "Checking the existing shared WaterGuard session." not in content
+    assert 'aria-live="polite">Checking sign-in...</p>' in content
+    assert "Native security sources are not configured for Utility-Sync." in content
 
 
 @pytest.mark.parametrize("enabled,sync_enabled", [(False, False), (True, False), (True, True)])

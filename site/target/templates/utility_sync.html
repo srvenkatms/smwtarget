@@ -31,17 +31,16 @@
     </div>
   </div>
   <header class="page-header">
-    <div><p class="eyebrow">WATERGUARD / SEPARATE SYNTHETIC LAB UTILITY</p>
+    <div><p class="eyebrow">WATERGUARD</p>
       <h1 id="sync-view-title">Evidence &amp; Signals</h1>
       <div class="utility-context" aria-label="Utility scope">
         <span>Viewing utility</span><strong>Utility-Sync</strong>
         <span>Utility ID: <code>utility-sync</code></span>
+        <span>Synthetic data</span>
       </div>
-      <p>Real accelerator processing of labelled synthetic input. Not the demo OpenPLC, a running HMI,
-        physical equipment, a water-safety assessment or permission to operate equipment.</p></div>
+    </div>
   </header>
-  <p>Utility Setup has a separate configuration utility selection. Native security investigations are not available for utility-sync.</p>
-  <p id="sync-status" role="status" aria-live="polite">Checking the existing shared WaterGuard session.</p>
+  <p id="sync-status" role="status" aria-live="polite">Checking sign-in...</p>
   <section id="sync-dashboard-panel" hidden>
   {% with history_utility="utility-sync", show_security_history=false %}
     {% include "retained_history_cards.html" %}

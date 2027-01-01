@@ -23,6 +23,7 @@ async function page(responses, fixtureOptions = {}) {
     return nodes.get(id);
   }
   node("sync-window").value = "15";
+  node("sync-status").textContent = "Checking sign-in...";
   const source = ["utility_navigation", "monitoring_history", "synthetic_data", "utility_sync"].map(name =>
     fs.readFileSync(path.join(__dirname, `../site/target/static/${name}.js`), "utf8")).join("\n");
   const navigations = [];
@@ -46,6 +47,12 @@ async function page(responses, fixtureOptions = {}) {
   return {node: name => node("sync-" + name), allNode:node, events, calls, navigations, location};
 }
 const grants = () => ({utilities: [{utilityId: utility, displayName: "Utility-Sync"}]});
+test("dashboard sign-in status keeps authorization errors rather than clearing them", async () => {
+  const value = await page([new Error("Utility grant service unavailable")], {hash:"#dashboard"});
+  assert.equal(value.node("status").textContent, "Utility grant service unavailable");
+  assert.equal(value.node("signin").disabled, false);
+  assert.equal(value.node("signout").hidden, true);
+});
 test("unsupported Sync security and unknown hashes show an unavailable workspace without reading demo or plant data", async () => {
   for (const hash of ["#investigations", "#process", "#unknown"]) {
     const value = await page([grants()], {hash});
@@ -53,6 +60,7 @@ test("unsupported Sync security and unknown hashes show an unavailable workspace
     assert.equal(value.node("unavailable-panel").hidden, false);
     assert.equal(value.node("dashboard-panel").hidden, true);
     assert.equal(value.node("evidence-panel").hidden, true);
+    assert.equal(value.node("status").textContent, "");
     assert.equal(value.calls.length, 1);
     assert.equal(value.calls[0].url, "/api/utilities");
   }

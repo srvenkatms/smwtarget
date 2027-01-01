@@ -233,6 +233,7 @@ if (typeof document !== "undefined") (async () => {
       return;
     }
     el("signin").hidden = true; el("signout").hidden = false; el("refresh").disabled = false;
+    el("status").textContent = "";
     if (activeView === "dashboard") await historyPanel.load();
     else await refresh();
   } catch (error) { clear(error.message); }
