@@ -244,6 +244,12 @@ def test_generator_api_requires_utility_permission_origin_and_explicit_json_conf
     assert "/static/synthetic_data.js" not in page
     simulation = client.get("/simulation", base_url=settings().origin).text
     assert "Generate utility test data" in simulation and "/static/simulation_data.js" in simulation
+    assert 'aria-describedby="utility-generate-reason"' in simulation
+    assert 'id="utility-receipt"' in simulation and "Browser-only simulation" in simulation
+    technical = simulation.split('<details id="utility-technical">', 1)[1].split("</details>", 1)[0]
+    assert '<pre id="utility-result">' in technical and "4 runs/day" in technical
+    assert "Ingestion cannot be cancelled or recalled." in simulation.split('<details id="utility-technical">', 1)[0]
+    assert "including consumption by already-enabled downstream policies." in simulation
     assert client.get("/admin-config", base_url=settings().origin).json["syntheticDataEnabled"] is True
     disabled = create_admin_app(settings(), LocalConfigurationStore(tmp_path / "off.db"),
                                 grants, reader=reader).test_client()

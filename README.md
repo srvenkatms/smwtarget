@@ -161,6 +161,11 @@ Optional Azure test-data controls reuse authenticated, bounded synthetic ingesti
 longer shows or initializes a duplicate generator; existing APIs and saved runs remain unchanged.
 They require separate activation; source availability does not establish live deployment.
 Play/Next/Reset remain browser-only and independent of real ingestion.
+Generation does not start that animation. A reason beside Generate explains the
+current access/read/scenario/consent/uncertain-submission gate. Real test results
+show the exact selected run, queryable/expected records and separate saved
+assessment/notification statuses; limits and original JSON stay in collapsed
+Technical details. Selecting an older run never substitutes the latest receipt.
 If configuration or session discovery fails, the page reports the error and keeps
 real-data operations disabled; Sign in remains available for a fresh normal login.
 

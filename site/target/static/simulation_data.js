@@ -3,6 +3,30 @@ const SimulationData = (() => {
   const supported = {normal: "Normal operation: 3 plant + 3 health records",
     gap: "Missing plant readings: 3 health records only",
     concern: "Low chlorine: 3 plant + 3 health records; published chlorine minimum / 2"};
+  const names = {normal: "Normal operation", gap: "Missing plant readings (health only)", concern: "Low chlorine"};
+  const states = {"upload-accepted": "Upload accepted", "upload-outcome-unknown": "Submission outcome unknown",
+    blocked: "Blocked", "not-evaluated": "Not evaluated", evaluated: "Evaluated", unavailable: "Unavailable"};
+  function time(value) {
+    return typeof value === "string" && Number.isFinite(Date.parse(value))
+      ? new Intl.DateTimeFormat("en-GB", {dateStyle: "medium", timeStyle: "medium", timeZone: "UTC"}).format(new Date(value)) + " UTC"
+      : "Not recorded";
+  }
+  function stage(value) {
+    return value && typeof value.status === "string" && typeof value.reason === "string"
+      ? `${states[value.status] || "Unrecognized saved status"}: ${value.reason}`
+      : "Unavailable: no status receipt returned.";
+  }
+  function outcomes(value) {
+    if (value?.status !== "evaluated") return "";
+    if (!Array.isArray(value.evaluations) || !value.evaluations.length)
+      return " No saved evaluation details returned.";
+    return " " + value.evaluations.map(row => ({
+      "no-concern": "No concern in the saved assessment",
+      "potential-concern": "Potential concern",
+      "insufficient-evidence": "Insufficient evidence",
+    }[row.outcome] || "Unrecognized saved outcome") + " (" + time(row.completedAt) + ")").join("; ")
+      + ". These are saved results, not a plant-safety or delivery confirmation.";
+  }
   function create(document, api, basePath) {
     const el = name => document.getElementById("utility-" + name);
     const scenario = document.getElementById("scenario");
@@ -10,6 +34,21 @@ const SimulationData = (() => {
     const path = () => `${basePath}/api/configuration/utilities/${utility}/synthetic-data`;
     let epoch = 0, connected = false, allowed = false, loaded = false, busy = false, uncertain = false;
     let latest = null, runs = [];
+    let disconnectedReason = "", readError = "", submissionError = "", operation = "";
+    function generationReason() {
+      if (!connected) return disconnectedReason;
+      if (!allowed) return "Your utility assignment does not include test-generate permission.";
+      if (busy) return operation === "submit"
+        ? "Submitting one real synthetic batch. Wait for its receipt; do not retry."
+        : "Reading the saved run and results. No upload is being started.";
+      if (!loaded) return readError ? `Saved-run read failed: ${readError} Use Show test result; no write was retried.`
+        : "Saved-run checks must finish before generation is available.";
+      if (uncertain) return "Latest submission outcome is unknown. Read the saved run; never retry the POST."
+        + (submissionError ? " " + submissionError : "");
+      if (!Object.hasOwn(supported, scenario.value)) return "This scenario is animation-only; utility generation is unsupported.";
+      if (!el("confirm").checked) return "Check the authorization box below to enable one real synthetic batch.";
+      return "Ready to submit one real synthetic batch. Server-side limits still apply.";
+    }
     function buttons() {
       el("generate").disabled = !connected || !allowed || !loaded || busy || uncertain
         || !Object.hasOwn(supported, scenario.value) || !el("confirm").checked;
@@ -19,6 +58,40 @@ const SimulationData = (() => {
       el("run").disabled = !connected || busy || !runs.length;
       el("scenario").textContent = supported[scenario.value]
         || "Selected scenario is demonstration-only. No Azure generation is supported for it.";
+      el("generate-reason").textContent = generationReason();
+    }
+    function receipt(value) {
+      if (!value.run) { el("receipt").replaceChildren(); el("selection-state").textContent = ""; return; }
+      const fields = [
+        ["Scenario", names[value.run.scenario]], ["Selected run", value.run.runId],
+        ["Submitted", time(value.run.submittedAt)],
+        ["Submission", states[value.run.status] + (value.run.status === "upload-accepted"
+          ? ". Acceptance is not ingestion verification." : ". Never retry this submission.")],
+        ["Ingestion", value.ingestion
+          ? `${value.ingestion.queryable} of ${value.ingestion.expected} exact records queryable. `
+            + (value.ingestion.complete ? "Verified by this read; not an assessment."
+              : "Not verified by this read; this does not prove the upload failed.")
+          : "Unavailable: no ingestion verification receipt returned."],
+        ["Assessment", stage(value.assessment) + outcomes(value.assessment)],
+        ["Notifications", stage(value.notifications)],
+      ];
+      for (const [key, label, records] of [["portalEvidence", "Process evidence", "records"],
+        ["portalSignals", "Signals", "concerns"]]) {
+        const result = value[key];
+        if (!result) continue;
+        fields.push([label, result.status === "unavailable" ? `Unavailable: ${result.reason}`
+          : `${result[records].length} ${key === "portalSignals" ? "persisted concerns" : "records"} citing this run returned.`
+            + (result.visibility?.status ? ` Source status: ${result.visibility.status}.` : "")]);
+        if (result.runAssessment)
+          fields.push(["Persisted portal assessment", stage(result.runAssessment) + outcomes(result.runAssessment)]);
+      }
+      el("receipt").replaceChildren(...fields.flatMap(([label, text]) => {
+        const term = document.createElement("dt"), description = document.createElement("dd");
+        term.textContent = label; description.textContent = text; return [term, description];
+      }));
+      el("selection-state").textContent = value.run.runId !== latest
+        ? `Viewing an older saved run. Latest saved run: ${latest}. Select it and Show test result to read its receipt.`
+        : "Showing the latest saved run. This receipt is separate from the animation below.";
     }
     function show(value) {
       SyntheticData.validate(value, utility);
@@ -39,8 +112,11 @@ const SimulationData = (() => {
       el("run").value = value.run?.runId || "";
       loaded = true;
       uncertain = runs.at(-1)?.status === "upload-outcome-unknown";
+      if (!uncertain) submissionError = "";
+      receipt(value);
       el("result").textContent = JSON.stringify(value, null, 2);
-      el("status").textContent = !value.run ? "No saved utility run. No upload started."
+      el("status").textContent = !value.run ? runs.length ? "No saved run selected. Choose a run and Show test result."
+        : "No saved utility run. No upload started."
         : `${value.run.scenario} / ${value.run.runId}: ${value.run.status}. `
           + (uncertain ? "Latest submission outcome is unknown; new generation is held for inspection. Never replay."
             : value.ingestion?.complete ? "Exact records are queryable; this is not an assessment."
@@ -53,15 +129,18 @@ const SimulationData = (() => {
     }
     function clear(message = "Sign in to WaterGuard; utility access and generation authority are checked separately.") {
       epoch++; connected = allowed = loaded = busy = uncertain = false; latest = null; runs = [];
+      disconnectedReason = message; readError = submissionError = operation = "";
       el("confirm").checked = false; el("result").textContent = ""; el("run").replaceChildren();
+      el("receipt").replaceChildren(); el("selection-state").textContent = "";
       el("evidence").hidden = el("signals").hidden = true;
       el("status").textContent = message; buttons();
     }
     async function read(portal = false) {
       if (!connected || busy) return;
       const ticket = epoch, selected = el("run").value;
-      busy = true; buttons();
+      busy = true; operation = "read"; readError = ""; buttons();
       el("result").textContent = "";
+      el("receipt").replaceChildren(); el("selection-state").textContent = "";
       el("status").textContent = "Reading saved run and exact ingestion evidence; no upload or assessment is started.";
       try {
         const value = await api(path() + (selected ? `?runId=${encodeURIComponent(selected)}` : ""));
@@ -83,12 +162,14 @@ const SimulationData = (() => {
             result.status === "fulfilled" ? result.value
               : {status: "unavailable", reason: result.reason.message}]));
           el("result").textContent = JSON.stringify({...value, ...actual}, null, 2);
+          receipt({...value, ...actual});
           el("status").textContent += " Portal reads require independent Evidence.Reader and utility grants. "
             + "Only persisted concerns citing this run appear in Signals; no row is promised for normal/gap runs or paused monitoring.";
         }
       } catch (error) {
         if (ticket === epoch) {
           loaded = false;
+          readError = error.message;
           el("status").textContent = `${error.message} No write was retried. Read the saved run or request operator inspection.`;
         }
       } finally { if (ticket === epoch) { busy = false; buttons(); } }
@@ -97,6 +178,7 @@ const SimulationData = (() => {
     el("confirm").addEventListener("change", buttons);
     el("run").addEventListener("change", () => {
       el("result").textContent = "";
+      el("receipt").replaceChildren(); el("selection-state").textContent = "Selected receipt cleared. Show test result to read this run.";
       el("evidence").hidden = el("signals").hidden = true;
       el("status").textContent = "Selected saved run changed. Show test result to read it; old results were cleared.";
     });
@@ -105,7 +187,9 @@ const SimulationData = (() => {
       if (el("generate").disabled) return;
       const ticket = epoch;
       const body = {runId: crypto.randomUUID(), previousRunId: latest, scenario: scenario.value, confirmed: true};
-      busy = uncertain = true; el("confirm").checked = false; el("result").textContent = ""; buttons();
+      busy = uncertain = true; operation = "submit"; submissionError = "";
+      el("confirm").checked = false; el("result").textContent = ""; el("receipt").replaceChildren();
+      el("selection-state").textContent = `New run ${body.runId}: awaiting the submission response.`; buttons();
       el("status").textContent = `Submitting ${body.scenario} / ${body.runId}. This cannot be cancelled or recalled.`;
       try {
         const value = await api(path(), body);
@@ -116,6 +200,7 @@ const SimulationData = (() => {
         }
       } catch (error) {
         if (ticket === epoch) {
+          submissionError = error.message;
           show({utilityId: utility, run: {runId: body.runId, scenario: body.scenario,
             status: "upload-outcome-unknown"}});
           el("status").textContent = `${error.message} Submission may have happened. Read this run; never retry the POST.`;

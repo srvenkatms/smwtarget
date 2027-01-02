@@ -707,6 +707,7 @@ def test_no_concern_is_not_signal_and_does_not_resolve_operator_incident():
     assessor.outcome = "no-concern"
     assert worker.tick()["status"] == "no-concern"
     assert worker.signals("utility-01", 15)["signals"] == []
+    assert store.read("utility-01")["notifications"] == {}
     assessor.outcome = "potential-concern"
     time[0] += timedelta(minutes=1)
     worker.tick()

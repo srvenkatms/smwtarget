@@ -6,36 +6,58 @@
   {% endwith %}
 </div>
 {% elif part == "controls" %}
-<button id="utility-generate" disabled>Generate utility test data</button>
+<div class="utility-generate-control">
+  <button id="utility-generate" aria-describedby="utility-generate-reason" disabled>Generate utility test data</button>
+  <p id="utility-generate-reason" aria-live="polite">Checking generation access.</p>
+</div>
 <button id="utility-read" disabled>Show test result</button>
 <button id="utility-signin" disabled>Sign in for real utility data</button>
 {% elif part == "panel" %}
-<section class="panel" aria-labelledby="utility-test-heading">
-  <h2 id="utility-test-heading">Actual Azure utility test - separate from animation</h2>
+<style>
+  .utility-generate-control { max-width: 300px; }
+  #utility-generate-reason { font-size: 12px; line-height: 1.4; margin: 6px 0 0; }
+  .utility-test { margin: 14px 0; border-left: 4px solid #1668a8; }
+  .utility-test p, .utility-test summary { font-size: 12px; line-height: 1.5; }
+  .utility-receipt { display: grid; grid-template-columns: minmax(100px, 145px) minmax(0, 1fr); gap: 7px 12px; font-size: 12px; }
+  .utility-receipt dt { font-weight: 650; }
+  .utility-receipt dd { margin: 0; overflow-wrap: anywhere; }
+  .utility-test details { border-top: 1px solid #e1e8ef; padding-top: 10px; }
+  .simulation-demo-heading { font-size: 17px; margin: 18px 3px 8px; }
+  @media (max-width: 640px) { .utility-receipt { grid-template-columns: 1fr; gap: 4px; } .utility-receipt dd { margin-bottom: 7px; } }
+</style>
+<section class="panel utility-test" aria-labelledby="utility-test-heading">
+  <h2 id="utility-test-heading">Real utility test - synthetic data in Azure</h2>
   <div class="inset">
     <label>Assigned utility <select id="utility-selection" disabled><option>Sign in first</option></select></label>
-    <p>Each selected utility has its own policy, run journal and records. Utility-Sync is synthetic input,
-      not demo OpenPLC or a running HMI. Uses the selected scenario: normal operation, missing
-      plant readings (health only), or utility low chlorine. Other scenarios are demonstration-only;
-      no security records, native incident, agent call or equipment action is generated here.</p>
-    <p>One batch is 3 or 6 utility-format records over 20 seconds, marked Simulation=true and
-      labelled with its run ID. At most 4 runs/day, 60 seconds apart; 64 retained runs.
-      Existing downstream policies may consume these records and cause assessment, cases or email
-      if separately enabled. This button never enables those policies.</p>
+    <p>Writes one labelled synthetic batch. Play is separate; generation does not start the animation.
+      <strong>Ingestion cannot be cancelled or recalled.</strong> Already-enabled downstream policies
+      may create assessments, cases or email; this button never enables them.</p>
     <label><input id="utility-confirm" type="checkbox" disabled> I authorize one real synthetic
       batch into the lab ingestion pipeline, including consumption by already-enabled downstream policies.</label>
     <p id="utility-scenario"></p>
     <label>Actual run <select id="utility-run" disabled><option value="">No saved run selected</option></select></label>
     <p id="utility-status" role="status" aria-live="polite">Checking the private Azure feature configuration. No upload started.</p>
-    <pre id="utility-result"></pre>
+    <p id="utility-selection-state"></p>
+    <dl id="utility-receipt" class="utility-receipt" aria-label="Selected real utility test receipt"></dl>
     <p><a id="utility-evidence" hidden>View this run in WaterGuard process evidence</a>
       <a id="utility-signals" hidden>View persisted concerns citing this run in Signals</a></p>
-    <p>Show test result only reads the selected saved run and checks its exact EventIds.
-      Ingestion is not an assessment or verified dashboard/email delivery. No automatic polling or POST retry.
-      Once submitted, ingestion cannot be cancelled or recalled; closing this page or Reset does not cancel it.
-      An uncertain submission is held for operator inspection.</p>
+    <details id="utility-technical">
+      <summary>Technical details: limits and original receipt</summary>
+      <p>Each utility has its own policy, run journal and records. Utility-Sync is synthetic input,
+        not demo OpenPLC or a running HMI. Supported scenarios are normal operation, missing plant readings
+        (health only), or low chlorine. Other scenarios are animation-only. No security records, native
+        incident, agent call or equipment action is generated here.</p>
+      <p>One batch is 3 or 6 utility-format records over 20 seconds, marked Simulation=true and labelled
+        with its run ID. At most 4 runs/day, 60 seconds apart; 64 retained runs. Limits are enforced by the server.</p>
+      <p>Show test result reads the selected saved run and its exact EventIds. Verification queries the
+        past 24 hours; older accepted uploads may no longer appear in that query.
+        Ingestion is not an assessment or verified dashboard/email delivery. No automatic polling or POST retry.
+        Closing this page or Reset does not cancel ingestion. An uncertain submission is held for operator inspection.</p>
+      <pre id="utility-result"></pre>
+    </details>
   </div>
 </section>
+<h2 class="simulation-demo-heading">Browser-only simulation</h2>
 {% elif part == "scripts" %}
 <script src="{{ admin_base }}/static/workspace_session.js" defer></script>
 <script src="{{ admin_base }}/static/synthetic_data.js" defer></script>

@@ -8,6 +8,25 @@ const first = "11111111-2222-4333-8444-555555555555", second = "22222222-2222-43
 const run = (runId, scenario = "normal", status = "upload-accepted") => ({runId, scenario, status});
 const saved = (entry = null, runs = entry ? [entry] : []) => ({
   utilityId, run: entry, runs, latestRunId: runs.at(-1)?.runId || null});
+const receipt = value => value.node("receipt").children.map(item => item.textContent).join(" ");
+test("unchecked authorization is explained and the exact saved receipt is readable without submitting", async () => {
+  const entry = {...run(first), submittedAt: "2026-12-29T21:11:15Z"};
+  const value = ui([{...saved(entry), ingestion: {expected: 6, queryable: 0, complete: false},
+    assessment: {status: "blocked", reason: "Monitoring scheduling is disabled."},
+    notifications: {status: "blocked", reason: "Monitoring notifications are disabled."}}]);
+  await value.panel.connect(true, ["view", "test-generate"]);
+  assert.equal(value.node("generate").disabled, true);
+  assert.match(value.node("generate-reason").textContent, /authorization box/);
+  assert.match(receipt(value), /0 of 6 exact records queryable/);
+  assert.match(receipt(value), /Assessment Blocked: Monitoring scheduling is disabled/);
+  assert.match(receipt(value), /Notifications Blocked: Monitoring notifications are disabled/);
+  assert.match(receipt(value), new RegExp(first));
+  value.confirm();
+  assert.equal(value.node("generate").disabled, false);
+  assert.match(value.node("generate-reason").textContent, /Ready/);
+  assert.equal(value.calls.length, 1);
+  assert.ok(value.calls.every(call => !call.body));
+});
 test("Sync simulation evidence and Signals links both reach the supported same-run workspace", async () => {
   const value = ui([{...saved(run(first)), utilityId:"utility-sync"}]);
   await value.panel.connect(true, ["view"], "utility-sync");
@@ -114,12 +133,15 @@ test("explicit Utility-Sync selection reads only that utility without inheriting
 test("disabled feature, missing utility and view-only access never gain generation authority", async () => {
   const value = ui([saved()]);
   await value.panel.connect(false, ["view", "test-generate"]);
+  assert.match(value.node("generate-reason").textContent, /ingestion is disabled/);
   await value.panel.connect(true, []);
+  assert.match(value.node("generate-reason").textContent, /No assigned lab utility view permission/);
   assert.equal(value.calls.length, 0);
   await value.panel.connect(true, ["view"]);
   value.confirm();
   assert.equal(value.node("generate").disabled, true);
   assert.equal(value.node("read").disabled, false);
+  assert.match(value.node("generate-reason").textContent, /test-generate permission/);
   assert.equal(value.calls.length, 1);
   assert.ok(value.calls.every(call => !call.body));
 });
@@ -130,6 +152,7 @@ test("selected real scenario requires fresh confirmation; unsupported security d
   assert.equal(value.node("generate").disabled, false);
   value.select("sentinel-design"); value.confirm();
   assert.equal(value.node("generate").disabled, true);
+  assert.match(value.node("generate-reason").textContent, /animation-only/);
   value.select("concern");
   assert.equal(value.node("generate").disabled, true);
   value.confirm();
@@ -147,11 +170,14 @@ test("historical run selection reads that run while admission remains tied to la
   await value.panel.connect(true, ["view", "test-generate"]);
   value.node("run").value = first; value.node("run").events.change();
   assert.equal(value.node("result").textContent, "");
+  assert.equal(receipt(value), "");
   await value.node("read").events.click();
   assert.match(value.calls[1].path, new RegExp("runId=" + first));
   assert.match(value.calls[2].path, /\/evidence\?windowMinutes=60&runId=/);
   assert.match(value.calls[3].path, /\/signals\?windowMinutes=60&runId=/);
   assert.match(value.node("result").textContent, /"status": "paused"/);
+  assert.match(receipt(value), new RegExp("Selected run " + first));
+  assert.match(value.node("selection-state").textContent, new RegExp("older saved run.*" + second));
   assert.equal(value.node("evidence").href, `/?runId=${first}#process`);
   value.confirm(); await value.node("generate").events.click();
   assert.equal(value.calls[4].body.previousRunId, second);
@@ -167,9 +193,11 @@ test("uncertain POST and duplicate click never replay; Reset/demo cannot clear t
   const id = value.calls[1].body.runId;
   value.select("normal"); value.confirm();
   assert.equal(value.node("generate").disabled, true);
+  assert.match(value.node("generate-reason").textContent, /Latest submission outcome is unknown/);
   await value.node("read").events.click();
   assert.match(value.calls[2].path, new RegExp(id));
   assert.match(value.node("result").textContent, /Evidence.Reader missing/);
+  assert.match(receipt(value), /Process evidence Unavailable: Evidence.Reader missing/);
   assert.equal(value.node("generate").disabled, true);
 });
 test("read failures and late responses cannot fabricate data or revive signed-out controls", async () => {
@@ -177,12 +205,56 @@ test("read failures and late responses cannot fabricate data or revive signed-ou
   await failure.panel.connect(true, ["view", "test-generate"]);
   assert.equal(failure.node("generate").disabled, true);
   assert.equal(failure.node("result").textContent, "");
+  assert.equal(receipt(failure), "");
+  assert.match(failure.node("generate-reason").textContent, /Saved-run read failed: Cosmos unavailable/);
   let resolve;
   const value = ui([() => new Promise(done => { resolve = done; })]);
   const pending = value.panel.connect(true, ["view", "test-generate"]);
   value.panel.clear(); resolve(saved(run(first))); await pending;
   assert.equal(value.node("generate").disabled, true);
   assert.equal(value.node("result").textContent, "");
+  assert.equal(receipt(value), "");
+});
+test("pending read and submission show actual activity next to the button, not animation progress", async () => {
+  let readDone, postDone;
+  const value = ui([() => new Promise(resolve => { readDone = resolve; }),
+    (_, body) => new Promise(resolve => { postDone = () => resolve(saved(run(body.runId))); })]);
+  const connecting = value.panel.connect(true, ["view", "test-generate"]);
+  assert.match(value.node("generate-reason").textContent, /Reading the saved run/);
+  readDone(saved()); await connecting; value.confirm();
+  const submitting = value.node("generate").events.click();
+  assert.match(value.node("generate-reason").textContent, /Submitting one real synthetic batch/);
+  assert.match(value.node("selection-state").textContent, /New run .*awaiting/);
+  assert.equal(value.node("generate").disabled, true);
+  assert.equal(receipt(value), "");
+  postDone(); await submitting;
+  assert.equal(value.calls.filter(call => call.body).length, 1);
+});
+test("server capacity errors remain explicit uncertain holds without another POST", async () => {
+  const value = ui([saved(), new Error("Synthetic run capacity reached; nothing was evicted")]);
+  await value.panel.connect(true, ["view", "test-generate"]); value.confirm();
+  await value.node("generate").events.click(); value.confirm();
+  assert.match(value.node("generate-reason").textContent, /outcome is unknown.*capacity reached/);
+  assert.match(receipt(value), /Submission outcome unknown/);
+  assert.match(receipt(value), /Ingestion Unavailable/);
+  assert.equal(value.node("generate").disabled, true);
+  assert.equal(value.calls.filter(call => call.body).length, 1);
+});
+test("missing receipts do not imply assessments or notification delivery; actual outcomes remain saved", async () => {
+  const value = ui([saved(run(first))]);
+  await value.panel.connect(true, ["view"]);
+  assert.match(receipt(value), /Assessment Unavailable: no status receipt/);
+  assert.match(receipt(value), /Notifications Unavailable: no status receipt/);
+  assert.doesNotMatch(receipt(value), /delivered|finding|healthy/);
+  const evaluated = ui([{...saved(run(first)), ingestion: {expected: 6, queryable: 6, complete: true},
+    assessment: {status: "evaluated", reason: "Saved worker results cite selected EventIds.",
+      evaluations: [{outcome: "potential-concern", completedAt: "2027-01-02T01:55:39Z"}]},
+    notifications: {status: "not-evaluated", reason: "No delivery receipt has been correlated."}}]);
+  await evaluated.panel.connect(true, ["view"]);
+  assert.match(receipt(evaluated), /6 of 6 exact records queryable/);
+  assert.match(receipt(evaluated), /Potential concern/);
+  assert.match(receipt(evaluated), /not a plant-safety or delivery confirmation/);
+  assert.match(receipt(evaluated), /Notifications Not evaluated: No delivery receipt/);
 });
 test("foreign selected-run results are not displayed as actual telemetry or Signals", async () => {
   const value = ui([saved(run(first)), saved(run(first)),
