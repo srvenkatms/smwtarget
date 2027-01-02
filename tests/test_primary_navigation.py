@@ -242,49 +242,39 @@ def test_monitoring_dashboard_separates_coverage_and_concerns_before_any_authori
     assert "Reported status and limitations" in content
     assert "Concerns, not a log dump" not in content
     assert "No concerns recorded in this window." not in content
-    assert "Retained plant monitoring concerns" in content and "history-latest" in content
+    assert "Retained plant concerns" in content and "operations-concerns" in content
     assert '<select id="utility-select" disabled>' in content
     assert "Utility ID: <code>utility-demo-001</code>" in content
 
 
 @pytest.mark.parametrize("route", ["/", "/utilities/utility-sync/"])
 @pytest.mark.parametrize("security", [False, True])
-def test_monitoring_categories_preserve_useful_history_without_technical_disclosures(portal, route, security):
+def test_operations_dashboard_preserves_scope_and_truthful_unavailable_sources(portal, route, security):
     client, _, _ = portal
     client.application.config["CYBER_REVIEW_ENABLED"] = security
     response = client.get(route, base_url=settings().origin)
     assert response.status_code == 200
     content = response.get_data(as_text=True)
-    section = content.split(
-        '<section id="retained-case-overview"', 1)[1].split("</section>", 1)[0]
-    assert section.count("data-monitoring-category=") == 2
-    assert "<h3>Plant Monitoring</h3>" in section and "<h3>Security Incidents</h3>" in section
-    assert "View plant cases and history" in section
+    section = content.split('<section class="operations-dashboard"', 1)[1].split("</section>", 1)[0]
+    assert "Operations overview" in section
+    assert "Incidents &amp; retained concerns" in section
+    assert "Security alerts by source" in section
     source_notice = "<p>Native security sources are not configured for Utility-Sync.</p>"
     if route == "/utilities/utility-sync/":
-        security_card = section.split('data-monitoring-category="security">', 1)[1].split("</article>", 1)[0]
-        assert source_notice in security_card
+        assert source_notice in section
         assert content.count(source_notice) == 1
         assert source_notice not in content.split("</header>", 1)[0]
     else:
         assert source_notice not in content
-    technical_section = section.replace(source_notice, "")
-    for removed in ("Security coverage", "Security source and access", "Plant history sources and limits",
-                    "History coverage and limits", "history-coverage", "Partial source coverage",
-                    "Partial scope", "Observed range", "not configured", "No security incident count",
-                    "No supported retained security-history count source", "All retained", "not a complete"):
-        assert removed not in technical_section
-    for useful in ("history-types", "history-status", "history-refresh", "history-latest",
-                   "history-latest-detail", "history-pending", "history-pending-detail", "history-types-detail"):
-        assert f'id="{useful}"' in section
-    assert "Retained plant monitoring concerns" in section
-    assert "<summary>About this history</summary>" in section
-    assert "Plant conditions flagged for review, such as low chlorine or unusual tank levels. Security investigations are shown separately." in section
-    assert '<p id="history-range" hidden></p>' in section
-    assert "Open this utility's security investigation history" not in section
-    assert ("data-security-history" in section) == (route == "/" and security)
-    if route != "/" or not security:
-        assert "Unavailable" in section and 'href="/#investigations"' not in section
-        assert "0 incidents" not in section and "0 recorded incidents" not in section
-    else:
-        assert "View cases" in section
+    for useful in ("concerns", "status", "refresh", "window", "cases", "coverage",
+                   "feeds", "agents", "trend", "review", "pending"):
+        assert f'id="operations-{useful}"' in section
+    assert section.count("<article><span>") == 6
+    assert "No paired alert / assessment timing contract" in section
+    assert "No outflow tag in this evidence contract" in section
+    assert "individual agent runs, findings or validation rates" in section
+    utility = "utility-sync" if route != "/" else "utility-demo-001"
+    assert f'href="/cases/?utilityId={utility}"' in section
+    assert 'href="/#investigations"' not in section
+    assert "0 incidents" not in section and "0 recorded incidents" not in section
+    assert "/static/operations_dashboard.js" in content

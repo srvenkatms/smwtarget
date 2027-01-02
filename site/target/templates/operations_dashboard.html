@@ -1,0 +1,60 @@
+<section class="operations-dashboard" aria-label="Utility operations overview">
+  <div class="operations-heading">
+    <div><span class="operations-eyebrow">UTILITY OPERATIONS / READ-ONLY</span><h2>Operations overview</h2></div>
+    <div class="operations-controls">
+      <label>Retained case window <select id="operations-window"><option value="24">24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+      <button id="operations-refresh" disabled>Refresh saved data</button>
+    </div>
+  </div>
+  <p id="operations-status" role="status" aria-live="polite">Sign in to read this utility's saved data.</p>
+  <div class="operations-kpis">
+    <article><span>Retained plant concerns</span><strong id="operations-concerns">Unavailable</strong><small>Observed in selected window; not confirmed incidents</small></article>
+    <article><span>High / critical concerns</span><strong id="operations-high">Unavailable</strong><small>Recorded Monitoring severity only</small></article>
+    <article><span>Awaiting human review</span><strong id="operations-review">Unavailable</strong><small>Recorded follow-up state; not an approval action</small></article>
+    <article><span>Pending investigation</span><strong id="operations-pending">Unavailable</strong><small>Recorded pending analysis states</small></article>
+    <article><span>Evidence feeds fresh</span><strong id="operations-fresh">Unavailable</strong><small>Reported by the separate latest 60-minute evidence read</small></article>
+    <article><span>Median time to assessment</span><strong>Unavailable</strong><small>No paired alert / assessment timing contract</small></article>
+  </div>
+  <div class="operations-middle">
+    <article class="operations-panel operations-incidents">
+      <div class="operations-panel-heading"><h3>Incidents &amp; retained concerns</h3>
+        <div class="operations-filters" aria-label="Case source filters">
+          <button id="operations-all" aria-pressed="true">All available</button><button id="operations-plant" aria-pressed="false">Plant</button>
+          <button id="operations-security" aria-pressed="false">Security</button><button id="operations-combined" aria-pressed="false">Cyber-physical</button>
+        </div>
+      </div>
+      <p id="operations-cases-status"></p>
+      <div class="table-scroll"><table><thead><tr><th>Case</th><th>Summary / last observed (UTC)</th><th>Source</th><th>Severity</th><th>Status</th><th>Agent result</th></tr></thead><tbody id="operations-cases"></tbody></table></div>
+      <p id="operations-coverage">Retained source coverage has not been read. No rows is not a health verdict.</p>
+    </article>
+    <aside class="operations-panel"><h3>Security alerts by source</h3>
+      {% if history_utility == "utility-sync" %}<p>Native security sources are not configured for Utility-Sync.</p>{% endif %}
+      <p>Unavailable: evidence logs are not an authoritative alert inventory. Plant reader permission does not grant security investigation access.</p>
+      <div class="operations-source-list"><p>Windows &amp; Linux hosts <span>Not established</span></p><p>HMI audit <span>Not established</span></p><p>Firewall &amp; VPN <span>Not established</span></p><p>Entra ID / Defender XDR <span>Not established</span></p></div>
+      <a id="operations-security-link" href="/cases/?utilityId={{ history_utility }}">Open separately permission-checked Cases</a>
+      <p>No source rows alone prove neither healthy nor disconnected feeds.</p>
+    </aside>
+    <article class="operations-panel"><div class="operations-panel-heading"><h3>Plant process</h3><small>Latest observation from a separate 60-minute read; not the case window</small></div>
+      <div class="operations-plant">
+        <article><h4>Tank level</h4><strong id="operations-tank">Unavailable</strong><p id="operations-tank-note">No authorized observation.</p></article>
+        <article><h4>Chlorine residual</h4><strong id="operations-chlorine">Unavailable</strong><p id="operations-chlorine-note">No authorized observation.</p></article>
+        <article><h4>Outflow</h4><strong>Unavailable</strong><p>No outflow tag in this evidence contract.</p></article>
+        <article><h4>Pump output</h4><strong id="operations-pump">Unavailable</strong><p id="operations-pump-note">No authorized observation. No individual pump schedule contract.</p></article>
+      </div>
+    </article>
+    <aside class="operations-panel"><h3>Retained concerns, last 7 days</h3><p>Distinct plant cases by last observation (UTC), not security alerts or agent runs.</p>
+      <div id="operations-trend" class="operations-trend"></div>
+    </aside>
+  </div>
+  <div class="operations-bottom">
+    <article class="operations-panel"><h3>Advisory agents</h3>
+      <div class="table-scroll"><table class="operations-agents-table"><thead><tr><th>Agent / workflow</th><th>Latest retained state in window</th><th>Validation</th></tr></thead><tbody id="operations-agents"></tbody></table></div>
+      <p>The case inventory exposes follow-up state, not individual agent runs, findings or validation rates. Completed review does not establish incident resolution.</p>
+    </article>
+    <article class="operations-panel"><h3>Evidence feed health</h3>
+      <p id="operations-evidence-status">Not queried.</p>
+      <div class="table-scroll"><table class="operations-feeds-table"><thead><tr><th>Feed / source</th><th>Reported status</th><th>Last observed (UTC)</th></tr></thead><tbody id="operations-feeds"></tbody></table></div>
+      <p>Source-reported freshness only; empty evidence is not proof of health. No new collection is started.</p>
+    </article>
+  </div>
+</section>

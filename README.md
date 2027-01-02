@@ -97,7 +97,9 @@ Legacy `#signals` and selected-run links still open details; Sync without a hash
 retains its legacy details view. Navigation, reload and browser back/forward keep
 the selected view and exact utility, and each primary link has its own current state.
 The detailed view keeps actual readings, recent concerns and coverage; Dashboard
-shows retained case categories without the recent-window controls or review form.
+shows the read-only Operations overview: six summary cards, a retained concern
+table, compact process observations, source limitations, a seven-UTC-day retained
+plant case trend, advisory availability and evidence feed health.
 Security Investigations retains its distinct, independently authorized workspace
 at `/#investigations`, not the plant-evidence view. Production and offline preview
 share the same view resolver and panel renderer. Unsupported Sync hashes show
@@ -129,32 +131,49 @@ routed to demo. The current reader contract admits only demo and Sync. Simulatio
 links carry an explicit admitted utility; native Security Investigations are
 unavailable for Sync rather than silently switching back to demo.
 
-Two primary category cards separate **Plant Monitoring** and **Security Incidents**.
-The Plant card retains latest/open/type history and source limits inside its
-expandable history. The Security card links to the existing independently authorized
-investigations workspace, without querying or inventing an incident count. Security
-coverage and permission details are secondary disclosures. Sync shows Unavailable:
-its native feeds/workspace are not configured and no supported authorized retained
-security-history count source establishes a recorded zero. Existing cyber-review
-contracts and assignments admit only demo, not Sync; plant reader access does not
-grant security case access. Investigation presence is not a confirmed incident
-classification. The plant history uses read-only
-`GET /api/utilities/{utility}/monitoring-history` under the same Evidence.Reader
+Operations overview uses the existing read-only
+`GET /api/utilities/{utility}/monitoring-cases` under the same Evidence.Reader
 and exact utility assignment as Signals, not cyber-review permissions. It reads
 one existing utility workflow document (no create-on-read), bounded to 128
 original Monitoring cases / 1,500,000 stored bytes, failing explicitly on
-unavailable, invalid or overflowing state. There is no recent-window/run filter,
-pagination, automatic eviction or inferred all-time completeness. Cards show the
-most recently observed retained case, recorded pending assessment/human-review
-states, and counts by the stored tag/condition (explicitly Uncategorized if
-absent). These are plant process concerns, not a native/HMI security incident
-inventory; a plant anomaly does not establish a cyber cause. Security investigations
-remain separate. Recovery attempts are not additional cases. Unknown incident resolution
-stays unknown even after analysis or human review completes. Coverage is
-explicitly partial: native security investigations, prior external archival or
-deletion and non-Monitoring incidents are not included. History errors remain
-unavailable, never zero or an invented latest case; a genuinely empty retained
-document is labelled only as no retained Monitoring cases.
+unavailable, invalid or overflowing state. No new API or permission is added.
+The 24-hour / 7-day / 30-day control filters this minimized inventory locally by
+last observation, inclusively through the source's `generatedAt`, not by task
+creation or inferred incident closure. Coverage shows that exact interval, retained
+count and earliest observation; retention before this document is unknown.
+The trend counts distinct retained cases by last observation over seven UTC
+calendar days independently of that control; it is not an alert or agent-run chart.
+Dashboard ignores an exact simulation-run filter (Evidence & Signals retains it).
+Recorded severity and pending follow-up/review states are used as-is. Case links
+open the actual utility/source/case in Cases; no selection or refresh starts work.
+
+Process and feed health use a separate existing latest **60-minute** evidence read,
+explicitly labelled independently of the case window. Tank level, chlorine and
+aggregate pump output are recorded lab observations, not safety verdicts. Outflow
+and individual pump schedules have no supported contract. Feed statuses and
+freshness come from the evidence API; missing records do not mean healthy or
+disconnected. A partial source read does not establish a complete fresh-feed total.
+Security logs do not establish alert totals, security/combined incident classification,
+or median time to assessment. Security investigations remain separately authorized,
+and native security sources are not configured for Sync. Individual advisory agent
+findings/run counts/validation rates are unavailable in this inventory. No invented
+values fill those panels. Recovery attempts are not additional cases; completed
+analysis or human review does not establish incident resolution.
+Both utility dashboards refresh saved reads every 30 seconds while active and
+authorized; switching, sign-out and view changes invalidate late responses.
+Primary navigation, Simulation, Setup and detailed Evidence behavior are unchanged.
+
+For independent local visual acceptance, run
+`python scripts/preview_operations.py` and open `http://127.0.0.1:8846/#dashboard`.
+This loopback-only, GET-only preview serves the production Flask routes/templates
+and browser controllers with conspicuously **fictional** relative-time retained
+cases, process evidence and a local fixture session. It never calls Azure, models
+or notification/review services, and rejects writes. Banner links select loaded,
+empty, source-outage, utility-denied and signed-out fixtures using a browser cookie.
+The utility-denied fixture grants only demo; visiting Sync shows the actual 403.
+The real case page opens a fixture source reference but unavailable detailed
+services stay unavailable. The preview process must be stopped after acceptance;
+this build does not deploy or change the current cloud release.
 
 `/administration/simulation` has two explicit modes: **Demo animation** keeps
 Play/Next/Reset browser-only; **Real utility test** offers one consented Start for

@@ -128,8 +128,8 @@ async function browser(options = {}) {
     if (!nodes.has(id)) {
       const classes = new Set();
       nodes.set(id, {textContent:"", hidden:id === "investigations-panel", disabled:["cyber-open", "cyber-submit", "cyber-review"].includes(id),
-        value:id === "security-family" ? "all" : ["case-title", "case-summary"].includes(id) ? "" : "15",
-        children:[], events:{}, attributes:{},
+        value:id === "operations-window" ? "24" : id === "security-family" ? "all" : ["case-title", "case-summary"].includes(id) ? "" : "15",
+        children:[], events:{}, attributes:{}, style:{},
         classList:{toggle:(name, active) => active ? classes.add(name) : classes.delete(name),
           contains:name => classes.has(name)},
         replaceChildren(...children) { this.children = children; },
@@ -191,8 +191,8 @@ async function browser(options = {}) {
       if (path === "/api/utilities") return response({utilities:fixtureOptions.utilities || [
         {utilityId:"utility-demo-001", displayName:"utility-demo-001"},
         {utilityId:"utility-sync", displayName:"Utility-Sync"}]});
-      if (path === "/api/utilities/utility-demo-001/monitoring-history") {
-        const result = response(state.historyPacket);
+      if (path === "/api/utilities/utility-demo-001/monitoring-cases") {
+        const result = response({...state.historyPacket, cases:state.historyPacket.latestCase ? [state.historyPacket.latestCase] : []});
         if (state.historyPending) return new Promise(resolve => { state.historyResolve = () => resolve(result); });
         return result;
       }
@@ -258,7 +258,7 @@ async function browser(options = {}) {
       return response(body);
     }
   });
-  for (const script of ["delegated_auth", "workspace_session", "utility_navigation", "monitoring_history", ...(options.realInvestigations ? ["investigations"] : []),
+  for (const script of ["delegated_auth", "workspace_session", "utility_navigation", "monitoring_history", "operations_dashboard", ...(options.realInvestigations ? ["investigations"] : []),
     "case_readable", "cyber_review", "evidence"])
     vm.runInContext(readFileSync(require.resolve(`../site/target/static/${script}.js`), "utf8"), context);
   await settle(); await settle();
@@ -592,27 +592,27 @@ for (const selectedView of ["dashboard", "signals"]) test(`top picker preserves 
   assert.equal(b.element("utility-select").value, "utility-demo-001");
   assert.equal(b.element("utility-select").disabled, false);
   b.state.historyPending = b.state.signalsPending = true;
-  const reading = b.element(selectedView === "dashboard" ? "history-refresh" : "signals-load").events.click();
+  const reading = b.element(selectedView === "dashboard" ? "operations-refresh" : "signals-load").events.click();
   const release = selectedView === "dashboard" ? b.state.historyResolve : b.state.signalsResolve;
   assert.ok(release);
   b.element("utility-select").value = "utility-sync"; b.element("utility-select").events.change();
   assert.equal(b.state.authorizeUrl, "/utilities/utility-sync/#"+selectedView);
   assert.equal(b.element("signals-cards").children.length, 0);
-  assert.equal(b.element("history-latest").textContent, "Not available");
+  assert.equal(b.element("operations-concerns").textContent, "Unavailable");
   release(); await reading; await settle();
   assert.equal(b.element("signals-cards").children.length, 0);
-  assert.equal(b.element("history-latest").textContent, "Not available");
+  assert.equal(b.element("operations-concerns").textContent, "Unavailable");
   assert.equal(b.element("utility-select").disabled, true);
 });
 
 test("details reader denial cancels a late dashboard-history read without clearing shared sign-out", async () => {
   const options = {sharedSession:true, callback:false, hash:"#dashboard"};
   const b = await browser(options); b.state.historyPending = true; options.evidenceDenied = true;
-  const loading = b.element("history-refresh").events.click();
+  const loading = b.element("operations-refresh").events.click();
   b.element("signals-tab").events.click(); await settle(); await settle();
   b.state.historyResolve(); await loading; await settle();
-  assert.equal(b.element("history-latest").textContent, "Not available");
-  assert.match(b.element("history-status").textContent, /Access denied/);
+  assert.equal(b.element("operations-concerns").textContent, "Unavailable");
+  assert.match(b.element("operations-status").textContent, /Access denied/);
   assert.equal(b.element("sign-out").hidden, false);
 });
 test("Dashboard is a distinct summary on default/reload, while Signals links and back navigation show scoped details", async () => {
@@ -623,8 +623,9 @@ test("Dashboard is a distinct summary on default/reload, while Signals links and
     assert.equal(b.element("signals-panel").hidden, true);
     assert.equal(b.element("process-panel").hidden, true);
     assert.equal(b.element("evidence-toolbar").hidden, true);
-    assert.ok(b.state.calls.some(c => c.path.endsWith("/monitoring-history")));
-    assert.equal(b.state.calls.some(c => /\/(?:signals|evidence)\?/.test(c.path)), false);
+    assert.ok(b.state.calls.some(c => c.path.endsWith("/monitoring-cases")));
+    assert.equal(b.state.calls.some(c => /\/signals\?/.test(c.path)), false);
+    assert.ok(b.state.calls.some(c => c.path.endsWith("/evidence?windowMinutes=60")));
     b.location.hash = "#signals"; b.events.hashchange(); await settle(); await settle();
     assert.equal(b.element("view-title").textContent, "Evidence & Signals");
     assert.equal(b.element("dashboard-panel").hidden, true);
@@ -644,7 +645,7 @@ test("legacy selected-run links still open details and do not imply Dashboard hi
   b.navigate("#dashboard"); await settle();
   assert.equal(b.element("view-title").textContent, "Dashboard");
   assert.equal(b.element("synthetic-filter").hidden, true);
-  assert.ok(b.state.calls.filter(call => call.path.includes("/monitoring-history"))
+  assert.ok(b.state.calls.filter(call => call.path.includes("/monitoring-cases"))
     .every(call => !call.path.includes("runId")));
   b.location.hash = ""; b.events.hashchange(); await settle();
   assert.equal(b.element("view-title").textContent, "Evidence & Signals");

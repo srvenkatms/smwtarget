@@ -6,11 +6,13 @@
   <title>WaterGuard dashboard</title>
   <link rel="stylesheet" href="/static/evidence.css">
   <link rel="stylesheet" href="/static/primary_navigation.css">
+  <link rel="stylesheet" href="/static/operations_dashboard.css">
   <script src="/static/primary_navigation.js" defer></script>
   <script src="/static/delegated_auth.js" defer></script>
   <script src="/static/workspace_session.js" defer></script>
   <script src="/static/utility_navigation.js" defer></script>
   <script src="/static/monitoring_history.js" defer></script>
+  <script src="/static/operations_dashboard.js" defer></script>
   {% if config.RESPONSE_COORDINATOR_ENABLED %}<script src="/static/response_coordinator.js" defer></script>{% endif %}
   {% if config.CYBER_REVIEW_ENABLED %}<script src="/static/investigations.js" defer></script>
   <script src="/static/case_readable.js" defer></script>
@@ -62,7 +64,7 @@
     <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
     <div id="dashboard-panel"><div id="signals-history">
       {% with history_utility="utility-demo-001", show_security_history=config.get("CYBER_REVIEW_ENABLED", false) %}
-        {% include "retained_history_cards.html" %}
+        {% include "operations_dashboard.html" %}
       {% endwith %}
     </div></div>
     <div id="evidence-toolbar" class="toolbar evidence-toolbar" hidden><span class="toolbar-label">Evidence window</span>

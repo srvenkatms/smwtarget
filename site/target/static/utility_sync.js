@@ -21,23 +21,25 @@ if (typeof document !== "undefined") (async () => {
   const runId = query.get("runId") || "";
   let session = null, epoch = 0, busy = false, review = null, reviewEpoch = 0;
   let activeView = null, viewEpoch = 0;
-  async function api(path, body) {
+  async function api(path, body, allowPartialEvidence = false) {
     const response = await fetch(path, WaterGuardSession.options({
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000),
       ...(body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {})}));
     const value = await response.json();
-    if (!response.ok) throw new Error(value.error || `Private portal HTTP ${response.status}`);
+    if (!response.ok && !(allowPartialEvidence && response.status === 503 && Array.isArray(value.sourceErrors)))
+      throw new Error(value.error || `Private portal HTTP ${response.status}`);
     return value;
   }
   const utilityNavigation = UtilityNavigation.create(document, el("utility"), el("utility-selection-status"),
     utility, () => clear("Switching utility; prior readings and review selection cleared."),
     path => window.location.assign(path), () => activeView);
-  const historyPanel = MonitoringHistory.create(document, utility, path => api(path),
+  const historyPanel = OperationsDashboard.create(document, utility, path => api(path, undefined, true),
     () => !!session && Date.now() < session.expiresAt && activeView === "dashboard");
   function showView() {
     const next = UtilityNavigation.monitoringView(window.location.hash, utility);
     if (next === activeView) return;
     viewEpoch++; busy = false; activeView = next;
+    document.body?.classList.toggle("operations-view", next === "dashboard");
     clearReview("View changed; prior draft selection cleared.");
     el("review-case").replaceChildren(); el("review-case").disabled = true;
     historyPanel.clear("Open Dashboard to read retained plant history.");
@@ -210,6 +212,12 @@ if (typeof document !== "undefined") (async () => {
   window.addEventListener("waterguard-signed-out", () => clear("Shared WaterGuard session ended."));
   window.addEventListener("waterguard-session-unavailable", () => clear("Session service unavailable; no authorized query."));
   window.addEventListener("hashchange", showView);
+  setInterval(() => {
+    if (session && Date.now() >= session.expiresAt) clear("Session expired. Sign in again.");
+  }, 1000);
+  setInterval(() => {
+    if (activeView === "dashboard") void historyPanel.load();
+  }, 30000);
   showView();
   try {
     if (query.getAll("runId").length > 1 || [...query.keys()].some(key => key !== "runId")

@@ -112,6 +112,7 @@ const MonitoringHistory = (() => {
     el("refresh").addEventListener("click", load);
     return {load, clear};
   }
-  return {validate, create, formatTime};
+  return {validate, create, formatTime, issueLabel:value => label(typeLabels, value),
+    statusLabel:value => label(statusLabels, value)};
 })();
 if (typeof module !== "undefined") module.exports = MonitoringHistory;

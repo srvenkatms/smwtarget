@@ -18,26 +18,31 @@ async function page(responses, fixtureOptions = {}) {
   const nodes = new Map(), events = {}, calls = [];
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {value: "", textContent: "", checked: false, disabled: true, hidden: false,
-      events: {}, children: [], addEventListener(name, callback) { this.events[name] = callback; },
+      events: {}, children: [], style:{}, addEventListener(name, callback) { this.events[name] = callback; },
+      append(...children) { this.children.push(...children); },
+      setAttribute(name, value) { this[name] = value; },
       replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ""; }});
     return nodes.get(id);
   }
   node("sync-window").value = "15";
   node("sync-status").textContent = "Checking sign-in...";
-  const source = ["utility_navigation", "monitoring_history", "synthetic_data", "utility_sync"].map(name =>
+  node("operations-window").value = "24";
+  const source = ["utility_navigation", "monitoring_history", "operations_dashboard", "synthetic_data", "utility_sync"].map(name =>
     fs.readFileSync(path.join(__dirname, `../site/target/static/${name}.js`), "utf8")).join("\n");
   const navigations = [];
   const location = {search:fixtureOptions.search || "", hash:fixtureOptions.hash || "", assign: path => navigations.push(path)};
   await vm.runInNewContext(source, {
-    module: {exports: {}}, URLSearchParams, AbortSignal,
-    document: {getElementById: node, createElement: () => ({})},
+    URLSearchParams, AbortSignal, setInterval() {},
+    document: {getElementById: node, createElement: () => node(Symbol())},
     window: {location, addEventListener(name, callback) { events[name] = callback; }},
     WaterGuardSession: {options: value => value, connect: async () => ({csrfToken: "fixture", expiresAt:Date.now()+3600000}),
       signIn() {}, signOut: async () => {}},
     fetch: async (url, options) => {
       calls.push({url, options});
-      if (url.endsWith("/monitoring-history")) return {
-        ok:true, json:async () => ({...structuredClone(retainedHistory), utilityId:utility})};
+      if (url.endsWith("/monitoring-cases")) return {
+        ok:true, json:async () => ({...structuredClone(retainedHistory), utilityId:utility, cases:[retainedHistory.latestCase]})};
+      if (url.endsWith("/evidence?windowMinutes=60")) return {ok:true, json:async () => ({
+        ...evidence(), windowMinutes:60, generatedAt:retainedHistory.generatedAt, health:[], coverage:[], process:null})};
       const value = responses.shift();
       if (value instanceof Error) throw value;
       const body = typeof value === "function" ? await value() : value;
@@ -71,7 +76,8 @@ test("Sync Dashboard reload is separate from same-utility evidence details, with
   assert.equal(value.node("view-title").textContent, "Dashboard");
   assert.equal(value.node("dashboard-panel").hidden, false);
   assert.equal(value.node("evidence-panel").hidden, true);
-  assert.equal(value.calls.some(c => /\/(?:signals|evidence)\?/.test(c.url)), false);
+  assert.equal(value.calls.some(c => /\/signals\?/.test(c.url)), false);
+  assert.ok(value.calls.some(c => c.url.endsWith("/evidence?windowMinutes=60")));
   value.location.hash = "#signals"; value.events.hashchange();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(value.node("view-title").textContent, "Evidence & Signals");
@@ -82,7 +88,7 @@ test("Sync Dashboard reload is separate from same-utility evidence details, with
   assert.equal(value.node("dashboard-panel").hidden, false);
   value.node("utility").value = demo; value.node("utility").events.change();
   assert.deepEqual(value.navigations, ["/#dashboard"]);
-  assert.equal(value.allNode("history-latest").textContent, "Not available");
+  assert.equal(value.allNode("operations-concerns").textContent, "Unavailable");
 });
 test("late Sync detail results cannot restore a previous view or human-review selection on Dashboard", async () => {
   let releaseEvidence, releaseSignals;
@@ -172,7 +178,7 @@ test("Sync reload selects its exact granted ID and switching to demo clears revi
   assert.deepEqual(value.navigations, ["/#signals"]);
   assert.equal(value.node("reviewed").checked, false);
   assert.equal(value.node("review-draft").textContent, "");
-  assert.equal(value.allNode("history-latest").textContent, "Not available");
+  assert.equal(value.allNode("operations-concerns").textContent, "Unavailable");
   assert.equal(value.calls.some(call => call.options.method), false);
 });
 

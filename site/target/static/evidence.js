@@ -218,11 +218,12 @@ if (typeof document !== "undefined") {
         return false;
       clear(); clearInvestigations(); return true;
     }, path => window.location.assign(path), () => activeView === "dashboard" ? "dashboard" : "signals");
-  const historyPanel = MonitoringHistory.create(document, "utility-demo-001", async path => {
+  const historyPanel = OperationsDashboard.create(document, "utility-demo-001", async path => {
     const response = await portalFetch(path, {headers:{Authorization:`Bearer ${accessToken}`},
       cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(30000)});
     const value = await response.json();
-    if (!response.ok) throw new Error(value.error || "Retained Monitoring history could not be read.");
+    if (!response.ok && !(response.status === 503 && Array.isArray(value.sourceErrors)))
+      throw new Error(value.error || "Saved utility data could not be read.");
     return value;
   }, () => !!accessToken && Date.now() < tokenExpires && activeView === "dashboard");
   async function loadUtilityNavigation() {
@@ -899,6 +900,7 @@ if (typeof document !== "undefined") {
       historyPanel.clear("Open Dashboard to read retained plant history.");
     }
     activeView = panel;
+    document.body.classList.toggle("operations-view", panel === "dashboard");
     UtilityNavigation.renderEvidence(document, views, panel);
     el("evidence-auth").hidden = panel === "investigations" && !sharedSession;
     el("synthetic-filter").hidden = !syntheticRun || panel === "dashboard";

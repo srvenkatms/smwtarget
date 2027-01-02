@@ -6,10 +6,12 @@
   <title>WaterGuard - Utility-Sync</title>
   <link rel="stylesheet" href="/static/utility_admin.css">
   <link rel="stylesheet" href="/static/primary_navigation.css">
+  <link rel="stylesheet" href="/static/operations_dashboard.css">
   <script src="/static/primary_navigation.js" defer></script>
   <script src="/static/workspace_session.js" defer></script>
   <script src="/static/utility_navigation.js" defer></script>
   <script src="/static/monitoring_history.js" defer></script>
+  <script src="/static/operations_dashboard.js" defer></script>
   <script src="/static/synthetic_data.js" defer></script>
   <script src="/static/utility_sync.js" defer></script>
 </head>
@@ -43,7 +45,7 @@
   <p id="sync-status" role="status" aria-live="polite">Checking sign-in...</p>
   <section id="sync-dashboard-panel" hidden>
   {% with history_utility="utility-sync", show_security_history=false %}
-    {% include "retained_history_cards.html" %}
+    {% include "operations_dashboard.html" %}
   {% endwith %}
   </section>
   <section id="sync-unavailable-panel" class="notice" hidden>
