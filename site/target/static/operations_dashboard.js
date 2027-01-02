@@ -87,17 +87,22 @@ const OperationsDashboard = (() => {
     const row = cells => { const item = node("tr", ""); item.append(...cells.map(cell => {
       const td = node("td", ""); td.append(typeof cell === "string" ? node("span", cell) : cell); return td;
     })); return item; };
+    const shortTime = value => new Date(value).toISOString().slice(11, 16) + " UTC";
+    const windowLabel = hours => hours === 24 ? "Last 24 h" : `Last ${hours / 24} days`;
     let epoch = 0, securityEpoch = 0, busy = false, saved = null, filter = "all";
-    function clear(message = "Sign in to read this utility's saved data.") {
+    function clear(message = "Sign in") {
       epoch++; securityEpoch++; busy = false; saved = null;
       for (const name of ["concerns", "high", "review", "pending", "fresh", "tank", "chlorine", "pump"])
-        el(name).textContent = "Unavailable";
+        el(name).textContent = "--";
       for (const name of ["cases", "feeds", "agents", "trend"]) el(name).replaceChildren();
       for (const name of ["tank", "chlorine", "pump"]) el(name + "-note").textContent = "No authorized observation.";
-      el("cases-status").textContent = "No authorized retained case inventory.";
+      el("cases-status").textContent = "Not queried";
       el("coverage").textContent = "Coverage not established. No rows is not a health verdict.";
       el("evidence-status").textContent = "Not queried.";
-      el("security-count").textContent = "Unavailable";
+      el("evidence-coverage").textContent = "Source coverage not queried. Missing data is not a health verdict.";
+      el("process-status").textContent = "Not queried";
+      el("process-coverage").textContent = "Latest 60-minute evidence read, independent of the case / security window. No outflow tag or individual pump schedule is available.";
+      el("security-count").textContent = "--";
       el("security-count-note").textContent = "Separately authorized, bounded alert inventory.";
       el("security-status").textContent = message;
       el("security-sources").replaceChildren();
@@ -114,10 +119,10 @@ const OperationsDashboard = (() => {
       el("pending").textContent = String(cases.filter(item => pending.includes(item.followupStatus)).length);
       el("cases").replaceChildren();
       el("cases-status").textContent = filter === "security"
-        ? "Security inventory unavailable here; open separately authorized Cases. No security count established."
-        : filter === "combined" ? "Cyber-physical classification unavailable: this retained source does not establish cyber causation."
-          : cases.length ? `${cases.length} retained plant concern(s). Security inventory is not included.`
-            : "No retained plant concerns observed in this window. Not proof of health or complete incident coverage.";
+        ? "Open Cases for security cases"
+        : filter === "combined" ? "No verified cyber-physical classification"
+          : cases.length ? `${cases.length} plant concerns`
+            : "No concerns in window";
       if (["all", "plant"].includes(filter)) for (const item of cases) {
         const link = node("a", "Case " + item.id.slice(0, 8) + "..." + item.id.slice(-4));
         link.href = "/cases/?" + new URLSearchParams({utilityId:utility, source:"monitoring", caseId:item.id});
@@ -127,26 +132,29 @@ const OperationsDashboard = (() => {
         severity.setAttribute("data-severity", item.severity);
         el("cases").append(row([link, history.issueLabel(item.issueType) + " / " + history.formatTime(item.lastObservedAt),
           "Plant monitoring", severity, history.statusLabel(item.followupStatus) + (item.humanReview === "recorded" ? " / human review recorded" : ""),
-          "Findings unavailable in inventory"]));
+          "Not available"]));
       }
       const start = new Date(Date.parse(saved.generatedAt) - Number(el("window").value) * 3600000).toISOString();
       el("coverage").textContent = `Filtered by last observed time: ${history.formatTime(start)} through ${
         history.formatTime(saved.generatedAt)}. ${saved.caseCount} cases in the retained document (maximum 128); ${
         saved.coverage.firstObservedAt ? "earliest retained observation " + history.formatTime(saved.coverage.firstObservedAt) + "." : "no retained observations."
-        } Partial source coverage; prior archival/deletion and incident resolution are unknown. Dashboard ignores any selected simulation run.`;
-      el("agents").replaceChildren(row(["Monitoring follow-up", cases[0]?.followupStatus || "No retained state in window", "Not established"]),
+        } Partial source coverage; prior archival/deletion and incident resolution are unknown. No concerns is not a health verdict. Dashboard ignores any selected simulation run.`;
+      el("agents").replaceChildren(row(["Monitoring follow-up", cases[0]?.followupStatus || "No recorded state", "Unknown"]),
         ...["Historical plant assessment", "Operator Coach", "Response Coordinator", "Exposure Assessor"].map(name =>
-          row([name, "Individual stage results unavailable in inventory", "Not established"])));
+          row([name, "Not available", "Unknown"])));
       const days = trend(saved), max = Math.max(1, ...days.map(day => day.count));
       el("trend").replaceChildren(...days.map(day => {
         const column = node("div", ""); column.className = "operations-trend-column";
-        const bar = node("div", ""); bar.className = "operations-trend-bar"; bar.style.height = (day.count / max * 90) + "px";
-        column.append(node("span", String(day.count)), bar, node("span", day.day.slice(5)));
+        const bar = node("div", ""); bar.className = "operations-trend-bar"; bar.style.height = (day.count / max * 70) + "px";
+        const dayLabel = new Intl.DateTimeFormat("en", {weekday:"short", timeZone:"UTC"})
+          .format(new Date(day.day + "T00:00:00Z"));
+        column.append(node("span", String(day.count)), bar, node("span", dayLabel));
         column.setAttribute("aria-label", `${day.day} UTC: ${day.count} retained plant cases`); return column;
       }));
     }
     function renderEvidence(value) {
-      el("evidence-status").textContent = `Latest 60-minute read at ${history.formatTime(value.generatedAt)}.${
+      el("evidence-status").textContent = "Last 60 min | " + (value.sourceErrors.length ? "Partial" : shortTime(value.generatedAt));
+      el("evidence-coverage").textContent = `Latest 60-minute read at ${history.formatTime(value.generatedAt)}.${
         value.sourceErrors.length ? " Partial; unavailable sources: " + value.sourceErrors.join(", ") + "." : ""
         } Independent of retained case window; source limits may omit records.`;
       el("feeds").replaceChildren(...value.health.map(item => {
@@ -157,25 +165,28 @@ const OperationsDashboard = (() => {
         return row([source, item.status.replaceAll("-", " "), history.formatTime(item.lastObservedAt) || "No record"]);
       }));
       el("fresh").textContent = value.health.length && !value.sourceErrors.length
-        ? `${value.health.filter(item => item.status === "fresh").length} / ${value.health.length}` : "Unavailable";
+        ? `${value.health.filter(item => item.status === "fresh").length} / ${value.health.length}` : "--";
       const process = value.process;
       if (!process) {
+        el("process-status").textContent = value.sourceErrors.includes("process") ? "Read unavailable" : "Waiting for data | Last 60 min";
+        el("process-coverage").textContent += " No process observation returned; coverage gap, not a healthy result.";
         for (const name of ["tank", "chlorine", "pump"])
-          el(name + "-note").textContent = "No process observation returned; coverage gap, not a healthy result.";
+          el(name + "-note").textContent = "No reading returned.";
         return;
       }
+      el("process-status").textContent = `${shortTime(process.observedAt)} | ${process.freshness}`;
       el("tank").textContent = process.payload.TankLevelPct + " %";
       el("chlorine").textContent = process.payload.ClResidual + " mg/L";
-      el("pump").textContent = "Recorded output " + process.payload.PumpState;
+      el("pump").textContent = String(process.payload.PumpState);
       for (const name of ["tank", "chlorine", "pump"]) el(name + "-note").textContent =
         `${history.formatTime(process.observedAt)} / ${process.freshness} at query / ${process.delivery}. Lab water process is simulated. Not a health verdict.`;
     }
     async function loadSecurity() {
       if (!current()) return;
       const ticket = ++securityEpoch, scope = epoch, hours = Number(el("window").value);
-      el("security-count").textContent = "Unavailable";
+      el("security-count").textContent = "--";
       el("security-count-note").textContent = "Reading separately authorized alert sources.";
-      el("security-status").textContent = "Reading security alert sources...";
+      el("security-status").textContent = "Loading...";
       el("security-sources").replaceChildren(); el("security-coverage").replaceChildren();
       try {
         if (!readSecurity) throw new Error("No permitted security reader is configured in this controller.");
@@ -183,41 +194,47 @@ const OperationsDashboard = (() => {
           utility, hours);
         if (ticket !== securityEpoch || scope !== epoch || !current()) return;
         const max = Math.max(1, ...value.sources.map(source => source.observedCount || 0));
-        el("security-count").textContent = value.total === null ? "Unavailable" : String(value.total);
+        el("security-count").textContent = value.total === null ? "--" : String(value.total);
         el("security-count-note").textContent = value.total === null
           ? `${value.observedTotal} distinct identities observed; incomplete sources prevent an exact query total.`
           : "Distinct alert identities in the bounded sources; not all utility alerts.";
-        el("security-status").textContent = `${value.status === "partial" ? "Partial source coverage." : "Bounded sources queried."} ${
+        el("security-status").textContent = `${windowLabel(hours)} | ${value.total === null ? "Partial" : value.total + " alerts"}`;
+        const coverage = node("p", `${value.status === "partial" ? "Partial source coverage." : "Bounded sources queried."} ${
           history.formatTime(value.windowStart)} through ${history.formatTime(value.windowEnd)}. ${
-          value.crossSourceDuplicatesRemoved} exact cross-source duplicate(s) removed; source bars are not additive.`;
+          value.crossSourceDuplicatesRemoved} exact cross-source duplicate(s) removed; source bars are not additive.`);
+        el("security-coverage").replaceChildren(coverage);
         for (const source of value.sources) {
           const item = node("div", ""); item.className = "operations-security-source";
-          const label = source.source === "sentinel" ? "Sentinel-linked alert records" : "Defender for Cloud alerts";
+          item.setAttribute("data-status", source.status);
+          const label = source.source === "sentinel" ? "Sentinel-linked" : "Defender for Cloud";
           const result = source.count !== null ? String(source.count)
-            : source.status === "truncated" ? `At least ${source.observedCount}` : "Unavailable";
+            : source.status === "truncated" ? `${source.observedCount}+`
+              : source.status === "not-configured" ? "Not configured"
+                : source.status === "unauthorized" ? "Access denied" : "Unavailable";
           const title = node("p", ""); title.append(node("span", label), node("strong", result));
+          item.title = source.status.replaceAll("-", " ") + (source.reason ? " / " + source.reason : "")
+            + " / " + source.timeBasis + (source.truncated ? ` / At least ${source.observedCount} identities` : "");
+          const track = node("div", ""); track.className = "operations-security-track";
           const bar = node("div", ""); bar.className = "operations-security-bar";
           bar.style.width = ((source.observedCount || 0) / max * 100) + "%";
           bar.setAttribute("aria-hidden", "true");
-          item.append(title, bar, node("small", source.status.replaceAll("-", " ")
-            + (source.reason ? " / " + source.reason : "") + " / " + source.timeBasis));
-          const detail = node("details", "");
-          detail.append(node("summary", "Source scope and limits"), node("p",
-            `${source.provenance.service} / ${source.provenance.collection} / ${source.provenance.scope || "No binding"}; ${
+          track.append(bar); item.append(title, track);
+          el("security-coverage").append(node("p",
+            `${label}: ${item.title}. ${source.provenance.service} / ${source.provenance.collection} / ${source.provenance.scope || "No binding"}; ${
               source.scannedRecords ?? "unknown"} source rows returned, ${source.excludedRecords ?? "unknown"} excluded.`));
-          item.append(detail); el("security-sources").append(item);
+          el("security-sources").append(item);
         }
-        el("security-coverage").replaceChildren(...value.coverage.limitations.map(item => node("p", item)));
+        el("security-coverage").append(...value.coverage.limitations.map(item => node("p", item)));
       } catch (error) {
         if (ticket !== securityEpoch || scope !== epoch || !current()) return;
-        el("security-status").textContent = (error.status === 403 ? "Security access denied: "
-          : "Security alerts unavailable: ") + error.message;
+        el("security-status").textContent = error.status === 403 ? "Access denied" : "Read unavailable";
+        el("security-coverage").replaceChildren(node("p", error.message));
         el("security-count-note").textContent = "No authorized count established; missing data is not zero.";
       }
     }
     async function load() {
       if (!current() || busy) return;
-      clear("Reading saved utility data..."); busy = true;
+      clear("Loading..."); busy = true;
       void loadSecurity();
       const ticket = epoch;
       const results = await Promise.allSettled([
@@ -226,12 +243,19 @@ const OperationsDashboard = (() => {
       ]);
       if (ticket !== epoch || !current()) return;
       if (results[0].status === "fulfilled") { saved = results[0].value; renderCases(); }
-      else el("cases-status").textContent = "Retained cases unavailable: " + results[0].reason.message;
+      else {
+        el("cases-status").textContent = "Cases unavailable";
+        el("coverage").textContent = results[0].reason.message;
+      }
       if (results[1].status === "fulfilled") renderEvidence(results[1].value);
-      else el("evidence-status").textContent = "Evidence unavailable: " + results[1].reason.message;
+      else {
+        el("evidence-status").textContent = "Read unavailable";
+        el("process-status").textContent = "Read unavailable";
+        el("evidence-coverage").textContent = el("process-coverage").textContent = results[1].reason.message;
+      }
       el("status").textContent = results.some(result => result.status === "rejected")
-        ? "Dashboard partially unavailable. Missing data is not zero or a healthy result."
-        : "Saved data read. Refresh is read-only; no assessment, approval, simulation or notification started.";
+        ? "Partial data"
+        : "Updated " + shortTime(results[0].value.generatedAt);
       busy = false; el("refresh").disabled = !current();
     }
     el("refresh").addEventListener("click", load);

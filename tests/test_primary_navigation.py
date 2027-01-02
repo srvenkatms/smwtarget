@@ -242,7 +242,7 @@ def test_monitoring_dashboard_separates_coverage_and_concerns_before_any_authori
     assert "Reported status and limitations" in content
     assert "Concerns, not a log dump" not in content
     assert "No concerns recorded in this window." not in content
-    assert "Retained plant concerns" in content and "operations-concerns" in content
+    assert "Plant concerns" in content and "operations-concerns" in content
     assert '<select id="utility-select" disabled>' in content
     assert "Utility ID: <code>utility-demo-001</code>" in content
 
@@ -270,7 +270,8 @@ def test_operations_dashboard_preserves_scope_and_truthful_unavailable_sources(p
                    "feeds", "agents", "trend", "review", "pending", "security-count", "security-sources",
                    "security-status", "security-coverage"):
         assert f'id="operations-{useful}"' in section
-    assert section.count("<article><span>") == 6
+    kpis = section.split('class="operations-kpis">', 1)[1].split("</div>", 1)[0]
+    assert kpis.count("<strong") == 6
     assert "Separately authorized, bounded alert inventory" in section
     assert "evidence logs are not an authoritative alert inventory" not in section
     assert "Windows &amp; Linux hosts <span>Not established</span>" not in section
@@ -281,3 +282,36 @@ def test_operations_dashboard_preserves_scope_and_truthful_unavailable_sources(p
     assert 'href="/#investigations"' not in section
     assert "0 incidents" not in section and "0 recorded incidents" not in section
     assert "/static/operations_dashboard.js" in content
+
+
+def test_dashboard_explanations_are_inside_closed_details_not_normal_cards(portal):
+    client, _, _ = portal
+    content = client.get("/", base_url=settings().origin).text
+    section = content.split('<section class="operations-dashboard"', 1)[1].split("</section>", 1)[0]
+
+    class NormalText(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.depth, self.visible = 0, []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "details":
+                assert "open" not in dict(attrs)
+                self.depth += 1
+
+        def handle_endtag(self, tag):
+            if tag == "details":
+                self.depth -= 1
+
+        def handle_data(self, text):
+            if not self.depth:
+                self.visible.append(text)
+
+    parser = NormalText()
+    parser.feed(section)
+    normal = " ".join(parser.visible)
+    for prose in ("not a health verdict", "not proof of health", "independent of the case",
+                  "No outflow tag", "not individual agent runs", "bounded alert inventory"):
+        assert prose not in normal
+    for name in ("process-status", "process-coverage", "evidence-coverage", "tank-note", "security-count-note"):
+        assert f'id="operations-{name}"' in section

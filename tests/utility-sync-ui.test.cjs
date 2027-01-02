@@ -88,7 +88,7 @@ test("Sync Dashboard reload is separate from same-utility evidence details, with
   assert.equal(value.node("dashboard-panel").hidden, false);
   value.node("utility").value = demo; value.node("utility").events.change();
   assert.deepEqual(value.navigations, ["/#dashboard"]);
-  assert.equal(value.allNode("operations-concerns").textContent, "Unavailable");
+  assert.equal(value.allNode("operations-concerns").textContent, "--");
 });
 test("late Sync detail results cannot restore a previous view or human-review selection on Dashboard", async () => {
   let releaseEvidence, releaseSignals;
@@ -178,7 +178,7 @@ test("Sync reload selects its exact granted ID and switching to demo clears revi
   assert.deepEqual(value.navigations, ["/#signals"]);
   assert.equal(value.node("reviewed").checked, false);
   assert.equal(value.node("review-draft").textContent, "");
-  assert.equal(value.allNode("operations-concerns").textContent, "Unavailable");
+  assert.equal(value.allNode("operations-concerns").textContent, "--");
   assert.equal(value.calls.some(call => call.options.method), false);
 });
 

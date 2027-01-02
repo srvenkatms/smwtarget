@@ -598,10 +598,10 @@ for (const selectedView of ["dashboard", "signals"]) test(`top picker preserves 
   b.element("utility-select").value = "utility-sync"; b.element("utility-select").events.change();
   assert.equal(b.state.authorizeUrl, "/utilities/utility-sync/#"+selectedView);
   assert.equal(b.element("signals-cards").children.length, 0);
-  assert.equal(b.element("operations-concerns").textContent, "Unavailable");
+  assert.equal(b.element("operations-concerns").textContent, "--");
   release(); await reading; await settle();
   assert.equal(b.element("signals-cards").children.length, 0);
-  assert.equal(b.element("operations-concerns").textContent, "Unavailable");
+  assert.equal(b.element("operations-concerns").textContent, "--");
   assert.equal(b.element("utility-select").disabled, true);
 });
 
@@ -611,7 +611,7 @@ test("details reader denial cancels a late dashboard-history read without cleari
   const loading = b.element("operations-refresh").events.click();
   b.element("signals-tab").events.click(); await settle(); await settle();
   b.state.historyResolve(); await loading; await settle();
-  assert.equal(b.element("operations-concerns").textContent, "Unavailable");
+  assert.equal(b.element("operations-concerns").textContent, "--");
   assert.match(b.element("operations-status").textContent, /Access denied/);
   assert.equal(b.element("sign-out").hidden, false);
 });

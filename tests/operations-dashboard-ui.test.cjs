@@ -49,7 +49,8 @@ test("loaded controller uses scoped existing reads, real case deep link and trut
   await panel.load();
   assert.deepEqual(calls, [`/api/utilities/${utility}/monitoring-cases`, `/api/utilities/${utility}/evidence?windowMinutes=60`]);
   assert.equal(el(d, "concerns").textContent, "0");
-  assert.match(el(d, "cases-status").textContent, /Not proof of health/);
+  assert.equal(el(d, "cases-status").textContent, "No concerns in window");
+  assert.match(el(d, "coverage").textContent, /not a health verdict/);
   el(d, "window").value = "168"; el(d, "window").events.change();
   assert.equal(el(d, "concerns").textContent, "1");
   assert.equal(el(d, "review").textContent, "1");
@@ -57,9 +58,9 @@ test("loaded controller uses scoped existing reads, real case deep link and trut
     "/cases/?" + new URLSearchParams({utilityId:utility, source:"monitoring", caseId:fixture().cases[0].id}));
   el(d, "security").events.click();
   assert.equal(el(d, "cases").children.length, 0);
-  assert.match(el(d, "cases-status").textContent, /Security inventory unavailable/);
+  assert.equal(el(d, "cases-status").textContent, "Open Cases for security cases");
   el(d, "combined").events.click();
-  assert.match(el(d, "cases-status").textContent, /does not establish cyber causation/);
+  assert.equal(el(d, "cases-status").textContent, "No verified cyber-physical classification");
   assert.equal(el(d, "fresh").textContent, "0 / 1");
   assert.match(flatten(el(d, "feeds")), /no records in window/);
 });
@@ -74,9 +75,10 @@ test("foreign/malformed inventory and contradictory evidence fail explicitly wit
   assert.throws(() => dashboard.evidence({...evidence(), process:{utilityId:utility, payload:{TankLevelPct:50}}}, utility));
   const d = document(), panel = dashboard.create(d, utility, async () => { throw new Error("HTTP 403 utility denied"); }, () => true);
   await panel.load();
-  assert.equal(el(d, "concerns").textContent, "Unavailable");
-  assert.match(el(d, "cases-status").textContent, /403 utility denied/);
-  assert.match(el(d, "status").textContent, /partially unavailable/);
+  assert.equal(el(d, "concerns").textContent, "--");
+  assert.equal(el(d, "cases-status").textContent, "Cases unavailable");
+  assert.match(el(d, "coverage").textContent, /403 utility denied/);
+  assert.equal(el(d, "status").textContent, "Partial data");
   assert.equal(el(d, "refresh").disabled, false);
 });
 test("empty retained document, partial feed outage and recorded review do not imply resolution", async () => {
@@ -86,7 +88,7 @@ test("empty retained document, partial feed outage and recorded review do not im
     : {...evidence(), sourceErrors:["process"], health:[{kind:"process", assetId:"plc-01", status:"unavailable", lastObservedAt:null}]}, () => true);
   el(d, "window").value = "168"; await panel.load();
   assert.equal(el(d, "review").textContent, "0");
-  assert.equal(el(d, "fresh").textContent, "Unavailable");
+  assert.equal(el(d, "fresh").textContent, "--");
   assert.match(el(d, "evidence-status").textContent, /Partial/);
   assert.match(flatten(el(d, "cases")), /human review recorded/);
   const empty = {...fixture(), cases:[], caseCount:0, latestCase:null, issueTypes:[],
@@ -95,17 +97,18 @@ test("empty retained document, partial feed outage and recorded review do not im
   const none = dashboard.create(d, utility, async path => path.includes("monitoring-cases") ? empty : evidence(), () => true);
   await none.load();
   assert.equal(el(d, "concerns").textContent, "0");
-  assert.match(el(d, "cases-status").textContent, /Not proof of health/);
+  assert.equal(el(d, "cases-status").textContent, "No concerns in window");
+  assert.match(el(d, "coverage").textContent, /not a health verdict/);
 });
 test("loading, sign-out, utility-switch and expired-session races cannot restore retained data", async () => {
   const d = document(); let current = true, release;
   const panel = dashboard.create(d, utility, path => path.includes("monitoring-cases")
     ? new Promise(resolve => { release = resolve; }) : Promise.resolve(evidence()), () => current);
   const loading = panel.load();
-  assert.equal(el(d, "concerns").textContent, "Unavailable");
-  assert.match(el(d, "status").textContent, /Reading/);
+  assert.equal(el(d, "concerns").textContent, "--");
+  assert.equal(el(d, "status").textContent, "Loading...");
   panel.clear("Utility changed."); current = false; release(fixture()); await loading;
-  assert.equal(el(d, "concerns").textContent, "Unavailable");
+  assert.equal(el(d, "concerns").textContent, "--");
   assert.equal(el(d, "cases").children.length, 0);
   assert.equal(el(d, "status").textContent, "Utility changed.");
   el(d, "window").events.change();
@@ -131,12 +134,13 @@ test("security controller queries a separate authorized window and renders real 
   assert.deepEqual(calls, [`/cyber-review/api/utilities/${utility}/security-alerts?windowHours=24`]);
   assert.equal(el(d, "security-count").textContent, "2");
   assert.equal(el(d, "security-sources").children.length, 2);
-  assert.match(flatten(el(d, "security-sources")), /Sentinel-linked alert records.*Defender for Cloud alerts/);
-  assert.match(flatten(el(d, "security-sources")), /Explicit owned fixture scope/);
-  assert.match(el(d, "security-status").textContent, /1 exact cross-source duplicate/);
+  assert.match(flatten(el(d, "security-sources")), /Sentinel-linked.*Defender for Cloud/);
+  assert.match(flatten(el(d, "security-coverage")), /Explicit owned fixture scope/);
+  assert.match(flatten(el(d, "security-coverage")), /1 exact cross-source duplicate/);
+  assert.equal(el(d, "security-status").textContent, "Last 24 h | 2 alerts");
   for (const hours of [168, 720]) {
     el(d, "window").value = String(hours); el(d, "window").events.change();
-    assert.equal(el(d, "security-count").textContent, "Unavailable");
+    assert.equal(el(d, "security-count").textContent, "--");
     await new Promise(setImmediate);
     assert.equal(el(d, "security-count").textContent, "2");
     assert.equal(calls.at(-1), `/cyber-review/api/utilities/${utility}/security-alerts?windowHours=${hours}`);
@@ -159,15 +163,17 @@ test("queried zero, partial denial, truncation and absent sources are distinguis
         return value;
       });
     await panel.load();
-    assert.equal(el(d, "security-count").textContent, state === "zero" ? "0" : "Unavailable");
+    assert.equal(el(d, "security-count").textContent, state === "zero" ? "0" : "--");
     if (state === "denied") {
-      assert.match(el(d, "security-status").textContent, /Security access denied.*Separate security view/);
+      assert.equal(el(d, "security-status").textContent, "Access denied");
+      assert.match(flatten(el(d, "security-coverage")), /Separate security view/);
       assert.equal(el(d, "security-sources").children.length, 0);
     } else if (state !== "zero") {
-      assert.match(el(d, "security-status").textContent, /Partial source coverage/);
-      assert.match(flatten(el(d, "security-sources")), new RegExp(state === "partial" ? "unauthorized" : state.replaceAll("-", " ")));
+      assert.equal(el(d, "security-status").textContent, "Last 24 h | Partial");
+      assert.match(flatten(el(d, "security-sources")), new RegExp(state === "partial" ? "Access denied"
+        : state === "truncated" ? "0\\+" : "Not configured"));
       assert.match(el(d, "security-count-note").textContent, /incomplete sources/);
-    } else assert.match(flatten(el(d, "security-sources")), /no alerts in query/);
+    } else assert.equal(el(d, "security-status").textContent, "Last 24 h | 0 alerts");
     assert.equal(el(d, "concerns").textContent, "0");
   }
 });
@@ -193,15 +199,41 @@ test("late security window, utility switch and sign-out results cannot restore p
   await panel.load();
   el(d, "window").value = "168"; el(d, "window").events.change();
   requests[0].resolve(alerts()); await new Promise(setImmediate);
-  assert.equal(el(d, "security-count").textContent, "Unavailable");
+  assert.equal(el(d, "security-count").textContent, "--");
   requests[1].resolve(alerts(168)); await new Promise(setImmediate);
   assert.equal(el(d, "security-count").textContent, "2");
   el(d, "window").value = "720"; el(d, "window").events.change();
   panel.clear("Utility switched."); active = false;
   requests[2].resolve(alerts(720)); await new Promise(setImmediate);
-  assert.equal(el(d, "security-count").textContent, "Unavailable");
+  assert.equal(el(d, "security-count").textContent, "--");
   assert.equal(el(d, "security-sources").children.length, 0);
   assert.equal(el(d, "security-status").textContent, "Utility switched.");
   el(d, "window").events.change();
   assert.equal(requests.length, 3);
+});
+test("compact process cards show readings or dashes, with diagnostic prose confined to details", async () => {
+  const d = document(), value = evidence();
+  const panel = dashboard.create(d, utility, async path => path.includes("monitoring-cases") ? fixture() : value, () => true);
+  await panel.load();
+  assert.equal(el(d, "process-status").textContent, "Waiting for data | Last 60 min");
+  for (const name of ["tank", "chlorine", "pump"]) assert.equal(el(d, name).textContent, "--");
+  assert.match(el(d, "process-coverage").textContent, /coverage gap, not a healthy result/);
+  value.records = [{eventId:"fixture-process", kind:"process", utilityId:utility}];
+  value.process = {eventId:"fixture-process", utilityId:utility, observedAt:value.generatedAt,
+    freshness:"fresh", delivery:"timely", payload:{TankLevelPct:72, ClResidual:0.18, PumpState:1}};
+  await panel.load();
+  assert.equal(el(d, "tank").textContent, "72 %");
+  assert.equal(el(d, "chlorine").textContent, "0.18 mg/L");
+  assert.equal(el(d, "pump").textContent, "1");
+  assert.equal(el(d, "process-status").textContent, "01:00 UTC | fresh");
+  assert.match(el(d, "tank-note").textContent, /Lab water process is simulated/);
+  assert.equal(el(d, "evidence-status").textContent, "Last 60 min | 01:00 UTC");
+  assert.match(el(d, "evidence-coverage").textContent, /Independent of retained case window/);
+  value.process.observedAt = "2026-11-27T00:50:00Z"; value.process.freshness = "stale";
+  await panel.load();
+  assert.equal(el(d, "tank").textContent, "72 %");
+  assert.equal(el(d, "process-status").textContent, "00:50 UTC | stale");
+  panel.clear();
+  assert.equal(el(d, "tank").textContent, "--");
+  assert.equal(el(d, "process-status").textContent, "Not queried");
 });

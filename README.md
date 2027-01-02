@@ -162,6 +162,12 @@ analysis or human review does not establish incident resolution.
 Both utility dashboards refresh saved reads every 30 seconds while active and
 authorized; switching, sign-out and view changes invalidate late responses.
 Primary navigation, Simulation, Setup and detailed Evidence behavior are unchanged.
+The normal Dashboard is compact: labels, values, units, timestamps and short
+statuses only. Source provenance, permission errors, window/retention coverage and
+unsupported metrics remain accessible under **Details** or tooltips, not repeated
+explanatory paragraphs. Missing readings use `--`, with one process read status.
+The 7-day chart retains only the supported plant series; a security series is
+marked unavailable rather than inferred or populated with sample counts.
 
 Security alerts use `GET /cyber-review/api/utilities/{utility}/security-alerts?windowHours=24`
 (also 168 or 720). This **separate cyber-review `view`** read retains its existing
