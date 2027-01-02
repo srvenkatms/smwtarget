@@ -16,7 +16,8 @@ from .utility_config import fields
 LOG = logging.getLogger(__name__)
 
 
-def create_cyber_review_app(settings, workflow, assignments, reader=None, impact=None, coordinator=None):
+def create_cyber_review_app(settings, workflow, assignments, reader=None, impact=None, coordinator=None,
+                           alert_reader=None):
     grants = checked_assignments(assignments)
     reader = reader or EntraReader(settings)
     app = Flask(__name__)
@@ -33,7 +34,7 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
         if (request.headers.get("Origin") not in (None, settings.origin)
                 or request.method == "POST" and request.headers.get("Origin") != settings.origin):
             abort(403, "Explicit same-origin header required for case changes")
-        if request.args:
+        if request.args and request.endpoint != "security_alerts":
             abort(400, "Case review does not accept query parameters")
         token = request.headers.get("Authorization", "")
         try:
@@ -100,6 +101,19 @@ def create_cyber_review_app(settings, workflow, assignments, reader=None, impact
     def assigned(utility, permission):
         if utility != UTILITY or permission not in g.grants.get(utility, ()):
             abort(403, "Utility or action is outside the explicit cyber-review scope")
+
+    @app.get("/api/utilities/<utility>/security-alerts")
+    def security_alerts(utility):
+        assigned(utility, "view")
+        if (set(request.args) != {"windowHours"} or len(request.args.getlist("windowHours")) != 1
+                or request.args["windowHours"] not in ("24", "168", "720")):
+            abort(400, "One 24, 168 or 720-hour security alert window is required")
+        if alert_reader is None:
+            from .security_alerts import SecurityAlerts
+            source = SecurityAlerts(None, None)
+        else:
+            source = alert_reader
+        return jsonify(source.read(utility, int(request.args["windowHours"])))
 
     def body(expected):
         if request.mimetype != "application/json":

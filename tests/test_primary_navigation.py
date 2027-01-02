@@ -267,10 +267,13 @@ def test_operations_dashboard_preserves_scope_and_truthful_unavailable_sources(p
     else:
         assert source_notice not in content
     for useful in ("concerns", "status", "refresh", "window", "cases", "coverage",
-                   "feeds", "agents", "trend", "review", "pending"):
+                   "feeds", "agents", "trend", "review", "pending", "security-count", "security-sources",
+                   "security-status", "security-coverage"):
         assert f'id="operations-{useful}"' in section
     assert section.count("<article><span>") == 6
-    assert "No paired alert / assessment timing contract" in section
+    assert "Separately authorized, bounded alert inventory" in section
+    assert "evidence logs are not an authoritative alert inventory" not in section
+    assert "Windows &amp; Linux hosts <span>Not established</span>" not in section
     assert "No outflow tag in this evidence contract" in section
     assert "individual agent runs, findings or validation rates" in section
     utility = "utility-sync" if route != "/" else "utility-demo-001"

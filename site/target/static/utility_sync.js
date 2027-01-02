@@ -34,7 +34,7 @@ if (typeof document !== "undefined") (async () => {
     utility, () => clear("Switching utility; prior readings and review selection cleared."),
     path => window.location.assign(path), () => activeView);
   const historyPanel = OperationsDashboard.create(document, utility, path => api(path, undefined, true),
-    () => !!session && Date.now() < session.expiresAt && activeView === "dashboard");
+    () => !!session && Date.now() < session.expiresAt && activeView === "dashboard", path => api(path));
   function showView() {
     const next = UtilityNavigation.monitoringView(window.location.hash, utility);
     if (next === activeView) return;

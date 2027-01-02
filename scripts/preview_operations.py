@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import re
 import sys
 from types import SimpleNamespace
 import uuid
@@ -15,6 +16,9 @@ sys.path.insert(0, str(ROOT / "site"))
 from target.evidence import METRICS, PortalSettings, normalize, response
 from target.evidence_api import create_app
 from target.evidence_query import SourceUnavailable
+from target.cyber_review_api import create_cyber_review_app
+from target.native_security import NativeSecurityEvidence
+from target.security_alerts import SecurityAlerts
 from target.monitoring_history import snapshot
 from target.monitoring_state import _initial
 from target.monitoring_workflow import _identity
@@ -22,14 +26,16 @@ from target.utility_scope import synthetic_event_id
 
 UTILITIES = ("utility-demo-001", "utility-sync")
 WORKSPACE = "11111111-1111-4111-8111-111111111111"
-MODES = ("loaded", "empty", "error", "unauthorized", "signed-out")
+MODES = ("loaded", "empty", "error", "unauthorized", "signed-out", "partial", "security-denied", "not-configured")
 BANNER = """<aside class="operations-panel" aria-label="Preview fixture">
 <strong>FICTIONAL LOCAL FIXTURES / NOT DEPLOYED / NO AZURE, MODELS OR WRITES</strong>
 <p>Actual production routes, templates and browser controllers; only read dependencies and the local session are fixtures.
 No real utility data, approvals or findings. Case times are relative to each read. Preview navigation:</p>
 <p><a href="/preview/loaded">Loaded</a> | <a href="/preview/empty">Empty</a> |
 <a href="/preview/error">Source outage</a> | <a href="/preview/unauthorized">Utility denied</a> |
-<a href="/preview/signed-out">Signed out</a></p></aside>"""
+<a href="/preview/signed-out">Signed out</a> | <a href="/preview/partial">Partial security source</a> |
+<a href="/preview/security-denied">Security permission denied</a> |
+<a href="/preview/not-configured">Native binding absent</a></p></aside>"""
 
 
 def document(utility, now):
@@ -98,6 +104,65 @@ def create_preview(port=8846):
     production = create_app(settings, demo, SimpleNamespace(authorize=authorize),
                             monitoring_runtime=monitoring,
                             utility_sync_services={"evidence": sync, "monitoring": sync_monitoring})
+    rule = "55555555-5555-4555-8555-555555555555"
+    incident = "66666666-6666-4666-8666-666666666666"
+    native = NativeSecurityEvidence(WORKSPACE, None, {"workspaceName": "law-target-fixture", "analyticRuleIds": [rule]})
+
+    def alert_query(statement, **options):
+        if mode["value"] == "error":
+            raise SourceUnavailable("FICTIONAL Sentinel table unavailable", status_code=503)
+        if mode["value"] == "empty":
+            return []
+        bounds = re.search(r"SecurityAlert\s*\| where TimeGenerated between "
+                           r"\(datetime\((.+?)\) \.\. datetime\((.+?)\)\)", statement)
+        start, end = (datetime.fromisoformat(value) for value in bounds.groups())
+        return [[f"fictional-alert-{index}", "Azure Security Center", "Microsoft", "Fictional native product",
+                 (end - timedelta(hours=hours)).isoformat(), incident, [rule]]
+                for index, hours in enumerate((1, 5, 48))
+                if end - timedelta(hours=hours) >= start]
+
+    def cloud_alerts(family, start, end):
+        if mode["value"] in ("error", "partial"):
+            raise SourceUnavailable("FICTIONAL Defender source failure",
+                                    status_code=403 if mode["value"] == "partial" else 503)
+        if mode["value"] == "empty":
+            return [], False
+        now = datetime.fromisoformat(end)
+        resources = []
+        for index in (0, 3):
+            name = f"fictional-alert-{index}"
+            resources.append({
+                "id": native.site + "/providers/Microsoft.Security/locations/westus3/alerts/" + name,
+                "name": name, "type": "Microsoft.Security/locations/alerts",
+                "properties": {
+                    "alertDisplayName": "FICTIONAL alert, not a real finding", "description": "",
+                    "severity": "Low", "status": "Active",
+                    "timeGeneratedUtc": (now - timedelta(hours=1)).isoformat(),
+                    "systemAlertId": name, "alertType": "fixture", "productName": "Azure Security Center",
+                    "vendorName": "Microsoft", "resourceIdentifiers": [
+                        {"type": "AzureResource", "azureResourceId": sorted(native.resources)[0]}],
+                }})
+        return resources, False
+
+    native._page = cloud_alerts
+    alert_evidence = SimpleNamespace(utility=UTILITIES[0], workspace=WORKSPACE, _query=alert_query)
+    alerts = SecurityAlerts(native, alert_evidence)
+
+    def security_identity(bearer, **options):
+        authorize(bearer)
+        return ("77777777-7777-4777-8777-777777777777" if mode["value"] == "security-denied"
+                else "22222222-2222-4222-8222-222222222222")
+
+    cyber = create_cyber_review_app(settings,
+        SimpleNamespace(store=SimpleNamespace(read_existing=lambda utility: {"cases": {}})),
+        {"22222222-2222-4222-8222-222222222222": {UTILITIES[0]: ["view"]}},
+        reader=SimpleNamespace(identity=security_identity),
+        alert_reader=SimpleNamespace(read=lambda utility, hours: (
+            SecurityAlerts(None, None).read(utility, hours) if mode["value"] == "not-configured"
+            else alerts.read(utility, hours))))
+    from werkzeug.middleware.dispatcher import DispatcherMiddleware
+    production.wsgi_app = DispatcherMiddleware(production.wsgi_app, {"/cyber-review": cyber.wsgi_app})
+    production.config["CYBER_REVIEW_ENABLED"] = True
     production.config["WORKSPACE_SESSION_ENABLED"] = True
     production.config["TEMPLATES_AUTO_RELOAD"] = True
     preview = Flask("operations_fixture_preview", static_folder=None)
@@ -129,7 +194,7 @@ def create_preview(port=8846):
     @preview.get("/<path:path>")
     def read(path):
         if not (path in ("", "portal-config", "cases/", "utilities/utility-sync/")
-                or path.startswith(("static/", "api/"))):
+                or path.startswith(("static/", "api/", "cyber-review/api/"))):
             abort(404, "No live integration in this preview.")
         selected = request.cookies.get("fixture-mode", "loaded")
         mode["value"] = selected if selected in MODES else "loaded"

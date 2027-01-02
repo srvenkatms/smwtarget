@@ -111,3 +111,97 @@ test("loading, sign-out, utility-switch and expired-session races cannot restore
   el(d, "window").events.change();
   assert.equal(el(d, "refresh").disabled, true);
 });
+function alerts(hours = 24) {
+  const end = "2026-11-27T01:00:00.000Z";
+  return {schemaVersion:"1", utilityId:utility, windowHours:hours, generatedAt:end, windowEnd:end,
+    windowStart:new Date(Date.parse(end) - hours * 3600000).toISOString(), status:"queried",
+    total:2, observedTotal:2, crossSourceDuplicatesRemoved:1,
+    sources:["sentinel", "defender"].map((source, index) => ({source, status:"records-returned",
+      count:index + 1, observedCount:index + 1, truncated:false, timeBasis:"native recorded time",
+      scannedRecords:index + 1, excludedRecords:0,
+      provenance:{service:"Native fixture", collection:"SecurityAlert", scope:"Explicit owned fixture scope"}})),
+    coverage:{status:"bounded-source-inventory", perSourceLimit:250,
+      limitations:["Actual alert IDs only; no raw logs or incident counts.", "Bounded source inventory, not proof of feed health."]}};
+}
+test("security controller queries a separate authorized window and renders real source counts, provenance and deduplicated KPI", async () => {
+  const d = document(), calls = [];
+  const panel = dashboard.create(d, utility, async path => path.includes("monitoring-cases") ? fixture() : evidence(),
+    () => true, async path => { calls.push(path); return alerts(Number(new URL("https://fixture" + path).searchParams.get("windowHours"))); });
+  await panel.load();
+  assert.deepEqual(calls, [`/cyber-review/api/utilities/${utility}/security-alerts?windowHours=24`]);
+  assert.equal(el(d, "security-count").textContent, "2");
+  assert.equal(el(d, "security-sources").children.length, 2);
+  assert.match(flatten(el(d, "security-sources")), /Sentinel-linked alert records.*Defender for Cloud alerts/);
+  assert.match(flatten(el(d, "security-sources")), /Explicit owned fixture scope/);
+  assert.match(el(d, "security-status").textContent, /1 exact cross-source duplicate/);
+  for (const hours of [168, 720]) {
+    el(d, "window").value = String(hours); el(d, "window").events.change();
+    assert.equal(el(d, "security-count").textContent, "Unavailable");
+    await new Promise(setImmediate);
+    assert.equal(el(d, "security-count").textContent, "2");
+    assert.equal(calls.at(-1), `/cyber-review/api/utilities/${utility}/security-alerts?windowHours=${hours}`);
+  }
+});
+test("queried zero, partial denial, truncation and absent sources are distinguishable from request failure", async () => {
+  for (const state of ["zero", "partial", "truncated", "not-configured", "denied"]) {
+    const d = document(), value = alerts();
+    if (state === "zero") {
+      value.total = value.observedTotal = value.crossSourceDuplicatesRemoved = 0;
+      for (const source of value.sources) Object.assign(source, {count:0, observedCount:0, status:"no-alerts-in-query"});
+    } else if (state !== "denied") {
+      value.total = null; value.status = "partial"; value.observedTotal = 1; value.crossSourceDuplicatesRemoved = 0;
+      Object.assign(value.sources[1], {count:null, observedCount:state === "truncated" ? 0 : null,
+        status:state === "partial" ? "unauthorized" : state, truncated:state === "truncated"});
+    }
+    const panel = dashboard.create(d, utility, async path => path.includes("monitoring-cases") ? fixture() : evidence(),
+      () => true, async () => {
+        if (state === "denied") throw Object.assign(new Error("Separate security view permission required"), {status:403});
+        return value;
+      });
+    await panel.load();
+    assert.equal(el(d, "security-count").textContent, state === "zero" ? "0" : "Unavailable");
+    if (state === "denied") {
+      assert.match(el(d, "security-status").textContent, /Security access denied.*Separate security view/);
+      assert.equal(el(d, "security-sources").children.length, 0);
+    } else if (state !== "zero") {
+      assert.match(el(d, "security-status").textContent, /Partial source coverage/);
+      assert.match(flatten(el(d, "security-sources")), new RegExp(state === "partial" ? "unauthorized" : state.replaceAll("-", " ")));
+      assert.match(el(d, "security-count-note").textContent, /incomplete sources/);
+    } else assert.match(flatten(el(d, "security-sources")), /no alerts in query/);
+    assert.equal(el(d, "concerns").textContent, "0");
+  }
+});
+test("security schema rejects foreign utility, wrong bounds, fake totals and failed-source zero", () => {
+  for (const damage of [
+    value => { value.utilityId = "utility-sync"; },
+    value => { value.windowHours = 168; },
+    value => { value.windowStart = value.windowEnd; },
+    value => { value.total = 100; },
+    value => { value.sources[0].status = "unauthorized"; },
+    value => { value.sources[0].source = "windows-logs"; },
+    value => { value.crossSourceDuplicatesRemoved = 0; },
+    value => { value.sources[0].count = 251; },
+  ]) {
+    const value = alerts(); damage(value);
+    assert.throws(() => dashboard.security(value, utility, 24));
+  }
+});
+test("late security window, utility switch and sign-out results cannot restore prior counts", async () => {
+  const d = document(), requests = []; let active = true;
+  const panel = dashboard.create(d, utility, async path => path.includes("monitoring-cases") ? fixture() : evidence(),
+    () => active, path => new Promise(resolve => { requests.push({path, resolve}); }));
+  await panel.load();
+  el(d, "window").value = "168"; el(d, "window").events.change();
+  requests[0].resolve(alerts()); await new Promise(setImmediate);
+  assert.equal(el(d, "security-count").textContent, "Unavailable");
+  requests[1].resolve(alerts(168)); await new Promise(setImmediate);
+  assert.equal(el(d, "security-count").textContent, "2");
+  el(d, "window").value = "720"; el(d, "window").events.change();
+  panel.clear("Utility switched."); active = false;
+  requests[2].resolve(alerts(720)); await new Promise(setImmediate);
+  assert.equal(el(d, "security-count").textContent, "Unavailable");
+  assert.equal(el(d, "security-sources").children.length, 0);
+  assert.equal(el(d, "security-status").textContent, "Utility switched.");
+  el(d, "window").events.change();
+  assert.equal(requests.length, 3);
+});

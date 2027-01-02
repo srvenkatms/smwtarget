@@ -53,3 +53,26 @@ def test_preview_empty_error_signed_out_and_utility_denied_keep_actual_read_boun
                         environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code == 405
     assert preview.get("/", base_url="http://example.invalid:8846",
                        environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code == 403
+
+
+def test_preview_alerts_use_actual_authorized_aggregate_and_native_normalizers_for_each_window(preview):
+    path = "/cyber-review/api/utilities/utility-demo-001/security-alerts"
+    for hours, expected in [(24, 3), (168, 4), (720, 4)]:
+        result = read(preview, path + f"?windowHours={hours}")
+        assert result.status_code == 200 and result.json["total"] == expected
+        assert result.json["crossSourceDuplicatesRemoved"] == 1
+    read(preview, "/preview/empty")
+    assert read(preview, path + "?windowHours=24").json["total"] == 0
+    read(preview, "/preview/partial")
+    result = read(preview, path + "?windowHours=24").json
+    assert result["total"] is None and result["sources"][1]["status"] == "unauthorized"
+    assert result["sources"][0]["count"] == 2
+    read(preview, "/preview/error")
+    assert {item["status"] for item in read(preview, path + "?windowHours=24").json["sources"]} == {"unavailable"}
+    read(preview, "/preview/not-configured")
+    assert {item["status"] for item in read(preview, path + "?windowHours=24").json["sources"]} == {"not-configured"}
+    read(preview, "/preview/security-denied")
+    assert read(preview, path + "?windowHours=24").status_code == 403
+    assert read(preview, "/api/utilities/utility-demo-001/monitoring-cases").status_code == 200
+    read(preview, "/preview/signed-out")
+    assert read(preview, path + "?windowHours=24").status_code == 401

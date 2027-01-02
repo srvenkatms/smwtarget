@@ -50,15 +50,46 @@ const OperationsDashboard = (() => {
       throw new Error("Process observation is not supported by scoped evidence.");
     return value;
   }
-  function create(document, utility, read, current) {
+  function security(value, utility, hours) {
+    const count = number => Number.isInteger(number) && number >= 0 && number <= 500;
+    const statuses = ["records-returned", "no-alerts-in-query", "truncated", "not-configured", "unauthorized", "unavailable"];
+    if (value?.schemaVersion !== "1" || value.utilityId !== utility || value.windowHours !== hours
+        || !history.formatTime(value.generatedAt) || value.generatedAt !== value.windowEnd
+        || !history.formatTime(value.windowStart)
+        || Date.parse(value.windowEnd) - Date.parse(value.windowStart) !== hours * 3600000
+        || !["queried", "partial"].includes(value.status)
+        || value.coverage?.status !== "bounded-source-inventory" || value.coverage.perSourceLimit !== 250
+        || !Array.isArray(value.coverage.limitations) || value.coverage.limitations.some(item => typeof item !== "string")
+        || !Array.isArray(value.sources) || value.sources.length !== 2
+        || new Set(value.sources.map(item => item.source)).size !== 2
+        || value.sources.some(item => !["sentinel", "defender"].includes(item.source) || !statuses.includes(item.status)
+          || typeof item.truncated !== "boolean" || typeof item.timeBasis !== "string"
+          || typeof item.provenance?.service !== "string" || typeof item.provenance?.collection !== "string"
+          || item.count !== null && (!count(item.count) || item.count > 250)
+          || item.observedCount !== null && (!count(item.observedCount) || item.observedCount > 250)
+          || ["records-returned", "no-alerts-in-query"].includes(item.status)
+            && (item.count !== item.observedCount || item.count === null || item.truncated
+              || (item.status === "no-alerts-in-query") !== (item.count === 0))
+          || item.status === "truncated" && (item.count !== null || item.observedCount === null || !item.truncated)
+          || ["not-configured", "unauthorized", "unavailable"].includes(item.status)
+            && (item.count !== null || item.observedCount !== null))
+        || !count(value.observedTotal) || !count(value.crossSourceDuplicatesRemoved)
+        || value.sources.reduce((sum, source) => sum + (source.observedCount ?? 0), 0)
+          - value.crossSourceDuplicatesRemoved !== value.observedTotal
+        || (value.status === "queried") !== value.sources.every(item => item.count !== null)
+        || (value.status === "queried" ? value.total !== value.observedTotal : value.total !== null))
+      throw new Error("Security alerts differ from the authorized utility, window or bounded source contract.");
+    return value;
+  }
+  function create(document, utility, read, current, readSecurity = null) {
     const el = name => document.getElementById("operations-" + name);
     const node = (tag, text) => { const item = document.createElement(tag); item.textContent = text; return item; };
     const row = cells => { const item = node("tr", ""); item.append(...cells.map(cell => {
       const td = node("td", ""); td.append(typeof cell === "string" ? node("span", cell) : cell); return td;
     })); return item; };
-    let epoch = 0, busy = false, saved = null, filter = "all";
+    let epoch = 0, securityEpoch = 0, busy = false, saved = null, filter = "all";
     function clear(message = "Sign in to read this utility's saved data.") {
-      epoch++; busy = false; saved = null;
+      epoch++; securityEpoch++; busy = false; saved = null;
       for (const name of ["concerns", "high", "review", "pending", "fresh", "tank", "chlorine", "pump"])
         el(name).textContent = "Unavailable";
       for (const name of ["cases", "feeds", "agents", "trend"]) el(name).replaceChildren();
@@ -66,6 +97,11 @@ const OperationsDashboard = (() => {
       el("cases-status").textContent = "No authorized retained case inventory.";
       el("coverage").textContent = "Coverage not established. No rows is not a health verdict.";
       el("evidence-status").textContent = "Not queried.";
+      el("security-count").textContent = "Unavailable";
+      el("security-count-note").textContent = "Separately authorized, bounded alert inventory.";
+      el("security-status").textContent = message;
+      el("security-sources").replaceChildren();
+      el("security-coverage").replaceChildren();
       el("status").textContent = message; el("refresh").disabled = true;
     }
     function renderCases() {
@@ -134,9 +170,55 @@ const OperationsDashboard = (() => {
       for (const name of ["tank", "chlorine", "pump"]) el(name + "-note").textContent =
         `${history.formatTime(process.observedAt)} / ${process.freshness} at query / ${process.delivery}. Lab water process is simulated. Not a health verdict.`;
     }
+    async function loadSecurity() {
+      if (!current()) return;
+      const ticket = ++securityEpoch, scope = epoch, hours = Number(el("window").value);
+      el("security-count").textContent = "Unavailable";
+      el("security-count-note").textContent = "Reading separately authorized alert sources.";
+      el("security-status").textContent = "Reading security alert sources...";
+      el("security-sources").replaceChildren(); el("security-coverage").replaceChildren();
+      try {
+        if (!readSecurity) throw new Error("No permitted security reader is configured in this controller.");
+        const value = security(await readSecurity(`/cyber-review/api/utilities/${utility}/security-alerts?windowHours=${hours}`),
+          utility, hours);
+        if (ticket !== securityEpoch || scope !== epoch || !current()) return;
+        const max = Math.max(1, ...value.sources.map(source => source.observedCount || 0));
+        el("security-count").textContent = value.total === null ? "Unavailable" : String(value.total);
+        el("security-count-note").textContent = value.total === null
+          ? `${value.observedTotal} distinct identities observed; incomplete sources prevent an exact query total.`
+          : "Distinct alert identities in the bounded sources; not all utility alerts.";
+        el("security-status").textContent = `${value.status === "partial" ? "Partial source coverage." : "Bounded sources queried."} ${
+          history.formatTime(value.windowStart)} through ${history.formatTime(value.windowEnd)}. ${
+          value.crossSourceDuplicatesRemoved} exact cross-source duplicate(s) removed; source bars are not additive.`;
+        for (const source of value.sources) {
+          const item = node("div", ""); item.className = "operations-security-source";
+          const label = source.source === "sentinel" ? "Sentinel-linked alert records" : "Defender for Cloud alerts";
+          const result = source.count !== null ? String(source.count)
+            : source.status === "truncated" ? `At least ${source.observedCount}` : "Unavailable";
+          const title = node("p", ""); title.append(node("span", label), node("strong", result));
+          const bar = node("div", ""); bar.className = "operations-security-bar";
+          bar.style.width = ((source.observedCount || 0) / max * 100) + "%";
+          bar.setAttribute("aria-hidden", "true");
+          item.append(title, bar, node("small", source.status.replaceAll("-", " ")
+            + (source.reason ? " / " + source.reason : "") + " / " + source.timeBasis));
+          const detail = node("details", "");
+          detail.append(node("summary", "Source scope and limits"), node("p",
+            `${source.provenance.service} / ${source.provenance.collection} / ${source.provenance.scope || "No binding"}; ${
+              source.scannedRecords ?? "unknown"} source rows returned, ${source.excludedRecords ?? "unknown"} excluded.`));
+          item.append(detail); el("security-sources").append(item);
+        }
+        el("security-coverage").replaceChildren(...value.coverage.limitations.map(item => node("p", item)));
+      } catch (error) {
+        if (ticket !== securityEpoch || scope !== epoch || !current()) return;
+        el("security-status").textContent = (error.status === 403 ? "Security access denied: "
+          : "Security alerts unavailable: ") + error.message;
+        el("security-count-note").textContent = "No authorized count established; missing data is not zero.";
+      }
+    }
     async function load() {
       if (!current() || busy) return;
       clear("Reading saved utility data..."); busy = true;
+      void loadSecurity();
       const ticket = epoch;
       const results = await Promise.allSettled([
         read(`/api/utilities/${utility}/monitoring-cases`).then(value => inventory(value, utility)),
@@ -156,6 +238,7 @@ const OperationsDashboard = (() => {
     el("window").addEventListener("change", () => {
       if (!current()) { clear(); return; }
       renderCases();
+      void loadSecurity();
     });
     for (const name of ["all", "plant", "security", "combined"]) el(name).addEventListener("click", () => {
       filter = name;
@@ -165,6 +248,6 @@ const OperationsDashboard = (() => {
     clear();
     return {load, clear};
   }
-  return {inventory, bounded, trend, evidence, create};
+  return {inventory, bounded, trend, evidence, security, create};
 })();
 if (typeof module !== "undefined") module.exports = OperationsDashboard;

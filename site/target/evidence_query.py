@@ -216,7 +216,7 @@ TargetEvidence_CL
                 "windowStart": start, "windowEnd": end, "retrievedAt": retrieved_at,
                 "records": records, "truncated": len(rows) == 250}
 
-    def _query(self, statement, *, timespan="P1D"):
+    def _query(self, statement, *, timespan="P1D", columns=COLUMNS, max_rows=250):
         connection = PrivateConnection(HOST, timeout=20, context=ssl.create_default_context())
         try:
             # Validate and pin private DNS/TLS before obtaining or sending a token.
@@ -244,9 +244,9 @@ TargetEvidence_CL
                 or tables[0].get("name") != "PrimaryResult"
                 or not isinstance(tables[0].get("columns"), list)
                 or not all(isinstance(column, dict) for column in tables[0]["columns"])
-                or [c.get("name") for c in tables[0].get("columns", [])] != list(COLUMNS)
+                or [c.get("name") for c in tables[0].get("columns", [])] != list(columns)
                 or not isinstance(tables[0].get("rows"), list)
-                or len(tables[0]["rows"]) > 250):
+                or len(tables[0]["rows"]) > max_rows):
             raise SourceUnavailable("Monitor result violates the bounded evidence schema")
         return tables[0]["rows"]
 

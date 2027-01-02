@@ -225,7 +225,8 @@ if (typeof document !== "undefined") {
     if (!response.ok && !(response.status === 503 && Array.isArray(value.sourceErrors)))
       throw new Error(value.error || "Saved utility data could not be read.");
     return value;
-  }, () => !!accessToken && Date.now() < tokenExpires && activeView === "dashboard");
+  }, () => !!accessToken && Date.now() < tokenExpires && activeView === "dashboard",
+  path => investigationApi(path));
   async function loadUtilityNavigation() {
     const admitted = generation;
     try {

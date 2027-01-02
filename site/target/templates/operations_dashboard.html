@@ -2,7 +2,7 @@
   <div class="operations-heading">
     <div><span class="operations-eyebrow">UTILITY OPERATIONS / READ-ONLY</span><h2>Operations overview</h2></div>
     <div class="operations-controls">
-      <label>Retained case window <select id="operations-window"><option value="24">24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+      <label>Case / security window <select id="operations-window"><option value="24">24 hours</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
       <button id="operations-refresh" disabled>Refresh saved data</button>
     </div>
   </div>
@@ -13,7 +13,7 @@
     <article><span>Awaiting human review</span><strong id="operations-review">Unavailable</strong><small>Recorded follow-up state; not an approval action</small></article>
     <article><span>Pending investigation</span><strong id="operations-pending">Unavailable</strong><small>Recorded pending analysis states</small></article>
     <article><span>Evidence feeds fresh</span><strong id="operations-fresh">Unavailable</strong><small>Reported by the separate latest 60-minute evidence read</small></article>
-    <article><span>Median time to assessment</span><strong>Unavailable</strong><small>No paired alert / assessment timing contract</small></article>
+    <article><span>Security alerts</span><strong id="operations-security-count">Unavailable</strong><small id="operations-security-count-note">Separately authorized, bounded alert inventory</small></article>
   </div>
   <div class="operations-middle">
     <article class="operations-panel operations-incidents">
@@ -29,8 +29,9 @@
     </article>
     <aside class="operations-panel"><h3>Security alerts by source</h3>
       {% if history_utility == "utility-sync" %}<p>Native security sources are not configured for Utility-Sync.</p>{% endif %}
-      <p>Unavailable: evidence logs are not an authoritative alert inventory. Plant reader permission does not grant security investigation access.</p>
-      <div class="operations-source-list"><p>Windows &amp; Linux hosts <span>Not established</span></p><p>HMI audit <span>Not established</span></p><p>Firewall &amp; VPN <span>Not established</span></p><p>Entra ID / Defender XDR <span>Not established</span></p></div>
+      <p id="operations-security-status" role="status" aria-live="polite">Security sources not queried. Plant permission does not grant security access.</p>
+      <div id="operations-security-sources" class="operations-source-list"></div>
+      <details><summary>Alert coverage and limitations</summary><div id="operations-security-coverage"></div></details>
       <a id="operations-security-link" href="/cases/?utilityId={{ history_utility }}">Open separately permission-checked Cases</a>
       <p>No source rows alone prove neither healthy nor disconnected feeds.</p>
     </aside>

@@ -691,7 +691,10 @@ def from_environment():
                     CoordinatorSources(review, impact), assessor=assessor, daily_limit=daily_limit)
         app.config["RESPONSE_COORDINATOR_ENABLED"] = coordinator is not None
         app.config["RESPONSE_COORDINATOR"] = coordinator
-        cyber = create_cyber_review_app(settings, review, grants, impact=impact, coordinator=coordinator)
+        from .security_alerts import SecurityAlerts
+        alerts = SecurityAlerts(getattr(app.config["IQ_READ_PROVIDER"], "native", None), provider)
+        cyber = create_cyber_review_app(settings, review, grants, impact=impact, coordinator=coordinator,
+                                      alert_reader=alerts)
         app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/cyber-review": cyber.wsgi_app})
         app.config["CYBER_REVIEW_ENABLED"] = True
         app.config["CYBER_REVIEW_SELF_APPROVAL"] = any(

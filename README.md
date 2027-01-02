@@ -136,7 +136,7 @@ Operations overview uses the existing read-only
 and exact utility assignment as Signals, not cyber-review permissions. It reads
 one existing utility workflow document (no create-on-read), bounded to 128
 original Monitoring cases / 1,500,000 stored bytes, failing explicitly on
-unavailable, invalid or overflowing state. No new API or permission is added.
+unavailable, invalid or overflowing state. This case read adds no new permission.
 The 24-hour / 7-day / 30-day control filters this minimized inventory locally by
 last observation, inclusively through the source's `generatedAt`, not by task
 creation or inferred incident closure. Coverage shows that exact interval, retained
@@ -153,8 +153,8 @@ aggregate pump output are recorded lab observations, not safety verdicts. Outflo
 and individual pump schedules have no supported contract. Feed statuses and
 freshness come from the evidence API; missing records do not mean healthy or
 disconnected. A partial source read does not establish a complete fresh-feed total.
-Security logs do not establish alert totals, security/combined incident classification,
-or median time to assessment. Security investigations remain separately authorized,
+Security logs do not establish alert totals or security/combined incident classification.
+Security investigations remain separately authorized,
 and native security sources are not configured for Sync. Individual advisory agent
 findings/run counts/validation rates are unavailable in this inventory. No invented
 values fill those panels. Recovery attempts are not additional cases; completed
@@ -163,13 +163,36 @@ Both utility dashboards refresh saved reads every 30 seconds while active and
 authorized; switching, sign-out and view changes invalidate late responses.
 Primary navigation, Simulation, Setup and detailed Evidence behavior are unchanged.
 
+Security alerts use `GET /cyber-review/api/utilities/{utility}/security-alerts?windowHours=24`
+(also 168 or 720). This **separate cyber-review `view`** read retains its existing
+delegated scope/role, exact utility assignment, private origin and resource boundaries.
+It reuses `EVIDENCE_NATIVE_SECURITY`; no source configuration, permission, model,
+collection or notification workflow is added. Under the existing private Monitor
+transport, Sentinel counts distinct `SecurityAlert.SystemAlertId` records linked
+through actual `SecurityIncident.AlertIds` to the latest retained incident records
+whose analytic rule IDs are exclusively admitted. The incident association scan is
+30 days; unassociated alerts and deleted/older incident exports are outside coverage.
+Sentinel's window uses alert-record `TimeGenerated`, not incident time or a claim
+of original detection time. Defender for Cloud counts actual native alerts associated
+with the existing owned Azure resources, using `timeGeneratedUtc`. Each source is
+capped at 250 results; truncation shows observed lower bounds, never an exact total.
+The window control issues a new absolute bounded source query, unlike the local
+retained-case filter. Source bars report their own provenance and status; exact
+vendor/product/systemAlertId duplicates are removed from the combined KPI, so bars
+are not additive. Different IDs are never guessed equivalent. A queried zero,
+absent binding, source denial, unavailable table/read and truncated or partial
+inventory remain distinct; none means a healthy feed. No security `view` assignment
+or unsupported Sync scope means no authorized count, not substitution of demo data.
+
 For independent local visual acceptance, run
 `python scripts/preview_operations.py` and open `http://127.0.0.1:8846/#dashboard`.
 This loopback-only, GET-only preview serves the production Flask routes/templates
 and browser controllers with conspicuously **fictional** relative-time retained
-cases, process evidence and a local fixture session. It never calls Azure, models
+cases, process evidence, authoritative-shaped native alert dependencies and a local fixture session. It never calls Azure, models
 or notification/review services, and rejects writes. Banner links select loaded,
 empty, source-outage, utility-denied and signed-out fixtures using a browser cookie.
+Additional links exercise partial/denied security sources and an absent native binding;
+all use the actual separately authorized production alert API and controller.
 The utility-denied fixture grants only demo; visiting Sync shows the actual 403.
 The real case page opens a fixture source reference but unavailable detailed
 services stay unavailable. The preview process must be stopped after acceptance;
