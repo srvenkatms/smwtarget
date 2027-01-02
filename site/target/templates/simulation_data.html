@@ -6,11 +6,16 @@
   {% endwith %}
 </div>
 {% elif part == "controls" %}
+<label>Run mode <select id="utility-mode">
+  <option value="demo">Demo animation - no real data</option>
+  <option value="real">Real utility test - full accelerator</option>
+</select></label>
 <div class="utility-generate-control">
   <button id="utility-generate" aria-describedby="utility-generate-reason" disabled>Generate utility test data</button>
   <p id="utility-generate-reason" aria-live="polite">Checking generation access.</p>
 </div>
 <button id="utility-read" disabled>Show test result</button>
+<button id="utility-pause" type="button">Pause observation</button>
 <button id="utility-signin" disabled>Sign in for real utility data</button>
 {% elif part == "panel" %}
 <style>
@@ -23,17 +28,43 @@
   .utility-receipt dd { margin: 0; overflow-wrap: anywhere; }
   .utility-test details { border-top: 1px solid #e1e8ef; padding-top: 10px; }
   .simulation-demo-heading { font-size: 17px; margin: 18px 3px 8px; }
+  body[data-utility-mode="demo"] .utility-test,
+  body[data-utility-mode="demo"] .utility-generate-control,
+  body[data-utility-mode="demo"] #utility-read,
+  body[data-utility-mode="demo"] #utility-pause { display: none; }
+  body[data-utility-mode="real"] .sidebar,
+  body[data-utility-mode="real"] .lower,
+  body[data-utility-mode="real"] footer { display: none; }
+  body[data-utility-mode="real"] #native-security-lanes,
+  body[data-utility-mode="real"] #e-sentinel-detect,
+  body[data-utility-mode="real"] #e-sentinel-intake,
+  body[data-utility-mode="real"] #e-sentinel-monitor,
+  body[data-utility-mode="real"] .utility-native-lane-label { display: none; }
+  body[data-utility-mode="real"] #play,
+  body[data-utility-mode="real"] #step,
+  body[data-utility-mode="real"] #reset,
+  body[data-utility-mode="real"] .fault,
+  body[data-utility-mode="real"] .controls > label:has(#speed),
+  body[data-utility-mode="real"] main > p.hint { display: none; }
   @media (max-width: 640px) { .utility-receipt { grid-template-columns: 1fr; gap: 4px; } .utility-receipt dd { margin-bottom: 7px; } }
 </style>
 <section class="panel utility-test" aria-labelledby="utility-test-heading">
   <h2 id="utility-test-heading">Real utility test - synthetic data in Azure</h2>
   <div class="inset">
     <label>Assigned utility <select id="utility-selection" disabled><option>Sign in first</option></select></label>
-    <p>Writes one labelled synthetic batch. Play is separate; generation does not start the animation.
+    <p>Start runs one labelled synthetic batch through actual ingestion, assessment and eligible case/notification
+      processing. The diagram shows saved receipts, never canned decisions. Demo Play is separate;
+      generation does not start the animation.
       <strong>Ingestion cannot be cancelled or recalled.</strong> Already-enabled downstream policies
-      may create assessments, cases or email; this button never enables them.</p>
+      may also consume records. This action never enables global scheduling. A targeted capability and
+      independent administrator authority are required before upload.</p>
+    <label>Confirm approved email recipient <input id="utility-recipient" type="email" autocomplete="off">
+      Enter the exact configured recipient; no sign-in address or fallback is selected.</label>
     <label><input id="utility-confirm" type="checkbox" disabled> I authorize one real synthetic
-      batch into the lab ingestion pipeline, including consumption by already-enabled downstream policies.</label>
+      batch into the lab ingestion pipeline, including consumption by already-enabled downstream policies.
+      In real mode I also authorize the configured full assessment/case/historical/advisory pipeline and
+      at most two eligible initial/final emails to the recipient I entered. A person reviews actual findings
+      separately in Cases; no approval is automated. Submission or service success is not inbox delivery.</label>
     <p id="utility-scenario"></p>
     <label>Actual run <select id="utility-run" disabled><option value="">No saved run selected</option></select></label>
     <p id="utility-status" role="status" aria-live="polite">Checking the private Azure feature configuration. No upload started.</p>
@@ -46,18 +77,23 @@
       <p>Each utility has its own policy, run journal and records. Utility-Sync is synthetic input,
         not demo OpenPLC or a running HMI. Supported scenarios are normal operation, missing plant readings
         (health only), or low chlorine. Other scenarios are animation-only. No security records, native
-        incident, agent call or equipment action is generated here.</p>
+        incident or equipment action is generated here. Real mode invokes the independently configured
+        normal Monitoring assessor; the legacy ingestion-only API does not invoke an agent.
+        Historical/advisory continuation requires four explicitly configured same-utility models, reviewed
+        history/procedures and one newly created case. Existing cases are not replayed; human review is manual.</p>
       <p>One batch is 3 or 6 utility-format records over 20 seconds, marked Simulation=true and labelled
         with its run ID. At most 4 runs/day, 60 seconds apart; 64 retained runs. Limits are enforced by the server.</p>
       <p>Show test result reads the selected saved run and its exact EventIds. Verification queries the
         past 24 hours; older accepted uploads may no longer appear in that query.
-        Ingestion is not an assessment or verified dashboard/email delivery. No automatic polling or POST retry.
-        Closing this page or Reset does not cancel ingestion. An uncertain submission is held for operator inspection.</p>
+        Ingestion is not an assessment or verified dashboard/email delivery. Real mode observes saved results
+        with bounded read-only polling; no automatic POST, model or email retry. Pause, closing this page
+        or switching modes stops observation, not server execution. An uncertain submission is held for
+        operator inspection. Service success is not recipient inbox delivery.</p>
       <pre id="utility-result"></pre>
     </details>
   </div>
 </section>
-<h2 class="simulation-demo-heading">Browser-only simulation</h2>
+<h2 id="utility-flow-heading" class="simulation-demo-heading">Browser-only simulation</h2>
 {% elif part == "scripts" %}
 <script src="{{ admin_base }}/static/workspace_session.js" defer></script>
 <script src="{{ admin_base }}/static/synthetic_data.js" defer></script>

@@ -47,6 +47,8 @@ param monitoringRuntime object = {}
 param monitoringFollowup object = {}
 @description('Opt-in bounded lab ingestion for Setup and same-page simulation controls. Requires existing private DCE/DCR, published version, scoped DCR identity grant and explicit test-generate utility assignment; view grants permit saved-result reads only. Same-page controls use the separately enabled shared workspace session. Never activates Monitoring, notifications or Sentinel.')
 param syntheticData object = {}
+@description('Separate default-off exact-run full-accelerator capability on existing resources. Requires scoped ingestion, reviewed Monitoring/history/procedures, four immutable same-utility model versions, independent administrator authority and exact approved recipient. Does not enable global jobs, substitute the original recovery case or automate human review.')
+param syntheticExecution object = {}
 @description('Separately reviewed Utility-Sync published-version/runtime/ingestion/fresh-advisory binding on existing resources. Empty is disabled. Never initializes or approves context, grants query access, imports demo history, or enables the demo worker.')
 param utilitySync object = {}
 @description('Explicit per-actor utility cyber view/submit/review grants. Empty disables the manual native-export review API; no agent or notification activation.')
@@ -143,6 +145,8 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           { name: 'EVIDENCE_MONITORING_FOLLOWUP', value: enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) ? string(monitoringFollowup) : fail('Monitoring follow-up requires reviewed context and explicit administration grants.') }
         ], empty(syntheticData) ? [] : [
           { name: 'EVIDENCE_SYNTHETIC_DATA', value: enableConfigurationPublishing && !empty(configurationEditors) ? string(syntheticData) : fail('Synthetic generation requires explicit lab administration and published configuration.') }
+        ], empty(syntheticExecution) ? [] : [
+          { name: 'EVIDENCE_SYNTHETIC_EXECUTION', value: enableWorkspaceSession && enableMonitoringContext && enableConfigurationPublishing && !empty(configurationEditors) && !empty(syntheticData) && !empty(monitoringRuntime) ? string(syntheticExecution) : fail('Targeted execution requires shared sessions, reviewed runtime and existing scoped ingestion; activation must be separately approved.') }
         ], empty(utilitySync) ? [] : [
           { name: 'EVIDENCE_UTILITY_SYNC', value: enableWorkspaceSession && enableMonitoringContext && enableConfigurationPublishing && !empty(syntheticData) && !empty(monitoringRuntime) && !empty(monitoringFollowup) ? string(utilitySync) : fail('Utility-Sync requires existing shared sessions, reviewed publication, scoped readers and the existing model/ingestion bindings.') }
         ], empty(cyberReviewAssignments) ? [] : [

@@ -596,6 +596,25 @@ def from_environment():
         app.config["MONITORING_RUNTIME"] = MonitoringRuntime(
             runtime_settings, endpoint, credential, app.config["MONITORING_CONTEXT_PROVIDER"],
             iq_reader=app.config["IQ_READ_PROVIDER"])
+    targeted_settings = os.environ.get("EVIDENCE_SYNTHETIC_EXECUTION", "")
+    if targeted_settings:
+        from .synthetic_execution import SyntheticExecution
+        from .utility_config import fields
+        configured = json.loads(targeted_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)
+        fields(configured, "enabled utilityId configurationVersion queueOnly recipient followup")
+        if type(configured["enabled"]) is not bool or type(configured["queueOnly"]) is not bool:
+            raise ValueError("Explicit targeted execution and notification mode required")
+        if configured["enabled"]:
+            if not assignments or not synthetic_settings or runtime_settings is None:
+                raise ValueError("Targeted execution requires existing administration, ingestion and runtime bindings")
+            from .targeted_case_followup import create_targeted_followup
+            runtime = app.config["MONITORING_RUNTIME"]
+            pipeline = create_targeted_followup(configured["followup"], runtime.workflow,
+                app.config["MONITORING_CONTEXT_PROVIDER"], provider, credential,
+                app.config["IQ_READ_PROVIDER"], runtime_settings["agentEndpoint"],
+                ready=lambda: not runtime.stopping.is_set())
+            admin.config["SYNTHETIC_EXECUTION"] = SyntheticExecution(
+                configured, admin.config["SYNTHETIC_DATA"], runtime, pipeline=pipeline)
     if followup_settings:
         from .monitoring_followup import create_followup
         configured = json.loads(followup_settings, parse_constant=invalid_constant, object_pairs_hook=unique_fields)

@@ -9,6 +9,50 @@ const run = (runId, scenario = "normal", status = "upload-accepted") => ({runId,
 const saved = (entry = null, runs = entry ? [entry] : []) => ({
   utilityId, run: entry, runs, latestRunId: runs.at(-1)?.runId || null});
 const receipt = value => value.node("receipt").children.map(item => item.textContent).join(" ");
+test("full real diagram uses saved model/tool/draft/human receipts and clears all on run change", async () => {
+  const taskId = "33333333-2222-4333-8444-555555555555", caseId = "44444444-2222-4333-8444-555555555555";
+  const value = ui([{...saved({...run(second, "concern"), configurationVersion: 3},
+    [{...run(first, "gap"), configurationVersion: 3}, {...run(second, "concern"), configurationVersion: 3}]),
+    executionAuthority: true, ingestion: {expected: 6, queryable: 6, complete: true},
+    execution: {taskId, runId: second, configurationVersion: 3, status: "completed", terminal: true,
+      cases: [{id: caseId, creation: "new"}], assessmentStatus: "potential-concern", notifications: [],
+      followup: {status: "awaiting-human-review", stages: {
+        historical: {status: "completed", agentVersion: "3", toolTrace: [{status: "completed"}],
+          result: {outcome: "potential-concern"}},
+        operatorCoach: {status: "completed"}, responseCoordinator: {status: "completed"},
+        exposureAssessment: {status: "completed"}},
+        case: {followUp: {draft: {reviewRequired: true}}}},
+      humanReview: {status: "pending", reason: "Actual independent human review required"}}}], {diagram: true});
+  value.panel.configureWorkflow({syntheticWorkflowEnabled: true});
+  await value.panel.connect(true, ["view", "test-generate"]);
+  value.node("mode").value = "real";
+  await value.node("mode").events.change();
+  assert.equal(value.diagram("historical-status").textContent, "completed");
+  assert.match(value.diagram("reader-status").textContent, /1 actual scoped IQ/);
+  assert.match(value.diagram("saved-status").textContent, /Immutable advisory draft saved/);
+  assert.match(value.diagram("advisory-status").textContent, /exposureAssessment: completed/);
+  assert.equal(value.diagram("human-status").textContent, "pending");
+  value.node("run").value = first;
+  value.node("run").events.change();
+  for (const id of ["historical", "reader", "finding-node", "saved", "advisory", "human"])
+    assert.doesNotMatch(value.diagram(id + "-status").textContent, /completed|draft saved|^pending$/);
+  assert.equal(value.diagram("notice-count").textContent, "Not read");
+  assert.equal(value.calls.length, 1);
+});
+test("interrupted execution never re-enables Start from an expired observation", async () => {
+  const value = ui([{...saved({...run(first), configurationVersion: 3}), executionAuthority: true,
+    execution: {taskId: "33333333-2222-4333-8444-555555555555", runId: first, configurationVersion: 3,
+      status: "waiting-ingestion", terminal: true, interrupted: true, cases: [], notifications: []}}]);
+  value.panel.configureWorkflow({syntheticWorkflowEnabled: true});
+  await value.panel.connect(true, ["view", "test-generate"]);
+  value.node("mode").value = "real";
+  await value.node("mode").events.change();
+  value.node("recipient").value = "preview-approved@example.test";
+  value.confirm();
+  assert.equal(value.node("generate").disabled, true);
+  assert.match(value.node("generate-reason").textContent, /interrupted/);
+  assert.equal(value.calls.length, 1);
+});
 test("unchecked authorization is explained and the exact saved receipt is readable without submitting", async () => {
   const entry = {...run(first), submittedAt: "2026-12-29T21:11:15Z"};
   const value = ui([{...saved(entry), ingestion: {expected: 6, queryable: 0, complete: false},
@@ -34,26 +78,122 @@ test("Sync simulation evidence and Signals links both reach the supported same-r
     assert.equal(value.node(name).href, `/utilities/utility-sync/?runId=${first}#signals`);
   assert.ok(value.calls.every(call => !call.body));
 });
-function ui(responses) {
+function ui(responses, {diagram = false} = {}) {
   const nodes = new Map(), calls = [];
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, {value: "", disabled: false, checked: false, hidden: false,
       textContent: "", children: [], events: {},
+      classList: {add() {}, remove() {}},
+      querySelector() { return node(id + "-status"); },
       replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ""; },
       addEventListener(name, fn) { this.events[name] = fn; }});
     return nodes.get(id);
   }
   node("scenario").value = "normal";
-  const panel = create({getElementById: node, createElement: () => ({})}, async (path, body) => {
+  const panel = create({getElementById: node,
+    querySelectorAll: selector => diagram && selector === ".node"
+      ? ["sources", "evidence", "monitoring", "validation", "case", "notice", "historical",
+        "reader", "finding-node", "saved", "advisory", "human"].map(node) : [],
+    createElement: () => ({textContent: "", children: [], append(...values) {
+      this.children.push(...values);
+      this.textContent += values.map(value => typeof value === "string" ? value : value.textContent).join("");
+    }})}, async (path, body) => {
     calls.push({path, body});
     const result = responses.shift();
     if (result instanceof Error) throw result;
     return typeof result === "function" ? result(path, body) : result;
   }, "/administration");
-  return {panel, calls, node: name => node("utility-" + name),
+  return {panel, calls, node: name => node("utility-" + name), diagram: node,
     select(value) { node("scenario").value = value; node("scenario").events.change(); },
     confirm() { node("utility-confirm").checked = true; node("utility-confirm").events.change(); }};
 }
+test("real mode is default-off and never submits through the old ingestion action", async () => {
+    const value = ui([]);
+    value.panel.configureWorkflow({syntheticWorkflowEnabled: false});
+    await value.panel.connect(true, ["view", "test-generate"]);
+    value.node("mode").value = "real";
+    await value.node("mode").events.change();
+    value.confirm();
+    assert.equal(value.node("generate").disabled, true);
+    assert.match(value.node("generate-reason").textContent, /not configured/);
+    assert.equal(value.calls.length, 0);
+  });
+test("one real start uses fresh recipient consent and renders exact task and service receipts", async t => {
+    let submitted;
+    const taskId = "33333333-2222-4333-8444-555555555555";
+    const value = ui([
+      {...saved(), execution: null, executionAuthority: true},
+      (_path, body) => {
+        submitted = {...body};
+        return {utilityId, run: {...run(body.runId), configurationVersion: 3},
+          execution: {taskId, runId: body.runId, configurationVersion: 3,
+            status: "waiting-ingestion", assessmentStatus: "waiting-ingestion", terminal: false,
+            cases: [], notifications: []}};
+      },
+      () => ({...saved({...run(submitted.runId), configurationVersion: 3}),
+        executionAuthority: true, ingestion: {expected: 6, queryable: 6, complete: true},
+        execution: {taskId, runId: submitted.runId, configurationVersion: 3, status: "completed",
+          assessmentStatus: "potential-concern", terminal: true,
+          cases: [{id: first, creation: "new"}],
+          notifications: [{messageId: second, status: "submitted", serviceStatus: "Succeeded",
+            reason: "Recipient delivery remains unverified"}],
+          followup: {status: "blocked", reason: "Original-case continuation requires separate authority"},
+          humanReview: {status: "not-recorded", reason: "Actual person required"}}}),
+      () => ({utilityId, syntheticRunId: submitted.runId, records: []}),
+      () => ({utilityId, syntheticRunId: submitted.runId, concerns: []}),
+    ]);
+    t.after(() => value.panel.pause());
+    value.panel.configureWorkflow({syntheticWorkflowEnabled: true});
+    await value.panel.connect(true, ["view", "test-generate"]);
+    value.node("mode").value = "real";
+    await value.node("mode").events.change();
+    value.node("recipient").value = "explicit-fixture@example.test";
+    value.node("recipient").events.input();
+    value.confirm();
+    assert.equal(value.node("generate").disabled, false);
+    await value.node("generate").events.click();
+    value.panel.pause();
+    assert.equal(value.calls.filter(call => call.body).length, 1);
+    assert.match(value.calls[1].path, /synthetic-workflow$/);
+    assert.equal(submitted.recipient, "explicit-fixture@example.test");
+    assert.equal(value.node("confirm").checked, false);
+    assert.equal(value.node("generate").disabled, true);
+    await value.node("read").events.click();
+    assert.match(receipt(value), new RegExp(taskId));
+    assert.match(receipt(value), /submitted \/ service Succeeded/);
+    assert.match(receipt(value), /delivery remains unverified/);
+    assert.match(receipt(value), /Historical\/advisory blocked/);
+    assert.match(receipt(value), /Human review not-recorded/);
+    const links = value.node("receipt").children.flatMap(row => row.children || [])
+      .filter(row => row?.href);
+    assert.equal(links[0].href, `/cases/?utilityId=${utilityId}&source=monitoring&caseId=${first}`);
+    assert.equal(value.calls.filter(call => call.body).length, 1);
+    value.panel.pause();
+  });
+test("changing real run clears every diagram receipt and counter before the next read", async () => {
+  const entries = [run(first, "gap"), {...run(second, "concern"), configurationVersion: 3}];
+  const value = ui([{...saved(entries[1], entries), executionAuthority: true,
+    ingestion: {expected: 6, queryable: 6, complete: true},
+    execution: {taskId: "33333333-2222-4333-8444-555555555555", runId: second,
+      configurationVersion: 3, status: "completed", terminal: true,
+      assessmentStatus: "potential-concern", cases: [{id: first, creation: "new"}],
+      notifications: [{messageId: second, status: "submitted", serviceStatus: "Succeeded"}]}}],
+    {diagram: true});
+  value.panel.configureWorkflow({syntheticWorkflowEnabled: true});
+  await value.panel.connect(true, ["view", "test-generate"]);
+  value.node("mode").value = "real";
+  await value.node("mode").events.change();
+  assert.equal(value.diagram("record-count").textContent, 6);
+  assert.equal(value.diagram("case-count").textContent, 1);
+  assert.match(value.diagram("validation-status").textContent, /Saved outcome applied/);
+  value.node("run").value = first;
+  value.node("run").events.change();
+  assert.equal(value.node("receipt").children.length, 0);
+  for (const id of ["record-count", "case-count", "notice-count"])
+    assert.equal(value.diagram(id).textContent, "Not read");
+  assert.equal(value.node("generate").disabled, true);
+  assert.equal(value.calls.length, 1);
+});
 async function selectedPage(search, utilities, options = {}) {
   const nodes = new Map(), calls = [], events = {};
   let signins = 0;
@@ -69,7 +209,7 @@ async function selectedPage(search, utilities, options = {}) {
     {utilityId: "utility-sync", run: null, runs: [], latestRunId: null},
   ];
   await vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../site/target/static/simulation_data.js"), "utf8"), {
-    module: {exports: {}}, SyntheticData, URLSearchParams, AbortSignal,
+    module: {exports: {}}, SyntheticData, URLSearchParams, AbortSignal, setTimeout, clearTimeout,
     document: {getElementById: node, createElement: () => ({})},
     window: {location: {pathname: "/administration/simulation", search},
       addEventListener(name, callback) { events[name] = callback; }},
@@ -123,10 +263,10 @@ test("explicit unavailable or ambiguous utility selection fails closed rather th
     assert.match(value.node("utility-status").textContent, /No other utility was selected/);
   }
 });
-test("explicit Utility-Sync selection reads only that utility without inheriting a demo run", async () => {
+test("explicit Utility-Sync selection in demo mode makes no generator reads", async () => {
   const value = await selectedPage("?utilityId=utility-sync", [utilityId, "utility-sync"]);
   assert.equal(value.node("utility-selection").value, "utility-sync");
-  assert.match(value.calls[2].url, /\/utilities\/utility-sync\/synthetic-data$/);
+  assert.equal(value.calls.length, 2);
   assert.ok(value.calls.every(call => call.options.method === "GET"));
   assert.equal(value.node("utility-confirm").checked, false);
 });

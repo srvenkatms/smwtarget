@@ -27,6 +27,7 @@ param responseCoordinator object = {}
 param monitoringRuntime object = {}
 param monitoringFollowup object = {}
 param syntheticData object = {}
+param syntheticExecution object = {}
 param utilitySync object = {}
 @description('Independently read existing portal system identity. Required for synthetic opt-in so what-if can resolve the exact DCR-scoped assignment before mutation.')
 param syntheticPrincipalId string = ''
@@ -72,6 +73,7 @@ module app 'evidence-app.bicep' = {
     monitoringRuntime: monitoringRuntime
     monitoringFollowup: monitoringFollowup
     syntheticData: syntheticData
+    syntheticExecution: syntheticExecution
     utilitySync: utilitySync
     cyberReviewAssignments: cyberReviewAssignments
     cyberImpactRuntime: cyberImpactRuntime

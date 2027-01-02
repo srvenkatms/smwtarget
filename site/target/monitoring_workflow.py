@@ -136,6 +136,8 @@ class MonitoringWorkflow:
         document["lease"] = None
         for task in sorted(document["tasks"].values(), key=lambda item: (
                 "sentinelTrigger" not in item, item["slot"], item["id"])):
+            if "syntheticTest" in task:
+                continue
             if task["status"] in TERMINAL:
                 continue
             if not self.scheduled and "sentinelTrigger" not in task:
@@ -170,14 +172,22 @@ class MonitoringWorkflow:
                 task["decision"] = monitoring_decision("not-assessed", reference=security_reference)
             if task.get("assessmentReservation", {}).get("token") == token:
                 return
+            budget = task.get("modelBudget")
+            if budget:
+                if budget["utcDay"] != day or budget["remaining"] < 1:
+                    raise WorkflowUnavailable("Reserved full-pipeline model budget expired or exhausted")
+                budget["remaining"] -= 1
+                task["assessmentReservation"] = {"utcDay": day, "token": token}
+                return
             attempts = document["assessmentDays"].get(day, 0)
             if attempts >= DAILY_ASSESSMENT_LIMIT:
                 task.update(status="pending", assessmentStatus="daily-assessment-cap-reached",
                             attempts=task["attempts"] - 1, lease=None)
                 document["lease"] = None
-                document["visibility"] = _visibility("daily-assessment-cap-reached", now, [{
-                    "utcDay": day, "attempts": attempts, "limit": DAILY_ASSESSMENT_LIMIT,
-                }])
+                if "syntheticTest" not in task:
+                    document["visibility"] = _visibility("daily-assessment-cap-reached", now, [{
+                        "utcDay": day, "attempts": attempts, "limit": DAILY_ASSESSMENT_LIMIT,
+                    }])
                 return
             document["assessmentDays"][day] = attempts + 1
             task["assessmentReservation"] = {"utcDay": day, "token": token}
@@ -237,22 +247,119 @@ class MonitoringWorkflow:
                   "lateObservations": late}
         return progress, counts, bool(prior and prior["snapshotSha256"] == snapshot)
 
+    def admit_test(self, plan, actor, configuration_sha256, *, queue_only=True, model_budget=0, daily_limit=None):
+        """Reserve a targeted task; ordinary workers never claim it."""
+        from .case_handoff import canonical_guid
+        canonical_guid(actor)
+        canonical_guid(plan["runId"])
+        if plan["utilityId"] != self.utility:
+            raise ValueError("Synthetic task belongs to another utility")
+        ids = [row["EventId"] for row in plan["records"]]
+        if len(ids) not in (3, 6) or len(set(ids)) != len(ids):
+            raise ValueError("One bounded exact synthetic batch is required")
+        for value in ids:
+            canonical_guid(value)
+        task_id = _identity("synthetic-monitoring", self.utility, plan["runId"])
+        now = _now(self.clock())
+        if type(queue_only) is not bool:
+            raise ValueError("Explicit targeted notification mode required")
+        if (type(model_budget) is not int or not 0 <= model_budget <= DAILY_ASSESSMENT_LIMIT
+                or daily_limit is not None and (type(daily_limit) is not int or not 1 <= daily_limit <= 4)):
+            raise ValueError("Bounded full-pipeline model/task reservations required")
+        binding = {"runId": plan["runId"], "actorId": actor, "queueOnly": queue_only,
+                   "configurationSha256": configuration_sha256, "eventIds": sorted(ids),
+                   "processEventIds": sorted(plan["processEventIds"])}
+        def admit(document):
+            if task_id in document["tasks"]:
+                raise WorkflowConflict("Synthetic task already admitted; never replay")
+            if (len(document["tasks"]) >= MAX_TASKS
+                    or sum(task["status"] not in TERMINAL for task in document["tasks"].values()) >= MAX_BACKLOG):
+                raise WorkflowCapacity("Monitoring task history/backlog full")
+            day = now.date().isoformat()
+            if model_budget:
+                if (document["assessmentDays"].get(day, 0) + model_budget > DAILY_ASSESSMENT_LIMIT
+                        or daily_limit is not None and sum(
+                            bool(task.get("modelBudget")) and task["admittedAt"][:10] == day
+                            for task in document["tasks"].values()) >= daily_limit):
+                    raise WorkflowCapacity("Full-pipeline daily reservation unavailable before upload")
+                document["assessmentDays"][day] = document["assessmentDays"].get(day, 0) + model_budget
+            document["tasks"][task_id] = {
+                "id": task_id, "configurationVersion": self.configuration_version,
+                "slot": now.isoformat(), "admittedAt": now.isoformat(),
+                "executionExpiresAt": (now + timedelta(minutes=30)).isoformat(),
+                "status": "waiting-ingestion", "attempts": 0, "lease": None,
+                "pipelineStage": "pending",
+                "attemptToken": None, "assessmentStatus": "waiting-ingestion", "error": None,
+                "syntheticTest": binding,
+                **({"modelBudget": {"utcDay": day, "reserved": model_budget, "remaining": model_budget}}
+                   if model_budget else {}),
+            }
+        self.store.mutate(self.utility, admit)
+        return task_id
+
+    def fail_test(self, task_id, reason):
+        def fail(document):
+            task = document["tasks"][task_id]
+            if "syntheticTest" not in task:
+                raise ValueError("Only a synthetic task may be held")
+            task.update(pipelineStage="held", pipelineReason=reason)
+            if task["status"] not in TERMINAL:
+                task.update(status="expired", assessmentStatus="failed", error=reason, lease=None)
+                if document["lease"] and document["lease"]["taskId"] == task_id:
+                    document["lease"] = None
+            else:
+                task["error"] = reason
+        self.store.mutate(self.utility, fail)
+
+    def execute_test(self, task_id):
+        return self._tick(test_task=task_id)
+
+    def confirm_test_ingestion(self, task_id, event_ids):
+        now = _now(self.clock())
+        def confirm(document):
+            task = document["tasks"][task_id]
+            if (task["status"] != "waiting-ingestion" or "syntheticTest" not in task
+                    or sorted(event_ids) != task["syntheticTest"]["eventIds"]):
+                raise WorkflowConflict("Only exact admitted test EventIds may confirm ingestion")
+            task["ingestionVerifiedAt"] = now.isoformat()
+        self.store.mutate(self.utility, confirm)
+
     def tick(self):
+        return self._tick()
+
+    def _tick(self, *, test_task=None):
         now = _now(self.clock())
         try:
             joined, policy = self._joined(self.configuration_version)
         except EXPECTED_FAILURES:
-            self.store.mutate(self.utility, lambda doc: doc.update(
-                visibility=_visibility("context-unavailable", now)))
-            return {"status": "context-unavailable", "taskId": None}
+            if test_task is None:
+                self.store.mutate(self.utility, lambda doc: doc.update(
+                    visibility=_visibility("context-unavailable", now)))
+            return {"status": "context-unavailable", "taskId": test_task}
         if not policy["monitoring"]["enabled"]:
-            self.store.mutate(self.utility, lambda doc: doc.update(
-                visibility=_visibility("disabled", now)))
-            return {"status": "disabled", "taskId": None}
-        if self.sentinel_source is not None:
+            if test_task is None:
+                self.store.mutate(self.utility, lambda doc: doc.update(
+                    visibility=_visibility("disabled", now)))
+            return {"status": "disabled", "taskId": test_task}
+        if self.sentinel_source is not None and test_task is None:
             self._ingest_sentinel(now, joined["configuration"])
         token = str(uuid.uuid4())
         def admit_and_claim(document):
+            if test_task is not None:
+                task = document["tasks"][test_task]
+                if ("syntheticTest" not in task or task["status"] != "waiting-ingestion"
+                        or task["attempts"] != 0
+                        or "ingestionVerifiedAt" not in task
+                        or task["configurationVersion"] != self.configuration_version
+                        or task["syntheticTest"]["configurationSha256"] != joined["configuration"]["contentSha256"]):
+                    raise WorkflowConflict("Exact synthetic task cannot be replayed or rebound")
+                if document["lease"] and utc(document["lease"]["until"]) > now:
+                    raise WorkflowConflict("Monitoring is executing another task; synthetic test held")
+                task.update(status="running", attempts=1, attemptToken=token,
+                            assessmentStatus="running", startedAt=now.isoformat(),
+                            lease={"token": token, "until": (now + timedelta(seconds=LEASE_SECONDS)).isoformat()})
+                document["lease"] = {"taskId": test_task, **task["lease"]}
+                return
             document["scheduler"].setdefault(
                 str(self.configuration_version), {"intervalSeconds": policy["monitoring"]["intervalSeconds"]})
             event_pending = any("sentinelTrigger" in task and task["status"] not in TERMINAL
@@ -266,6 +373,7 @@ class MonitoringWorkflow:
             return {"status": "idle", "taskId": None}
         task_id = lease["taskId"]
         task = document["tasks"][task_id]
+        synthetic = task.get("syntheticTest")
         progress, counts, security_reference = None, None, None
         try:
             if task["configurationVersion"] != self.configuration_version:
@@ -277,6 +385,15 @@ class MonitoringWorkflow:
             if not policy["monitoring"]["enabled"]:
                 result, status, details = None, "disabled", []
             else:
+                if synthetic is not None:
+                    document["tasks"][task_id]["inputSummary"] = [
+                        {**{key: item[key] for key in ("assetId", "tag", "unit", "value", "observedAt")},
+                         "eventId": item["provenance"]["recordId"]}
+                        for item in request["observations"]
+                        if item["provenance"]["recordId"] in synthetic["processEventIds"]]
+                    actual_ids = {item["provenance"]["recordId"] for item in request["observations"]}
+                    if not set(synthetic["processEventIds"]) <= actual_ids:
+                        raise ValueError("Generated process EventIds are missing from selected assessment context")
                 if "sentinelTrigger" in task:
                     if self.sentinel_source is None:
                         raise RuntimeError("Sentinel task transport is not configured; no unbound assessment")
@@ -299,7 +416,7 @@ class MonitoringWorkflow:
                     result, status = None, "insufficient-evidence"
                     details = gaps or [{"code": "context-not-ready"}]
                 else:
-                    if "sentinelTrigger" in task:
+                    if "sentinelTrigger" in task or synthetic is not None:
                         unchanged = False
                     else:
                         progress, counts, unchanged = self._evidence_progress(document, request, joined)
@@ -325,15 +442,16 @@ class MonitoringWorkflow:
             def failed(document):
                 if self._owns(document, task_id, token, finished):
                     task = document["tasks"][task_id]
-                    terminal = task["attempts"] >= MAX_ATTEMPTS
+                    terminal = synthetic is not None or task["attempts"] >= MAX_ATTEMPTS
                     task.update(status="expired" if terminal else "pending",
                                 assessmentStatus="failed" if terminal else "retry-pending",
                                 error=type(error).__name__, lease=None)
                     if security_reference is not None:
                         task["decision"] = monitoring_decision("not-assessed", reference=security_reference)
                     document["lease"] = None
-                    document["visibility"] = _visibility(
-                        "assessment-expired" if terminal else "assessment-retry-pending", finished, [task_id])
+                    if synthetic is None:
+                        document["visibility"] = _visibility(
+                            "assessment-expired" if terminal else "assessment-retry-pending", finished, [task_id])
             saved = self.store.mutate(self.utility, failed)
             current = saved["tasks"][task_id]
             return {"status": current["assessmentStatus"] if current["attemptToken"] == token else "lease-lost",
@@ -343,18 +461,32 @@ class MonitoringWorkflow:
             if not self._owns(document, task_id, token, finished):
                 return
             if result is not None:
-                self._apply_result(document, result, request, policy, finished)
+                self._apply_result(document, result, request, policy, finished,
+                                   test_run=synthetic["runId"] if synthetic else None)
             if progress is not None:
                 document["scheduler"][str(task["configurationVersion"])]["evidenceProgress"] = progress
             document["tasks"][task_id].update(status="completed", assessmentStatus=status,
                                              lease=None, completedAt=finished.isoformat())
-            if self.utility == "utility-sync" and result is not None:
+            if (self.utility == "utility-sync" or synthetic is not None) and result is not None:
                 document["tasks"][task_id]["assessment"] = deepcopy(result)
                 document["tasks"][task_id]["sourceReferences"] = [
                     self._reference(item) for item in request["observations"] if item["id"] in result["evidenceIds"]]
                 receipt = getattr(self.assessor, "last_receipt", None)
                 if receipt is not None and receipt.get("evaluationId") == request["evaluationId"]:
                     document["tasks"][task_id]["modelReceipt"] = deepcopy(receipt)
+            if synthetic is not None:
+                document["tasks"][task_id]["caseIds"] = [
+                    key for key, case in document["cases"].items()
+                    if case.get("evaluationId") == task_id]
+                document["tasks"][task_id]["notificationIds"] = [
+                    key for key, notice in document["notifications"].items()
+                    if notice.get("syntheticTestRunId") == synthetic["runId"]]
+                document["tasks"][task_id]["caseSnapshots"] = [
+                    {"id": key, "summary": document["cases"][key]["summary"],
+                     "creation": ("new" if document["cases"][key]["notificationId"]
+                                  in document["tasks"][task_id]["notificationIds"] else "existing"),
+                     "scope": "Persisted concern at this assessment; not a confirmed incident"}
+                    for key in document["tasks"][task_id]["caseIds"]]
             if "sentinelTrigger" in task:
                 document["tasks"][task_id]["assessment"] = deepcopy(result)
                 document["tasks"][task_id]["decision"] = monitoring_decision(
@@ -369,6 +501,8 @@ class MonitoringWorkflow:
             if counts is not None:
                 document["tasks"][task_id]["evidenceCounts"] = counts
             document["lease"] = None
+            if synthetic is not None:
+                return
             document["lastEvaluation"] = {
                 "taskId": task_id, "status": status, "evaluatedAt": request["evaluatedAt"],
                 "configurationVersion": task["configurationVersion"], "completedAt": finished.isoformat(),
@@ -389,9 +523,11 @@ class MonitoringWorkflow:
                      and saved["tasks"][task_id]["attemptToken"] == token)
         return {"status": status if committed else "lease-lost", "taskId": task_id}
 
-    def _apply_result(self, document, result, request, policy, now):
+    def _apply_result(self, document, result, request, policy, now, *, test_run=None):
         version = request["configurationVersion"]
         if result["outcome"] == "no-concern":
+            if test_run is not None:
+                return
             for case in document["cases"].values():
                 if case["configurationVersion"] == version and case["episodeStatus"] == "observed":
                     case.update(episodeStatus="no-longer-observed", lastEvaluatedAt=now.isoformat())
@@ -436,12 +572,19 @@ class MonitoringWorkflow:
                     "createdAt": now.isoformat(), "lease": None,
                     "references": [self._reference(item) for item in readings],
                 }
+                if test_run is not None:
+                    document["notifications"][message_id].update(
+                        held=True, syntheticTestRunId=test_run,
+                        holdReason="Targeted synthetic outbox; generic delivery is forbidden")
                 follow_id = _identity("monitoring-follow-up", case_id)
                 document["followUps"][follow_id] = {
                     "id": follow_id, "concernId": case_id, "utilityId": self.utility,
                     "status": "pending-eligibility" if self.utility == "utility-sync" else "pending-mon07",
                     "createdAt": now.isoformat(),
                 }
+                if test_run is not None:
+                    document["followUps"][follow_id].update(
+                        status="held-synthetic-test", syntheticTestRunId=test_run)
             case.update(firstObservedAt=min(first_observed, utc(case["firstObservedAt"])).isoformat(),
                         lastObservedAt=max(observed, case.get("lastObservedAt", observed)),
                         lastEvaluatedAt=now.isoformat(), episodeStatus="observed",
@@ -503,7 +646,20 @@ class MonitoringWorkflow:
             } for item in document["notifications"].values()],
         }
 
-    def notification_allowed(self, document, entry):
+    def notification_allowed(self, document, entry, *, test_run=None):
+        if "syntheticTestRunId" in entry:
+            if test_run is None or entry["syntheticTestRunId"] != test_run or entry.get("recipient") != self.recipient:
+                return False
+            if entry.get("kind") == "potential-concern":
+                return True
+            if entry.get("kind") != "targeted-assessment-ready":
+                return False
+            follow = document["followUps"].get(entry.get("targetedFollowupId"))
+            return bool(follow and follow.get("engine") == "targeted-utility-case-v1"
+                       and follow.get("syntheticTestRunId") == test_run
+                       and follow.get("notificationId") == entry["messageId"]
+                       and follow.get("findingsSha256") == entry.get("findingsSha256")
+                       and configuration_digest(follow.get("draft")) == entry.get("findingsSha256"))
         if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready":
             from .sync_followup import SUCCESSOR_ENGINE, THIRD_ENGINE, selected_followup
             follow = selected_followup(document, entry["concernId"])
@@ -520,7 +676,7 @@ class MonitoringWorkflow:
                              and type(entry.get("maximumSendAttempts")) is int and entry["maximumSendAttempts"] == 1)))
         return entry.get("kind") == "potential-concern"
 
-    def deliver(self, sender=None, *, message_id=None):
+    def deliver(self, sender=None, *, message_id=None, test_run=None, before_send=None):
         """Send returns a dict with status and optional canonical UUID operationId.
 
         Persist service operation identity for later reconciliation; this consumer does
@@ -530,6 +686,12 @@ class MonitoringWorkflow:
         def target(entry):
             return message_id is None or entry["messageId"] == message_id
         def check_target(document):
+            if test_run is not None:
+                entry = document["notifications"].get(message_id)
+                if (not entry or not self.notification_allowed(document, entry, test_run=test_run)
+                        or entry.get("maximumSendAttempts") != 1 or not callable(before_send)):
+                    raise WorkflowConflict("Only the exact authorized synthetic outbox may be sent")
+                return
             if message_id is not None:
                 entry = document["notifications"].get(message_id)
                 if (not entry or self.utility != "utility-sync"
@@ -541,7 +703,7 @@ class MonitoringWorkflow:
             def unconfigured(document):
                 check_target(document)
                 for entry in document["notifications"].values():
-                    if (target(entry) and self.notification_allowed(document, entry)
+                    if (target(entry) and self.notification_allowed(document, entry, test_run=test_run)
                             and entry["status"] in ("pending", "not-configured")):
                         entry["status"] = "not-configured"
             self.store.mutate(self.utility, unconfigured)
@@ -549,13 +711,14 @@ class MonitoringWorkflow:
         def claim(document):
             check_target(document)
             for entry in document["notifications"].values():
-                if (target(entry) and self.notification_allowed(document, entry) and entry["status"] == "sending"
+                if (target(entry) and self.notification_allowed(document, entry, test_run=test_run) and entry["status"] == "sending"
                         and utc(entry["lease"]["until"]) <= now):
                     entry.update(status="unknown", lease=None)
             for entry in document["notifications"].values():
-                limit = (1 if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready"
+                limit = (1 if "syntheticTestRunId" in entry else
+                         1 if self.utility == "utility-sync" and entry.get("kind") == "utility-sync-assessment-ready"
                          and entry.get("recoveryId") and entry.get("maximumSendAttempts") == 1 else MAX_ATTEMPTS)
-                if (not target(entry) or not self.notification_allowed(document, entry)
+                if (not target(entry) or not self.notification_allowed(document, entry, test_run=test_run)
                         or entry["status"] not in ("pending", "not-configured", "failed")
                         or entry["attempts"] >= limit or entry.get("held", False)):
                     continue
@@ -567,6 +730,18 @@ class MonitoringWorkflow:
                       if item["status"] == "sending" and item["lease"]["token"] == token), None)
         if entry is None:
             return {"status": "idle", "messageId": None}
+        if test_run is not None:
+            try:
+                before_send(deepcopy(entry))
+            except EXPECTED_FAILURES as error:
+                LOG.warning("Selected synthetic email held before service submission", exc_info=True)
+                def hold(document):
+                    current = document["notifications"][entry["messageId"]]
+                    if current["status"] == "sending" and current["lease"]["token"] == token:
+                        current.update(status="not-configured", held=True, lease=None,
+                                       holdReason=str(error))
+                self.store.mutate(self.utility, hold)
+                return {"status": "not-configured", "messageId": entry["messageId"]}
         operation_id = None
         try:
             response = sender.send(deepcopy(entry))
@@ -593,28 +768,29 @@ class MonitoringWorkflow:
         saved = self.store.mutate(self.utility, finish)
         return {"status": saved["notifications"][entry["messageId"]]["status"], "messageId": entry["messageId"]}
 
-    def poll(self, sender):
+    def poll(self, sender, *, message_id=None, test_run=None):
         """Check one submitted operation, at most three times; never resubmit or infer delivery."""
         if sender is None:
             return {"status": "not-configured", "messageId": None}
         now, token = _now(self.clock()), str(uuid.uuid4())
         terminal = ("Succeeded", "Failed", "Canceled", "unknown")
         def eligible(entry):
-            return (entry["status"] == "submitted" and entry.get("operationId")
+            return ((message_id is None or entry["messageId"] == message_id)
+                    and entry["status"] == "submitted" and entry.get("operationId")
                     and not entry.get("held", False)
                     and entry.get("serviceStatus") not in terminal
                     and not str(entry.get("serviceStatus", "")).startswith("HTTP-")
                     and (entry.get("pollAttempts", 0) < MAX_STATUS_CHECKS or entry.get("pollLease")))
         document = self.store.read(self.utility)
         selected = next((entry for entry in document["notifications"].values()
-                         if self.notification_allowed(document, entry) and eligible(entry) and (not entry.get("pollLease")
+                         if self.notification_allowed(document, entry, test_run=test_run) and eligible(entry) and (not entry.get("pollLease")
                                                 or utc(entry["pollLease"]["until"]) <= now)), None)
         if selected is None:
             return {"status": "idle", "messageId": None}
         message_id, operation_id = selected["messageId"], selected["operationId"]
         def claim(document):
             entry = document["notifications"][message_id]
-            if (not self.notification_allowed(document, entry) or not eligible(entry)
+            if (not self.notification_allowed(document, entry, test_run=test_run) or not eligible(entry)
                     or entry.get("operationId") != operation_id):
                 return
             lease = entry.get("pollLease")

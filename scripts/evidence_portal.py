@@ -68,6 +68,7 @@ def generation_rollout_features(variables):
         "monitoringRuntime": "EVIDENCE_MONITORING_RUNTIME",
         "monitoringFollowup": "EVIDENCE_MONITORING_FOLLOWUP",
         "syntheticData": "EVIDENCE_SYNTHETIC_DATA",
+        "syntheticExecution": "EVIDENCE_SYNTHETIC_EXECUTION",
         "utilitySync": "EVIDENCE_UTILITY_SYNC",
         "cyberReviewAssignments": "EVIDENCE_CYBER_REVIEW_ASSIGNMENTS",
         "cyberImpactRuntime": "EVIDENCE_CYBER_IMPACT_RUNTIME",

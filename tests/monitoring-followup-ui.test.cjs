@@ -38,6 +38,24 @@ function fixture(permissions = ["view", "edit", "approve"]) {
   return {panel, el, calls, set: next => { value = next; },
     fail: error => { failure = error; }, pending: promise => { pending = promise; }};
 }
+test("a fresh exact case uses the new full-workflow review route without weakening original routing", async () => {
+  const original = fixture();
+  await original.panel.load();
+  assert.match(original.calls[0].path, new RegExp(`/monitoring-followup/${caseId}$`));
+  const nextId = "11111111-2222-4333-8444-555555555555", f = fixture();
+  f.panel.connect(utility, ["view", "approve"], nextId);
+  f.set({...response(), caseId: nextId, case: {id: nextId, utilityId: utility},
+    capabilities: {canRun: false, canNotify: false, canReview: true}});
+  await f.panel.load();
+  assert.match(f.calls[0].path, new RegExp(`/monitoring-case-workflow/${nextId}$`));
+  assert.equal(f.el("run").disabled, true);
+  assert.equal(f.el("notify").disabled, true);
+  f.el("confirmed").checked = true;
+  f.el("note").value = "Reviewed exact full-pipeline draft";
+  await f.el("approve").events.click();
+  assert.match(f.calls[1].path, new RegExp(`/monitoring-case-workflow/${nextId}/review$`));
+  assert.equal(f.calls[1].body.findingsSha256, findings);
+});
 test("review links accept only the owned utility and a canonical case UUID", () => {
   assert.deepEqual(target(`#monitoring-followup/${utility}/${caseId}`), {utility, caseId});
   assert.equal(target(`#monitoring-followup/utility-other/${caseId}`), null);

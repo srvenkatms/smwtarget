@@ -65,6 +65,7 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
     app.config["MONITORING_FOLLOWUP"] = monitoring_followup
     app.config["SYNTHETIC_DATA"] = synthetic_data
     app.config["UTILITY_SYNC_SYNTHETIC_DATA"] = None
+    app.config["SYNTHETIC_EXECUTION"] = None
     app.config["UTILITY_SYNC_FOLLOWUP"] = None
     app.config["MAX_CONTENT_LENGTH"] = 65536
     publication_scope = ("cloud-configuration" if cloud_publication else
@@ -193,14 +194,14 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
             "simulation_data.html", part="panel") + '\n    <p class="hint">', 1)
         content = content.replace(
             "This self-contained page makes no network requests, invokes no agents, writes nothing to Azure, sends no email and controls no equipment.",
-            "Play, Next and Reset are browser-only. The separate real-data controls use the private Azure API only after sign-in and explicit confirmation.")
+            "Play, Next and Reset are browser-only. Select Real utility test for the configured data-backed workflow, after sign-in, separate execution authority and fresh explicit consent.")
         content = content.replace(
             "The future Log Analytics synthetic-data generator and end-to-end testing are separate.",
-            "Real ingestion results appear separately above; animation is never evidence of Azure processing.")
+            "Real mode follows exact saved run receipts. Demo animation never establishes Azure processing; historical continuation and human review remain separately authorized.")
         content = content.replace("</body>", render_template(
             "simulation_data.html", part="scripts", admin_base=base_path) + "\n</body>")
         content = content.replace("WATERGUARD / DESIGN SIMULATION / NO LIVE DATA OR CONTROL",
-                                  "WATERGUARD / DEMO ANIMATION + SEPARATE REAL UTILITY TEST")
+                                  "WATERGUARD / SIMULATION")
         sources = {
             tag: " ".join(
                 "'sha256-" + base64.b64encode(hashlib.sha256(block.encode("utf-8")).digest()).decode() + "'"
@@ -223,6 +224,9 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
                        cyberReviewEnabled=cyber_review_enabled,
                        monitoringFollowupEnabled=app.config["MONITORING_FOLLOWUP"] is not None,
                        syntheticDataEnabled=app.config["SYNTHETIC_DATA"] is not None,
+                       syntheticWorkflowEnabled=app.config["SYNTHETIC_EXECUTION"] is not None,
+                       syntheticWorkflowUtility=(app.config["SYNTHETIC_EXECUTION"].source.utility
+                                                 if app.config["SYNTHETIC_EXECUTION"] is not None else None),
                        syntheticUtilities=([ "utility-demo-001"] if app.config["SYNTHETIC_DATA"] is not None else [])
                        + ([UTILITY_SYNC] if app.config["UTILITY_SYNC_SYNTHETIC_DATA"] is not None else []),
                        procedureLibraryEnabled=procedures is not None,
@@ -267,6 +271,46 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         except (ValueError, TypeError, UnicodeError):
             LOG.warning("Rejected synthetic input; body not logged")
             abort(400, "One exact bounded synthetic scenario and canonical run IDs are required")
+
+    @app.route("/api/configuration/utilities/<utility>/synthetic-workflow", methods=["GET", "POST"])
+    def synthetic_workflow(utility):
+        assigned(utility, "test-generate" if request.method == "POST" else "view")
+        service = app.config["SYNTHETIC_EXECUTION"]
+        if service is None or service.source.utility != utility:
+            abort(403, "Targeted real workflow is not configured for this utility; no upload started")
+        if (request.method == "POST" and request.args
+                or request.method == "GET" and (set(request.args) - {"runId"}
+                                               or len(request.args.getlist("runId")) > 1)):
+            abort(400, "Only one selected runId is accepted for read-only results")
+        try:
+            if request.method == "POST":
+                token = request.headers.get("Authorization", "")
+                reader.claims(token[7:] if token.startswith("Bearer ") else "",
+                              "Configuration.Manage", "Configuration.Administrator")
+                value = procedure_body("runId previousRunId scenario confirmed recipient")
+                return jsonify(service.start(g.actor, value)), 202
+            value = service.read(request.args.get("runId"))
+            try:
+                token = request.headers.get("Authorization", "")
+                reader.claims(token[7:] if token.startswith("Bearer ") else "",
+                              "Configuration.Manage", "Configuration.Administrator")
+                value["executionAuthority"] = True
+            except jwt.InvalidTokenError:
+                value["executionAuthority"] = False
+            return jsonify(value)
+        except jwt.InvalidTokenError:
+            abort(403, "Targeted execution requires Configuration.Administrator independently of ingestion authority")
+        except KeyError:
+            abort(404, "Synthetic run/task not found in the selected utility")
+        except (WorkflowConflict, WorkflowCapacity) as error:
+            LOG.warning("Targeted workflow held: %s", error)
+            abort(409, str(error))
+        except WorkflowUnavailable as error:
+            LOG.exception("Targeted workflow unavailable; no replay")
+            abort(503, str(error))
+        except (ValueError, TypeError, UnicodeError):
+            LOG.warning("Rejected targeted workflow input; body not logged")
+            abort(400, "One exact scenario, canonical run IDs, consent and configured recipient required")
 
     @app.route("/api/configuration/utilities/<utility>/advisory-followup/<case_id>", methods=["GET", "POST"])
     def sync_advisory(utility, case_id):
@@ -345,6 +389,27 @@ def create_admin_app(settings, store, assignments, reader=None, *, cloud_drafts=
         if result["sourceSha256"] is None:
             return jsonify(**result, error=result["capabilities"]["restriction"]), 503
         return jsonify(result)
+
+    @app.route("/api/configuration/utilities/<utility>/monitoring-case-workflow/<case_id>", methods=["GET"])
+    @app.post("/api/configuration/utilities/<utility>/monitoring-case-workflow/<case_id>/review")
+    def targeted_case_workflow(utility, case_id):
+        assigned(utility, "approve" if request.method == "POST" else "view")
+        service = app.config["SYNTHETIC_EXECUTION"]
+        if service is None or utility != service.source.utility:
+            abort(503, "Full selected-case accelerator is not configured")
+        if request.args:
+            abort(400, "Selected-case workflow does not accept query parameters")
+        try:
+            if request.method == "GET":
+                return jsonify(service.pipeline.snapshot(case_id))
+            value = procedure_body("expectedRevision sourceSha256 findingsSha256 decision contentReviewed note")
+            return jsonify(service.pipeline.review(g.actor, case_id, value["expectedRevision"],
+                value["sourceSha256"], value["findingsSha256"], value["decision"],
+                value["contentReviewed"], value["note"]))
+        except KeyError:
+            abort(404, "No exact new-case workflow is saved for this utility")
+        except (ValueError, TypeError, UnicodeError):
+            abort(400, "Exact saved findings, revision and explicit human review required")
 
     @app.post("/api/configuration/utilities/<utility>/monitoring-followup/<case_id>/<action>")
     def monitoring_followup_change(utility, case_id, action):

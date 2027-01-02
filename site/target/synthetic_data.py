@@ -141,7 +141,7 @@ class SyntheticData:
             raise WorkflowUnavailable("Synthetic journal contains another utility's plan")
         return value
 
-    def start(self, actor, body):
+    def start(self, actor, body, *, before_upload=None):
         fields(body, "runId previousRunId scenario confirmed")
         canonical_guid(actor)
         canonical_guid(body["runId"])
@@ -178,6 +178,8 @@ class SyntheticData:
         # A losing or uncertain CAS cannot proceed to ingestion.
         saved = self.container.operation("PUT" if "_etag" in document else "POST", self.utility,
                                          saved, etag=document.get("_etag"))
+        if before_upload is not None:
+            before_upload(deepcopy(plan))
         try:
             self.uploader.upload(plan)
         except (AzureError, OSError, ValueError, http.client.HTTPException, SourceUnavailable,

@@ -156,18 +156,67 @@ deletion and non-Monitoring incidents are not included. History errors remain
 unavailable, never zero or an invented latest case; a genuinely empty retained
 document is labelled only as no retained Monitoring cases.
 
-Optional Azure test-data controls reuse authenticated, bounded synthetic ingestion
-**on the same `/administration/simulation` page**, beside Play. Utility Setup no
-longer shows or initializes a duplicate generator; existing APIs and saved runs remain unchanged.
-They require separate activation; source availability does not establish live deployment.
-Play/Next/Reset remain browser-only and independent of real ingestion.
-Generation does not start that animation. A reason beside Generate explains the
-current access/read/scenario/consent/uncertain-submission gate. Real test results
-show the exact selected run, queryable/expected records and separate saved
-assessment/notification statuses; limits and original JSON stay in collapsed
-Technical details. Selecting an older run never substitutes the latest receipt.
-If configuration or session discovery fails, the page reports the error and keeps
-real-data operations disabled; Sign in remains available for a fresh normal login.
+`/administration/simulation` has two explicit modes: **Demo animation** keeps
+Play/Next/Reset browser-only; **Real utility test** offers one consented Start for
+bounded synthetic ingestion, exact ingestion verification, normal Monitoring
+assessment/case rules, the actual fresh-case historical/Coach/Coordinator/Exposure
+pipeline and at most two eligible initial/final emails. Real diagram stages
+use only saved run/task/case/service receipts, never canned decisions. Existing
+ingestion-only APIs and saved journals remain available; Utility Setup has no
+duplicate generator. Normal, health-only gap and low-chlorine inputs are supported;
+other scenarios remain demo-only. Normal/insufficient-evidence outcomes do not
+force a case or notification, and an existing case does not force another initial email.
+
+Real execution is **default-off and not activated by deploying source**. Explicit
+`EVIDENCE_SYNTHETIC_EXECUTION` (IaC `syntheticExecution`) contains exactly `enabled`,
+`utilityId`, `configurationVersion`, `queueOnly`, `recipient` and `followup`.
+`followup` contains exactly `activatedAt`, `dailyLimit` (1 or 2), `maximumEmails`
+(2), `historicalAgentVersion`, `coachAgentVersion`, `coordinatorAgentVersion` and
+`exposureAgentVersion`. All four are explicit immutable same-utility/workspace
+model versions; no alternate utility, model or original case is substituted.
+It requires reviewed process/health history and approved exact-version procedures,
+the
+existing same-utility/version synthetic source and reviewed assessor/runtime,
+shared session/CSRF, utility `view`/`test-generate` grants, and independently
+verified `Configuration.Manage` scope plus `Configuration.Administrator` role.
+No grants or resources are created by this feature. Real email additionally
+requires an existing sender, configured published notification policy, and the exact
+existing approved recipient entered and confirmed for that run. Prerequisites
+are checked before upload and immediately before sending; no recipient fallback.
+`queueOnly=true` is an explicitly held-outbox alternative, not delivery.
+
+The separately approved targeted capability selects only its admitted task and
+new case's initial/final notifications; it does not enable global scheduling/notifications or process
+unrelated tasks/outboxes. Synthetic notices are excluded from generic delivery,
+including later global activation. Existing leases, daily assessment limits,
+generation caps (3/6 records, 20 seconds, 4/day, 60 seconds apart) and case dedup
+remain. Worst-case initial plus full-stage model calls are atomically reserved
+before upload against the shared daily cap, never refunded after uncertain outcomes.
+There is no POST/model/send retry after uncertain execution. Ingestion
+observation has a 300-second budget with bounded individual reads; email service
+observation has at most three status reads. A stopped/crashed task is reported as interrupted/unknown, not resumed
+or repeated. UI polling is read-only and bounded; Pause/closing the page stops
+observation, not irreversible server work. Accepted records may also be consumed
+by independently enabled normal downstream policies.
+
+Receipts retain exact selected input IDs/values, actual timestamps, immutable case
+snapshots and selected outbox/service IDs. Service success is not inbox delivery.
+Selecting an older run never substitutes the latest receipt; errors disable writes.
+The full path uses the same fresh-case production engine as Sync while preserving
+the separately authorized original-case recovery route. It requires exactly one
+new case; existing/reused cases are not replayed. It waits for the actual five-minute
+historical after-window, independently of initial-email success, then persists four
+model stages, their actual tool/model receipts and an immutable advisory draft.
+Missing/native coverage stays explicit. Investigation does not wait for delivered email.
+Cases exposes `/api/configuration/utilities/<utility>/monitoring-case-workflow/<caseId>`
+and its `/review` action for the independently granted `approve` utility role.
+A person reviews the exact revision/source/findings; Simulation reads that saved
+decision. No automatic approval, adoption, case closure or equipment action occurs.
+Bounded read-only observation can continue while an authorized human review is pending;
+it stops on a recorded decision, error, pause/sign-out or the 30-minute read budget.
+An approved
+recipient, targeted activation and live-test/deployment approval are still required
+before live use; this implementation does not grant those approvals.
 
 Selected HMI/native cases can show exact equipment labels from reviewed Utility IQ
 context at the case's published settings version. Bound saved case labels take

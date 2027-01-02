@@ -109,7 +109,7 @@ with tempfile.TemporaryFile(mode="w+") as logs:
         assert b"process" in body.lower()
         for path, expected in [
             ("/administration/", b'href="/administration/simulation"'),
-            ("/administration/simulation", b"DEMO ANIMATION + SEPARATE REAL UTILITY TEST"),
+            ("/administration/simulation", b"WATERGUARD / SIMULATION"),
             ("/administration/static/simulation_data.js", b"WaterGuardSession"),
             ("/administration/static/synthetic_data.js", b"const SyntheticData"),
             ("/administration/static/workspace_session.js", b"const WaterGuardSession"),

@@ -365,7 +365,7 @@ def test_mounted_cloud_ui_preserves_reader_and_separates_signed_write_authority(
     setup = client.get("/administration/", base_url=origin)
     assert b'href="/administration/simulation"' in setup.data
     simulation = client.get("/administration/simulation", base_url=origin)
-    assert simulation.status_code == 200 and b"DEMO ANIMATION + SEPARATE REAL UTILITY TEST" in simulation.data
+    assert simulation.status_code == 200 and b"WATERGUARD / SIMULATION" in simulation.data
     assert b"Play, Next and Reset are browser-only." in simulation.data
     class Elements(HTMLParser):
         def __init__(self, content):

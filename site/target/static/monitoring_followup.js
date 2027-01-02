@@ -29,7 +29,8 @@ const MonitoringFollowup = (() => {
     let selectedUtility = "", inventory = null, access = [], current = null, generation = 0, busy = false, uncertain = false;
     const note = value => { el("status").textContent = value; };
     const allowed = permission => access.includes(permission);
-    const path = caseId => `${basePath}/api/configuration/utilities/${selectedUtility}/monitoring-followup/${caseId}`;
+    const path = caseId => `${basePath}/api/configuration/utilities/${selectedUtility}/${
+      caseId === "e9b29284-9750-5e46-8af0-ae1f841fc9d9" ? "monitoring-followup" : "monitoring-case-workflow"}/${caseId}`;
     function buttons() {
       const connected = selectedUtility === utility && allowed("view");
       const blocked = !connected || busy || uncertain || !current;

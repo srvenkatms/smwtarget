@@ -102,6 +102,10 @@ def shared():
         application.add_url_rule("/api/fixture", endpoint="fixture",
             view_func=lambda: jsonify(authorization=request.headers.get("Authorization")),
             methods=["GET", "POST"])
+    admin.add_url_rule("/api/configuration/utilities/utility-demo-001/synthetic-workflow",
+        endpoint="synthetic-workflow-fixture",
+        view_func=lambda: jsonify(authorization=request.headers.get("Authorization")),
+        methods=["GET", "POST"])
     root.wsgi_app = DispatcherMiddleware(root.wsgi_app, {"/administration": admin.wsgi_app, "/cyber-review": cyber.wsgi_app})
     session = WorkspaceSession(settings(), store, "fixture-not-a-production-secret",
                                clock=lambda: clock[0], client_factory=lambda: identity)
@@ -119,6 +123,18 @@ def sign_in(shared, target="/#signals"):
     assert result.headers["Location"] == target
     assert "fixture-server-held-token" not in result.get_data(as_text=True) + str(result.headers)
     return result
+
+
+def test_integrated_workflow_cookie_write_requires_fresh_same_origin_csrf(shared):
+    sign_in(shared)
+    path = "/administration/api/configuration/utilities/utility-demo-001/synthetic-workflow"
+    for headers in ({}, {"Origin": settings().origin},
+                    {"Origin": settings().origin, "X-WaterGuard-CSRF": "stale"},
+                    {"Origin": "https://foreign.example", "X-WaterGuard-CSRF": "stale"}):
+        assert shared.client.post(path, base_url=settings().origin, headers=headers).status_code == 403
+    csrf = shared.client.get("/auth/session", base_url=settings().origin).json["csrfToken"]
+    assert shared.client.post(path, base_url=settings().origin,
+        headers={"Origin": settings().origin, "X-WaterGuard-CSRF": csrf}).status_code == 200
 
 
 @pytest.fixture

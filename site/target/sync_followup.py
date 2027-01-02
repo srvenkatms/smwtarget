@@ -64,13 +64,17 @@ def selected_followup(document, case_id):
     return successor
 
 
-class SyncFollowup:
+class FreshCaseFollowup:
+    engine = "utility-sync-v1"
+    notice_kind = KIND
+    display_name = "Utility-Sync"
+
     def __init__(self, configuration, workflow, context, evidence, models, *, clock):
         fields(configuration, "enabled configurationVersion activatedAt dailyLimit")
+        self.utility, self.recipient = workflow.utility, workflow.recipient
         if (type(configuration["enabled"]) is not bool
-                or workflow.utility != UTILITY_SYNC or context.utility != UTILITY_SYNC
-                or evidence.utility != UTILITY_SYNC or set(models) != set(STAGES)
-                or any(model.utility != UTILITY_SYNC or model.workspace != context.workspace for model in models.values())
+                or context.utility != self.utility or evidence.utility != self.utility or set(models) != set(STAGES)
+                or any(model.utility != self.utility or model.workspace != context.workspace for model in models.values())
                 or configuration["configurationVersion"] != workflow.configuration_version):
             raise ValueError("Exact independent Utility-Sync workflow/context/model bindings required")
         integer(configuration["dailyLimit"], 1, 2)
@@ -84,27 +88,27 @@ class SyncFollowup:
         return _identity("monitoring-follow-up", case_id)
 
     def _source(self, case_id):
-        document = self.store.read_existing(UTILITY_SYNC)
+        document = self.store.read_existing(self.utility)
         case = document["cases"][case_id]
         edition = self.configuration["configurationVersion"]
-        joined = self.context.read_followup_context(UTILITY_SYNC, edition)
+        joined = self.context.read_followup_context(self.utility, edition)
         published, iq = joined["configuration"], joined["utilityIQ"]
-        expected = _identity("monitoring-concern", UTILITY_SYNC, edition, published["contentSha256"],
+        expected = _identity("monitoring-concern", self.utility, edition, published["contentSha256"],
                              case["assetId"], case["tag"], case["condition"])
-        if (case["id"] != expected or case["id"] != case_id or case["utilityId"] != UTILITY_SYNC
+        if (case["id"] != expected or case["id"] != case_id or case["utilityId"] != self.utility
                 or case["configurationVersion"] != edition or case["kind"] != "potential-concern"
                 or case["incidentStatus"] != "not-confirmed"
-                or utc(case["firstObservedAt"]) < utc(self.configuration["activatedAt"])
-                or published["utilityId"] != UTILITY_SYNC or published["version"] != edition
+                or not self.fresh(case)
+                or published["utilityId"] != self.utility or published["version"] != edition
                 or published["contentSha256"] != configuration_digest(published["configuration"])
-                or published["configuration"]["notifications"]["recipients"] != [RECIPIENT]
+                or published["configuration"]["notifications"]["recipients"] != [self.recipient]
                 or joined["context"]["approvalVerified"] is not True or joined["mappingGaps"]
-                or iq["utilityId"] != UTILITY_SYNC or iq["workspaceId"] != self.context.workspace
+                or iq["utilityId"] != self.utility or iq["workspaceId"] != self.context.workspace
                 or iq["configurationVersion"] != edition
                 or iq["configurationSha256"] != published["contentSha256"]
                 or iq["contentSha256"] != configuration_digest(iq["context"])
                 or not 1 <= len(case["references"]) <= 64):
-            raise FollowupUnavailable("Fresh independently reviewed Utility-Sync concern binding differs")
+            raise FollowupUnavailable(f"Fresh independently reviewed {self.display_name} concern binding differs")
         binding = {
             "configurationVersion": edition, "configurationSha256": published["contentSha256"],
             "contextVersion": iq["context"]["version"], "contextSha256": iq["contentSha256"],
@@ -113,6 +117,9 @@ class SyncFollowup:
         source_hash = configuration_digest({"case": case, "binding": binding, "utilityIQ": iq,
                                             "configuration": self.configuration})
         return document, case, joined, binding, source_hash
+
+    def fresh(self, case):
+        return utc(case["firstObservedAt"]) >= utc(self.configuration["activatedAt"])
 
     def _history(self, source):
         _, case, joined, binding, source_hash = source
@@ -141,7 +148,7 @@ class SyncFollowup:
             if follow.get("reservation") != token or follow["status"] != "running":
                 raise FollowupConflict("Advisory reservation is no longer current")
             action(document, follow)
-        return self.store.mutate(UTILITY_SYNC, mutate)
+        return self.store.mutate(self.utility, mutate)
 
     def _stage(self, case_id, token, key, packet, source_hash, history_hash):
         follow_id = self._follow_id(case_id)
@@ -151,9 +158,9 @@ class SyncFollowup:
         calls = MAX_TOOL_CALLS + 1 if key == "historical" else 1
         day = self.clock().date().isoformat()
         def reserve(document, follow):
-            if key in follow["stages"] or document["assessmentDays"].get(day, 0) + calls > DAILY_ASSESSMENT_LIMIT:
+            if key in follow["stages"]:
                 raise FollowupUnavailable("Stage already reserved or shared utility daily model budget exhausted")
-            document["assessmentDays"][day] = document["assessmentDays"].get(day, 0) + calls
+            self.reserve_stage_budget(document, follow, calls, day)
             follow["stages"][key] = {
                 "status": "reserved", "agentName": AGENTS[key], "agentVersion": model.agent_version,
                 "agentInvoked": False, "inputSha256": configuration_digest(packet), "reservedModelCalls": calls,
@@ -182,7 +189,12 @@ class SyncFollowup:
             self._change(follow_id, token, hold)
             raise
 
-    def tick(self):
+    def reserve_stage_budget(self, document, follow, calls, day):
+        if document["assessmentDays"].get(day, 0) + calls > DAILY_ASSESSMENT_LIMIT:
+            raise FollowupUnavailable("Stage already reserved or shared utility daily model budget exhausted")
+        document["assessmentDays"][day] = document["assessmentDays"].get(day, 0) + calls
+
+    def _sync_tick(self):
         if not self.configuration["enabled"]:
             return {"status": "disabled"}
         document = self.store.read_existing(UTILITY_SYNC)
@@ -226,19 +238,26 @@ class SyncFollowup:
         follow_id, day = self._follow_id(case_id), now.date().isoformat()
         def reserve(document):
             follow = document["followUps"][follow_id]
-            if (follow["status"] != "pending-eligibility" or document["cases"][case_id] != case
-                    or sum(item.get("engine") == "utility-sync-v1" and item.get("admittedAt", "")[:10] == day
+            if (not self.admissible(follow) or document["cases"][case_id] != case
+                    or sum(item.get("engine") == self.engine and item.get("admittedAt", "")[:10] == day
                            for item in document["followUps"].values()) >= self.configuration["dailyLimit"]):
                 raise FollowupConflict("Fresh advisory admission changed or daily case bound reached")
             follow.update(
-                engine="utility-sync-v1", status="running", reservation=token, admittedAt=now.isoformat(),
+                engine=self.engine, status="running", reservation=token, admittedAt=now.isoformat(),
                 leaseUntil=(now + timedelta(minutes=15)).isoformat(), sourceSha256=source_hash,
-                evidencePacket=deepcopy(packet), evidenceSourceSha256=history_hash, stages={})
-        self.store.mutate(UTILITY_SYNC, reserve)
+                evidencePacket=deepcopy(packet), evidenceSourceSha256=history_hash, stages={},
+                **self.reservation_extra(case))
+        self.store.mutate(self.utility, reserve)
         return self._continue(case, joined, binding, packet, source_hash, history_hash, token, follow_id)
 
     def _hold(self, follow_id, token, error):
         self._change(follow_id, token, lambda _, follow: follow.update(status="held-unknown", error=str(error)))
+
+    def admissible(self, follow):
+        return follow["status"] == "pending-eligibility"
+
+    def reservation_extra(self, case):
+        return {}
 
     def _continue(self, case, joined, binding, packet, source_hash, history_hash, token, follow_id):
         case_id = case["id"]
@@ -255,52 +274,55 @@ class SyncFollowup:
                     "reason": "No independently approved Utility-Sync procedure; operational guidance withheld."}))
             else:
                 from .monitoring_followup_agents import COACH_SCOPE
-                coach = {"utilityId": UTILITY_SYNC, "caseId": case_id, "assetIds": [case["assetId"]],
+                coach = {"utilityId": self.utility, "caseId": case_id, "assetIds": [case["assetId"]],
                          "utilityIQ": iq, "assessment": assessment, "guidanceScope": COACH_SCOPE,
                          "concern": case, "concernSha256": configuration_digest(case)}
                 self._stage(case_id, token, "operatorCoach", coach, source_hash, history_hash)
             ids = list(dict.fromkeys(row["provenance"]["recordId"] for row in case["references"]))
-            intake = {"utilityId": UTILITY_SYNC, "caseId": case_id, "sourceKind": "monitoring-concern",
+            intake = {"utilityId": self.utility, "caseId": case_id, "sourceKind": "monitoring-concern",
                       "reviewStatus": "pending-human-review", "sourceSha256": configuration_digest(case),
                       "case": case, "evidenceIds": ids, "historical": assessment}
             coordinator = {
-                "schemaVersion": "1", "admission": "automatic-triage", "utilityId": UTILITY_SYNC,
+                "schemaVersion": "1", "admission": "automatic-triage", "utilityId": self.utility,
                 "caseId": case_id, "source": intake, "sourceSha256": configuration_digest(intake),
                 "coordination": {"owner": None, "stage": "triage", "acknowledged": False,
                                  "followUp": None, "draftSha256": None},
             }
             self._stage(case_id, token, "responseCoordinator", coordinator, source_hash, history_hash)
             self._stage(case_id, token, "exposureAssessment", {
-                "utilityId": UTILITY_SYNC, "caseId": case_id, "utilityIQ": iq,
+                "utilityId": self.utility, "caseId": case_id, "utilityIQ": iq,
                 "coverage": packet["coverage"], "evidenceIds": ids}, source_hash, history_hash)
             self._guard(case_id, token, source_hash, history_hash)
             def finish(document, follow):
-                draft = {"utilityId": UTILITY_SYNC, "caseId": case_id, "sourceSha256": source_hash,
+                draft = {"utilityId": self.utility, "caseId": case_id, "sourceSha256": source_hash,
                          "reviewRequired": True, "stages": deepcopy(follow["stages"]),
                          "limitations": ["Advisory only; no human approval, equipment action, closure or water-safety conclusion.",
                                          "Missing historical or native coverage remains an explicit evidence gap."]}
                 digest = configuration_digest(draft)
-                message_id = _identity(KIND, UTILITY_SYNC, case_id)
+                message_id = _identity(self.notice_kind, self.utility, case_id)
                 if message_id in document["notifications"]:
                     raise FollowupConflict("Assessment-ready notice already exists; no replay")
                 follow.update(status="awaiting-human-review", draft=draft, findingsSha256=digest,
                               completedAt=self.clock().isoformat(), notificationId=message_id, review=None)
                 document["notifications"][message_id] = {
-                    "kind": KIND, "messageId": message_id, "concernId": case_id, "utilityId": UTILITY_SYNC,
-                    "recipient": RECIPIENT, "status": "pending", "attempts": 0, "lease": None,
+                    "kind": self.notice_kind, "messageId": message_id, "concernId": case_id, "utilityId": self.utility,
+                    "recipient": self.recipient, "status": "pending", "attempts": 0, "lease": None,
                     "severity": case["severity"], "findingsSha256": digest, "reviewRequired": True,
                     "references": deepcopy(case["references"]),
-                    "summary": f"Utility-Sync SYNTHETIC assessment ready; human review required. Plant: {historical['outcome']}. "
+                    "summary": f"{self.display_name} SYNTHETIC assessment ready; human review required. Plant: {historical['outcome']}. "
                                "Eligible stages and explicit omissions are saved in the advisory draft. "
                                f"Findings: {digest}. No equipment action, adoption or closure authorized.",
-                    **({"recoveryId": follow_id, "maximumSendAttempts": 1}
-                       if follow.get("engine") in (SUCCESSOR_ENGINE, THIRD_ENGINE) else {}),
+                    **self.notice_extra(follow_id, follow),
                 }
             self._change(follow_id, token, finish)
         except EXPECTED_FAILURES as error:
             self._hold(follow_id, token, error)
-            raise FollowupUnavailable("Fresh Utility-Sync advisory work held without replay: " + str(error)) from error
+            raise FollowupUnavailable(f"Fresh {self.display_name} advisory work held without replay: " + str(error)) from error
         return {"status": "awaiting-human-review", "caseId": case_id}
+
+    def notice_extra(self, follow_id, follow):
+        return ({"recoveryId": follow_id, "maximumSendAttempts": 1}
+                if follow.get("engine") in (SUCCESSOR_ENGINE, THIRD_ENGINE) else {})
 
     def snapshot(self, case_id):
         canonical_guid(case_id)
@@ -340,3 +362,13 @@ class SyncFollowup:
                                 "equipmentActionAuthorized": False, "closureAuthorized": False}
         self.store.mutate(UTILITY_SYNC, record)
         return self.snapshot(case_id)
+
+
+class SyncFollowup(FreshCaseFollowup):
+    def __init__(self, configuration, workflow, context, evidence, models, *, clock):
+        if workflow.utility != UTILITY_SYNC or workflow.recipient != RECIPIENT:
+            raise ValueError("Exact independent Utility-Sync workflow/recipient required")
+        super().__init__(configuration, workflow, context, evidence, models, clock=clock)
+
+    def tick(self):
+        return self._sync_tick()
