@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from types import SimpleNamespace
 from pathlib import Path
 import json
@@ -366,7 +367,22 @@ def test_mounted_cloud_ui_preserves_reader_and_separates_signed_write_authority(
     simulation = client.get("/administration/simulation", base_url=origin)
     assert simulation.status_code == 200 and b"DEMO ANIMATION + SEPARATE REAL UTILITY TEST" in simulation.data
     assert b"Play, Next and Reset are browser-only." in simulation.data
-    assert b'<button id="utility-generate" disabled>' in simulation.data
+    class Elements(HTMLParser):
+        def __init__(self, content):
+            super().__init__()
+            self.nodes = {}
+            self.feed(content)
+
+        def handle_starttag(self, tag, attributes):
+            attrs = dict(attributes)
+            if attrs.get("id"):
+                self.nodes[attrs["id"]] = (tag, attrs)
+
+    nodes = Elements(simulation.get_data(as_text=True)).nodes
+    tag, generate = nodes["utility-generate"]
+    assert tag == "button" and "disabled" in generate
+    assert generate["aria-describedby"] == "utility-generate-reason"
+    assert nodes["utility-generate-reason"][1]["aria-live"] == "polite"
     assert "connect-src 'self'" in simulation.headers["Content-Security-Policy"]
     assert "'unsafe-inline'" not in simulation.headers["Content-Security-Policy"]
     config = client.get("/administration/admin-config", base_url=origin).json

@@ -50,6 +50,7 @@ def archive_config_id(path, expected_sha, build_image_id):
 
 
 CHECK = r'''
+from html.parser import HTMLParser
 import http.client
 import os
 from pathlib import Path
@@ -57,6 +58,17 @@ import subprocess
 import sys
 import tempfile
 import time
+
+class Elements(HTMLParser):
+    def __init__(self, content):
+        super().__init__()
+        self.nodes = {}
+        self.feed(content)
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if attrs.get("id"):
+            self.nodes[attrs["id"]] = (tag, attrs)
 
 test_files = [str(path) for path in Path("/app").rglob("*.py")
               if path.match("test_*.py") or path.match("*_test.py")
@@ -111,7 +123,11 @@ with tempfile.TemporaryFile(mode="w+") as logs:
                 policy = reply.getheader("Content-Security-Policy")
                 assert "connect-src 'self'" in policy and "'unsafe-inline'" not in policy
                 assert b"Play, Next and Reset are browser-only." in content
-                assert b'<button id="utility-generate" disabled>' in content
+                nodes = Elements(content.decode()).nodes
+                tag, generate = nodes["utility-generate"]
+                assert tag == "button" and "disabled" in generate
+                assert generate["aria-describedby"] == "utility-generate-reason"
+                assert nodes["utility-generate-reason"][1]["aria-live"] == "polite"
                 assert b'<button id="utility-read" disabled>' in content
             connection.close()
         for path, headers, expected in [

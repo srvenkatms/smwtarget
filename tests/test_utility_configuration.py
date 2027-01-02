@@ -312,7 +312,9 @@ def test_setup_links_to_self_contained_simulation_with_hash_limited_scripts(admi
     rendered = response.data.decode("utf-8")
     assert "Generate utility test data" in rendered and "Show test result" in rendered
     assert rendered.index('id="play"') < rendered.index('id="utility-generate"') < rendered.index('id="step"')
-    assert "Actual Azure utility test - separate from animation" in rendered
+    assert "Real utility test - synthetic data in Azure" in rendered
+    assert "Browser-only simulation" in rendered
+    assert "generation does not start the animation" in rendered
     assert "http-equiv=\"Content-Security-Policy\"" not in rendered
     assert "/static/workspace_session.js" in rendered and "/static/simulation_data.js" in rendered
     assert "Generate utility test data" not in source  # Standalone artifact remains offline.
