@@ -57,8 +57,8 @@ class CyberImpact:
         return (utc(self.activation_window["start"]) <= utc(finding["activityStart"])
                 <= utc(finding["activityEnd"]) <= utc(self.activation_window["end"]))
 
-    def notification_allowed(self, document, entry):
-        if not self.case_allowed(document, entry["caseId"]):
+    def notification_allowed(self, document, entry, *, test_run=None):
+        if test_run is not None or not self.case_allowed(document, entry["caseId"]):
             return False
         case = document["cases"].get(entry["caseId"])
         if case and case.get("sourceKind") == "hmi-failed-signins":

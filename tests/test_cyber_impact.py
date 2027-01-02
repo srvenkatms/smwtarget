@@ -17,6 +17,7 @@ from target.evidence import UTILITY, normalize, utc
 from target.evidence_query import MonitorEvidence, SourceUnavailable
 from target.monitoring_foundry import AssessmentUnavailable
 from target.monitoring_state import CosmosWorkflowStore, WorkflowCapacity
+from target.monitoring_workflow import MonitoringWorkflow, WorkflowConflict
 from target import security_evidence as security
 from test_cyber_review import INCIDENT, approve, setup_review
 from test_evidence import process_row, settings
@@ -415,6 +416,22 @@ def test_final_outbox_reuses_delivery_receipts_and_never_resends_unknown():
     assert impact.poll(sender)["serviceStatus"] == "Succeeded"
     assert impact.deliver(sender)["status"] == "idle" and len(sent) == 1
     assert impact.status(INCIDENT, 1)["notifications"][0]["status"] == "submitted"
+
+
+def test_targeted_utility_run_cannot_claim_existing_cyber_notification():
+    impact, _, approved, _, _, _, _ = setup_impact()
+    dispatch(impact, approved)
+    impact.tick()
+    before = impact.store.read(UTILITY)["notifications"]
+    message_id = next(iter(before))
+    sent = []
+    sender = SimpleNamespace(send=lambda entry: sent.append(entry))
+    with pytest.raises(WorkflowConflict):
+        MonitoringWorkflow.deliver(
+            impact, sender, message_id=message_id, test_run=str(uuid.uuid4()),
+            before_send=lambda entry: None)
+    assert not sent
+    assert impact.store.read(UTILITY)["notifications"] == before
 
 
 def test_disabled_and_notification_disabled_gates_do_not_invoke_or_enqueue():
