@@ -135,7 +135,7 @@ test("utility switch clears names immediately; late old-scope inventory never re
     ["advisory", "load", id, ["view"]]);
   assert.equal(f.calls.some(call => call[0] === "native" && call[1] === "open"), false);
 });
-test("restricted selected Demo case keeps its inventory briefing, clears other case findings and never expands action scope", async () => {
+test("unavailable selected Demo workflow keeps its inventory briefing, clears other case findings and never expands action scope", async () => {
   const other = "22222222-3333-4444-8555-666666666666", calls = [];
   let failure = false;
   const api = async (path, body) => {
@@ -149,8 +149,8 @@ test("restricted selected Demo case keeps its inventory briefing, clears other c
       }
       return value;
     }
-    if (path.includes("monitoring-followup")) {
-      if (path.endsWith(id)) throw new Error("Monitoring follow-up is restricted to the configured original process case");
+    if (path.includes("monitoring-case-workflow")) {
+      if (path.endsWith(id)) throw new Error("Targeted case workflow is not enabled");
       if (failure) throw new Error("FICTIONAL source unavailable");
       return {utilityId: demo, caseId: other, workflowRevision: 1, sourceSha256: "a".repeat(64),
         case: {id: other, utilityId: demo}, status: "pending-mon07", followUp: null, limitations: [],
@@ -171,7 +171,9 @@ test("restricted selected Demo case keeps its inventory briefing, clears other c
   assert.match(text(fallback), /Waiting for investigation/);
   assert.match(text(fallback), /First observed: 30 Dec 2026, 12:00:00 UTC/);
   assert.match(text(fallback), /Historical observations are not included/);
-  assert.match(f.get("followup-status").textContent, /restricted to the configured original/);
+  assert.match(f.get("followup-status").textContent, /Targeted case workflow is not enabled/);
+  assert.equal(calls.some(call => call.path.endsWith(`/monitoring-case-workflow/${id}`)), true);
+  assert.equal(calls.some(call => call.path.includes("/monitoring-followup/")), false);
   assert.equal(f.get("followup-review-controls").hidden, true);
   assert.equal(f.get("followup-supporting").hidden, true);
   f.controller.briefingAvailable(sync, "monitoring", id, true);
